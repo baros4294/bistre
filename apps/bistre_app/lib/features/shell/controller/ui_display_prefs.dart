@@ -40,49 +40,18 @@ class UiDisplayPrefs {
     this.customTheme = BistreCustomThemeOverrides.empty,
   });
 
-  final String messageNavVisibility; // always | while_scrolling | hidden
-  final bool showUserAvatar;
-  final bool showUserName;
-  final bool showUserTimestamp;
-  final bool showModelIcon;
-  final bool showModelName;
-  final bool showProviderAfterModel;
-  final bool showThinkingCards;
-  final bool showToolCards;
-  final bool showSentFiles;
-  final bool renderUserMarkdown;
-  final bool renderMathFormulas;
-  final bool autoCollapseCodeBlocks;
-  final bool autoCollapseThinking;
-  final bool collapseLongMessages;
-  final bool confirmBeforeDeletingChat;
-  final bool confirmBeforeRegenerating;
-  final bool showChatListDates;
-  final String codeSyntaxThemeLight;
-  final String codeSyntaxThemeDark;
-  final bool desktopNotifyOnComplete;
-  final bool desktopNotifySound;
-  final bool runOnStartup;
-  final bool systemTrayEnabled;
-
-  /// The system-wide shortcut to a new chat (Windows), saved as `Ctrl+Alt+Shift+B`; `''`
-  /// turns it off.
+  final String messageNavVisibility, codeSyntaxThemeLight, codeSyntaxThemeDark;
   final String quickEntryShortcut;
-  final bool computerUseEnabled;
-
-  /// Bistre opens a new chat at launch instead of the last one (an empty last chat is reused).
-  final bool newChatOnLaunch;
-
-  /// Choosing another assistant in a chat with messages opens a new chat with it.
-  final bool newChatOnAssistantSwitch;
-
-  /// Deleting the open chat opens a new chat instead of the next one.
-  final bool newChatAfterDelete;
-
-  /// The chat scrolls with a reply while it is written (scrolling up still stops it).
+  final bool showUserAvatar, showUserName, showUserTimestamp, showModelIcon;
+  final bool showModelName, showProviderAfterModel, showThinkingCards;
+  final bool showToolCards, showSentFiles, renderUserMarkdown;
+  final bool renderMathFormulas, autoCollapseCodeBlocks, autoCollapseThinking;
+  final bool collapseLongMessages, confirmBeforeDeletingChat;
+  final bool confirmBeforeRegenerating, showChatListDates;
+  final bool desktopNotifyOnComplete, desktopNotifySound, runOnStartup;
+  final bool systemTrayEnabled, computerUseEnabled, newChatOnLaunch;
+  final bool newChatOnAssistantSwitch, newChatAfterDelete;
   final bool followWhileStreaming;
-
-  /// Optional per-surface custom theme color overrides.
   final BistreCustomThemeOverrides customTheme;
 
   UiDisplayPrefs copyWith({

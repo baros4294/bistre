@@ -28,7 +28,7 @@ typedef FrbEngineGateway = FrbBistreEngineGateway;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin, FrbSearchRpcMixin
+    with FrbSyncRpcMixin, FrbSearchRpcMixin, FrbSubagentRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;

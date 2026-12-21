@@ -13,25 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/composer_asides.dart' show goalStatusPresentation;
 import 'studio_run_card.dart' show runModeKey, runStatusPresentation;
-
-/// Section header with title and compact count badge for Studio Overview groups.
-Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
-    Row(
-      children: [
-        InkText.caption(title, color: theme.inkMuted),
-        const SizedBox(width: 6),
-        DecoratedBox(
-          decoration: bistreBox(
-            color: theme.bgCanvas,
-            radius: BistreRadius.full,
-          ),
-          child: Padding(
-            padding: BistreSpacing.xy(6, 1),
-            child: InkText.caption('$count', color: theme.inkSecondary),
-          ),
-        ),
-      ],
-    );
+import 'studio_section_header.dart';
 
 /// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
@@ -51,7 +33,8 @@ class StudioGoalSection extends StatefulWidget {
 }
 
 class _StudioGoalSectionState extends State<StudioGoalSection> {
-  bool _expanded = false, _editing = false;
+  bool _expanded = false;
+  bool _editing = false;
   late int _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
   final TextEditingController _objCtrl = TextEditingController();
   final FocusNode _objFocus = FocusNode();
@@ -103,11 +86,11 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
+        studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
         const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+          padding: BistreSpacing.steb(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -306,9 +289,9 @@ Widget _studioItemHeaderRow(
 
 class _StudioBackgroundTasksSectionState
     extends State<StudioBackgroundTasksSection> {
-  static const int _collapsedVisibleLimit = 3;
+  static const int _limit = 3;
   bool _showAll = false;
-  final Set<String> _expandedIds = {};
+  final Set<String> _expandedIds = <String>{};
 
   static (L10nKey, WaxSealStatus) _taskStatusMeta(String status) =>
       switch (status) {
@@ -328,14 +311,17 @@ class _StudioBackgroundTasksSectionState
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tasks = widget.tasks;
-    final visible = _showAll || tasks.length <= _collapsedVisibleLimit
+    final visible = _showAll || tasks.length <= _limit
         ? tasks
-        : tasks.sublist(0, _collapsedVisibleLimit);
+        : tasks.sublist(0, _limit);
+    final toggleKey = _showAll
+        ? L10nKey.studioBgTasksShowLess
+        : L10nKey.studioBgTasksSeeAll;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
@@ -343,18 +329,14 @@ class _StudioBackgroundTasksSectionState
         const SizedBox(height: 6),
         for (var i = 0; i < visible.length; i++) ...[
           if (i > 0) const SizedBox(height: 6),
-          _buildTaskRow(context, theme, l10n, visible[i]),
+          _buildTaskRow(theme, l10n, visible[i]),
         ],
-        if (tasks.length > _collapsedVisibleLimit) ...[
+        if (tasks.length > _limit) ...[
           const SizedBox(height: 6),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: EngravedButton(
-              label: l10n.t(
-                _showAll
-                    ? L10nKey.studioBgTasksShowLess
-                    : L10nKey.studioBgTasksSeeAll,
-              ),
+              label: l10n.t(toggleKey),
               compact: true,
               onPressed: () => setState(() => _showAll = !_showAll),
             ),
@@ -365,7 +347,6 @@ class _StudioBackgroundTasksSectionState
   }
 
   Widget _buildTaskRow(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineBackgroundTask task,
@@ -376,7 +357,7 @@ class _StudioBackgroundTasksSectionState
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+      padding: BistreSpacing.steb(10, 8, 8, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -423,20 +404,18 @@ class _StudioBackgroundTasksSectionState
             ),
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
-              DecoratedBox(
+              Container(
+                padding: const EdgeInsetsDirectional.all(8),
                 decoration: bistreBox(
                   color: theme.bgCanvas,
                   radius: BistreRadius.chip,
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: InkText(
-                    task.outputTail.trim(),
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkSecondary,
-                    maxLines: 10,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: InkText(
+                  task.outputTail.trim(),
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                  maxLines: 10,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -458,7 +437,7 @@ class StudioSubagentsSection extends StatefulWidget {
 }
 
 class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
-  final Set<String> _expandedIds = {};
+  final Set<String> _expandedIds = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -468,7 +447,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionSubagents),
           subs.length,
@@ -532,7 +511,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+      padding: BistreSpacing.steb(10, 8, 8, 8),
       child: preview.isNotEmpty
           ? PressableArea(
               label: title,

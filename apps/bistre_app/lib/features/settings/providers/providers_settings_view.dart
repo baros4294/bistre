@@ -590,10 +590,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            InkText(
-                              p.name,
+                            SettingsPageHeader(
+                              title: p.name,
                               role: InkTextRole.titleMedium,
-                              singleLine: true,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             WaxSealBadge(
                               label: l10n.t(

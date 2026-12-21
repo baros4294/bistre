@@ -34,9 +34,7 @@ class BistreScaffold extends StatelessWidget {
     required this.footer,
   });
 
-  final Widget header;
-  final Widget body;
-  final Widget footer;
+  final Widget header, body, footer;
 
   @override
   Widget build(BuildContext context) {
@@ -132,6 +130,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.softWrap,
     this.textAlign,
+    this.isHeader = false,
   });
 
   const InkText.caption(
@@ -144,6 +143,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.softWrap,
     this.textAlign,
+    this.isHeader = false,
   }) : role = InkTextRole.captionMeta;
 
   const InkText.compact(
@@ -156,6 +156,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.softWrap,
     this.textAlign,
+    this.isHeader = false,
   }) : role = InkTextRole.bodyCompact;
 
   final String data;
@@ -167,6 +168,7 @@ class InkText extends StatelessWidget {
   final bool singleLine;
   final bool? softWrap;
   final TextAlign? textAlign;
+  final bool isHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -177,7 +179,7 @@ class InkText extends StatelessWidget {
       boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
       fontWeight: fontWeight,
     );
-    return Text(
+    final text = Text(
       data,
       style: effectiveStyle,
       maxLines: maxLines ?? (singleLine ? 1 : null),
@@ -185,6 +187,7 @@ class InkText extends StatelessWidget {
       softWrap: softWrap,
       textAlign: textAlign,
     );
+    return isHeader ? Semantics(header: true, child: text) : text;
   }
 }
 
@@ -207,21 +210,13 @@ class EngravedButton extends StatefulWidget {
   });
 
   final String label;
-
-  /// A small mark after the label, such as the chevron of a picker that opens a list.
-  final Widget? trailing;
-
-  /// A fuller name when [label] is shortened (e.g. `Auto` for `Thinking: Auto`): screen
-  /// readers announce it and a hover hint shows it.
   final String? semanticsLabel;
+  final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary;
-  final bool destructive;
-  final Widget? leading;
+  final bool primary, destructive, compact;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
-  final bool compact;
   final bool? expanded;
 
   @override
@@ -446,20 +441,14 @@ class QuillInput extends StatefulWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final String semanticsLabel;
+  final String placeholder, semanticsLabel;
   final VoidCallback onSubmitted;
   final ValueChanged<String>? onChanged;
-  final int maxLines;
-  final int minLines;
-  final bool submitOnEnter;
-  final bool obscureText;
-  final bool frameless;
-  final bool compact;
+  final int maxLines, minLines;
+  final bool submitOnEnter, obscureText, frameless, compact, hasError;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
-  final bool hasError;
   final ContentInsertionConfiguration? contentInsertionConfiguration;
   final Widget? trailing;
 

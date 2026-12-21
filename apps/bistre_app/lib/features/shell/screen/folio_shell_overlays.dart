@@ -8,6 +8,7 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
 import '../../studio/chat_inspector_drawer.dart';
@@ -270,4 +271,42 @@ class FolioToastOverlay extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Attaches the desktop quick-entry and Quick Ask handoff listeners for the main shell,
+/// returning a single disposer callback.
+VoidCallback attachShellQuickAskListeners(
+  FolioController ctrl,
+  FocusNode composerFocus,
+  bool Function() isMounted,
+) {
+  Future<void> onQuickEntry() async {
+    if (await BistreQuickAskHost.showQuickAskWindow()) return;
+    ctrl.closeSettings();
+    if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
+    if (isMounted()) composerFocus.requestFocus();
+  }
+
+  Future<void> onOpenThread(String threadId) async {
+    ctrl.closeSettings();
+    if (threadId.isNotEmpty) {
+      final threads = await ctrl.gateway.listThreads();
+      if (!isMounted() || ctrl.disposed) return;
+      ctrl.threadStore.threads = threads;
+      final target = threads.where((t) => t.id == threadId).firstOrNull;
+      if (target != null) await ctrl.activateThread(target);
+    }
+    if (isMounted()) composerFocus.requestFocus();
+  }
+
+  final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
+    onQuickEntry,
+  );
+  final detachOpen = BistreQuickAskHost.attachOpenThreadFromQuickAskListener(
+    onOpenThread,
+  );
+  return () {
+    detachQuickEntry();
+    detachOpen();
+  };
 }

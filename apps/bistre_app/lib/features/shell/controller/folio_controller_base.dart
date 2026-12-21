@@ -85,6 +85,12 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
+  String get appWorkspaceRootPath => threadStore.workspaceRootPath;
+  String get webSearchEndpoint => catalog.webSearchEndpoint;
+  List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
+  String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
+  List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
+  String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
@@ -321,9 +327,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   bool get liveVoiceHandsFree;
   String? get lastDiagnosticDetail;
   List<ComposerAttachment> get attachments;
-  List<EngineCheckpoint> get checkpoints;
-  List<EngineMcpServerConfig> get mcpServers;
-  String get webSearchEndpoint;
   ({EngineProvider provider, String modelId})? get readAloudModel;
   String get sideQuestion;
   String? get sideAnswer;
@@ -498,8 +501,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
     }
     unawaited(flushPendingDeletes());
-    for (final store in [session, threadStore, catalog, media, prefs])
-      store.dispose();
+    stores.dispose();
     super.dispose();
   }
 }

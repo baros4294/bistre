@@ -31,11 +31,30 @@ Widget buildAppearancePreferencesExtraSliver(
   final sections = <(L10nKey, List<WidgetBuilder>)>[
     (
       L10nKey.settingsPrefsDisplayHeading,
-      _displayRowBuilders(l10n, ctrl, p, json),
+      [
+        (_) => SettingsDropdownRow<String>(
+          anchorKey: 'appearance.prefs.message_nav',
+          dropdownKey: const ValueKey('prefs_message_nav_dropdown'),
+          label: l10n.t(L10nKey.settingsPrefsMessageNav),
+          selected: p.messageNavVisibility,
+          onSelected: (v) => unawaited(
+            ctrl.saveUiPrefs(p.copyWith(messageNavVisibility: v), quiet: true),
+          ),
+          options: settingsDropdownOptions(l10n, const [
+            ('always', L10nKey.settingsPrefsNavAlways),
+            ('while_scrolling', L10nKey.settingsPrefsNavScrolling),
+            ('hidden', L10nKey.settingsPrefsNavHidden),
+          ]),
+        ),
+        ..._toggleRows(l10n, ctrl, json, _kDisplayToggles),
+      ],
     ),
     (
       L10nKey.settingsPrefsRenderingHeading,
-      _renderingRowBuilders(theme, l10n, ctrl, p, json),
+      [
+        ..._toggleRows(l10n, ctrl, json, _kRenderingToggles),
+        (_) => _buildSyntaxThemeRow(theme, l10n, ctrl, p),
+      ],
     ),
     (
       L10nKey.settingsPrefsBehaviorHeading,
@@ -155,40 +174,6 @@ const _kBehaviorToggles = [
     L10nKey.settingsPrefsConfirmDelete,
     'confirmBeforeDeletingChat',
   ),
-];
-
-List<WidgetBuilder> _displayRowBuilders(
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  UiDisplayPrefs p,
-  Map<String, Object?> json,
-) => [
-  (_) => SettingsDropdownRow<String>(
-    anchorKey: 'appearance.prefs.message_nav',
-    dropdownKey: const ValueKey('prefs_message_nav_dropdown'),
-    label: l10n.t(L10nKey.settingsPrefsMessageNav),
-    selected: p.messageNavVisibility,
-    onSelected: (v) => unawaited(
-      ctrl.saveUiPrefs(p.copyWith(messageNavVisibility: v), quiet: true),
-    ),
-    options: settingsDropdownOptions(l10n, const [
-      ('always', L10nKey.settingsPrefsNavAlways),
-      ('while_scrolling', L10nKey.settingsPrefsNavScrolling),
-      ('hidden', L10nKey.settingsPrefsNavHidden),
-    ]),
-  ),
-  ..._toggleRows(l10n, ctrl, json, _kDisplayToggles),
-];
-
-List<WidgetBuilder> _renderingRowBuilders(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  UiDisplayPrefs p,
-  Map<String, Object?> json,
-) => [
-  ..._toggleRows(l10n, ctrl, json, _kRenderingToggles),
-  (_) => _buildSyntaxThemeRow(theme, l10n, ctrl, p),
 ];
 
 Widget _buildSyntaxThemeRow(

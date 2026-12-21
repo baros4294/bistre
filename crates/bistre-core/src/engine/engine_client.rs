@@ -1,19 +1,11 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalDecision,
+    WalletSpendBreakdown, WorktreeConflictResult,
 };
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine_grounding::NodeGrounding;
-use crate::goal::ThreadGoal;
-use crate::hooks::WorkspaceHooksStatus;
-use crate::mcp::{McpDiscoveryReport, McpServerConfig};
-use crate::mcp_registry::McpRegistryPage;
-use crate::ota_install::StagedInstall;
-use crate::raw_exchange::RawExchange;
-use crate::skills::SkillIndexEntry;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -22,6 +14,16 @@ use crate::{
     ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
     ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine_grounding::NodeGrounding,
+    goal::ThreadGoal,
+    hooks::WorkspaceHooksStatus,
+    mcp::{McpDiscoveryReport, McpServerConfig},
+    mcp_registry::McpRegistryPage,
+    ota_install::StagedInstall,
+    raw_exchange::RawExchange,
+    skills::SkillIndexEntry,
 };
 
 /// Unified engine boundary implemented by:
@@ -453,30 +455,19 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         pinned: bool,
     ) -> BoxFuture<'_, BistreResult<MemoryEntryRecord>>;
     fn delete_memory_entry(&self, entry_id: String) -> EngineFuture<'_, ()>;
-    fn discover_workspace_skills(
-        &self,
-        workspace_root: String,
-    ) -> EngineFuture<'_, Vec<SkillIndexEntry>>;
-    fn load_skill_body(
-        &self,
-        workspace_root: String,
-        skill_path: String,
-    ) -> EngineFuture<'_, String>;
+    fn discover_workspace_skills(&self, root: String) -> EngineFuture<'_, Vec<SkillIndexEntry>>;
+    fn load_skill_body(&self, root: String, path: String) -> EngineFuture<'_, String>;
     /// Web sources used by the replies in a chat (search results and citations).
     fn list_thread_grounding(&self, thread_id: String) -> EngineFuture<'_, Vec<NodeGrounding>>;
     /// The workspace's `.bistre/hooks.json` hooks, their digest, and whether the user approved
     /// exactly this file. `None` when the workspace has no hooks file.
     fn workspace_hooks_status(
         &self,
-        workspace_root: String,
+        root: String,
     ) -> EngineFuture<'_, Option<WorkspaceHooksStatus>>;
     /// Approves the hooks file whose digest the user reviewed; a file changed since then is
     /// refused (`hooks_changed`) so the user approves only what they saw.
-    fn approve_workspace_hooks(
-        &self,
-        workspace_root: String,
-        digest: String,
-    ) -> EngineFuture<'_, ()>;
+    fn approve_workspace_hooks(&self, root: String, digest: String) -> EngineFuture<'_, ()>;
     fn list_cron_jobs(&self) -> EngineFuture<'_, Vec<CronJobRecord>>;
     fn upsert_cron_job(&self, job: CronJobRecord) -> EngineFuture<'_, CronJobRecord>;
     fn delete_cron_job(&self, job_id: String) -> EngineFuture<'_, ()>;
@@ -485,7 +476,7 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
     /// Builds the exact credential-free wire request core would send next for `thread_id`.
     fn inspect_next_request(
         &self,
-        thread_id: String,
+        tid: String,
         draft: String,
     ) -> EngineFuture<'_, InspectedRequest>;
     /// Transcribes a desktop dictation WAV clip through an audio-capable provider (Wallet Shield gated).
@@ -500,11 +491,7 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         node_id: String,
         target_language: Option<String>,
     ) -> EngineFuture<'_, NodeRecord>;
-    fn export_provider_share_code(
-        &self,
-        provider_id: String,
-        include_api_key: bool,
-    ) -> EngineFuture<'_, String>;
+    fn export_provider_share_code(&self, id: String, with_key: bool) -> EngineFuture<'_, String>;
     fn import_provider_share_code(&self, code: String) -> EngineFuture<'_, ProviderProfile>;
     fn list_nodes_window(
         &self,
@@ -532,8 +519,32 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
     fn kill_background_task(&self, task_id: String) -> EngineFuture<'_, bool>;
     fn get_background_task_output(
         &self,
-        task_id: String,
+        id: String,
     ) -> EngineFuture<'_, Option<BackgroundTaskRecord>>;
+    fn list_subagent_transcript(
+        &self,
+        sub_run_id: String,
+        cursor: Option<u32>,
+        mode: SubagentInspectMode,
+        step_range: Option<(u32, u32)>,
+        max_chars: Option<u32>,
+    ) -> EngineFuture<'_, SubagentTranscriptSlice>;
+    fn control_subagent(
+        &self,
+        request: SubagentControlRequest,
+    ) -> EngineFuture<'_, SubagentControlResult>;
+    fn manage_subagent_worktree(
+        &self,
+        action: String,
+        sub_run_id: Option<String>,
+    ) -> EngineFuture<'_, WorktreeConflictResult>;
+    fn list_skills_state(&self, tid: Option<String>) -> EngineFuture<'_, Vec<SkillStateEntry>>;
+    fn set_skill_enabled(
+        &self,
+        slug: String,
+        enabled: bool,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, SkillStateEntry>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

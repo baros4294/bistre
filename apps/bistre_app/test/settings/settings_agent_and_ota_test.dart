@@ -620,6 +620,11 @@ void main() {
   );
 }
 
+Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
   totalRequests: 4,
   totalInputTokens: 1500,
@@ -667,11 +672,6 @@ const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
     ),
   ],
 );
-
-Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
 
 Future<(RecordingStubGateway, FolioController, String)> _bootedBudgetChat({
   int? dailyCapMicros = 5000000,

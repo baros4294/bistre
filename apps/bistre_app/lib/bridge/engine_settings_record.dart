@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 int jsonInt(Map<String, Object?> m, String k, [int fallback = 0]) =>
     (m[k] as num?)?.toInt() ?? fallback;
 int? jsonOptInt(Map<String, Object?> m, String k) => (m[k] as num?)?.toInt();
@@ -269,57 +271,7 @@ class EngineSettings {
     ),
   );
 
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! EngineSettings) return false;
-    return theme == other.theme &&
-        layoutMode == other.layoutMode &&
-        locale == other.locale &&
-        trustPreset == other.trustPreset &&
-        walletDailyCeilingMicros == other.walletDailyCeilingMicros &&
-        providerStatelessDefault == other.providerStatelessDefault &&
-        fontSizePx == other.fontSizePx &&
-        lineHeightBps == other.lineHeightBps &&
-        readingWidthPx == other.readingWidthPx &&
-        proseFontFamily == other.proseFontFamily &&
-        proseFontPath == other.proseFontPath &&
-        monoFontFamily == other.monoFontFamily &&
-        monoFontPath == other.monoFontPath &&
-        accentPreset == other.accentPreset &&
-        customAccentHex == other.customAccentHex &&
-        sidebarOpen == other.sidebarOpen &&
-        sendOnEnter == other.sendOnEnter &&
-        reduceMotionOverride == other.reduceMotionOverride &&
-        showTokenMetrics == other.showTokenMetrics &&
-        activeProviderId == other.activeProviderId &&
-        activeModelId == other.activeModelId &&
-        otaFeedUrl == other.otaFeedUrl &&
-        otaChannel == other.otaChannel &&
-        otaAutoCheck == other.otaAutoCheck &&
-        windowBoundsJson == other.windowBoundsJson &&
-        customShortcutsJson == other.customShortcutsJson &&
-        keepAwakeWhileRunning == other.keepAwakeWhileRunning &&
-        windowsKeepAwakeOnBattery == other.windowsKeepAwakeOnBattery &&
-        daemonKeepAliveWhenActive == other.daemonKeepAliveWhenActive &&
-        unattendedPolicy == other.unattendedPolicy &&
-        reasoningEffort == other.reasoningEffort &&
-        termuxBridgeEnabled == other.termuxBridgeEnabled &&
-        codeWrapMode == other.codeWrapMode &&
-        pricingAutoRefresh == other.pricingAutoRefresh &&
-        userDisplayName == other.userDisplayName &&
-        autoCompactAtPercent == other.autoCompactAtPercent &&
-        persistentMode == other.persistentMode &&
-        userAvatarPath == other.userAvatarPath &&
-        androidKeepReady == other.androidKeepReady &&
-        _strListEquals(disabledThinkingLevels, other.disabledThinkingLevels) &&
-        promptPresetsJson == other.promptPresetsJson &&
-        maskWindowTitleAndNotifications ==
-            other.maskWindowTitleAndNotifications;
-  }
-
-  @override
-  int get hashCode => Object.hashAll(<Object?>[
+  List<Object?> get _props => <Object?>[
     theme,
     layoutMode,
     locale,
@@ -359,17 +311,20 @@ class EngineSettings {
     persistentMode,
     userAvatarPath,
     androidKeepReady,
-    Object.hashAll(disabledThinkingLevels),
     promptPresetsJson,
     maskWindowTitleAndNotifications,
-  ]);
-}
+  ];
 
-bool _strListEquals(List<String> a, List<String> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EngineSettings &&
+          listEquals(_props, other._props) &&
+          listEquals(disabledThinkingLevels, other.disabledThinkingLevels));
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(_props),
+    Object.hashAll(disabledThinkingLevels),
+  );
 }

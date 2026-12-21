@@ -16,6 +16,14 @@ import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
 
+/// Shared muted section header for sidebar groups (date buckets, Projects, Pinned).
+Widget sidebarSectionHeader(BistreThemeData theme, String label) => InkText(
+  label,
+  role: InkTextRole.captionMeta,
+  color: theme.inkMuted,
+  isHeader: true,
+);
+
 /// Empty-list placeholder shared by the Chats and Pinned sidebar tabs.
 class SidebarEmptyListState extends StatelessWidget {
   const SidebarEmptyListState({
@@ -33,7 +41,10 @@ class SidebarEmptyListState extends StatelessWidget {
     return SingleChildScrollView(
       padding: kSidebarListPadding,
       child: Padding(
-        padding: BistreSpacing.xy(14, 36),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 14,
+          vertical: 36,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -100,19 +111,16 @@ class SidebarPinnedList extends StatelessWidget {
       itemBuilder: (context, index) => switch (items[index]) {
         PinnedSidebarHeader(isReplies: false) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-          child: InkText.caption(
-            l10n.t(L10nKey.sidebarTabChat),
-            color: theme.inkMuted,
-          ),
+          child: sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat)),
         ),
         PinnedSidebarHeader(isReplies: true, :final isFirst) => Padding(
           padding: EdgeInsetsDirectional.fromSTEB(10, isFirst ? 4 : 12, 10, 4),
           child: Row(
             children: [
               Expanded(
-                child: InkText.caption(
+                child: sidebarSectionHeader(
+                  theme,
                   l10n.t(L10nKey.chatPinnedRepliesTitle),
-                  color: theme.inkMuted,
                 ),
               ),
               EngravedButton(
@@ -139,10 +147,13 @@ class SidebarPinnedList extends StatelessWidget {
             () => unawaited(ctrl.revealNode(node.threadId, node.id)),
           ),
           builder: (_, hovered, focused) => DecoratedBox(
-            decoration: bistreBox(
+            decoration: BoxDecoration(
               color: hovered ? theme.hoverTint : theme.bgCanvas,
-              borderColor: focused ? theme.accentBrass : theme.borderHairline,
-              borderWidth: focused ? 1.5 : 1,
+              borderRadius: BistreRadius.control,
+              border: Border.all(
+                color: focused ? theme.accentBrass : theme.borderHairline,
+                width: focused ? 1.5 : 1,
+              ),
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
@@ -151,8 +162,9 @@ class SidebarPinnedList extends StatelessWidget {
                   const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: InkText.caption(
+                    child: InkText(
                       node.content.replaceAll('\n', ' ').trim(),
+                      role: InkTextRole.captionMeta,
                       color: theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

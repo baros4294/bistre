@@ -57,13 +57,13 @@ class _FolioSidebarState extends State<FolioSidebar> {
   String? _pendingDeleteThreadId;
   bool _selectionMode = false;
   bool _confirmingBulkDelete = false;
-  final Set<String> _selectedThreadIds = {};
+  final Set<String> _selectedThreadIds = <String>{};
   List<String>? _projectPickerThreadIds;
   String? _projectPickerCurrentId;
   final FolioOverlayController _projectPickerOverlay = FolioOverlayController();
 
   /// Projects whose chats are hidden; for this sidebar's life only.
-  final Set<String> _collapsedProjects = {};
+  final Set<String> _collapsedProjects = <String>{};
   final SidebarChatEntriesCache _entriesCache = SidebarChatEntriesCache();
   final KeyedFocusNodes _threadFocusNodes = KeyedFocusNodes('sidebar_thread');
 
@@ -264,7 +264,12 @@ class _FolioSidebarState extends State<FolioSidebar> {
                               ),
                       ),
                       child: Padding(
-                        padding: BistreSpacing.steb(10, 6, 10, 6),
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          10,
+                          6,
+                          10,
+                          6,
+                        ),
                         child: Row(
                           children: [
                             BistreIcon(
@@ -429,6 +434,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             child: InkText(
               l10n.t(L10nKey.appTitle),
               role: InkTextRole.titleMedium,
+              isHeader: true,
             ),
           ),
           BistreIconButton(
@@ -526,17 +532,22 @@ class _FolioSidebarState extends State<FolioSidebar> {
         final entry = entries[index];
         return switch (entry) {
           ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
-            child: InkText.caption(l10n.t(labelKey), color: theme.inkMuted),
+            padding: EdgeInsetsDirectional.fromSTEB(
+              10,
+              isFirst ? 4 : 12,
+              10,
+              4,
+            ),
+            child: sidebarSectionHeader(theme, l10n.t(labelKey)),
           ),
           ChatListProjectsHeader() => Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
             child: Row(
               children: [
                 Expanded(
-                  child: InkText.caption(
+                  child: sidebarSectionHeader(
+                    theme,
                     l10n.t(L10nKey.settingsTabProjects),
-                    color: theme.inkMuted,
                   ),
                 ),
                 BistreIconButton(

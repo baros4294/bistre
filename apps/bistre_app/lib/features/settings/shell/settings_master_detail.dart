@@ -57,10 +57,8 @@ class SettingsOptionTile extends StatelessWidget {
   });
 
   final String label;
-  final bool selected;
-  final bool highlighted;
+  final bool selected, highlighted, compact;
   final Widget? leading;
-  final bool compact;
   final double? minHeight;
   final VoidCallback onTap;
 
@@ -142,13 +140,10 @@ class SettingsEntityTile extends StatelessWidget {
     this.cardRow = false,
   });
 
-  final String label;
-  final String subtitle;
+  final String label, subtitle;
   final Widget leading;
   final Widget? trailing;
-  final bool selected;
-  final bool muted;
-  final bool cardRow;
+  final bool selected, muted, cardRow;
   final VoidCallback onTap;
 
   BoxDecoration _decoration(BistreThemeData theme, bool hovered) {

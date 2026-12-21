@@ -12,109 +12,57 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 
-typedef _TokenSpec = (
-  String key,
-  L10nKey labelKey,
-  Color Function(BistreThemeData) readColor,
-  bool checkContrast,
-);
+typedef _TokenSpec = (String key, L10nKey labelKey, bool checkContrast);
 
-typedef _TokenGroup = (L10nKey titleKey, List<_TokenSpec> tokens);
-
-final List<_TokenGroup> _kSurfaceGroups = [
+const List<(L10nKey, List<_TokenSpec>)> _kSurfaceGroups = [
   (
     L10nKey.settingsAppearanceSurfaceGroupSurfaces,
-    <_TokenSpec>[
-      (
-        'bgCanvas',
-        L10nKey.settingsAppearanceTokenBgCanvas,
-        (t) => t.bgCanvas,
-        false,
-      ),
-      (
-        'bgSurface',
-        L10nKey.settingsAppearanceTokenBgSurface,
-        (t) => t.bgSurface,
-        false,
-      ),
-      (
-        'bgElevated',
-        L10nKey.settingsAppearanceTokenBgElevated,
-        (t) => t.bgElevated,
-        false,
-      ),
+    [
+      ('bgCanvas', L10nKey.settingsAppearanceTokenBgCanvas, false),
+      ('bgSurface', L10nKey.settingsAppearanceTokenBgSurface, false),
+      ('bgElevated', L10nKey.settingsAppearanceTokenBgElevated, false),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupText,
-    <_TokenSpec>[
-      (
-        'inkPrimary',
-        L10nKey.settingsAppearanceTokenInkPrimary,
-        (t) => t.inkPrimary,
-        true,
-      ),
-      (
-        'inkSecondary',
-        L10nKey.settingsAppearanceTokenInkSecondary,
-        (t) => t.inkSecondary,
-        true,
-      ),
-      (
-        'inkMuted',
-        L10nKey.settingsAppearanceTokenInkMuted,
-        (t) => t.inkMuted,
-        true,
-      ),
+    [
+      ('inkPrimary', L10nKey.settingsAppearanceTokenInkPrimary, true),
+      ('inkSecondary', L10nKey.settingsAppearanceTokenInkSecondary, true),
+      ('inkMuted', L10nKey.settingsAppearanceTokenInkMuted, true),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupAccents,
-    <_TokenSpec>[
-      (
-        'accentWax',
-        L10nKey.settingsAppearanceTokenAccentWax,
-        (t) => t.accentWax,
-        true,
-      ),
-      (
-        'accentBrass',
-        L10nKey.settingsAppearanceTokenAccentBrass,
-        (t) => t.accentBrass,
-        true,
-      ),
-      (
-        'borderHairline',
-        L10nKey.settingsAppearanceTokenBorderHairline,
-        (t) => t.borderHairline,
-        false,
-      ),
+    [
+      ('accentWax', L10nKey.settingsAppearanceTokenAccentWax, true),
+      ('accentBrass', L10nKey.settingsAppearanceTokenAccentBrass, true),
+      ('borderHairline', L10nKey.settingsAppearanceTokenBorderHairline, false),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupStatus,
-    <_TokenSpec>[
-      (
-        'statusOk',
-        L10nKey.settingsAppearanceTokenStatusOk,
-        (t) => t.statusOk,
-        true,
-      ),
-      (
-        'statusWarn',
-        L10nKey.settingsAppearanceTokenStatusWarn,
-        (t) => t.statusWarn,
-        true,
-      ),
-      (
-        'statusErr',
-        L10nKey.settingsAppearanceTokenStatusErr,
-        (t) => t.statusErr,
-        true,
-      ),
+    [
+      ('statusOk', L10nKey.settingsAppearanceTokenStatusOk, true),
+      ('statusWarn', L10nKey.settingsAppearanceTokenStatusWarn, true),
+      ('statusErr', L10nKey.settingsAppearanceTokenStatusErr, true),
     ],
   ),
 ];
+
+Color _readTokenColor(BistreThemeData t, String key) => switch (key) {
+  'bgCanvas' => t.bgCanvas,
+  'bgSurface' => t.bgSurface,
+  'bgElevated' => t.bgElevated,
+  'inkPrimary' => t.inkPrimary,
+  'inkSecondary' => t.inkSecondary,
+  'inkMuted' => t.inkMuted,
+  'accentWax' => t.accentWax,
+  'accentBrass' => t.accentBrass,
+  'borderHairline' => t.borderHairline,
+  'statusOk' => t.statusOk,
+  'statusWarn' => t.statusWarn,
+  _ => t.statusErr,
+};
 
 /// Collapsible per-surface custom theme editor inside Settings > Appearance.
 class AppearanceThemeCustomizer extends StatefulWidget {
@@ -150,7 +98,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     return BistreSettingRow(
       label: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
       trailing: EngravedButton(
-        key: const ValueKey('appearance_customize_surfaces_toggle'),
+        key: const ValueKey<String>('appearance_customize_surfaces_toggle'),
         label: l10n.t(L10nKey.settingsAppearancePickColor),
         compact: true,
         expanded: _open,
@@ -173,8 +121,9 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               Row(
                 children: [
                   Expanded(
-                    child: InkText.compact(
+                    child: InkText(
                       l10n.t(L10nKey.settingsAppearanceAutoContrast),
+                      role: InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
                     ),
                   ),
@@ -194,16 +143,14 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: EngravedButton(
-                    key: const ValueKey('appearance_reset_all_colors'),
+                    key: const ValueKey<String>('appearance_reset_all_colors'),
                     label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
                     compact: true,
-                    onPressed: () {
-                      _updateOverrides(
-                        BistreCustomThemeOverrides(
-                          autoContrast: overrides.autoContrast,
-                        ),
-                      );
-                    },
+                    onPressed: () => _updateOverrides(
+                      BistreCustomThemeOverrides(
+                        autoContrast: overrides.autoContrast,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -214,15 +161,13 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     top: BistreSpacing.s8,
                     bottom: BistreSpacing.s4,
                   ),
-                  child: InkText.caption(l10n.t(titleKey)),
+                  child: InkText(
+                    l10n.t(titleKey),
+                    role: InkTextRole.captionMeta,
+                  ),
                 ),
                 for (final token in tokens)
-                  _buildTokenRow(
-                    theme: theme,
-                    l10n: l10n,
-                    overrides: overrides,
-                    token: token,
-                  ),
+                  _buildTokenRow(theme, l10n, overrides, token),
               ],
             ],
           ),
@@ -231,14 +176,14 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     );
   }
 
-  Widget _buildTokenRow({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required BistreCustomThemeOverrides overrides,
-    required _TokenSpec token,
-  }) {
-    final (tokenKey, labelKey, readColor, checkContrast) = token;
-    final liveColor = readColor(theme);
+  Widget _buildTokenRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    BistreCustomThemeOverrides overrides,
+    _TokenSpec token,
+  ) {
+    final (tokenKey, labelKey, checkContrast) = token;
+    final liveColor = _readTokenColor(theme, tokenKey);
     final customHex = overrides.token(tokenKey);
     final isOverridden = customHex != null && customHex.isNotEmpty;
     final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
@@ -271,7 +216,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                 children: [
                   Expanded(
                     child: PressableArea(
-                      key: ValueKey('surface_token_$tokenKey'),
+                      key: ValueKey<String>('surface_token_$tokenKey'),
                       label: l10n.t(labelKey),
                       expanded: isOpen,
                       onPressed: toggle,
@@ -280,24 +225,26 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           SizedBox.square(
                             dimension: 22,
                             child: DecoratedBox(
-                              decoration: bistreBox(
+                              decoration: BoxDecoration(
                                 color: liveColor,
-                                borderColor: theme.borderHairline,
-                                radius: BistreRadius.chip,
+                                borderRadius: BistreRadius.chip,
+                                border: Border.all(color: theme.borderHairline),
                               ),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: InkText.compact(
+                            child: InkText(
                               l10n.t(labelKey),
+                              role: InkTextRole.bodyCompact,
                               color: theme.inkPrimary,
                             ),
                           ),
                           Directionality(
                             textDirection: TextDirection.ltr,
-                            child: InkText.caption(
+                            child: InkText(
                               hexLabel,
+                              role: InkTextRole.captionMeta,
                               color: isOverridden
                                   ? theme.accentWax
                                   : theme.inkMuted,
@@ -323,7 +270,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                       dimension: 28,
                       semanticsLabel: l10n.t(
                         L10nKey.settingsAppearanceResetColor,
-                        {'name': l10n.t(labelKey)},
+                        <String, Object?>{'name': l10n.t(labelKey)},
                       ),
                       onPressed: () =>
                           _updateOverrides(overrides.withToken(tokenKey, null)),

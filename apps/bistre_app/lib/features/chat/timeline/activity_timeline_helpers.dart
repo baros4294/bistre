@@ -14,9 +14,7 @@ class ParsedWebSearchHit {
     required this.url,
   });
 
-  final String title;
-  final String host;
-  final String url;
+  final String title, host, url;
 }
 
 /// Short basename of a workspace path (for compact summaries).
@@ -106,38 +104,25 @@ String _humanizeIdentifier(String raw) {
   return spaced[0].toUpperCase() + spaced.substring(1);
 }
 
-bool isEditTool(String name) => const <String>{
-  'edit',
-  'edit_file',
-  'write',
-  'write_file',
-  'fs_write',
-  'fs_multi_edit',
-  'fs_move',
-  'fs_delete',
-}.contains(name.toLowerCase());
+final Set<String> _kEditTools =
+    'edit,edit_file,write,write_file,fs_write,fs_multi_edit,fs_move,fs_delete'
+        .split(',')
+        .toSet();
+final Set<String> _kShellTools = 'shell,run_command,bash,task_control'
+    .split(',')
+    .toSet();
+final Set<String> _kReadTools = 'read,read_file,view,history_open'
+    .split(',')
+    .toSet();
+final Set<String> _kSearchTools = 'glob,grep,fs_list,list,history_search'
+    .split(',')
+    .toSet();
 
-bool isShellTool(String name) => const <String>{
-  'shell',
-  'run_command',
-  'bash',
-  'task_control',
-}.contains(name.toLowerCase());
-
-bool isReadTool(String name) => const <String>{
-  'read',
-  'read_file',
-  'view',
-  'history_open',
-}.contains(name.toLowerCase());
-
-bool isSearchOrListTool(String name) => const <String>{
-  'glob',
-  'grep',
-  'fs_list',
-  'list',
-  'history_search',
-}.contains(name.toLowerCase());
+bool isEditTool(String name) => _kEditTools.contains(name.toLowerCase());
+bool isShellTool(String name) => _kShellTools.contains(name.toLowerCase());
+bool isReadTool(String name) => _kReadTools.contains(name.toLowerCase());
+bool isSearchOrListTool(String name) =>
+    _kSearchTools.contains(name.toLowerCase());
 
 /// Target string (path + line range, command, pattern, query, URL) shown beside the plain
 /// localized tool label. Never duplicates the raw snake_case tool name.

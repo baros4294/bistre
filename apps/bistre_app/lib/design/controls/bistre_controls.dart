@@ -17,6 +17,7 @@ import 'bistre_interactive.dart';
 
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
+export 'bistre_selection_frame.dart';
 export 'bistre_settings_section.dart';
 export 'bistre_status_mark.dart';
 export 'bistre_two_press_confirm.dart';
@@ -38,22 +39,12 @@ class BistreSlider extends StatefulWidget {
     this.valueLabel,
   });
 
-  final double value;
-
-  /// No value is chosen here (it follows a default, or Auto): the track has no fill and
-  /// the thumb is hollow, so its place says nothing; moving it chooses a value.
-  final bool unset;
-
-  /// What a screen reader hears as the value, when the number alone says the wrong thing
-  /// (Default, Auto).
+  final double value, min, max, step;
+  final bool unset, reduceMotionOverride;
   final String? valueLabel;
-  final double min;
-  final double max;
-  final double step;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
   final String semanticsLabel;
-  final bool reduceMotionOverride;
 
   @override
   State<BistreSlider> createState() => _BistreSliderState();
@@ -62,9 +53,7 @@ class BistreSlider extends StatefulWidget {
 class _BistreSliderState extends State<BistreSlider>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animFrac;
-  bool _focused = false;
-  bool _hovered = false;
-  bool _dragging = false;
+  bool _focused = false, _hovered = false, _dragging = false;
   double? _dragFraction;
 
   double _fractionFor(double v) {

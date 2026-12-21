@@ -13,7 +13,6 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
@@ -71,6 +70,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
+  VoidCallback? _detachQuickAskOpen;
 
   void _invokeShellAction(String action) {
     final c = widget.controller;
@@ -111,7 +111,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     widget.controller.catalog.composerRevision.addListener(
       _onProviderReadinessChanged,
     );
-    BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
+    _detachQuickAskOpen = attachShellQuickAskListeners(
+      widget.controller,
+      _composerFocus,
+      () => mounted,
+    );
   }
 
   @override
@@ -161,15 +165,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         appTitle: l10n.t(L10nKey.appTitle),
       );
     }
-  }
-
-  /// The quick entry shortcut: the window is already in front; a new chat (the open one
-  /// when it has no messages yet) waits with the composer focused.
-  Future<void> _onQuickEntry() async {
-    final ctrl = widget.controller;
-    ctrl.closeSettings();
-    if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
-    if (mounted) _composerFocus.requestFocus();
   }
 
   void _registerSettingsBackHandler(bool Function()? handler) =>
@@ -243,7 +238,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     widget.controller.catalog.composerRevision.removeListener(
       _onProviderReadinessChanged,
     );
-    BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
+    _detachQuickAskOpen?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
     _searchController.dispose();

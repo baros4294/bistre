@@ -89,6 +89,12 @@ pub(crate) struct StreamServices {
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
     /// Event-driven background shell and async subagent coordinator.
     pub(crate) bg_tasks: Arc<crate::bg_tasks::BackgroundTaskManager>,
+    /// Per-child stop token registry for resumable dual-actor subagents.
+    pub(crate) subagent_registry: crate::agent::subagent::SubagentRuntimeRegistry,
+    /// Adaptive host-RAM scheduler and build/test semaphore for worker subagents.
+    pub(crate) subagent_scheduler: crate::agent::subagent::AdaptiveScheduler,
+    /// Parent-scoped negative-cache registry for workspace environment probes.
+    pub(crate) workspace_env: crate::agent::subagent::WorkspaceEnvRegistry,
 }
 
 /// Chat ids allowed one run of unpriced requests (`allow_unpriced_once`); cleared when the run ends.

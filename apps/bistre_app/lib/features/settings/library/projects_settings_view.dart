@@ -37,23 +37,21 @@ class ProjectsSettingsView extends StatefulWidget {
   State<ProjectsSettingsView> createState() => _ProjectsSettingsViewState();
 }
 
-class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
-    with SettingsControllerListenerMixin<ProjectsSettingsView> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _instructionsCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _instructionsFocus = FocusNode();
+class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
+  final TextEditingController _nameCtrl = TextEditingController(),
+      _instructionsCtrl = TextEditingController();
+  final FocusNode _nameFocus = FocusNode(), _instructionsFocus = FocusNode();
 
   /// The project shown; `''` while a new one is being written.
-  String _selectedId = '';
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  String _folderPath = '';
-  String _syncedName = '';
-  String _syncedInstructions = '';
-  String _syncedFolder = '';
-  bool _nameRequiredError = false;
-  bool _confirmDiscard = false;
+  String _selectedId = '',
+      _folderPath = '',
+      _syncedName = '',
+      _syncedInstructions = '',
+      _syncedFolder = '';
+  bool _mobileShowingDetail = false,
+      _lastWide = true,
+      _nameRequiredError = false,
+      _confirmDiscard = false;
 
   /// The hooks file of the saved project's folder, for review; null when it has none.
   EngineWorkspaceHooksStatus? _hooks;
@@ -62,18 +60,10 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
   String? _followedRequest;
 
   @override
-  Listenable get listenedController => widget.controller;
-
-  @override
-  void Function(bool Function()? handler)? get backHandlerRegistrar =>
-      widget.onRegisterBackHandler;
-
-  @override
-  bool Function()? get registeredBackHandler => _handleMobileBack;
-
-  @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    widget.onRegisterBackHandler?.call(_handleMobileBack);
     if (widget.inlineModal) {
       widget.controller.prefs.projectEditorCloseGuard = _handleCloseAttempt;
     }
@@ -83,19 +73,24 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
   @override
   void didUpdateWidget(covariant ProjectsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleMobileBack);
+    }
     _syncFromController();
   }
 
-  bool get _isDirty {
-    if (_selectedId.isEmpty) {
-      return _nameCtrl.text.isNotEmpty ||
-          _instructionsCtrl.text.isNotEmpty ||
-          _folderPath.isNotEmpty;
-    }
-    return _nameCtrl.text != _syncedName ||
-        _instructionsCtrl.text != _syncedInstructions ||
-        _folderPath != _syncedFolder;
-  }
+  bool get _isDirty => _selectedId.isEmpty
+      ? _nameCtrl.text.isNotEmpty ||
+            _instructionsCtrl.text.isNotEmpty ||
+            _folderPath.isNotEmpty
+      : _nameCtrl.text != _syncedName ||
+            _instructionsCtrl.text != _syncedInstructions ||
+            _folderPath != _syncedFolder;
 
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
@@ -143,8 +138,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     return true;
   }
 
-  @override
-  void onListenedControllerChanged() {
+  void _onControllerChanged() {
     if (mounted && _syncFromController()) setState(() {});
   }
 
@@ -211,6 +205,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     if (widget.inlineModal) {
       widget.controller.prefs.projectEditorCloseGuard = null;
     }
+    widget.onRegisterBackHandler?.call(null);
+    widget.controller.removeListener(_onControllerChanged);
     disposeNotifiers([
       _nameCtrl,
       _instructionsCtrl,
@@ -312,7 +308,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -462,14 +458,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
         ],
         if (!widget.inlineModal) ...[
           const SizedBox(height: BistreSpacing.s16),
-          _buildActionBar(theme, l10n, ctrl),
+          _buildActionBar(l10n, ctrl),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {

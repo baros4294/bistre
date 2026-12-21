@@ -69,7 +69,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
                 children: [
                   for (final (i, thread) in tabs.indexed)
                     _ChatTab(
-                      key: ValueKey(thread.id),
+                      key: ValueKey<String>(thread.id),
                       thread: thread,
                       focusNode: _tabFocusNodes.nodeFor(thread.id),
                       selected: thread.id == activeId,
@@ -103,7 +103,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
             icon: BistreUiIcon.chevronDown,
             size: 13,
             dimension: 30,
-            semanticsLabel: l10n.t(L10nKey.shellTabsCount, {
+            semanticsLabel: l10n.t(L10nKey.shellTabsCount, <String, Object?>{
               'count': tabs.length,
             }),
             onPressed: ctrl.openTabSwitcher,
@@ -143,7 +143,7 @@ class _ChatTab extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
       child: ContextMenuRegion(
-        entries: [
+        entries: <ContextMenuEntry>[
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellCloseTab),
             icon: BistreUiIcon.close,
@@ -193,21 +193,27 @@ class _ChatTab extends StatelessWidget {
                               StreamingPulseDot(
                                 color: theme.accentBrass,
                                 reduceMotionOverride: reduceMotionOverride,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.sidebarRunRunning,
+                                ),
                               ),
                               const SizedBox(width: 6),
                             ],
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 200),
-                              child: OwnDirection(
-                                text: thread.title,
-                                child: InkText.caption(
-                                  thread.title,
-                                  color: selected
-                                      ? theme.inkPrimary
-                                      : theme.inkSecondary,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
+                              child: ExcludeSemantics(
+                                child: OwnDirection(
+                                  text: thread.title,
+                                  child: InkText(
+                                    thread.title,
+                                    role: InkTextRole.captionMeta,
+                                    color: selected
+                                        ? theme.inkPrimary
+                                        : theme.inkSecondary,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),

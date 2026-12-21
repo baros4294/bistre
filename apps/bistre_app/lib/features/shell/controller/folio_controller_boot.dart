@@ -118,7 +118,11 @@ mixin FolioBootMixin on FolioControllerBase {
     notify(StoreMask.session | StoreMask.prefsAppearance);
   }
 
-  Future<void> bootstrap(String dataDir, {bool deferPostBoot = false}) async {
+  Future<void> bootstrap(
+    String dataDir, {
+    bool deferPostBoot = false,
+    bool restoreMainWindowBounds = true,
+  }) async {
     session.bootDataDir = dataDir;
     session.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     try {
@@ -187,6 +191,7 @@ mixin FolioBootMixin on FolioControllerBase {
         firstThread.id,
         threadStore.threadGeneration,
         deferPostBoot,
+        restoreMainWindowBounds: restoreMainWindowBounds,
       );
     } catch (e, stack) {
       debugPrint('[bistre] bootstrap failed: $e\n$stack');
@@ -201,14 +206,19 @@ mixin FolioBootMixin on FolioControllerBase {
     }
   }
 
-  void _schedulePostFirstPaint(String threadId, int generation, bool defer) {
+  void _schedulePostFirstPaint(
+    String threadId,
+    int generation,
+    bool defer, {
+    bool restoreMainWindowBounds = true,
+  }) {
     void run() {
       if (session.disposed) return;
       session.postBootDeferred = false;
       syncContextUsage();
       if (defer) flushDeferredThreadExtras(threadId, generation);
       unawaited(_probeLowMemoryHost());
-      if (Platform.isWindows || Platform.isLinux) {
+      if (restoreMainWindowBounds && (Platform.isWindows || Platform.isLinux)) {
         final bounds = DesktopWindowBounds.tryParseJson(
           prefs.settings.windowBoundsJson,
         );

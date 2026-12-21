@@ -2,8 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_controls.dart'
-    show BistreSettingRow, BistreSlider;
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -40,41 +39,38 @@ class AccentSwatchPill extends StatelessWidget {
         selected: selected,
         borderRadius: BistreRadius.full,
         onTap: onTap,
-        builder: (_, hovered) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.bgSurface
-                : (hovered ? theme.hoverTint : theme.bgCanvas),
-            borderRadius: BistreRadius.full,
-            border: Border.all(
-              color: selected ? swatch : theme.borderHairline,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Padding(
-            padding: BistreSpacing.xy(10, 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 12,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: swatch,
-                      shape: BoxShape.circle,
-                    ),
+        builder: (_, hovered) => BistreSelectionFrame(
+          selected: selected,
+          borderRadius: BistreRadius.full,
+          backgroundColor: selected
+              ? theme.bgSurface
+              : (hovered ? theme.hoverTint : theme.bgCanvas),
+          selectedBorderColor: swatch,
+          checkColor: theme.inkPrimary,
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 12,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: swatch,
+                    shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: InkText.caption(
-                    label,
-                    singleLine: true,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  ),
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: InkText(
+                  label,
+                  role: InkTextRole.captionMeta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  color: selected ? theme.inkPrimary : theme.inkSecondary,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -101,20 +97,22 @@ class AppearancePreviewCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkText.caption(
+          InkText(
             l10n.t(L10nKey.settingsAppearancePreviewTitle),
+            role: InkTextRole.captionMeta,
             color: theme.accentBrass,
           ),
           const SizedBox(height: 10),
           InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
           const SizedBox(height: 12),
           DecoratedBox(
-            decoration: bistreBox(
+            decoration: BoxDecoration(
               color: theme.bgSurface,
-              borderColor: theme.borderHairline,
+              borderRadius: BistreRadius.control,
+              border: Border.all(color: theme.borderHairline),
             ),
             child: Padding(
-              padding: BistreSpacing.xy(12, 9),
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 12, 9),
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: InkText(
@@ -149,16 +147,14 @@ class AppearanceFontPickerList extends StatelessWidget {
   final List<LocalFontEntry> fonts;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
-  final String filter;
-  final String selectedFamily;
+  final String filter, selectedFamily;
   final ValueChanged<String> onFilterChanged;
-  final VoidCallback onReset;
-  final VoidCallback onBrowse;
+  final VoidCallback onReset, onBrowse;
   final ValueChanged<LocalFontEntry> onPickFont;
 
   Widget _sectionLabel(String text, Color color, {double top = 2}) => Padding(
     padding: EdgeInsetsDirectional.fromSTEB(6, top, 6, 4),
-    child: InkText.caption(text, color: color),
+    child: InkText(text, role: InkTextRole.captionMeta, color: color),
   );
 
   @override
@@ -262,47 +258,40 @@ class ThemePresetChoices extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = textScaleOf(context);
+    final desired = (132.0 * textScaleOf(context)).clamp(132.0, 210.0);
     final sampleAa = l10n.t(L10nKey.settingsAppearanceThemeSampleAa);
+    final theme = BistreTheme.of(context);
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final desired = (132.0 * scale).clamp(132.0, 210.0);
-        final cardWidth =
-            constraints.hasBoundedWidth && constraints.maxWidth < desired
-            ? constraints.maxWidth
-            : desired;
-        final theme = BistreTheme.of(context);
-        return Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: [
-            for (final preset in BistreThemePreset.presets)
-              _themePreviewCard(
-                theme,
-                preset: preset,
-                label: _presetLabel(l10n, preset.id),
-                sampleAa: sampleAa,
-                width: cardWidth,
-                selected: activePresetId == preset.id,
-                onTap: () => onSelectPreset(preset.id),
-              ),
-          ],
-        );
-      },
+      builder: (context, constraints) => Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        children: [
+          for (final preset in BistreThemePreset.presets)
+            _themePreviewCard(
+              theme,
+              preset,
+              _presetLabel(l10n, preset.id),
+              sampleAa,
+              math.min(constraints.maxWidth, desired),
+              activePresetId == preset.id,
+              () => onSelectPreset(preset.id),
+            ),
+        ],
+      ),
     );
   }
 }
 
 /// Miniature preview of the app in [preset]: sidebar strip, page, sample letters, and accent rule.
 Widget _themePreviewCard(
-  BistreThemeData theme, {
-  required BistreThemePreset preset,
-  required String label,
-  required String sampleAa,
-  required double width,
-  required bool selected,
-  required VoidCallback onTap,
-}) {
+  BistreThemeData theme,
+  BistreThemePreset preset,
+  String label,
+  String sampleAa,
+  double width,
+  bool selected,
+  VoidCallback onTap,
+) {
   final preview = preset.theme;
   return PressFeedback(
     pressScale: 0.97,
@@ -316,83 +305,84 @@ Widget _themePreviewCard(
         child: ExcludeSemantics(
           child: SizedBox(
             width: width,
-            child: DecoratedBox(
-              decoration: bistreBox(
-                color: theme.bgElevated,
-                borderColor: selected ? theme.accentWax : theme.borderHairline,
-                borderWidth: selected ? 1.5 : 1,
-                radius: BistreRadius.card,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BistreRadius.chip,
-                      child: ColoredBox(
-                        color: preview.bgCanvas,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 56),
-                          child: IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  width: 24,
-                                  child: ColoredBox(color: preview.bgSurface),
-                                ),
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsetsDirectional.all(8),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        InkText(
-                                          sampleAa,
-                                          role: InkTextRole.labelStrong,
-                                          color: preview.inkPrimary,
-                                          singleLine: true,
-                                        ),
-                                        const SizedBox(height: 5),
-                                        SizedBox(
-                                          width: 40,
-                                          height: 4,
-                                          child: DecoratedBox(
-                                            decoration: bistreBox(
-                                              color: preview.accentWax,
-                                              radius: BistreRadius.full,
-                                            ),
+            child: BistreSelectionFrame(
+              selected: selected,
+              placement: BistreSelectionCheckPlacement.cornerBadge,
+              borderRadius: BistreRadius.card,
+              backgroundColor: theme.bgElevated,
+              selectedBorderColor: theme.accentWax,
+              checkColor: theme.onAccentWax,
+              badgeInset: 10,
+              checkSize: 10,
+              padding: const EdgeInsetsDirectional.all(6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BistreRadius.chip,
+                    child: ColoredBox(
+                      color: preview.bgCanvas,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 56),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: 24,
+                                child: ColoredBox(color: preview.bgSurface),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.all(8),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      InkText(
+                                        sampleAa,
+                                        role: InkTextRole.labelStrong,
+                                        color: preview.inkPrimary,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 5),
+                                      SizedBox(
+                                        width: 40,
+                                        height: 4,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: preview.accentWax,
+                                            borderRadius: BistreRadius.full,
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 2,
-                      ),
-                      child: InkText.caption(
-                        label,
-                        color: selected ? theme.accentWax : theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 2,
                     ),
-                  ],
-                ),
+                    child: InkText(
+                      label,
+                      role: InkTextRole.captionMeta,
+                      color: selected ? theme.accentWax : theme.inkPrimary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -421,7 +411,11 @@ Widget appearanceSliderSettingRow({
   trailing: Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      InkText.caption(valueText, color: theme.inkSecondary),
+      InkText(
+        valueText,
+        role: InkTextRole.captionMeta,
+        color: theme.inkSecondary,
+      ),
       if (onReset != null) ...[
         const SizedBox(width: 8),
         EngravedButton(

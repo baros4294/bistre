@@ -400,6 +400,9 @@ pub enum RunStatus {
     Incomplete,
     Failed,
     Cancelled,
+    Stopped,
+    Interrupted,
+    ConflictPreserved,
 }
 
 impl RunStatus {
@@ -415,13 +418,16 @@ impl RunStatus {
             Self::Incomplete => "incomplete",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
+            Self::Stopped => "stopped",
+            Self::Interrupted => "interrupted",
+            Self::ConflictPreserved => "conflict_preserved",
         }
     }
 
     pub fn parse(raw: &str) -> Self {
         match raw {
             "running" => Self::Running,
-            "waiting_approval" => Self::WaitingApproval,
+            "waiting_approval" | "awaiting_approval" => Self::WaitingApproval,
             "waiting_for_tasks" => Self::WaitingForTasks,
             "backoff_wait" => Self::BackoffWait,
             "sleep_paused" => Self::SleepPaused,
@@ -429,6 +435,9 @@ impl RunStatus {
             "completed" => Self::Completed,
             "incomplete" => Self::Incomplete,
             "cancelled" => Self::Cancelled,
+            "stopped" => Self::Stopped,
+            "interrupted" => Self::Interrupted,
+            "conflict_preserved" => Self::ConflictPreserved,
             _ => Self::Failed,
         }
     }
@@ -521,6 +530,16 @@ pub struct AgentRunRecord {
     pub error_key: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    #[serde(default)]
+    pub spawn_depth: u32,
+    #[serde(default)]
+    pub sub_run_id: Option<String>,
+    #[serde(default)]
+    pub worktree_owner: Option<String>,
+    #[serde(default)]
+    pub held_by: Option<String>,
+    #[serde(default)]
+    pub stop_reason: Option<String>,
 }
 
 /// Individual step journaled inside `run_steps` with deterministic idempotency metadata.

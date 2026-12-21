@@ -82,58 +82,29 @@ class PassageItem extends StatefulWidget {
   });
 
   final EngineNode node;
-
-  /// Opens a file sent with this message.
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
-
-  /// Where a sent file is on disk; with it, a sent picture shows as a thumbnail.
   final String Function(EngineNodeAttachment)? attachmentPath;
-
-  /// Settings > Your name; empty shows the plain `You` label.
   final String userName, userAvatarPath, assistantName;
   final EngineProvider? activeProvider;
   final FolioLayoutMode layoutMode;
-  final bool showTokenMetrics;
-
-  /// Settings > Appearance display choices (each one is read here).
   final UiDisplayPrefs prefs;
   final BranchSlotInfo? branchInfo;
-  final bool isPinnedContextStart,
-      isPinnedReply,
-      showBottomDivider,
-      reduceMotionOverride;
-
-  /// Touch screens have no hover: the newest turns keep their actions visible.
-  final bool showActionsAtRest, isSpeaking;
+  final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
+  final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
+  final bool isSpeaking, isExcluded;
   final VoidCallback onCopy, onReply;
-  final VoidCallback? onCopyPlain,
-      onBranchNewChat,
-      onToggleContextPin,
+  final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
+  final VoidCallback? onToggleContextPin,
       onTogglePinReply,
-      onInspectTurnDetails,
-      onTranslate,
-      onSpeak,
-      onToggleExcluded,
-      onRegenerate,
-      onContinue,
-      onDelete;
-
-  /// Saves this reply as one of Bistre's skills.
-  final VoidCallback? onSaveAsSkill;
+      onInspectTurnDetails;
+  final VoidCallback? onTranslate, onSpeak, onToggleExcluded, onRegenerate;
+  final VoidCallback? onContinue, onDelete;
   final ValueChanged<String> onCopyCode, onQuoteThinking;
-  final Future<void> Function(String code, String language) onSaveCode;
-
-  /// Web pages this reply used; rendered in an inline expandable `N Sources` drawer.
-  final List<EngineGroundingSource> sources;
   final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
+  final Future<void> Function(String code, String language) onSaveCode;
+  final Future<bool> Function(String edited)? onEditResend, onEditReply;
+  final List<EngineGroundingSource> sources;
   final TurnGroup? turnGroup;
-  final Future<bool> Function(String edited)? onEditResend;
-
-  /// Left out of the chat's context: shown dimmed, never sent.
-  final bool isExcluded;
-
-  /// Saves the edited text as a new version of this reply.
-  final Future<bool> Function(String edited)? onEditReply;
   final ValueChanged<int>? onBranchDelta;
 
   @override

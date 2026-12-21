@@ -350,20 +350,11 @@ class BistreCustomThemeOverrides {
   });
 
   static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
-  static const List<String> keys = [
-    'bgCanvas',
-    'bgSurface',
-    'bgElevated',
-    'inkPrimary',
-    'inkSecondary',
-    'inkMuted',
-    'accentWax',
-    'accentBrass',
-    'borderHairline',
-    'statusOk',
-    'statusWarn',
-    'statusErr',
-  ];
+  static final List<String> keys = List<String>.unmodifiable(
+    'bgCanvas,bgSurface,bgElevated,inkPrimary,inkSecondary,inkMuted,'
+            'accentWax,accentBrass,borderHairline,statusOk,statusWarn,statusErr'
+        .split(','),
+  );
 
   final String? bgCanvas, bgSurface, bgElevated;
   final String? inkPrimary, inkSecondary, inkMuted;
@@ -418,7 +409,7 @@ class BistreCustomThemeOverrides {
   BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
       _build(token, value);
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => <String, Object?>{
     for (final k in keys)
       if (token(k) case final v?) k: v,
     'autoContrast': autoContrast,

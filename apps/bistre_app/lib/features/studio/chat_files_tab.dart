@@ -8,6 +8,7 @@ import '../../design/controls/bistre_controls.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/folio_async_panel.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -47,10 +48,48 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   @override
   void initState() {
     super.initState();
+    if (widget.controller.chatFiles.isEmpty &&
+        widget.controller.checkpoints.isEmpty) {
+      _refresh();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refresh();
+      });
+    }
+  }
+
+  void _refresh() {
     unawaited(widget.controller.refreshChatFiles());
     unawaited(widget.controller.refreshCheckpoints());
   }
 
+  Widget _buildItems(
+    BuildContext context,
+    FolioController ctrl,
+    ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final f in data.files) ...[
+        _ChatFileRow(
+          file: f,
+          onOpen: () => ctrl.openSentAttachment(f.attachment),
+          onShowInChat: () {
+            final threadId = ctrl.activeThread?.id;
+            if (threadId != null) {
+              unawaited(ctrl.revealNode(threadId, f.nodeId));
+            }
+          },
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+      ],
+      for (final cp in data.checkpoints) ...[
+        _buildCheckpointCard(context, cp),
+        const SizedBox(height: BistreSpacing.s8),
+      ],
+    ],
+  );
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -78,13 +117,47 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             .where((cp) => cp.preHashBlake3 != kAbsentFileDigest)
             .toList(),
     };
+    final isLoading = ctrl.chatFilesLoading || ctrl.checkpointsLoading;
+    final error = ctrl.chatFilesError ?? ctrl.checkpointsError;
+    final hasAnyRaw = ctrl.chatFiles.isNotEmpty || ctrl.checkpoints.isNotEmpty;
+    final payload = (files: shown, checkpoints: checkpoints);
+    final emptyLabel = l10n.t(
+      _filter == ChatFileFilter.all
+          ? L10nKey.studioFilesEmpty
+          : L10nKey.studioFilesNoneOfKind,
+    );
+    final AsyncPanelState<
+      ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+    >
+    panelState;
+    if (isLoading && !hasAnyRaw) {
+      panelState = const AsyncPanelState.loading();
+    } else if (isLoading && hasAnyRaw) {
+      panelState = AsyncPanelState.refreshing(payload);
+    } else if (error != null && !hasAnyRaw) {
+      panelState = AsyncPanelState.error(error);
+    } else if (shown.isEmpty && checkpoints.isEmpty) {
+      panelState = const AsyncPanelState.empty();
+    } else {
+      panelState = AsyncPanelState.ready(payload);
+    }
+
+    Widget emptyCard() => FolioSurface(
+      tone: FolioTone.elevated,
+      padding: const EdgeInsetsDirectional.all(14),
+      child: InkText(
+        emptyLabel,
+        role: InkTextRole.bodyCompact,
+        color: theme.inkSecondary,
+      ),
+    );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: BistreDropdown<ChatFileFilter>(
-            key: const ValueKey('studio_files_filter_dropdown'),
+            key: const ValueKey<String>('studio_files_filter_dropdown'),
             alignStart: true,
             semanticsLabel: l10n.t(L10nKey.studioTabFiles),
             selected: _filter,
@@ -104,36 +177,20 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ),
         ),
         const SizedBox(height: BistreSpacing.s12),
-        if (shown.isEmpty && checkpoints.isEmpty)
-          FolioSurface(
-            tone: FolioTone.elevated,
-            padding: const EdgeInsetsDirectional.all(14),
-            child: InkText.compact(
-              l10n.t(
-                _filter == ChatFileFilter.all
-                    ? L10nKey.studioFilesEmpty
-                    : L10nKey.studioFilesNoneOfKind,
-              ),
-              color: theme.inkSecondary,
-            ),
-          ),
-        for (final f in shown) ...[
-          _ChatFileRow(
-            file: f,
-            onOpen: () => ctrl.openSentAttachment(f.attachment),
-            onShowInChat: () {
-              final threadId = ctrl.activeThread?.id;
-              if (threadId != null) {
-                unawaited(ctrl.revealNode(threadId, f.nodeId));
-              }
-            },
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-        ],
-        for (final cp in checkpoints) ...[
-          _buildCheckpointCard(context, cp),
-          const SizedBox(height: BistreSpacing.s8),
-        ],
+        FolioAsyncPanel<
+          ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+        >(
+          state: panelState,
+          skeletonStyle: FolioSkeletonStyle.cards,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          wrapErrorInSurface: true,
+          emptyAnnouncement: emptyLabel,
+          onRetry: _refresh,
+          emptyBuilder: (_) => emptyCard(),
+          builder: (ctx, data) => data.files.isEmpty && data.checkpoints.isEmpty
+              ? emptyCard()
+              : _buildItems(ctx, ctrl, data),
+        ),
       ],
     );
     if (widget.embedded) return content;
@@ -268,9 +325,10 @@ class _ChatFileRow extends StatelessWidget {
                 InkText(
                   middleEllipsis(file.name, max: 40),
                   role: InkTextRole.labelStrong,
-                  singleLine: true,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                InkText.caption(
+                InkText(
                   l10n.joinMeta(<String>[
                     l10n.t(
                       file.fromUser
@@ -279,6 +337,7 @@ class _ChatFileRow extends StatelessWidget {
                     ),
                     if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
                   ]),
+                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),
@@ -286,7 +345,7 @@ class _ChatFileRow extends StatelessWidget {
           BistreIconButton(
             icon: BistreUiIcon.eye,
             size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
+            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, <String, Object?>{
               'name': file.name,
             }),
             onPressed: onOpen,
