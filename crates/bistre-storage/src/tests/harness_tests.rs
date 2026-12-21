@@ -1,6 +1,7 @@
 //! Unit tests for `harness.rs`.
 
 use super::*;
+use crate::{DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -70,5 +71,57 @@ fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
         overflow.map(|b| String::from_utf8_lossy(&b).into_owned()),
         Some(big)
     );
+    Ok(())
+}
+
+#[test]
+fn list_cron_jobs_round_trips_use_worktree_and_enabled_flags() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("cron-flags.sqlite"))?;
+    let enabled_only = storage.upsert_cron_job(CronJobRecord {
+        id: "cron-enabled-only".to_owned(),
+        name: "Enabled without worktree".to_owned(),
+        workspace_id: DEFAULT_WORKSPACE_ID.to_owned(),
+        assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
+        schedule_expr: "every 1h".to_owned(),
+        prompt: "check".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::default(),
+        use_worktree: false,
+        enabled: true,
+        next_run_ms: 1000,
+        last_run_id: None,
+        last_status: "idle".to_owned(),
+    })?;
+    let worktree_disabled = storage.upsert_cron_job(CronJobRecord {
+        id: "cron-worktree-disabled".to_owned(),
+        name: "Disabled with worktree".to_owned(),
+        workspace_id: DEFAULT_WORKSPACE_ID.to_owned(),
+        assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
+        schedule_expr: "every 2h".to_owned(),
+        prompt: "audit".to_owned(),
+        mode: ThreadMode::Plan,
+        unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
+        use_worktree: true,
+        enabled: false,
+        next_run_ms: 2000,
+        last_run_id: None,
+        last_status: "idle".to_owned(),
+    })?;
+
+    let jobs = storage.list_cron_jobs()?;
+    let first = jobs
+        .iter()
+        .find(|j| j.id == enabled_only.id)
+        .ok_or("missing enabled_only job")?;
+    assert!(!first.use_worktree);
+    assert!(first.enabled);
+
+    let second = jobs
+        .iter()
+        .find(|j| j.id == worktree_disabled.id)
+        .ok_or("missing worktree_disabled job")?;
+    assert!(second.use_worktree);
+    assert!(!second.enabled);
     Ok(())
 }
