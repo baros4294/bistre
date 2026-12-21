@@ -343,15 +343,14 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   valueListenable: ctrl.updateDownloadProgress,
                   builder: (_, progress, _) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
                     children: [
                       BistreActionBar(
                         primary: checkButton,
                         secondary: [?reinstallButton],
                       ),
-                      if (ctrl.stagingUpdate || progress != null) ...[
-                        const SizedBox(height: 10),
+                      if (ctrl.stagingUpdate || progress != null)
                         _buildOtaProgressPanel(progress),
-                      ],
                     ],
                   ),
                 )
@@ -380,9 +379,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ctrl.pendingUpdateVersion != check.latestVersion)
           ColoredBox(
             color: theme.bgSurface.withValues(alpha: 0.45),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Column(
+            child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Wrap(
@@ -390,11 +388,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      InkText(
+                      InkText.label(
                         tr(L10nKey.settingsOtaUpdateAvailable, {
                           'version': check.latestVersion,
                         }),
-                        role: InkTextRole.labelStrong,
                         color: theme.inkPrimary,
                       ),
                       if (check.downloadSizeBytes > 0)
@@ -440,17 +437,15 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ),
           ),
         if (ctrl.lastOtaDiagnostic case final otaDiag?)
-          Padding(
-            padding: BistreSpacing.steb(16, 0, 16, 12),
-            child: SettingsNoticeBox(
+          BistreSpacing.steb(16, 0, 16, 12).pad(
+            SettingsNoticeBox(
               isError: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 6,
                 children: [
-                  InkText(
+                  InkText.label(
                     tr(L10nKey.settingsOtaCheckErrorTitle),
-                    role: InkTextRole.labelStrong,
                     color: theme.statusErr,
                   ),
                   InkText.compact(
@@ -510,21 +505,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
           },
           onSubmitted: () => unawaited(_saveFeedAndCheck()),
-          bottomExtra: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
-              setState(() {
-                _feedUrlCtrl.text = _kDefaultRepoSlug;
-                _feedUrlInvalid = false;
-              });
-              unawaited(
-                ctrl.updateSettings(
-                  s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
-                  quiet: true,
-                ),
-              );
-            }),
-          ),
+          bottomExtra: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
+            setState(() {
+              _feedUrlCtrl.text = _kDefaultRepoSlug;
+              _feedUrlInvalid = false;
+            });
+            unawaited(
+              ctrl.updateSettings(
+                s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
+                quiet: true,
+              ),
+            );
+          }).align(AlignmentDirectional.centerEnd),
         ),
       ],
     );
@@ -621,13 +613,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               iconColor: theme.accentBrass,
             ),
             bottom: ctrl.isDevEnvironment
-                ? Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: WaxSealBadge(
-                      label: tr(L10nKey.settingsStorageDevBadge),
-                      status: WaxSealStatus.warn,
-                    ),
-                  )
+                ? WaxSealBadge(
+                    label: tr(L10nKey.settingsStorageDevBadge),
+                    status: WaxSealStatus.warn,
+                  ).align(AlignmentDirectional.centerStart)
                 : null,
           ),
           BistreSettingRow(
@@ -643,9 +632,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   })
                 : null,
             trailing: stats != null
-                ? InkText(
+                ? InkText.label(
                     l10n.fileSize(stats.dbSizeBytes),
-                    role: InkTextRole.labelStrong,
                     color: theme.inkSecondary,
                   )
                 : null,

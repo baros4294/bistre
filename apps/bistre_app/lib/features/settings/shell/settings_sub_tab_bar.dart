@@ -188,24 +188,22 @@ class SettingsSubTabBar<T> extends StatelessWidget {
       container: true,
       label: semanticsLabel,
       child: LayoutBuilder(
-        builder: (_, c) => Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: need > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
-              ? BistreDropdown<T>(
-                  key: ValueKey('${keyPrefix}_subtab_dropdown'),
-                  alignStart: true,
-                  semanticsLabel: semanticsLabel,
-                  selected: selected,
-                  onSelected: onSelected,
-                  options: settingsDropdownOptions(l10n, options),
-                )
-              : BistreSegmentedControl<T>(
-                  key: ValueKey('${keyPrefix}_subtab_segmented'),
-                  selected: selected,
-                  onSelected: onSelected,
-                  options: settingsSegmentedOptions(l10n, options),
-                ),
-        ),
+        builder: (_, c) =>
+            need > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
+            ? BistreDropdown<T>(
+                key: ValueKey('${keyPrefix}_subtab_dropdown'),
+                alignStart: true,
+                semanticsLabel: semanticsLabel,
+                selected: selected,
+                onSelected: onSelected,
+                options: settingsDropdownOptions(l10n, options),
+              )
+            : BistreSegmentedControl<T>(
+                key: ValueKey('${keyPrefix}_subtab_segmented'),
+                selected: selected,
+                onSelected: onSelected,
+                options: settingsSegmentedOptions(l10n, options),
+              ).align(AlignmentDirectional.centerStart),
       ),
     );
   }

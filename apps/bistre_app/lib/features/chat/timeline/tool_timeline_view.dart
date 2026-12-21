@@ -306,19 +306,17 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (canSplit)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 6),
-                  child: EngravedButton(
-                    label: split
-                        ? l10n.t(L10nKey.toolDiffUnified)
-                        : l10n.t(L10nKey.toolDiffSplit),
-                    compact: true,
-                    onPressed: () => setState(() => _split = !split),
-                  ),
-                ),
-              ),
+              BistreSpacing.only(b: 6)
+                  .pad(
+                    EngravedButton(
+                      label: split
+                          ? l10n.t(L10nKey.toolDiffUnified)
+                          : l10n.t(L10nKey.toolDiffSplit),
+                      compact: true,
+                      onPressed: () => setState(() => _split = !split),
+                    ),
+                  )
+                  .align(AlignmentDirectional.centerEnd),
             SizedBox(
               height: viewportHeight,
               child: DecoratedBox(
@@ -356,9 +354,8 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 }
 
 Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
-  Widget cell(String? line) => Expanded(
-    child: line == null ? const SizedBox.shrink() : _diffLine(line, theme),
-  );
+  Widget cell(String? line) =>
+      (line == null ? const SizedBox.shrink() : _diffLine(line, theme)).exp;
   return Row(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -387,17 +384,13 @@ Widget _diffLine(String line, BistreThemeData theme) {
       : theme.inkSecondary;
   return ColoredBox(
     color: bg ?? theme.bgCanvas.withValues(alpha: 0),
-    child: Padding(
-      padding: BistreSpacing.xy(6, 1),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: InkText(
-          line,
-          role: InkTextRole.codeBlock,
-          color: fg,
-          singleLine: true,
-        ),
-      ),
+    child: BistreSpacing.xy(6, 1).pad(
+      InkText(
+        line,
+        role: InkTextRole.codeBlock,
+        color: fg,
+        singleLine: true,
+      ).align(AlignmentDirectional.centerStart),
     ),
   );
 }

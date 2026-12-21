@@ -171,12 +171,9 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
             ),
             BistreSafeArea(
               includeKeyboard: true,
-              child: Align(
-                alignment: widget.alignment,
-                child: RepaintBoundary(
-                  child: ScaleTransition(scale: _scale, child: widget.child),
-                ),
-              ),
+              child: RepaintBoundary(
+                child: ScaleTransition(scale: _scale, child: widget.child),
+              ).align(widget.alignment),
             ),
           ],
         ),
@@ -470,9 +467,9 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       child: SizedBox(
         height: widget.height,
         child: DecoratedBox(
-          decoration: bistreBox(
+          decoration: BoxDecoration(
             color: theme.bgSurface,
-            borderColor: theme.borderControl,
+            border: Border.all(color: theme.borderControl),
           ),
           child: ClipRect(
             child: _isIndeterminate

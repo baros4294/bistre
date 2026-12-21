@@ -146,13 +146,11 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     key: ValueKey(keyName),
     label: label,
     compact: true,
-    trailing: BistreIcon(
-      _openFilterMenu == menuId
-          ? BistreUiIcon.chevronUp
-          : BistreUiIcon.chevronDown,
-      size: 11,
-      color: theme.inkMuted,
-    ),
+    trailing:
+        (_openFilterMenu == menuId
+                ? BistreUiIcon.chevronUp
+                : BistreUiIcon.chevronDown)
+            .glyph(11, theme.inkMuted),
     onPressed: () => setState(
       () => _openFilterMenu = _openFilterMenu == menuId ? '' : menuId,
     ),
@@ -167,9 +165,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     ValueChanged<(String, String)> onSelected,
   ) => DisclosureReveal(
     open: open,
-    child: Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: VerticalFuzzyPicker<(String, String)>(
+    child: BistreSpacing.only(t: 6).pad(
+      VerticalFuzzyPicker<(String, String)>(
         searchFieldKey: ValueKey(searchKey),
         items: items,
         maxHeight: 180,
@@ -273,21 +270,19 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           Row(
             spacing: 6,
             children: [
-              Expanded(
-                child: QuillInput(
-                  controller: _queryCtrl,
-                  focusNode: _queryFocus,
-                  placeholder: tr(L10nKey.chatModelSearch),
-                  semanticsLabel: tr(L10nKey.chatModelSearch),
-                  maxLines: 1,
-                  compact: true,
-                  submitOnEnter: false,
-                  onSubmitted: () {
-                    if (filtered.isNotEmpty) _selectOption(filtered.first);
-                  },
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
+              QuillInput(
+                controller: _queryCtrl,
+                focusNode: _queryFocus,
+                placeholder: tr(L10nKey.chatModelSearch),
+                semanticsLabel: tr(L10nKey.chatModelSearch),
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
+                onSubmitted: () {
+                  if (filtered.isNotEmpty) _selectOption(filtered.first);
+                },
+                onChanged: (_) => setState(() {}),
+              ).exp,
               if (hasActiveFilter)
                 BistreIconButton(
                   icon: BistreUiIcon.close,
@@ -305,45 +300,44 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ),
           const SizedBox(height: BistreSpacing.s8),
         ] else if (refreshTargetId != null && !showFilters) ...[
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: _refreshButton(l10n, refreshTargetId, isRefreshing),
-          ),
+          _refreshButton(
+            l10n,
+            refreshTargetId,
+            isRefreshing,
+          ).align(AlignmentDirectional.centerEnd),
           const SizedBox(height: BistreSpacing.s4),
         ],
         if (showFilters) ...[
           Row(
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (providerNames.length > 1)
-                      _filterButton(
-                        'model_picker_provider_filter',
-                        'provider',
-                        tr(L10nKey.modelsFilterProviderLabel, {
-                          'name':
-                              providerNames[_providerFilter] ??
-                              tr(L10nKey.chatModelAllProviders),
-                        }),
-                        theme,
-                      ),
-                    if (vendorCounts.length >= 2)
-                      _filterButton(
-                        'model_picker_family_filter',
-                        'family',
-                        tr(L10nKey.modelsFilterFamilyLabel, {
-                          'name': _vendorFilter.isEmpty
-                              ? tr(L10nKey.chatModelAllFamilies)
-                              : _vendorFilter,
-                        }),
-                        theme,
-                      ),
-                  ],
-                ),
-              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (providerNames.length > 1)
+                    _filterButton(
+                      'model_picker_provider_filter',
+                      'provider',
+                      tr(L10nKey.modelsFilterProviderLabel, {
+                        'name':
+                            providerNames[_providerFilter] ??
+                            tr(L10nKey.chatModelAllProviders),
+                      }),
+                      theme,
+                    ),
+                  if (vendorCounts.length >= 2)
+                    _filterButton(
+                      'model_picker_family_filter',
+                      'family',
+                      tr(L10nKey.modelsFilterFamilyLabel, {
+                        'name': _vendorFilter.isEmpty
+                            ? tr(L10nKey.chatModelAllFamilies)
+                            : _vendorFilter,
+                      }),
+                      theme,
+                    ),
+                ],
+              ).exp,
               if (!showSearchRow && refreshTargetId != null)
                 _refreshButton(l10n, refreshTargetId, isRefreshing),
             ],
@@ -389,35 +383,30 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: ScrollEdgeFade(
-                fadeColor: theme.bgElevated,
-                child: ListView.separated(
-                  shrinkWrap: filtered.length <= 6,
-                  padding: EdgeInsetsDirectional.zero,
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 4),
-                  itemBuilder: (_, i) {
-                    final opt = filtered[i];
-                    return buildModelPickerOptionRow(
-                      theme,
-                      l10n,
-                      provider: opt.provider,
-                      modelId: opt.modelId,
-                      selected: isActive(opt),
-                      showProviderBadge: providerNames.length > 1,
-                      storesReplies:
-                          providerMayStoreReplies(opt.provider) &&
-                          opt.provider.useServerStateCache,
-                      onSelect: () => _selectOption(opt),
-                    );
-                  },
-                ),
-              ),
+          ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: ListView.separated(
+              shrinkWrap: filtered.length <= 6,
+              padding: EdgeInsetsDirectional.zero,
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              itemBuilder: (_, i) {
+                final opt = filtered[i];
+                return buildModelPickerOptionRow(
+                  theme,
+                  l10n,
+                  provider: opt.provider,
+                  modelId: opt.modelId,
+                  selected: isActive(opt),
+                  showProviderBadge: providerNames.length > 1,
+                  storesReplies:
+                      providerMayStoreReplies(opt.provider) &&
+                      opt.provider.useServerStateCache,
+                  onSelect: () => _selectOption(opt),
+                );
+              },
             ),
-          ),
+          ).constrain(maxHeight: 280).flexible,
         const SizedBox(height: BistreSpacing.s8),
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s4),

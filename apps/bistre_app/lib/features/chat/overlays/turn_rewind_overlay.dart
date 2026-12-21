@@ -159,10 +159,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     if (mounted) setState(() => _submitting = false);
   }
 
-  Widget _padB(double b, Widget c) => Padding(
-    padding: EdgeInsetsDirectional.only(bottom: b),
-    child: c,
-  );
+  Widget _padB(double b, Widget c) => BistreSpacing.only(b: b).pad(c);
   Widget _body(String s, Color c, {bool ellip = false}) => InkText.compact(
     s,
     color: c,
@@ -172,7 +169,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   Widget _meta(String s, Color c) => InkText.caption(s, color: c);
   Widget _btn(String lbl, VoidCallback? fn, {String? key, bool prim = false}) =>
       EngravedButton(
-        key: key == null ? null : ValueKey(key),
+        key: key == null ? null : ValueKey<String>(key),
         label: lbl,
         compact: true,
         primary: prim,
@@ -191,7 +188,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     );
 
     return BistreModalDialog(
-      key: const ValueKey('turn_rewind_modal'),
+      key: const ValueKey<String>('turn_rewind_modal'),
       title: l.t(
         _isCheckpointMode ? L10nKey.rewindCheckpointTitle : L10nKey.rewindTitle,
       ),
@@ -210,12 +207,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 child: Row(
                   spacing: 8,
                   children: [
-                    Expanded(
-                      child: _body(
-                        l.t(L10nKey.rewindActiveRunWarning),
-                        t.statusErr,
-                      ),
-                    ),
+                    _body(l.t(L10nKey.rewindActiveRunWarning), t.statusErr).exp,
                     _btn(
                       l.t(L10nKey.toolStop),
                       () => unawaited(ctrl.cancelStreaming()),
@@ -224,38 +216,35 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 ),
               ),
             ),
-          Expanded(
-            child: ScrollEdgeFade.singleChild(
-              fadeColor: t.bgElevated,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!_isCheckpointMode) ...[
-                    if (turns.isEmpty)
-                      _body(l.t(L10nKey.rewindEmptyTurns), t.inkMuted)
-                    else ...[
-                      _padB(
-                        8,
-                        InkText(
-                          l.t(L10nKey.rewindTurnsHeading),
-                          role: InkTextRole.labelStrong,
-                          color: t.inkSecondary,
-                        ),
+          ScrollEdgeFade.singleChild(
+            fadeColor: t.bgElevated,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!_isCheckpointMode) ...[
+                  if (turns.isEmpty)
+                    _body(l.t(L10nKey.rewindEmptyTurns), t.inkMuted)
+                  else ...[
+                    _padB(
+                      8,
+                      InkText.label(
+                        l.t(L10nKey.rewindTurnsHeading),
+                        color: t.inkSecondary,
                       ),
-                      for (final turn in turns) _buildTurnRow(t, l, turn),
-                    ],
-                    sep,
+                    ),
+                    for (final turn in turns) _buildTurnRow(t, l, turn),
                   ],
-                  if (_loading)
-                    const SizedBox(height: 24)
-                  else if (files.isEmpty)
-                    _body(l.t(L10nKey.rewindNoFileChanges), t.inkMuted)
-                  else
-                    for (final f in files) _buildFileCard(t, l, f),
+                  sep,
                 ],
-              ),
+                if (_loading)
+                  const SizedBox(height: 24)
+                else if (files.isEmpty)
+                  _body(l.t(L10nKey.rewindNoFileChanges), t.inkMuted)
+                else
+                  for (final f in files) _buildFileCard(t, l, f),
+              ],
             ),
-          ),
+          ).exp,
           sep,
           _buildActionBar(l, blocked, files),
         ],
@@ -283,23 +272,22 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         selected: sel,
         builder: (_, hovered, _) => Container(
           padding: BistreSpacing.xy(10, 8),
-          decoration: bistreBox(
+          decoration: BoxDecoration(
             color: sel
                 ? t.accentBrass.withValues(alpha: 0.14)
                 : (hovered ? t.bgElevated : t.bgSurface),
-            borderColor: sel ? t.accentBrass : t.borderHairline,
+            borderRadius: BistreRadius.control,
+            border: Border.all(color: sel ? t.accentBrass : t.borderHairline),
           ),
           child: Row(
             spacing: 8,
             children: [
-              BistreIcon(BistreUiIcon.rewind, size: 13, color: accent),
-              Expanded(
-                child: _body(
-                  summary,
-                  sel ? t.inkPrimary : t.inkSecondary,
-                  ellip: true,
-                ),
-              ),
+              BistreUiIcon.rewind.glyph(13, accent),
+              _body(
+                summary,
+                sel ? t.inkPrimary : t.inkSecondary,
+                ellip: true,
+              ).exp,
               if (count > 0)
                 _meta(
                   l.t(L10nKey.rewindFilesCount, {'count': '$count'}),
@@ -342,14 +330,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
             Row(
               spacing: 6,
               children: [
-                BistreIcon(BistreUiIcon.document, size: 13, color: color),
-                Expanded(
-                  child: InkText(
-                    file.filePath,
-                    role: InkTextRole.labelStrong,
-                    singleLine: true,
-                  ),
-                ),
+                BistreUiIcon.document.glyph(13, color),
+                InkText.label(file.filePath, singleLine: true).exp,
                 _meta(l.t(key), color),
               ],
             ),

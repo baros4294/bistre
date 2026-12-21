@@ -69,38 +69,28 @@ class SettingsOptionTile extends StatelessWidget {
       label: label,
       selected: selected,
       onTap: onTap,
-      builder: (_, hovered) => ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minHeight ?? minTapTarget),
-        child: DecoratedBox(
-          decoration: bistreBox(
-            color: selected || highlighted || hovered ? theme.hoverTint : null,
-          ),
-          child: Padding(
-            padding: compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7),
-            child: Row(
-              children: [
-                if (leading case final lead?) ...[
-                  lead,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: InkText(
-                    label,
-                    role: compact
-                        ? InkTextRole.captionMeta
-                        : InkTextRole.bodyCompact,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    maxLines: compact ? 1 : null,
-                    overflow: compact ? TextOverflow.ellipsis : null,
-                  ),
-                ),
-                if (selected)
-                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
-              ],
-            ),
+      builder: (_, hovered) => bistrePanel(
+        selected || highlighted || hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
+          Row(
+            children: [
+              if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
+              InkText(
+                label,
+                role: compact
+                    ? InkTextRole.captionMeta
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                maxLines: compact ? 1 : null,
+                overflow: compact ? TextOverflow.ellipsis : null,
+              ).exp,
+              if (selected)
+                const BistreIcon.accent(BistreUiIcon.check, size: 13),
+            ],
           ),
         ),
-      ),
+      ).constrain(minHeight: minHeight ?? minTapTarget),
     );
   }
 }
@@ -165,31 +155,27 @@ class SettingsEntityTile extends StatelessWidget {
       children: [
         leading,
         const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkText(
-                label,
-                role: strong
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: muted ? theme.inkMuted : theme.inkPrimary,
-                singleLine: true,
-              ),
-              if (subtitle.isNotEmpty)
-                InkText.caption(subtitle, singleLine: true),
-            ],
-          ),
-        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText(
+              label,
+              role: strong ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+              color: muted ? theme.inkMuted : theme.inkPrimary,
+              singleLine: true,
+            ),
+            if (subtitle.isNotEmpty)
+              InkText.caption(subtitle, singleLine: true),
+          ],
+        ).exp,
         if (trailing case final trailing?) ...[
           const SizedBox(width: 8),
           trailing,
         ],
         if (cardRow) ...[
           const SizedBox(width: 8),
-          BistreIcon(BistreUiIcon.chevronEnd, size: 13, color: theme.inkMuted),
+          BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
         ],
       ],
     );
@@ -204,19 +190,13 @@ class SettingsEntityTile extends StatelessWidget {
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
       repaintBoundary: true,
       onTap: onTap,
-      builder: (_, hovered) => ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minTapTarget),
-        child: DecoratedBox(
-          decoration: _decoration(theme, hovered),
-          child: Padding(
-            padding: BistreSpacing.xy(
-              cardRow ? BistreSpacing.s16 : 10,
-              cardRow ? 12 : 9,
-            ),
-            child: _buildRow(theme),
-          ),
-        ),
-      ),
+      builder: (_, hovered) => DecoratedBox(
+        decoration: _decoration(theme, hovered),
+        child: BistreSpacing.xy(
+          cardRow ? BistreSpacing.s16 : 10,
+          cardRow ? 12 : 9,
+        ).pad(_buildRow(theme)),
+      ).constrain(minHeight: minTapTarget),
     );
   }
 }
@@ -375,16 +355,13 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
               if (!wide &&
                   backLabel != null &&
                   widget.onMobileBack != null) ...[
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: EngravedButton(
-                    label: backLabel,
-                    compact: true,
-                    icon: BistreUiIcon.arrowBack,
-                    iconColor: theme.inkPrimary,
-                    onPressed: widget.onMobileBack,
-                  ),
-                ),
+                EngravedButton(
+                  label: backLabel,
+                  compact: true,
+                  icon: BistreUiIcon.arrowBack,
+                  iconColor: theme.inkPrimary,
+                  onPressed: widget.onMobileBack,
+                ).align(AlignmentDirectional.centerStart),
                 const SizedBox(height: BistreSpacing.s12),
               ],
               ...widget.detailChildrenBuilder(context, wide),
@@ -400,7 +377,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
                 child: master,
               ),
               const FolioDivider(vertical: true),
-              Expanded(child: detail),
+              detail.exp,
             ],
           );
         }

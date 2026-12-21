@@ -576,43 +576,41 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                 children: [
                   providerLabIcon(p, size: 24, framed: true),
                   const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            SettingsPageHeader(
-                              title: p.name,
-                              role: InkTextRole.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            WaxSealBadge(
-                              label: l10n.t(
-                                BistreStatusMark.providerStatusKey(
-                                  isActiveGlobal: isActiveGlobal,
-                                  isReady: p.isReady,
-                                ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SettingsPageHeader(
+                            title: p.name,
+                            role: InkTextRole.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          WaxSealBadge(
+                            label: l10n.t(
+                              BistreStatusMark.providerStatusKey(
+                                isActiveGlobal: isActiveGlobal,
+                                isReady: p.isReady,
                               ),
-                              status: p.isReady
-                                  ? WaxSealStatus.ok
-                                  : WaxSealStatus.warn,
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        InkText.caption(
-                          p.baseUrl,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
+                            status: p.isReady
+                                ? WaxSealStatus.ok
+                                : WaxSealStatus.warn,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      InkText.caption(
+                        p.baseUrl,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ).exp,
                 ],
               );
               final actions = <Widget>[

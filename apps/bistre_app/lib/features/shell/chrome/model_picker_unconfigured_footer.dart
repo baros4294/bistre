@@ -25,13 +25,12 @@ Widget _tile(
   semanticsLabel: label,
   expanded: expanded,
   onTap: onTap,
-  builder: (_, hovered, _) => DecoratedBox(
-    decoration: bistreBox(
-      color: selected
-          ? theme.accentBrass.withValues(alpha: 0.12)
-          : (hovered ? theme.hoverTint : null),
-    ),
-    child: Padding(padding: BistreSpacing.xy(10, vPad), child: child),
+  builder: (_, hovered, _) => bistrePanel(
+    selected
+        ? theme.accentBrass.withValues(alpha: 0.12)
+        : (hovered ? theme.hoverTint : null),
+    radius: BistreRadius.control,
+    child: BistreSpacing.xy(10, vPad).pad(child),
   ),
 );
 
@@ -57,17 +56,10 @@ Widget buildModelPickerUnconfiguredFooter(
         onToggle,
         Row(
           children: [
-            Expanded(
-              child: InkText.caption(
-                label,
-                color: theme.inkMuted,
-                singleLine: true,
-              ),
-            ),
-            BistreIcon(
-              open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-              size: 11,
-              color: theme.inkMuted,
+            InkText.caption(label, color: theme.inkMuted, singleLine: true).exp,
+            (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown).glyph(
+              11,
+              theme.inkMuted,
             ),
           ],
         ),
@@ -77,9 +69,8 @@ Widget buildModelPickerUnconfiguredFooter(
       ),
       DisclosureReveal(
         open: open,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: 4),
-          child: Column(
+        child: BistreSpacing.only(t: 4).pad(
+          Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -92,18 +83,12 @@ Widget buildModelPickerUnconfiguredFooter(
                     spacing: 8,
                     children: [
                       providerLabIcon(p, size: 14),
-                      Expanded(
-                        child: InkText.compact(
-                          p.name,
-                          color: theme.inkSecondary,
-                          singleLine: true,
-                        ),
-                      ),
-                      BistreIcon(
-                        BistreUiIcon.chevronEnd,
-                        size: 12,
-                        color: theme.inkMuted,
-                      ),
+                      InkText.compact(
+                        p.name,
+                        color: theme.inkSecondary,
+                        singleLine: true,
+                      ).exp,
+                      BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
                     ],
                   ),
                   key: ValueKey('model_picker_unconfigured_${p.id}'),
@@ -116,16 +101,14 @@ Widget buildModelPickerUnconfiguredFooter(
   );
 }
 
-Widget _modelBadge(String label, Color color) => DecoratedBox(
-  decoration: bistreBox(
-    color: color.withValues(alpha: 0.11),
-    radius: BistreRadius.chip,
-    borderColor: color,
-  ),
-  child: Padding(
-    padding: BistreSpacing.xy(5, 1),
-    child: InkText.caption(label, color: color, singleLine: true),
-  ),
+Widget _modelBadge(String label, Color color) => bistrePanel(
+  color.withValues(alpha: 0.11),
+  radius: BistreRadius.chip,
+  border: color,
+  child: BistreSpacing.xy(
+    5,
+    1,
+  ).pad(InkText.caption(label, color: color, singleLine: true)),
 );
 
 /// Selectable ready-model row inside [ModelPickerPopover].
@@ -172,34 +155,26 @@ Widget buildModelPickerOptionRow(
           : CrossAxisAlignment.center,
       spacing: 8,
       children: [
-        Padding(
-          padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-          child: providerLabIcon(provider, modelId: modelId, size: 15),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkText.compact(
-                modelId,
-                color: selected ? theme.accentBrass : theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (hasBadges)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 3),
-                  child: Wrap(spacing: 5, runSpacing: 4, children: badges),
-                ),
-            ],
-          ),
-        ),
+        BistreSpacing.only(t: hasBadges ? 2.5 : 0)
+            .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText.compact(
+              modelId,
+              color: selected ? theme.accentBrass : theme.inkPrimary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (hasBadges)
+              BistreSpacing.only(t: 3)
+                  .pad(Wrap(spacing: 5, runSpacing: 4, children: badges)),
+          ],
+        ).exp,
         if (selected)
-          Padding(
-            padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-            child: const BistreIcon.accent(BistreUiIcon.check, size: 13),
-          ),
+          BistreSpacing.only(t: hasBadges ? 3.5 : 0)
+              .pad(const BistreIcon.accent(BistreUiIcon.check, size: 13)),
       ],
     ),
     selected: selected,

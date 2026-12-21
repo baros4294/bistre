@@ -53,21 +53,18 @@ Widget _sidebarRowFrame(
             : null,
         boxShadow: isSelected ? theme.cardShadow : null,
       ),
-      child: Padding(
-        padding: padding,
-        child: Row(
+      child: padding.pad(
+        Row(
           children: [
-            Expanded(
-              child: BistreInteractive(
-                focusNode: focusNode,
-                selected: isSelected,
-                showDefaultFocusRing: false,
-                semanticsLabel: semanticsLabel,
-                shortcuts: _kEnterOnlyShortcut,
-                onTap: onTap,
-                builder: (_, _, _) => leading,
-              ),
-            ),
+            BistreInteractive(
+              focusNode: focusNode,
+              selected: isSelected,
+              showDefaultFocusRing: false,
+              semanticsLabel: semanticsLabel,
+              shortcuts: _kEnterOnlyShortcut,
+              onTap: onTap,
+              builder: (_, _, _) => leading,
+            ).exp,
             if (!hideActions)
               RestAccessibleActions(
                 visible: showActions,
@@ -106,9 +103,8 @@ class AssistantListTile extends StatelessWidget {
         ? assistant.roleSubtitle
         : assistant.systemPrompt;
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 3),
-      child: _sidebarRowFrame(
+    return BistreSpacing.only(b: 3).pad(
+      _sidebarRowFrame(
         theme,
         isSelected: isSelected,
         forceShowActions: false,
@@ -119,40 +115,35 @@ class AssistantListTile extends StatelessWidget {
           children: [
             SizedBox.square(
               dimension: 28,
-              child: DecoratedBox(
-                decoration: bistreBox(
-                  color: isSelected
-                      ? theme.bgSurface
-                      : theme.bgCanvas.withValues(alpha: 0.7),
-                ),
-                child: Center(
-                  child: AssistantIcon(
-                    iconSlug: assistant.iconSlug,
-                    size: 16,
-                    color: isSelected ? theme.accentBrass : theme.inkSecondary,
-                  ),
-                ),
+              child: bistrePanel(
+                isSelected
+                    ? theme.bgSurface
+                    : theme.bgCanvas.withValues(alpha: 0.7),
+                radius: BistreRadius.control,
+                child: AssistantIcon(
+                  iconSlug: assistant.iconSlug,
+                  size: 16,
+                  color: isSelected ? theme.accentBrass : theme.inkSecondary,
+                ).centered,
               ),
             ),
             const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText(
-                    assistant.name,
-                    role: isSelected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                  if (preview.isNotEmpty)
-                    InkText.caption(preview, singleLine: true),
-                ],
-              ),
-            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkText(
+                  assistant.name,
+                  role: isSelected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ),
+                if (preview.isNotEmpty)
+                  InkText.caption(preview, singleLine: true),
+              ],
+            ).exp,
           ],
         ),
         actions: [
@@ -244,7 +235,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
             isConfirmingDelete: widget.isConfirmingDelete,
           );
     return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 2),
+      padding: BistreSpacing.only(b: 2),
       child: ContextMenuRegion(
         entries: entries,
         child: ValueListenableBuilder<bool>(
@@ -266,9 +257,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   SidebarSelectionCheckbox(checked: widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 8),
-                    child: SizedBox(
+                  BistreSpacing.only(e: 8).pad(
+                    SizedBox(
                       width: kRubricMarkWidth,
                       height: 18,
                       child: DecoratedBox(
@@ -279,27 +269,25 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       ),
                     ),
                   ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      OwnDirection(
-                        text: widget.thread.title,
-                        child: InkText(
-                          widget.thread.title,
-                          role: widget.isSelected
-                              ? InkTextRole.labelStrong
-                              : InkTextRole.bodyCompact,
-                          color: theme.inkPrimary,
-                          singleLine: true,
-                        ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OwnDirection(
+                      text: widget.thread.title,
+                      child: InkText(
+                        widget.thread.title,
+                        role: widget.isSelected
+                            ? InkTextRole.labelStrong
+                            : InkTextRole.bodyCompact,
+                        color: theme.inkPrimary,
+                        singleLine: true,
                       ),
-                      if (widget.subtitle case final sub? when sub.isNotEmpty)
-                        InkText.caption(sub, singleLine: true),
-                    ],
-                  ),
-                ),
+                    ),
+                    if (widget.subtitle case final sub? when sub.isNotEmpty)
+                      InkText.caption(sub, singleLine: true),
+                  ],
+                ).exp,
                 if (widget.runState != ThreadRunState.idle)
                   _runStateMark(theme, l10n, widget.runState),
               ],
@@ -323,12 +311,10 @@ class _ThreadListTileState extends State<ThreadListTile> {
               ),
             ],
             restBadge: widget.thread.isPinned
-                ? Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 4),
-                    child: BistreIcon(
-                      BistreUiIcon.pinFilled,
-                      size: 12,
-                      color: theme.accentBrass.withValues(alpha: 0.78),
+                ? BistreSpacing.only(e: 4).pad(
+                    BistreUiIcon.pinFilled.glyph(
+                      12,
+                      theme.accentBrass.withValues(alpha: 0.78),
                     ),
                   )
                 : null,
@@ -350,27 +336,15 @@ Widget quietSidebarAction(
   semanticsLabel: label,
   excludeSemantics: true,
   onTap: onTap,
-  builder: (_, hovered, _) => DecoratedBox(
-    decoration: bistreBox(
-      color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-    ),
-    child: Padding(
-      padding: BistreSpacing.xy(10, 8),
-      child: Row(
+  builder: (_, hovered, _) => bistrePanel(
+    selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+    radius: BistreRadius.control,
+    child: BistreSpacing.xy(10, 8).pad(
+      Row(
         children: [
-          BistreIcon(
-            icon,
-            size: 15,
-            color: selected ? theme.accentBrass : theme.inkSecondary,
-          ),
+          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
           const SizedBox(width: 9),
-          Expanded(
-            child: InkText.compact(
-              label,
-              color: theme.inkPrimary,
-              singleLine: true,
-            ),
-          ),
+          InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
         ],
       ),
     ),
@@ -407,9 +381,8 @@ Widget _runStateMark(
     ),
     ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, null),
   };
-  return Padding(
-    padding: BistreSpacing.xy(6, 0),
-    child: BistreStatusMark(
+  return BistreSpacing.sym(6).pad(
+    BistreStatusMark(
       shape: shape,
       color: color,
       size: 9,

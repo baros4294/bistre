@@ -165,42 +165,39 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   }
 
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
-      ConstrainedBox(
-        constraints: BoxConstraints(
-          minWidth: _menuMinWidth,
-          maxWidth: _menuMaxWidth,
-          maxHeight: maxH,
-        ),
-        child: IntrinsicWidth(
-          child: FolioFadeSlide(
-            beginOffset: const Offset(0, -0.02),
-            fade: false,
-            child: Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onKeyEvent: _handleMenuArrowKey,
-              child: BistreOverlayFocusTrap(
-                focusScopeNode: _menuScope,
-                debugLabel: 'context_menu',
-                onDismiss: _dismiss,
-                restoreFocus: false,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.all(6),
-                  borderRadius: 10,
-                  boxShadow: theme.floatingShadow,
-                  child: ScrollEdgeFade(
-                    child: contextMenuEntryList(
-                      widget.entries,
-                      _chooseEntry,
-                      autofocusFirst: _openedByKeyboard,
-                    ),
+      IntrinsicWidth(
+        child: FolioFadeSlide(
+          beginOffset: const Offset(0, -0.02),
+          fade: false,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _handleMenuArrowKey,
+            child: BistreOverlayFocusTrap(
+              focusScopeNode: _menuScope,
+              debugLabel: 'context_menu',
+              onDismiss: _dismiss,
+              restoreFocus: false,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                padding: const EdgeInsetsDirectional.all(6),
+                borderRadius: 10,
+                boxShadow: theme.floatingShadow,
+                child: ScrollEdgeFade(
+                  child: contextMenuEntryList(
+                    widget.entries,
+                    _chooseEntry,
+                    autofocusFirst: _openedByKeyboard,
                   ),
                 ),
               ),
             ),
           ),
         ),
+      ).constrain(
+        minWidth: _menuMinWidth,
+        maxWidth: _menuMaxWidth,
+        maxHeight: maxH,
       );
 
   Widget _buildMenu(BuildContext context) {
@@ -312,35 +309,31 @@ class ContextMenuRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           border: menuFocusBorder(theme, focused: focused),
         ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: minTapTarget),
-          child: Padding(
-            padding: BistreSpacing.xy(10, 4),
-            child: Row(
-              children: [
-                BistreIcon(icon, size: 14, color: color),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: InkText.compact(
+        child: BistreSpacing.xy(10, 4)
+            .pad(
+              Row(
+                children: [
+                  BistreIcon(icon, size: 14, color: color),
+                  const SizedBox(width: 10),
+                  InkText.compact(
                     label,
                     color: color,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (shortcut.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  InkText.caption(
-                    shortcut,
-                    color: theme.inkMuted,
-                    maxLines: 1,
-                    softWrap: false,
-                  ),
+                  ).exp,
+                  if (shortcut.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    InkText.caption(
+                      shortcut,
+                      color: theme.inkMuted,
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-        ),
+              ),
+            )
+            .constrain(minHeight: minTapTarget),
       ),
     );
   }

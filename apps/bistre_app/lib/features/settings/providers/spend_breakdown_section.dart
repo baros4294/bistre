@@ -350,6 +350,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
       boxShadow: theme.cardShadow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
           Wrap(
             spacing: 8,
@@ -378,15 +379,13 @@ class BudgetTodaySpendCard extends StatelessWidget {
               ),
             ],
           ),
-          if (!isUnlimited) ...[
-            const SizedBox(height: 12),
+          if (!isUnlimited)
             FolioProgressBar(
               progress: ratio,
               height: 6,
               color: ratio >= 0.9 ? theme.statusErr : theme.accentBrass,
               reduceMotionOverride: reduceMotionOverride,
             ),
-          ],
         ],
       ),
     );

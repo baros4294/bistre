@@ -402,20 +402,14 @@ class _HoverHintState extends State<HoverHint> {
             onExit: (_) => _setSurfaceHover(false),
             child: FolioFadeSlide(
               beginOffset: Offset.zero,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 260),
-                child: FolioSurface(
-                  key: _surfaceKey,
-                  tone: FolioTone.elevated,
-                  padding: BistreSpacing.xy(8, 4),
-                  borderRadius: 6,
-                  boxShadow: theme.cardShadow,
-                  child: InkText.caption(
-                    widget.message,
-                    color: theme.inkPrimary,
-                  ),
-                ),
-              ),
+              child: FolioSurface(
+                key: _surfaceKey,
+                tone: FolioTone.elevated,
+                padding: BistreSpacing.xy(8, 4),
+                borderRadius: 6,
+                boxShadow: theme.cardShadow,
+                child: InkText.caption(widget.message, color: theme.inkPrimary),
+              ).constrain(maxWidth: 260),
             ),
           ),
         ),

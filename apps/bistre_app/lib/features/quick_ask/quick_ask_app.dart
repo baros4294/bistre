@@ -213,29 +213,26 @@ class QuickAskAttachmentChip extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: bistreBox(
+      decoration: BoxDecoration(
         color: theme.bgCanvas,
-        radius: BorderRadius.circular(BistreRadius.r6),
-        borderColor: theme.borderHairline,
+        borderRadius: BorderRadius.circular(BistreRadius.r6),
+        border: Border.all(color: theme.borderHairline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 160),
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BistreTypography.captionMeta(theme.inkSecondary),
-            ),
-          ),
+        children: <Widget>[
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: BistreTypography.captionMeta(theme.inkSecondary),
+          ).constrain(maxWidth: 160),
           const SizedBox(width: 4),
           BistreInteractive(
             onTap: onRemove,
             semanticsLabel: name,
             builder: (context, _, _) =>
-                BistreIcon(BistreUiIcon.close, size: 12, color: theme.inkMuted),
+                BistreUiIcon.close.glyph(12, theme.inkMuted),
           ),
         ],
       ),
@@ -263,9 +260,8 @@ class QuickEntryNoticeText extends StatelessWidget {
           refused.value,
         );
         if (key == null) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: 6),
-          child: Semantics(
+        return (const EdgeInsetsDirectional.only(top: 6)).pad(
+          Semantics(
             liveRegion: true,
             child: InkText.caption(l10n.t(key), color: theme.statusWarn),
           ),

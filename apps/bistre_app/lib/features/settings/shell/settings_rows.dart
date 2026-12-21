@@ -41,15 +41,13 @@ class SettingsSubpageHeader extends StatelessWidget {
         ),
         if (title case final heading?) ...[
           const SizedBox(width: 12),
-          Expanded(
-            child: SettingsPageHeader(
-              title: heading,
-              role: InkTextRole.titleMedium,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              focusNode: headingFocusNode,
-            ),
-          ),
+          SettingsPageHeader(
+            title: heading,
+            role: InkTextRole.titleMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            focusNode: headingFocusNode,
+          ).exp,
         ],
         if (trailing case final extra?) extra,
       ],
@@ -267,9 +265,9 @@ class SettingsInputActionBar extends StatelessWidget {
             crossAxisAlignment: hasError
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
-            spacing: BistreSpacing.s8,
             children: [
-              Expanded(child: field),
+              field.exp,
+              const SizedBox(width: BistreSpacing.s8),
               btn,
             ],
           );
@@ -281,7 +279,7 @@ class SettingsInputActionBar extends StatelessWidget {
         SizedBox(height: narrow ? 10 : BistreSpacing.s8),
         if (narrow)
           extraActions.isEmpty
-              ? Align(alignment: AlignmentDirectional.centerStart, child: btn)
+              ? btn.align(AlignmentDirectional.centerStart)
               : BistreActionBar(primary: btn, secondary: extraActions)
         else
           Wrap(
@@ -325,16 +323,12 @@ class SettingsNoticeBox extends StatelessWidget {
     final accent = isError ? theme.statusErr : theme.statusWarn;
     return Semantics(
       liveRegion: true,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgSurface,
-          radius: BistreRadius.card,
-          borderColor: accent.withValues(alpha: isError ? 0.45 : 0.55),
-        ),
-        child: Padding(
-          padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-          child: child ?? InkText.caption(message!, color: accent),
-        ),
+      child: bistrePanel(
+        theme.bgSurface,
+        radius: BistreRadius.card,
+        border: accent.withValues(alpha: isError ? 0.45 : 0.55),
+        child: EdgeInsetsDirectional.all(isError ? 12 : 10)
+            .pad(child ?? InkText.caption(message!, color: accent)),
       ),
     );
   }
@@ -394,8 +388,11 @@ class SettingsInputRow extends StatelessWidget {
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s8,
-              children: [input, bottomExtra!],
+              children: [
+                input,
+                const SizedBox(height: BistreSpacing.s8),
+                bottomExtra!,
+              ],
             ),
     );
   }

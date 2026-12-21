@@ -108,10 +108,8 @@ class ChatHeaderActions extends StatelessWidget {
     );
   }
 
-  static const Widget _menuDivider = Padding(
-    padding: EdgeInsetsDirectional.symmetric(vertical: 4),
-    child: FolioDivider(),
-  );
+  static final Widget _menuDivider = BistreSpacing.symV(4)
+      .pad(const FolioDivider());
 
   List<Widget> _buildExportMenuRows(
     BistreLocalizationController l10n,
@@ -119,10 +117,12 @@ class ChatHeaderActions extends StatelessWidget {
     void Function({bool immediate}) close,
   ) => [
     _menuDivider,
-    Padding(
-      padding: BistreSpacing.steb(10, 2, 10, 4),
-      child: InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
-    ),
+    BistreSpacing.steb(
+      10,
+      2,
+      10,
+      4,
+    ).pad(InkText.caption(l10n.t(L10nKey.chatInspectorExportSection))),
     for (final fmt in ChatExportFormat.values)
       ContextMenuRow(
         icon: fmt.icon,
@@ -220,7 +220,7 @@ class ChatHeaderActions extends StatelessWidget {
   Widget _buildOverflowTrigger(BistreLocalizationController l10n) {
     final label = l10n.t(L10nKey.shellHeaderChatActions);
     return BistreOverflowMenuButton(
-      key: const ValueKey('chat_header_overflow'),
+      key: const ValueKey<String>('chat_header_overflow'),
       semanticsLabel: label,
       tooltip: formatHeaderTooltip(
         l10n,

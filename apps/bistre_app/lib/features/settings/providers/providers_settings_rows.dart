@@ -82,34 +82,27 @@ class SelectableModelRow extends StatelessWidget {
               ? Border.all(color: theme.accentBrass, width: 1.5)
               : null,
         ),
-        child: Padding(
-          padding: BistreSpacing.xy(10, 6),
-          child: Row(
+        child: BistreSpacing.xy(10, 6).pad(
+          Row(
             children: [
-              Expanded(
-                child: BistreInteractive(
-                  semanticsLabel: model.id,
-                  selected: selected,
-                  onTap: onTap,
-                  builder: (_, _, _) => Row(
-                    children: [
-                      Expanded(
-                        child: InkText.caption(
-                          model.id,
-                          color: selected
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
-                          singleLine: true,
-                        ),
-                      ),
-                      if (selected) ...[
-                        const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                        const SizedBox(width: 4),
-                      ],
+              BistreInteractive(
+                semanticsLabel: model.id,
+                selected: selected,
+                onTap: onTap,
+                builder: (_, _, _) => Row(
+                  children: [
+                    InkText.caption(
+                      model.id,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      singleLine: true,
+                    ).exp,
+                    if (selected) ...[
+                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                      const SizedBox(width: 4),
                     ],
-                  ),
+                  ],
                 ),
-              ),
+              ).exp,
               BistreIconButton(
                 icon: BistreUiIcon.settings,
                 size: 12,
@@ -186,11 +179,8 @@ class ProviderIconRow extends StatelessWidget {
           providerName: providerName,
           size: 15,
         ),
-        trailing: BistreIcon(
-          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkMuted,
-        ),
+        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+            .glyph(12, theme.inkMuted),
         onPressed: onToggle,
       ),
       bottom: !open
@@ -407,9 +397,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
               obscureText: true,
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Row(
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              Row(
                 children: [
                   EngravedButton(
                     label: l10n.t(L10nKey.providerAddButton),
@@ -465,9 +454,8 @@ List<Widget> buildProviderFooterActions({
           ? SettingsNoticeBox(message: l10n.t(L10nKey.providerShareKeyWarning))
           : InkText.caption(l10n.t(L10nKey.providerShareStripNote)),
     ),
-  Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: BistreActionBar(
+  (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+    BistreActionBar(
       primary: EngravedButton(
         label: l10n.t(L10nKey.providerActionSaveConfig),
         primary: true,

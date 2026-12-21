@@ -175,15 +175,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       children: [
         const BistreIcon.accent(BistreUiIcon.settings, size: 17),
         const SizedBox(width: BistreSpacing.s8),
-        Flexible(
-          child: SettingsPageHeader(
-            title: l10n.t(L10nKey.settingsTitle),
-            role: InkTextRole.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            focusNode: _mobileRootHeaderFocus,
-          ),
-        ),
+        SettingsPageHeader(
+          title: l10n.t(L10nKey.settingsTitle),
+          role: InkTextRole.titleMedium,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          focusNode: _mobileRootHeaderFocus,
+        ).flexible,
       ],
     );
 
@@ -191,10 +189,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       color: theme.bgSurface,
       child: BistreSafeArea(
         bottom: false,
-        child: Padding(
-          padding: BistreSpacing.xy(BistreSpacing.s12, 10),
-          child: Column(
+        child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s8,
             children: [
               if (stackTitle)
                 Wrap(
@@ -213,26 +211,22 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                     if (pageEntry != null) ...[
                       backButton,
                       const SizedBox(width: BistreSpacing.s8),
-                      Expanded(child: _pageTitle(theme, l10n, pageEntry)),
+                      _pageTitle(theme, l10n, pageEntry).exp,
                     ] else
-                      Expanded(child: rootHeading),
+                      rootHeading.exp,
                     const SizedBox(width: BistreSpacing.s8),
                     chatButton,
                   ],
                 ),
-              if (pageEntry != null && stackTitle) ...[
-                const SizedBox(height: BistreSpacing.s8),
+              if (pageEntry != null && stackTitle)
                 _pageTitle(theme, l10n, pageEntry),
-              ],
-              if (page == null) ...[
-                const SizedBox(height: BistreSpacing.s8),
+              if (page == null)
                 SettingsSearchField(
                   controller: _mobileQuery,
                   focusNode: _mobileQueryFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
                   onChanged: () => setState(_expandedMobileSearchTabs.clear),
                 ),
-              ],
             ],
           ),
         ),
@@ -252,7 +246,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         top: false,
         includeKeyboard: true,
       );
-      final listPad = EdgeInsetsDirectional.fromSTEB(
+      final listPad = BistreSpacing.steb(
         BistreSpacing.s12 + safeBody.start,
         BistreSpacing.s12,
         BistreSpacing.s12 + safeBody.end,
@@ -359,15 +353,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     children: [
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
       const SizedBox(width: BistreSpacing.s8),
-      Expanded(
-        child: SettingsPageHeader(
-          title: l10n.t(entry.$2),
-          role: InkTextRole.labelStrong,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          focusNode: _mobilePageHeaderFocus,
-        ),
-      ),
+      SettingsPageHeader(
+        title: l10n.t(entry.$2),
+        role: InkTextRole.labelStrong,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        focusNode: _mobilePageHeaderFocus,
+      ).exp,
     ],
   );
 

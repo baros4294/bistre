@@ -124,20 +124,7 @@ pub(crate) fn offer(
 }
 
 fn schema() -> Value {
-    json!({
-        "name": CONTEXT_PRUNE,
-        "description": "Reversibly shrink working context at subtask boundaries: `mask` drops stale tool outputs by node_id, `fold` replaces older turns with your summary while preserving full history for recall.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": { "type": "string", "enum": ["mask", "fold"] },
-                "node_ids": { "type": "array", "items": { "type": "string" } },
-                "summary": { "type": "string" },
-                "keep_recent_tokens": { "type": "integer" }
-            },
-            "required": ["action"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"context_prune","description":"Reversibly shrink working context at subtask boundaries: `mask` drops stale tool outputs by node_id, `fold` replaces older turns with your summary while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask","fold"]},"node_ids":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"keep_recent_tokens":{"type":"integer"}},"required":["action"]}}"#).unwrap_or(Value::Null)
 }
 
 /// Dispatches `context_prune` (`mask` or `fold`) against `thread_id`.

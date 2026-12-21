@@ -175,19 +175,19 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             excludeSemantics: true,
             pressScale: 0.96,
             hoverScale: 1.012,
-            builder: (_, hovered, _) => DecoratedBox(
-              decoration: bistreBox(color: hovered ? theme.hoverTint : null),
+            builder: (_, hovered, _) => bistrePanel(
+              hovered ? theme.hoverTint : null,
+              radius: BistreRadius.control,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 6,
                 children: [
                   ring,
-                  if (widget.showLabel && shortLabel != null) ...[
-                    const SizedBox(width: 6),
+                  if (widget.showLabel && shortLabel != null)
                     InkText.caption(
                       shortLabel,
                       color: hovered ? theme.inkSecondary : theme.inkMuted,
                     ),
-                  ],
                 ],
               ),
             ),

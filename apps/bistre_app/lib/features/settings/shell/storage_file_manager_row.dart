@@ -23,20 +23,13 @@ class StorageFileManagerRow extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 4),
-    child: FolioSurface(
+  ) => BistreSpacing.only(b: 4).pad(
+    FolioSurface(
       borderRadius: BistreRadius.r8,
       padding: BistreSpacing.steb(10, 5, 6, 5),
       child: Row(
         children: [
-          Expanded(
-            child: InkText(
-              f.relPath,
-              role: InkTextRole.codeBlock,
-              singleLine: true,
-            ),
-          ),
+          InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
           const SizedBox(width: 8),
           InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
           if (f.deletable) ...[

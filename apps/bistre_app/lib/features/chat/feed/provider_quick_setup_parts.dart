@@ -35,10 +35,9 @@ Widget buildQuickSetupProviderChips(
       label: l10n.t(L10nKey.providerSetupLocalOption),
       tooltip: l10n.t(L10nKey.providerSetupLocalOptionHint),
       selected: selected == null,
-      leading: BistreIcon(
-        BistreUiIcon.server,
-        size: 14,
-        color: selected == null ? theme.accentBrass : theme.inkSecondary,
+      leading: BistreUiIcon.server.glyph(
+        14,
+        selected == null ? theme.accentBrass : theme.inkSecondary,
       ),
       onSelected: () => onSelected(customId),
     ),
@@ -80,26 +79,18 @@ Widget buildQuickSetupPresetSelector(
 
 /// Spatially stable inline error slot for [ProviderQuickSetupCard].
 Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
-    ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 20),
-      child: message == null
-          ? const SizedBox.shrink()
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: BistreSpacing.s8,
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 7),
-                  child: BistreIcon(
-                    BistreUiIcon.info,
-                    size: 14,
-                    color: theme.statusErr,
-                  ),
-                ),
-                Expanded(child: QuillInlineError(message: message)),
-              ],
-            ),
-    );
+    (message == null
+            ? const SizedBox.shrink()
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: BistreSpacing.s8,
+                children: [
+                  BistreSpacing.only(t: 7)
+                      .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
+                  QuillInlineError(message: message).exp,
+                ],
+              ))
+        .constrain(minHeight: 20);
 
 /// Quiet text-link action used in [ProviderQuickSetupCard]'s footer.
 Widget buildQuickSetupFooterLink(
@@ -116,16 +107,13 @@ Widget buildQuickSetupFooterLink(
     semanticsLabel: label,
     pressScale: 0.97,
     hoverScale: 1.01,
-    builder: (_, hovered, focused) => DecoratedBox(
-      decoration: bistreBox(
-        borderColor: focused ? theme.accentBrass : null,
-        borderWidth: 2,
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s4),
-        child: InkText(
+    builder: (_, hovered, focused) => bistrePanel(
+      null,
+      border: focused ? theme.accentBrass : null,
+      borderWidth: 2,
+      child: const EdgeInsetsDirectional.all(BistreSpacing.s4).pad(
+        InkText.label(
           label,
-          role: InkTextRole.labelStrong,
           color: hovered && onTap != null ? theme.inkPrimary : theme.inkMuted,
         ),
       ),

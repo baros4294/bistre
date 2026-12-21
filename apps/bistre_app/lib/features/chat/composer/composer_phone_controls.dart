@@ -79,9 +79,7 @@ class ComposerCircleAction extends StatelessWidget {
                       : null,
                   boxShadow: primary && enabled ? theme.cardShadow : null,
                 ),
-                child: Center(
-                  child: BistreIcon(icon, size: iconSize, color: fg),
-                ),
+                child: BistreIcon(icon, size: iconSize, color: fg).centered,
               ),
             );
           },
@@ -139,51 +137,45 @@ class ComposerGhostChip extends StatelessWidget {
           pressScale: 0.96,
           hoverScale: 1.012,
           showDefaultFocusRing: false,
-          builder: (_, hovered, focused) => ConstrainedBox(
-            constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: active || hovered
-                    ? theme.hoverTint
-                    : tonal
-                    ? theme.bgElevated
-                    : null,
-                borderRadius: BistreRadius.control,
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 2)
-                    : tonal
-                    ? Border.all(
-                        color: active
-                            ? theme.accentBrass.withValues(alpha: 0.45)
-                            : theme.borderHairline,
-                      )
-                    : null,
-              ),
-              child: Padding(
-                padding: BistreSpacing.xy(
+          builder: (_, hovered, focused) => EaseDecoration(
+            decoration: BoxDecoration(
+              color: active || hovered
+                  ? theme.hoverTint
+                  : tonal
+                  ? theme.bgElevated
+                  : null,
+              borderRadius: BistreRadius.control,
+              border: focused
+                  ? Border.all(color: theme.accentBrass, width: 2)
+                  : tonal
+                  ? Border.all(
+                      color: active
+                          ? theme.accentBrass.withValues(alpha: 0.45)
+                          : theme.borderHairline,
+                    )
+                  : null,
+            ),
+            child:
+                BistreSpacing.xy(
                   hasText ? (tonal ? 8 : 9) : 8,
                   tonal ? 4 : 5,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    leading,
-                    if (hasText) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: InkText(
+                ).pad(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      leading,
+                      if (hasText)
+                        InkText.label(
                           label,
-                          role: InkTextRole.labelStrong,
-                          singleLine: true,
+                          softWrap: false,
                           color: active ? theme.inkPrimary : theme.inkSecondary,
-                        ),
-                      ),
+                          singleLine: true,
+                        ).flexible,
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
+          ).constrain(minHeight: tonal ? 30 : 32),
         ),
       ),
     );

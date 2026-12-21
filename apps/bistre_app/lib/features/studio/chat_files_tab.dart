@@ -23,11 +23,6 @@ const String kAbsentFileDigest = 'absent';
 /// Which files the Files tab shows.
 enum ChatFileFilter { all, sent, made, edited }
 
-typedef _FilesPayload = ({
-  List<EngineChatFile> files,
-  List<EngineCheckpoint> checkpoints,
-});
-
 /// Studio > Files: every file of the open chat (the ones you sent, the ones replies and
 /// tools made, and the workspace files the agent edited), newest first, filtered by kind.
 /// A sent or made file opens its preview and can be found in the chat; an edited file
@@ -70,13 +65,24 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   Widget _buildItems(
     BuildContext context,
     FolioController ctrl,
-    _FilesPayload data,
+    ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
       for (final f in data.files) ...[
-        _buildFileRow(context, ctrl, f),
+        _chatFileRow(
+          BistreTheme.of(context),
+          BistreLocalizations.of(context),
+          f,
+          onOpen: () => ctrl.openSentAttachment(f.attachment),
+          onShowInChat: () {
+            final threadId = ctrl.activeThread?.id;
+            if (threadId != null) {
+              unawaited(ctrl.revealNode(threadId, f.nodeId));
+            }
+          },
+        ),
         const SizedBox(height: BistreSpacing.s8),
       ],
       for (final cp in data.checkpoints) ...[
@@ -121,15 +127,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ? L10nKey.studioFilesEmpty
           : L10nKey.studioFilesNoneOfKind,
     );
-    final AsyncPanelState<_FilesPayload> panelState = isLoading && !hasAnyRaw
-        ? const AsyncPanelState.loading()
-        : isLoading && hasAnyRaw
-        ? AsyncPanelState.refreshing(payload)
-        : error != null && !hasAnyRaw
-        ? AsyncPanelState.error(error)
-        : shown.isEmpty && checkpoints.isEmpty
-        ? const AsyncPanelState.empty()
-        : AsyncPanelState.ready(payload);
+    final AsyncPanelState<
+      ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+    >
+    panelState;
+    if (isLoading && !hasAnyRaw) {
+      panelState = const AsyncPanelState.loading();
+    } else if (isLoading && hasAnyRaw) {
+      panelState = AsyncPanelState.refreshing(payload);
+    } else if (error != null && !hasAnyRaw) {
+      panelState = AsyncPanelState.error(error);
+    } else if (shown.isEmpty && checkpoints.isEmpty) {
+      panelState = const AsyncPanelState.empty();
+    } else {
+      panelState = AsyncPanelState.ready(payload);
+    }
 
     Widget emptyCard() => FolioSurface(
       tone: FolioTone.elevated,
@@ -139,30 +151,26 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: BistreDropdown<ChatFileFilter>(
-            key: const ValueKey('studio_files_filter_dropdown'),
-            alignStart: true,
-            semanticsLabel: l10n.t(L10nKey.studioTabFiles),
-            selected: _filter,
-            onSelected: (v) => setState(() => _filter = v),
-            options: <BistreDropdownOption<ChatFileFilter>>[
-              for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
-                (ChatFileFilter.all, L10nKey.studioFilesAll),
-                (ChatFileFilter.sent, L10nKey.studioFilesSent),
-                (ChatFileFilter.made, L10nKey.studioFilesMade),
-                (ChatFileFilter.edited, L10nKey.studioFilesEdited),
-              ])
-                BistreDropdownOption<ChatFileFilter>(
-                  value: v,
-                  label: l10n.t(k),
-                ),
-            ],
-          ),
-        ),
+        BistreDropdown<ChatFileFilter>(
+          key: const ValueKey<String>('studio_files_filter_dropdown'),
+          alignStart: true,
+          semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+          selected: _filter,
+          onSelected: (v) => setState(() => _filter = v),
+          options: <BistreDropdownOption<ChatFileFilter>>[
+            for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
+              (ChatFileFilter.all, L10nKey.studioFilesAll),
+              (ChatFileFilter.sent, L10nKey.studioFilesSent),
+              (ChatFileFilter.made, L10nKey.studioFilesMade),
+              (ChatFileFilter.edited, L10nKey.studioFilesEdited),
+            ])
+              BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
+          ],
+        ).align(AlignmentDirectional.centerStart),
         const SizedBox(height: BistreSpacing.s12),
-        FolioAsyncPanel<_FilesPayload>(
+        FolioAsyncPanel<
+          ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+        >(
           state: panelState,
           skeletonStyle: FolioSkeletonStyle.cards,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -176,13 +184,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ),
       ],
     );
-    return widget.embedded
-        ? content
-        : ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgSurface,
-            padding: const EdgeInsetsDirectional.all(14),
-            child: content,
-          );
+    if (widget.embedded) return content;
+    return ScrollEdgeFade.singleChild(
+      fadeColor: theme.bgSurface,
+      padding: const EdgeInsetsDirectional.all(14),
+      child: content,
+    );
   }
 
   Widget _buildCheckpointCard(BuildContext context, EngineCheckpoint cp) {
@@ -210,19 +217,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         children: [
           Row(
             children: [
-              BistreIcon(
-                isCreated ? BistreUiIcon.document : BistreUiIcon.edit,
-                size: 13,
-                color: accent,
+              (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
+                13,
+                accent,
               ),
               const SizedBox(width: 7),
-              Expanded(
-                child: InkText(
-                  cp.filePath,
-                  role: InkTextRole.labelStrong,
-                  singleLine: true,
-                ),
-              ),
+              InkText.label(cp.filePath, singleLine: true).exp,
             ],
           ),
           const SizedBox(height: 4),
@@ -256,14 +256,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 ),
               ),
               EngravedButton(
-                key: ValueKey('checkpoint_rewind_${cp.id}'),
+                key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
                 label: l10n.t(L10nKey.toolRewind),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.rewind,
-                  size: 12,
-                  color: theme.inkSecondary,
-                ),
+                leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
                 onPressed: () =>
                     widget.controller.openRewindMenu(checkpointId: cp.id),
               ),
@@ -273,73 +269,55 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       ),
     );
   }
+}
 
-  Widget _buildFileRow(
-    BuildContext context,
-    FolioController ctrl,
-    EngineChatFile file,
-  ) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 8,
-      padding: BistreSpacing.steb(10, 6, 4, 6),
-      child: Row(
+/// One sent or made file: its type, name, size and kind, Open, and Show in chat.
+Widget _chatFileRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  EngineChatFile file, {
+  required VoidCallback onOpen,
+  required VoidCallback onShowInChat,
+}) => FolioSurface(
+  tone: FolioTone.elevated,
+  borderRadius: 8,
+  padding: BistreSpacing.steb(10, 6, 4, 6),
+  child: Row(
+    children: [
+      attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
+      const SizedBox(width: 8),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          BistreIcon(
-            attachmentIconFor(file.mimeType, file.name),
-            size: 14,
-            color: theme.accentBrass,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText(
-                  middleEllipsis(file.name, max: 40),
-                  role: InkTextRole.labelStrong,
-                  singleLine: true,
-                ),
-                InkText.caption(
-                  l10n.joinMeta([
-                    l10n.t(
-                      file.fromUser
-                          ? L10nKey.studioFilesSent
-                          : L10nKey.studioFilesMade,
-                    ),
-                    if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-                  ]),
-                ),
-              ],
-            ),
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.eye,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
-              'name': file.name,
-            }),
-            onPressed: () => ctrl.openSentAttachment(file.attachment),
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.chat,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
-            onPressed: () {
-              final threadId = ctrl.activeThread?.id;
-              if (threadId != null) {
-                unawaited(ctrl.revealNode(threadId, file.nodeId));
-              }
-            },
+          InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
+          InkText.caption(
+            l10n.joinMeta(<String>[
+              l10n.t(
+                file.fromUser
+                    ? L10nKey.studioFilesSent
+                    : L10nKey.studioFilesMade,
+              ),
+              if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+            ]),
           ),
         ],
+      ).exp,
+      BistreIconButton(
+        icon: BistreUiIcon.eye,
+        size: 13,
+        semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {'name': file.name}),
+        onPressed: onOpen,
       ),
-    );
-  }
-}
+      BistreIconButton(
+        icon: BistreUiIcon.chat,
+        size: 13,
+        semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
+        onPressed: onShowInChat,
+      ),
+    ],
+  ),
+);
 
 final RegExp _reUnifiedHunk = RegExp(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 

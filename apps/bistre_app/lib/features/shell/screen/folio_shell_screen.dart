@@ -455,16 +455,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         final chatPanes = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: ws!),
+            ws!.exp,
             if (splitDocked) ...[
               const FolioDivider(vertical: true),
-              Expanded(
-                child: SidebarDockSlideFollower(
-                  leadingFactor: 0.25,
-                  trailingFactor: 0.75,
-                  child: SplitSecondaryPane(controller: ctrl),
-                ),
-              ),
+              SidebarDockSlideFollower(
+                leadingFactor: 0.25,
+                trailingFactor: 0.75,
+                child: SplitSecondaryPane(controller: ctrl),
+              ).exp,
             ],
           ],
         );
@@ -718,19 +716,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Flexible(
-                                  child: InkText.caption(
-                                    modelSubtitle,
-                                    color: theme.inkSecondary,
-                                    maxLines: stackActions || !isWide ? 2 : 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
+                                InkText.caption(
+                                  modelSubtitle,
+                                  color: theme.inkSecondary,
+                                  maxLines: stackActions || !isWide ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ).flexible,
                                 const SizedBox(width: 4),
-                                BistreIcon(
-                                  BistreUiIcon.chevronDown,
-                                  size: 11,
-                                  color: theme.inkMuted,
+                                BistreUiIcon.chevronDown.glyph(
+                                  11,
+                                  theme.inkMuted,
                                 ),
                               ],
                             ),
@@ -759,14 +754,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
-                      spacing: BistreSpacing.s4,
-                      children: [leadingRow, trailing],
+                      children: [
+                        leadingRow,
+                        const SizedBox(height: BistreSpacing.s4),
+                        trailing,
+                      ],
                     );
                   }
                   return Row(
-                    spacing: BistreSpacing.s8,
                     children: [
-                      Expanded(child: leadingRow),
+                      leadingRow.exp,
+                      const SizedBox(width: BistreSpacing.s8),
                       trailing,
                     ],
                   );
@@ -779,9 +777,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             ChatTabStrip(controller: ctrl),
           ],
           if (ctrl.searchPanelOpen)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-              child: FolioFadeSlide(
+            BistreSpacing.only(t: BistreSpacing.s8).pad(
+              FolioFadeSlide(
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 child: InlineFindBar(

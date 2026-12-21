@@ -33,7 +33,8 @@ class StudioGoalSection extends StatefulWidget {
 }
 
 class _StudioGoalSectionState extends State<StudioGoalSection> {
-  bool _expanded = false, _editing = false;
+  bool _expanded = false;
+  bool _editing = false;
   late int _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
   final TextEditingController _objCtrl = TextEditingController();
   final FocusNode _objFocus = FocusNode();
@@ -84,9 +85,9 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
-        const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
           padding: BistreSpacing.steb(10, 8, 6, 8),
@@ -125,10 +126,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        InkText(
-                          '$_editMaxChecks',
-                          role: InkTextRole.labelStrong,
-                        ),
+                        InkText.label('$_editMaxChecks'),
                         smallBtn(
                           BistreUiIcon.chevronEnd,
                           L10nKey.studioGoalIncreaseMaxChecks,
@@ -160,27 +158,26 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
               ] else
                 Row(
                   children: [
-                    BistreIcon(
-                      g.completed ? BistreUiIcon.check : BistreUiIcon.think,
-                      size: 13,
-                      color: g.completed ? theme.statusOk : theme.accentBrass,
-                    ),
+                    (g.completed ? BistreUiIcon.check : BistreUiIcon.think)
+                        .glyph(
+                          13,
+                          g.completed ? theme.statusOk : theme.accentBrass,
+                        ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: hasDetails
-                          ? TapTargetExpander(
-                              minSize: minTapTarget,
-                              child: BistreInteractive(
-                                semanticsLabel: g.objective,
-                                expanded: _expanded,
-                                pressScale: 1.0,
-                                onTap: () =>
-                                    setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => objectiveText,
-                              ),
-                            )
-                          : objectiveText,
-                    ),
+                    (hasDetails
+                            ? TapTargetExpander(
+                                minSize: minTapTarget,
+                                child: BistreInteractive(
+                                  semanticsLabel: g.objective,
+                                  expanded: _expanded,
+                                  pressScale: 1.0,
+                                  onTap: () =>
+                                      setState(() => _expanded = !_expanded),
+                                  builder: (_, _, _) => objectiveText,
+                                ),
+                              )
+                            : objectiveText)
+                        .exp,
                     if (widget.onSave != null) ...[
                       const SizedBox(width: 2),
                       smallBtn(
@@ -261,20 +258,14 @@ Widget _studioItemHeaderRow(
   required WaxSealStatus badgeStatus,
 }) => Row(
   children: [
-    BistreIcon(
-      icon,
-      size: 13,
-      color: active ? theme.accentBrass : theme.inkMuted,
-    ),
+    icon.glyph(13, active ? theme.accentBrass : theme.inkMuted),
     const SizedBox(width: 8),
-    Expanded(
-      child: InkText.compact(
-        title,
-        color: theme.inkPrimary,
-        maxLines: expanded ? 3 : 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    ),
+    InkText.compact(
+      title,
+      color: theme.inkPrimary,
+      maxLines: expanded ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+    ).exp,
     const SizedBox(width: 6),
     WaxSealBadge(label: badgeLabel, status: badgeStatus),
   ],
@@ -282,7 +273,7 @@ Widget _studioItemHeaderRow(
 
 class _StudioBackgroundTasksSectionState
     extends State<StudioBackgroundTasksSection> {
-  static const int _collapsedVisibleLimit = 3;
+  static const int _limit = 3;
   bool _showAll = false;
   final Set<String> _expandedIds = <String>{};
 
@@ -304,39 +295,39 @@ class _StudioBackgroundTasksSectionState
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tasks = widget.tasks;
-    final visible = _showAll || tasks.length <= _collapsedVisibleLimit
+    final visible = _showAll || tasks.length <= _limit
         ? tasks
-        : tasks.sublist(0, _collapsedVisibleLimit);
+        : tasks.sublist(0, _limit);
+    final toggleKey = _showAll
+        ? L10nKey.studioBgTasksShowLess
+        : L10nKey.studioBgTasksSeeAll;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
       children: [
         studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
         ),
-        for (final task in visible) _buildTaskRow(context, theme, l10n, task),
-        if (tasks.length > _collapsedVisibleLimit)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: EngravedButton(
-              label: l10n.t(
-                _showAll
-                    ? L10nKey.studioBgTasksShowLess
-                    : L10nKey.studioBgTasksSeeAll,
-              ),
-              compact: true,
-              onPressed: () => setState(() => _showAll = !_showAll),
-            ),
-          ),
+        const SizedBox(height: 6),
+        for (var i = 0; i < visible.length; i++) ...[
+          if (i > 0) const SizedBox(height: 6),
+          _buildTaskRow(theme, l10n, visible[i]),
+        ],
+        if (tasks.length > _limit) ...[
+          const SizedBox(height: 6),
+          EngravedButton(
+            label: l10n.t(toggleKey),
+            compact: true,
+            onPressed: () => setState(() => _showAll = !_showAll),
+          ).align(AlignmentDirectional.centerStart),
+        ],
       ],
     );
   }
 
   Widget _buildTaskRow(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineBackgroundTask task,
@@ -394,20 +385,18 @@ class _StudioBackgroundTasksSectionState
             ),
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
-              DecoratedBox(
+              Container(
+                padding: const EdgeInsetsDirectional.all(8),
                 decoration: bistreBox(
                   color: theme.bgCanvas,
                   radius: BistreRadius.chip,
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: InkText(
-                    task.outputTail.trim(),
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkSecondary,
-                    maxLines: 10,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: InkText(
+                  task.outputTail.trim(),
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                  maxLines: 10,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -438,14 +427,17 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     final subs = widget.subagents;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
       children: [
         studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionSubagents),
           subs.length,
         ),
-        for (final sub in subs) _buildSubagentRow(theme, l10n, sub),
+        const SizedBox(height: 6),
+        for (var i = 0; i < subs.length; i++) ...[
+          if (i > 0) const SizedBox(height: 6),
+          _buildSubagentRow(theme, l10n, subs[i]),
+        ],
       ],
     );
   }

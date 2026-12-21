@@ -241,17 +241,14 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     : theme.borderControl,
                 borderWidth: focused ? 2 : 1,
               ),
-              child: Padding(
-                padding: BistreSpacing.xy(10, 7),
-                child: Row(
+              child: BistreSpacing.xy(10, 7).pad(
+                Row(
                   mainAxisSize: widget.expand
                       ? MainAxisSize.max
                       : MainAxisSize.min,
+                  spacing: 6,
                   children: [
-                    if (current?.leading != null) ...[
-                      current!.leading!,
-                      const SizedBox(width: 6),
-                    ],
+                    if (current?.leading != null) current!.leading!,
                     Flexible(
                       fit: widget.expand ? FlexFit.tight : FlexFit.loose,
                       child: InkText.caption(
@@ -260,7 +257,6 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                         singleLine: true,
                       ),
                     ),
-                    const SizedBox(width: 6),
                     BistreIcon(
                       _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
                       size: 11,
@@ -333,45 +329,30 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         }
       },
       showDefaultFocusRing: false,
-      builder: (_, _, focused) => ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minTapTarget),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: highlighted || selected ? theme.hoverTint : null,
-            borderRadius: BorderRadius.circular(6),
-            border: menuFocusBorder(theme, focused: showFocusBorder || focused),
-          ),
-          child: Padding(
-            padding: BistreSpacing.xy(10, 8),
-            child: Row(
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: InkText(
-                    option.label,
-                    role: selected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                ),
-                if (selected) ...[
-                  const SizedBox(width: 8),
-                  BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
-                ],
-              ],
-            ),
+      builder: (_, _, focused) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: highlighted || selected ? theme.hoverTint : null,
+          borderRadius: BorderRadius.circular(6),
+          border: menuFocusBorder(theme, focused: showFocusBorder || focused),
+        ),
+        child: BistreSpacing.xy(10, 8).pad(
+          Row(
+            spacing: 8,
+            children: [
+              if (option.leading != null) option.leading!,
+              InkText(
+                option.label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
+              if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
+            ],
           ),
         ),
-      ),
+      ).constrain(minHeight: minTapTarget),
     );
   }
 }

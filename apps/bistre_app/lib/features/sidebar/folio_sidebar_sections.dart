@@ -36,16 +36,11 @@ class SidebarEmptyListState extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return SingleChildScrollView(
       padding: kSidebarListPadding,
-      child: Padding(
-        padding: BistreSpacing.xy(14, 36),
-        child: Column(
+      child: BistreSpacing.sym(14, 36).pad(
+        Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIcon(
-              icon,
-              size: 20,
-              color: theme.inkMuted.withValues(alpha: 0.6),
-            ),
+            icon.glyph(20, theme.inkMuted.withValues(alpha: 0.6)),
             const SizedBox(height: 8),
             BistreLiveStatus.text(
               emptyText,
@@ -87,28 +82,22 @@ class SidebarPinnedList extends StatelessWidget {
     }
     final items = <Widget>[
       if (pinnedThreads.isNotEmpty) ...[
-        Padding(
-          padding: BistreSpacing.xy(10, 4),
-          child: sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat)),
-        ),
+        BistreSpacing.steb(
+          10,
+          4,
+          10,
+          4,
+        ).pad(sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat))),
         for (final t in pinnedThreads) buildThreadRow(t),
       ],
       if (pinnedNodes.isNotEmpty) ...[
-        Padding(
-          padding: BistreSpacing.steb(
-            10,
-            pinnedThreads.isEmpty ? 4 : 12,
-            10,
-            4,
-          ),
-          child: Row(
+        BistreSpacing.steb(10, pinnedThreads.isEmpty ? 4 : 12, 10, 4).pad(
+          Row(
             children: [
-              Expanded(
-                child: sidebarSectionHeader(
-                  theme,
-                  l10n.t(L10nKey.chatPinnedRepliesTitle),
-                ),
-              ),
+              sidebarSectionHeader(
+                theme,
+                l10n.t(L10nKey.chatPinnedRepliesTitle),
+              ).exp,
               EngravedButton(
                 label: l10n.t(L10nKey.chatPinnedRepliesOpen),
                 compact: true,
@@ -137,33 +126,28 @@ Widget _buildPinnedNodeTile(
   FolioController ctrl,
   void Function(VoidCallback action) onCloseThen,
   EngineNode node,
-) => Padding(
-  padding: const EdgeInsetsDirectional.only(bottom: 4),
+) => BistreSpacing.only(b: 4).pad(
   // A pinned reply opens at that exact message.
-  child: BistreInteractive(
+  BistreInteractive(
     semanticsLabel: plainPreview(node.content),
     onTap: () =>
         onCloseThen(() => unawaited(ctrl.revealNode(node.threadId, node.id))),
-    builder: (_, hovered, focused) => DecoratedBox(
-      decoration: bistreBox(
-        color: hovered ? theme.hoverTint : theme.bgCanvas,
-        borderColor: focused ? theme.accentBrass : theme.borderHairline,
-        borderWidth: focused ? 1.5 : 1,
-      ),
-      child: Padding(
-        padding: BistreSpacing.xy(10, 7),
-        child: Row(
+    builder: (_, hovered, focused) => bistrePanel(
+      hovered ? theme.hoverTint : theme.bgCanvas,
+      radius: BistreRadius.control,
+      border: focused ? theme.accentBrass : theme.borderHairline,
+      borderWidth: focused ? 1.5 : 1,
+      child: BistreSpacing.steb(10, 7, 10, 7).pad(
+        Row(
           children: [
             const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
             const SizedBox(width: 7),
-            Expanded(
-              child: InkText.caption(
-                node.content.replaceAll('\n', ' ').trim(),
-                color: theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            InkText.caption(
+              node.content.replaceAll('\n', ' ').trim(),
+              color: theme.inkPrimary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ).exp,
           ],
         ),
       ),
@@ -178,23 +162,20 @@ Widget sidebarQuietFooter(
   required FolioController ctrl,
   required bool showStudioButton,
   required void Function(VoidCallback action) onCloseThen,
-}) => Padding(
-  padding: BistreSpacing.steb(10, 8, 10, 10),
-  child: Row(
+}) => BistreSpacing.steb(10, 8, 10, 10).pad(
+  Row(
     children: [
       if (ctrl.profileAvatarPath.isNotEmpty) ...[
         UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
         const SizedBox(width: 8),
       ],
-      Expanded(
-        child: quietSidebarAction(
-          theme,
-          icon: BistreUiIcon.settings,
-          label: l10n.t(L10nKey.sidebarSettings),
-          selected: ctrl.settingsOpen,
-          onTap: () => onCloseThen(ctrl.openSettings),
-        ),
-      ),
+      quietSidebarAction(
+        theme,
+        icon: BistreUiIcon.settings,
+        label: l10n.t(L10nKey.sidebarSettings),
+        selected: ctrl.settingsOpen,
+        onTap: () => onCloseThen(ctrl.openSettings),
+      ).exp,
       if (showStudioButton) ...[
         const SizedBox(width: 4),
         BistreIconButton(

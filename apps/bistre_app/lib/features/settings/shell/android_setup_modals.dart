@@ -32,7 +32,7 @@ Future<void> showAndroidPhoneUseSetupModal(
   required FolioController controller,
 }) => pushSettingsModal(
   context,
-  (onClose) => _buildAndroidPhoneUseSetupModal(controller, onClose),
+  (onClose) => _androidPhoneUseSetupModal(controller, onClose),
 );
 
 /// Opens the guided Android Termux `RUN_COMMAND` permission and `allow-external-apps` modal.
@@ -99,12 +99,7 @@ Widget buildSettingsModalDialog(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const FolioDivider(),
-              Flexible(
-                child: Padding(
-                  padding: BistreSpacing.xy(0, BistreSpacing.s12),
-                  child: scroll,
-                ),
-              ),
+              BistreSpacing.symV(BistreSpacing.s12).pad(scroll).flexible,
               const FolioDivider(),
               const SizedBox(height: BistreSpacing.s12),
               footer,
@@ -113,7 +108,7 @@ Widget buildSettingsModalDialog(
   );
 }
 
-Widget _buildAndroidPhoneUseSetupModal(
+Widget _androidPhoneUseSetupModal(
   FolioController controller,
   VoidCallback onClose,
 ) => ListenableBuilder(
@@ -205,25 +200,12 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final tr = l10n.t;
-        Widget btn(
-          L10nKey key,
-          Future<void> Function() run, {
-          bool primary = false,
-        }) => EngravedButton(
-          label: tr(key),
-          primary: primary,
-          compact: true,
-          onPressed: () => unawaited(run()),
-        );
         final status = widget.controller.androidTermuxStatus;
-        final badgeLabel = tr(
-          !status.installed
-              ? L10nKey.settingsAgentTermuxMissing
-              : !status.permissionGranted
-              ? L10nKey.settingsAgentTermuxPermission
-              : L10nKey.settingsAgentTermuxReady,
-        );
+        final badgeLabel = !status.installed
+            ? l10n.t(L10nKey.settingsAgentTermuxMissing)
+            : !status.permissionGranted
+            ? l10n.t(L10nKey.settingsAgentTermuxPermission)
+            : l10n.t(L10nKey.settingsAgentTermuxReady);
         final needsPlayWarning = status.installed && !status.permissionDeclared;
         final needsGrant =
             status.installed &&
@@ -232,37 +214,36 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
         return buildSettingsModalDialog(
           context,
           controller: widget.controller,
-          title: tr(L10nKey.settingsAgentTermuxModalTitle),
+          title: l10n.t(L10nKey.settingsAgentTermuxModalTitle),
           onClose: widget.onClose,
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: WaxSealBadge(
-                label: badgeLabel,
-                status: status.installed && status.permissionGranted
-                    ? WaxSealStatus.ok
-                    : WaxSealStatus.neutral,
-              ),
-            ),
+            WaxSealBadge(
+              label: badgeLabel,
+              status: status.installed && status.permissionGranted
+                  ? WaxSealStatus.ok
+                  : WaxSealStatus.neutral,
+            ).align(AlignmentDirectional.centerStart),
             const SizedBox(height: BistreSpacing.s12),
             InkText.compact(
-              tr(L10nKey.settingsAgentTermuxDesc),
+              l10n.t(L10nKey.settingsAgentTermuxDesc),
               color: theme.inkSecondary,
             ),
-            if (needsPlayWarning || needsGrant || _reinstallHint) ...[
+            if (needsPlayWarning) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
                 child: InkText.caption(
-                  tr(
-                    needsPlayWarning
-                        ? L10nKey.settingsAgentTermuxModalPlayNote
-                        : L10nKey.settingsAgentTermuxModalReinstallNote,
-                  ),
-                  color: needsPlayWarning
-                      ? theme.statusWarn
-                      : theme.inkSecondary,
+                  l10n.t(L10nKey.settingsAgentTermuxModalPlayNote),
+                  color: theme.statusWarn,
+                ),
+              ),
+            ] else if (needsGrant || _reinstallHint) ...[
+              const SizedBox(height: BistreSpacing.s12),
+              FolioSurface(
+                child: InkText.caption(
+                  l10n.t(L10nKey.settingsAgentTermuxModalReinstallNote),
+                  color: theme.inkSecondary,
                 ),
               ),
             ],
@@ -272,25 +253,32 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             ),
           ],
           actions: [
-            btn(
-              L10nKey.settingsAgentTermuxCopyCmd,
-              () => _copySetupCommand(status.setupCommand),
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
+              compact: true,
+              onPressed: () =>
+                  unawaited(_copySetupCommand(status.setupCommand)),
             ),
             if (status.installed)
-              btn(
-                L10nKey.settingsAgentTermuxOpenApp,
-                BistrePowerGuardHost.openTermuxApp,
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsAgentTermuxOpenApp),
+                compact: true,
+                onPressed: () =>
+                    unawaited(BistrePowerGuardHost.openTermuxApp()),
               ),
             if (needsGrant)
-              btn(
-                L10nKey.settingsSleepAndroidOpenAppInfo,
-                BistrePowerGuardHost.openAndroidAppSettings,
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+                compact: true,
+                onPressed: () =>
+                    unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
               ),
             if (needsGrant)
-              btn(
-                L10nKey.settingsAgentTermuxGrant,
-                _requestPermission,
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsAgentTermuxGrant),
                 primary: true,
+                compact: true,
+                onPressed: () => unawaited(_requestPermission()),
               ),
           ],
         );

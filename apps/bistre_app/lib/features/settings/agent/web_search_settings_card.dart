@@ -122,6 +122,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
         boxShadow: theme.cardShadow,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
           children: [
             LabelControlLayout(
               label: Row(
@@ -129,12 +130,10 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 children: [
                   const BistreIcon.accent(BistreUiIcon.globe),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: SettingsPageHeader(
-                      title: l10n.t(L10nKey.settingsAgentWebSearch),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsAgentWebSearch),
+                    role: InkTextRole.titleMedium,
+                  ).flexible,
                 ],
               ),
               control: BistreDropdown(
@@ -150,8 +149,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 ]),
               ),
             ),
-            if (showUrlInput) ...[
-              const SizedBox(height: 10),
+            if (showUrlInput)
               SettingsInputActionBar(
                 controller: _urlCtrl,
                 focusNode: _urlFocus,
@@ -168,7 +166,6 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 },
                 onSubmit: () => unawaited(_saveCurrentUrl()),
               ),
-            ],
           ],
         ),
       ),

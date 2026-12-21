@@ -479,18 +479,16 @@ class CodeSvgPreviewSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
     final svgSource = CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode;
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(14),
-      child: SizedBox(
+    return const EdgeInsetsDirectional.all(14).pad(
+      SizedBox(
         height: 220,
         child: Semantics(
           container: true,
           image: true,
           label: extractSvgAccessibleLabel(
             svgSource,
-            l10n.t(L10nKey.chatSvgA11yFallback),
+            BistreLocalizations.of(context).t(L10nKey.chatSvgA11yFallback),
           ),
           child: CustomPaint(
             painter: SafeSvgPreviewPainter(

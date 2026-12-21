@@ -18,6 +18,7 @@ export 'ink_primitive_painters.dart'
         FolioOverlayController,
         ImeSubmitGuard,
         WaxSealStatus;
+export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input_helpers.dart'
     show
         QuillInlineError,
@@ -47,18 +48,19 @@ class BistreScaffold extends StatelessWidget {
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Padding(
-        padding: pad.copyWith(bottom: bottomAvoidance),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            const FolioDivider(),
-            Expanded(child: body),
-            footer,
-          ],
-        ),
-      ),
+      child: pad
+          .copyWith(bottom: bottomAvoidance)
+          .pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const FolioDivider(),
+                Expanded(child: body),
+                footer,
+              ],
+            ),
+          ),
     );
   }
 }
@@ -102,19 +104,9 @@ class FolioSurface extends StatelessWidget {
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
       ),
-      child: Padding(padding: padding, child: child),
+      child: padding.pad(child),
     );
   }
-}
-
-enum InkTextRole {
-  titleLarge,
-  titleMedium,
-  bodyProse,
-  bodyCompact,
-  labelStrong,
-  captionMeta,
-  codeBlock,
 }
 
 /// 3. `InkText`: Semantic text primitive bound to Sepia Book typography & contrast tokens.
@@ -146,6 +138,19 @@ class InkText extends StatelessWidget {
     this.isHeader = false,
   }) : role = InkTextRole.captionMeta;
 
+  const InkText.label(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.singleLine = false,
+    this.isHeader = false,
+  }) : role = InkTextRole.labelStrong,
+       fontWeight = null,
+       textAlign = null;
+
   const InkText.compact(
     this.data, {
     super.key,
@@ -158,6 +163,19 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.isHeader = false,
   }) : role = InkTextRole.bodyCompact;
+
+  const InkText.title(
+    this.data, {
+    super.key,
+    this.color,
+    this.singleLine = false,
+    this.isHeader = false,
+  }) : role = InkTextRole.titleMedium,
+       fontWeight = null,
+       maxLines = null,
+       overflow = null,
+       softWrap = null,
+       textAlign = null;
 
   final String data;
   final InkTextRole role;
@@ -300,60 +318,57 @@ class _EngravedButtonState extends State<EngravedButton> {
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
               onPointerUp: (_) => _setPressed(false),
               onPointerCancel: (_) => _setPressed(false),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minH, minWidth: 40),
-                child: EaseDecoration(
-                  decoration: bistreBox(
-                    color: bg,
-                    radius: BorderRadius.circular(9),
-                    borderColor: secondaryFocus ? theme.accentBrass : outline,
-                    borderWidth: secondaryFocus ? 2 : 1,
-                    boxShadow: !enabled || !widget.primary
-                        ? null
-                        : focused
-                        ? dualFocusRingShadows(
-                            theme,
-                            baseShadows: theme.cardShadow,
-                          )
-                        : theme.cardShadow,
-                  ),
-                  child: Padding(
-                    padding: BistreSpacing.xy(
+              child: EaseDecoration(
+                decoration: bistreBox(
+                  color: bg,
+                  radius: BorderRadius.circular(9),
+                  borderColor: secondaryFocus ? theme.accentBrass : outline,
+                  borderWidth: secondaryFocus ? 2 : 1,
+                  boxShadow: !enabled || !widget.primary
+                      ? null
+                      : focused
+                      ? dualFocusRingShadows(
+                          theme,
+                          baseShadows: theme.cardShadow,
+                        )
+                      : theme.cardShadow,
+                ),
+                child:
+                    BistreSpacing.xy(
                       widget.compact ? 12 : 14,
                       widget.compact ? 6 : 8,
-                    ),
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (leadingWidget != null) ...[
-                            tint(leadingWidget),
+                    ).pad(
+                      Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (leadingWidget != null) ...[
+                              tint(leadingWidget),
+                              if (widget.label.isNotEmpty)
+                                const SizedBox(width: 7),
+                            ],
                             if (widget.label.isNotEmpty)
-                              const SizedBox(width: 7),
-                          ],
-                          if (widget.label.isNotEmpty)
-                            Flexible(
-                              child: InkText(
-                                widget.label,
-                                role: InkTextRole.labelStrong,
-                                color: fg,
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
+                              Flexible(
+                                child: InkText(
+                                  widget.label,
+                                  role: InkTextRole.labelStrong,
+                                  color: fg,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          if (widget.trailing != null) ...[
-                            const SizedBox(width: 6),
-                            tint(widget.trailing!),
+                            if (widget.trailing != null) ...[
+                              const SizedBox(width: 6),
+                              tint(widget.trailing!),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
+              ).constrain(minHeight: minH, minWidth: 40),
             );
           },
         ),
@@ -385,15 +400,12 @@ class WaxSealBadge extends StatelessWidget {
 
     return Semantics(
       label: label,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgSurface,
-          borderColor: accent,
-          radius: BorderRadius.circular(999),
-        ),
-        child: Padding(
-          padding: BistreSpacing.xy(BistreSpacing.s12, 6),
-          child: Row(
+      child: bistrePanel(
+        theme.bgSurface,
+        radius: BorderRadius.circular(999),
+        border: accent,
+        child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+          Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               CustomPaint(
@@ -646,24 +658,19 @@ class _QuillInputState extends State<QuillInput>
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
     if (!widget.frameless) {
-      surface = DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgElevated,
-          radius: BorderRadius.circular(10),
-          borderColor: hasError
-              ? theme.statusErr
-              : (_focused ? theme.accentBrass : theme.borderControl),
-          borderWidth: _focused ? 1.8 : 1,
-        ),
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: BistreSpacing.s12,
-            end: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
-            top: vPad,
-            bottom: vPad,
-          ),
-          child: surface,
-        ),
+      surface = bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(10),
+        border: hasError
+            ? theme.statusErr
+            : (_focused ? theme.accentBrass : theme.borderControl),
+        borderWidth: _focused ? 1.8 : 1,
+        child: BistreSpacing.only(
+          s: BistreSpacing.s12,
+          e: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
+          t: vPad,
+          b: vPad,
+        ).pad(surface),
       );
     } else if (_focused) {
       surface = DecoratedBox(
@@ -748,40 +755,32 @@ class InkChip extends StatelessWidget {
           pressScale: 0.96,
           hoverScale: 1.012,
           focusBorderRadius: 6,
-          builder: (context, _, _) => ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-            child: EaseDecoration(
-              decoration: bistreBox(
-                color: selected ? theme.bgElevated : theme.bgSurface,
-                borderColor: selected ? theme.accentBrass : theme.borderControl,
-                radius: BorderRadius.circular(6),
-              ),
-              child: Padding(
-                padding: BistreSpacing.xy(BistreSpacing.s12, 6),
-                child: Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (leading case final lead?) ...[
-                        lead,
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: InkText.caption(
-                          label,
-                          color: selected
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
-                        ),
+          builder: (context, _, _) => EaseDecoration(
+            decoration: bistreBox(
+              color: selected ? theme.bgElevated : theme.bgSurface,
+              borderColor: selected ? theme.accentBrass : theme.borderControl,
+              radius: BorderRadius.circular(6),
+            ),
+            child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+              Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    if (leading case final lead?) lead,
+                    Flexible(
+                      child: InkText.caption(
+                        label,
+                        color: selected ? theme.inkPrimary : theme.inkSecondary,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
+          ).constrain(minHeight: 36, minWidth: 36),
         ),
       ),
     );

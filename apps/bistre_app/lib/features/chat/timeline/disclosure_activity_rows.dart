@@ -70,16 +70,13 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
             compact: true,
           ),
           if (widget.onQuote != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: BistreIconButton(
-                icon: BistreUiIcon.reply,
-                size: 12,
-                dimension: 24,
-                semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                onPressed: () => widget.onQuote!(widget.text),
-              ),
-            ),
+            BistreIconButton(
+              icon: BistreUiIcon.reply,
+              size: 12,
+              dimension: 24,
+              semanticsLabel: l10n.t(L10nKey.chatActionReply),
+              onPressed: () => widget.onQuote!(widget.text),
+            ).align(AlignmentDirectional.centerEnd),
         ],
       ),
     );
@@ -121,15 +118,16 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       leadingIcon: widget.icon,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 4,
         children: [
-          for (final entry in widget.entries)
+          for (var i = 0; i < widget.entries.length; i++) ...[
+            if (i > 0) const SizedBox(height: 4),
             ToolTimelineRow(
-              key: ValueKey(entry.id),
-              entry: entry,
+              key: ValueKey(widget.entries[i].id),
+              entry: widget.entries[i],
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
             ),
+          ],
         ],
       ),
     );
@@ -145,11 +143,8 @@ Widget _disclosureActivityRow(
   required Widget child,
   BistreUiIcon? leadingIcon,
 }) {
-  final chevron = BistreIcon(
-    open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-    size: 11,
-    color: theme.inkMuted,
-  );
+  final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+      .glyph(11, theme.inkMuted);
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
@@ -158,18 +153,12 @@ Widget _disclosureActivityRow(
         semanticsLabel: label,
         expanded: open,
         onPressed: onToggle,
-        child: Padding(
-          padding: BistreSpacing.xy(0, 2),
-          child: Row(
+        child: BistreSpacing.symV(2).pad(
+          Row(
+            spacing: 6,
             children: [
-              if (leadingIcon case final icon?)
-                BistreIcon(icon, size: 12, color: theme.inkMuted)
-              else
-                chevron,
-              const SizedBox(width: 6),
-              Expanded(
-                child: InkText.caption(label, color: color, singleLine: true),
-              ),
+              leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
+              InkText.caption(label, color: color, singleLine: true).exp,
               if (leadingIcon != null) chevron,
             ],
           ),
@@ -177,10 +166,7 @@ Widget _disclosureActivityRow(
       ),
       DisclosureReveal(
         open: open,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-          child: child,
-        ),
+        child: BistreSpacing.only(s: 16, t: 4).pad(child),
       ),
     ],
   );

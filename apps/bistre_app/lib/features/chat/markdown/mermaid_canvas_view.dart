@@ -152,15 +152,12 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       children: [
         ColoredBox(
           color: theme.bgSurface,
-          child: Padding(
-            padding: BistreSpacing.steb(12, 6, 8, 6),
-            child: Row(
+          child: BistreSpacing.steb(12, 6, 8, 6).pad(
+            Row(
               children: [
                 const BistreIcon.accent(BistreUiIcon.diagram, size: 13),
                 const SizedBox(width: 7),
-                Expanded(
-                  child: InkText.caption(headerText, color: theme.inkSecondary),
-                ),
+                InkText.caption(headerText, color: theme.inkSecondary).exp,
                 BistreIconButton(
                   icon: BistreUiIcon.code,
                   size: 13,
@@ -185,9 +182,8 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
         Directionality(
           textDirection: TextDirection.ltr,
           child: _showSource || diagram.nodes.isEmpty
-              ? Padding(
-                  padding: const EdgeInsetsDirectional.all(12),
-                  child: InkText(
+              ? const EdgeInsetsDirectional.all(12).pad(
+                  InkText(
                     widget.source.trim(),
                     role: InkTextRole.codeBlock,
                     color: theme.inkSecondary,

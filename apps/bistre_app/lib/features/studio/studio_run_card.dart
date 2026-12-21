@@ -78,14 +78,11 @@ class StudioRunCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: InkText(
-                  runTitle,
-                  role: InkTextRole.labelStrong,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ),
-              ),
+              InkText.label(
+                runTitle,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
               WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
             ],
           ),
@@ -112,32 +109,28 @@ class StudioRunCard extends StatelessWidget {
       const SizedBox(height: 8),
       Row(
         children: [
-          Expanded(
-            child: EngravedButton(
-              label: l10n.t(L10nKey.studioConfirmCompleted),
-              compact: true,
-              onPressed: () => unawaited(
-                controller.resolveIndeterminateRun(
-                  run.id,
-                  confirmCompleted: true,
-                ),
+          EngravedButton(
+            label: l10n.t(L10nKey.studioConfirmCompleted),
+            compact: true,
+            onPressed: () => unawaited(
+              controller.resolveIndeterminateRun(
+                run.id,
+                confirmCompleted: true,
               ),
             ),
-          ),
+          ).exp,
           const SizedBox(width: 6),
-          Expanded(
-            child: EngravedButton(
-              label: l10n.t(L10nKey.studioRetryStep),
-              primary: true,
-              compact: true,
-              onPressed: () => unawaited(
-                controller.resolveIndeterminateRun(
-                  run.id,
-                  confirmCompleted: false,
-                ),
+          EngravedButton(
+            label: l10n.t(L10nKey.studioRetryStep),
+            primary: true,
+            compact: true,
+            onPressed: () => unawaited(
+              controller.resolveIndeterminateRun(
+                run.id,
+                confirmCompleted: false,
               ),
             ),
-          ),
+          ).exp,
         ],
       ),
     ],

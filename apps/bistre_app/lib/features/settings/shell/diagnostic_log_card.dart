@@ -49,12 +49,10 @@ class MobileSettingsCard extends StatelessWidget {
         ? matches
         : matches.take(kSettingsSearchCollapsedLimit).toList(growable: false);
 
-    return DecoratedBox(
-      decoration: bistreBox(
-        color: theme.bgElevated,
-        radius: BistreRadius.surface,
-        borderColor: theme.borderHairline,
-      ),
+    return bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.surface,
+      border: theme.borderHairline,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -70,51 +68,34 @@ class MobileSettingsCard extends StatelessWidget {
                 borderRadius: BistreRadius.surface,
                 onPressed: onTap,
                 child: ExcludeSemantics(
-                  child: Padding(
-                    padding: BistreSpacing.xy(14, 13),
-                    child: Row(
+                  child: BistreSpacing.xy(14, 13).pad(
+                    Row(
                       children: [
                         SizedBox.square(
                           dimension: 36,
-                          child: DecoratedBox(
-                            decoration: bistreBox(
-                              color: theme.accentBrass.withValues(alpha: 0.14),
-                              radius: BistreRadius.control,
-                              borderColor: theme.accentBrass.withValues(
-                                alpha: 0.45,
-                              ),
-                            ),
-                            child: Center(
-                              child: BistreIcon(
-                                icon,
-                                size: 18,
-                                color: theme.accentBrass,
-                              ),
-                            ),
+                          child: bistrePanel(
+                            theme.accentBrass.withValues(alpha: 0.14),
+                            radius: BistreRadius.control,
+                            border: theme.accentBrass.withValues(alpha: 0.45),
+                            child: icon.glyph(18, theme.accentBrass).centered,
                           ),
                         ),
                         const SizedBox(width: BistreSpacing.s12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              InkText(label, role: InkTextRole.labelStrong),
-                              const SizedBox(height: 2),
-                              InkText.caption(
-                                summary,
-                                color: theme.inkSecondary,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkText.label(label),
+                            const SizedBox(height: 2),
+                            InkText.caption(
+                              summary,
+                              color: theme.inkSecondary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ).exp,
                         const SizedBox(width: 10),
-                        BistreIcon(
-                          BistreUiIcon.chevronEnd,
-                          size: 16,
-                          color: theme.inkMuted,
-                        ),
+                        BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
                       ],
                     ),
                   ),
@@ -126,26 +107,27 @@ class MobileSettingsCard extends StatelessWidget {
             BistreLiveStatus(
               announcement: matches.map((m) => m.label).join(', '),
               debounce: BistreLiveStatus.defaultDebounce,
-              child: Padding(
-                padding: BistreSpacing.steb(14, 0, 14, 12),
-                child: Wrap(
+              child: BistreSpacing.steb(14, 0, 14, 12).pad(
+                Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
                     for (final match in visibleMatches)
-                      _MobileMatchChip(
-                        label: match.label,
-                        onPressed: () => onMatchTap(match),
+                      _mobileMatchChip(
+                        theme,
+                        match.label,
+                        () => onMatchTap(match),
                       ),
                     if (hasOverflow && onToggleExpanded != null)
-                      _MobileMatchChip(
-                        label: settingsSearchOverflowLabel(
+                      _mobileMatchChip(
+                        theme,
+                        settingsSearchOverflowLabel(
                           l10n,
                           matches.length,
                           expanded: expanded,
                         ),
+                        onToggleExpanded!,
                         muted: true,
-                        onPressed: onToggleExpanded!,
                       ),
                   ],
                 ),
@@ -157,52 +139,36 @@ class MobileSettingsCard extends StatelessWidget {
   }
 }
 
-class _MobileMatchChip extends StatelessWidget {
-  const _MobileMatchChip({
-    required this.label,
-    required this.onPressed,
-    this.muted = false,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return PressFeedback(
-      pressScale: kRowPressScale,
-      hoverScale: 1,
-      child: PressableArea(
-        label: label,
-        borderRadius: BistreRadius.chip,
-        onPressed: onPressed,
-        child: DecoratedBox(
-          decoration: bistreBox(
-            color: muted
-                ? theme.bgSurface
-                : theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.16 : 0.1,
-                  ),
-            radius: BistreRadius.chip,
-            borderColor: muted
-                ? theme.borderHairline
-                : theme.accentBrass.withValues(alpha: 0.35),
-          ),
-          child: Padding(
-            padding: BistreSpacing.xy(9, 5),
-            child: InkText.caption(
-              label,
-              color: muted ? theme.inkSecondary : theme.accentBrass,
-              singleLine: true,
-            ),
-          ),
+Widget _mobileMatchChip(
+  BistreThemeData theme,
+  String label,
+  VoidCallback onPressed, {
+  bool muted = false,
+}) => PressFeedback(
+  pressScale: kRowPressScale,
+  hoverScale: 1,
+  child: PressableArea(
+    label: label,
+    borderRadius: BistreRadius.chip,
+    onPressed: onPressed,
+    child: bistrePanel(
+      muted
+          ? theme.bgSurface
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.1),
+      radius: BistreRadius.chip,
+      border: muted
+          ? theme.borderHairline
+          : theme.accentBrass.withValues(alpha: 0.35),
+      child: BistreSpacing.xy(9, 5).pad(
+        InkText.caption(
+          label,
+          color: muted ? theme.inkSecondary : theme.accentBrass,
+          singleLine: true,
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);
 
 /// Secret-redacted in-memory app log row inside Settings > Updates & Storage:
 /// one-tap Copy log for bug reports, plus a collapsible monospace preview and Clear action.
@@ -329,59 +295,55 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
         ),
         DisclosureReveal(
           open: _expanded,
-          child: Padding(
-            padding: BistreSpacing.steb(
-              BistreSpacing.s16,
-              0,
-              BistreSpacing.s16,
-              14,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FolioSurface(
-                  borderRadius: 8,
-                  padding: const EdgeInsetsDirectional.all(10),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 240),
-                    child: SingleChildScrollView(
-                      child: SelectableRegion(
-                        selectionControls: _selection,
-                        contextMenuBuilder: buildBistreSelectableContextMenu,
-                        child: InkText(
-                          _logText,
-                          role: InkTextRole.codeBlock,
-                          color: theme.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+          child: BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14)
+              .pad(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                      compact: true,
-                      onPressed: _loading ? null : () => unawaited(_refresh()),
+                    FolioSurface(
+                      borderRadius: 8,
+                      padding: const EdgeInsetsDirectional.all(10),
+                      child: SingleChildScrollView(
+                        child: SelectableRegion(
+                          selectionControls: _selection,
+                          contextMenuBuilder: buildBistreSelectableContextMenu,
+                          child: InkText(
+                            _logText,
+                            role: InkTextRole.codeBlock,
+                            color: theme.inkSecondary,
+                          ),
+                        ),
+                      ).constrain(maxHeight: 240),
                     ),
-                    BistreSettingAnchor(
-                      anchorKey: 'updates.diagnostic_log_clear',
-                      borderRadius: BistreRadius.control,
-                      child: EngravedButton(
-                        label: l10n.t(L10nKey.settingsStorageAppLogClear),
-                        compact: true,
-                        onPressed: _loading ? null : () => unawaited(_clear()),
-                      ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        EngravedButton(
+                          label: l10n.t(L10nKey.settingsStorageRefreshFiles),
+                          compact: true,
+                          onPressed: _loading
+                              ? null
+                              : () => unawaited(_refresh()),
+                        ),
+                        BistreSettingAnchor(
+                          anchorKey: 'updates.diagnostic_log_clear',
+                          borderRadius: BistreRadius.control,
+                          child: EngravedButton(
+                            label: l10n.t(L10nKey.settingsStorageAppLogClear),
+                            compact: true,
+                            onPressed: _loading
+                                ? null
+                                : () => unawaited(_clear()),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
+              ),
         ),
       ],
     );

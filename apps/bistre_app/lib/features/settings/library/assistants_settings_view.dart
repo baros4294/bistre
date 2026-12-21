@@ -512,7 +512,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -535,12 +534,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           children: [
             SettingsInputRow(
               anchorKey: 'assistants.name',
-              label: tr(L10nKey.settingsAssistantsNameLabel),
+              label: l10n.t(L10nKey.settingsAssistantsNameLabel),
               controller: _ctrl(_AssistantField.name),
               focusNode: _node(_AssistantField.name),
-              placeholder: tr(L10nKey.settingsAssistantsNamePlaceholder),
+              placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
               errorText: _nameRequiredError
-                  ? tr(L10nKey.diagValidationInvalidInput)
+                  ? l10n.t(L10nKey.diagValidationInvalidInput)
                   : null,
               onChanged: (_) => setState(() {
                 if (_nameRequiredError &&
@@ -552,10 +551,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             ),
             SettingsInputRow(
               anchorKey: 'assistants.subtitle',
-              label: tr(L10nKey.settingsAssistantsSubtitleLabel),
+              label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
               controller: _ctrl(_AssistantField.subtitle),
               focusNode: _node(_AssistantField.subtitle),
-              placeholder: tr(L10nKey.settingsAssistantsSubtitlePlaceholder),
+              placeholder: l10n.t(
+                L10nKey.settingsAssistantsSubtitlePlaceholder,
+              ),
               onChanged: (_) => setState(() {}),
             ),
             if (!widget.inlineModal)
@@ -571,10 +572,10 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
             SettingsInputRow(
               anchorKey: widget.inlineModal ? null : 'assistants.instructions',
-              label: tr(L10nKey.settingsAssistantsInstructionsLabel),
+              label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
               controller: _ctrl(_AssistantField.prompt),
               focusNode: _node(_AssistantField.prompt),
-              placeholder: tr(L10nKey.settingsAssistantsPromptPlaceholder),
+              placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
               maxLines: widget.inlineModal ? 5 : 6,
               minLines: widget.inlineModal ? 3 : 1,
               onChanged: (_) => setState(() => _confirmDiscard = false),
@@ -582,7 +583,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (!widget.inlineModal) ...[
               BistreSettingRow(
                 anchorKey: 'assistants.presets',
-                label: tr(L10nKey.settingsPresetsLabel),
+                label: l10n.t(L10nKey.settingsPresetsLabel),
                 bottom: PromptPresetsRow(
                   controller: ctrl,
                   prompt: _ctrl(_AssistantField.prompt),
@@ -590,11 +591,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
               SettingsInputRow(
                 anchorKey: 'assistants.greeting',
-                label: tr(L10nKey.settingsAssistantsGreeting),
-                description: tr(L10nKey.settingsAssistantsGreetingHint),
+                label: l10n.t(L10nKey.settingsAssistantsGreeting),
+                description: l10n.t(L10nKey.settingsAssistantsGreetingHint),
                 controller: _ctrl(_AssistantField.greeting),
                 focusNode: _node(_AssistantField.greeting),
-                placeholder: tr(L10nKey.settingsAssistantsGreetingPlaceholder),
+                placeholder: l10n.t(
+                  L10nKey.settingsAssistantsGreetingPlaceholder,
+                ),
                 maxLines: 4,
               ),
             ],
@@ -602,15 +605,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         ),
         const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
-          title: tr(L10nKey.chatInspectorTitle),
+          title: l10n.t(L10nKey.chatInspectorTitle),
           children: [
             BistreSettingRow(
-              label: tr(L10nKey.settingsAssistantsDefaultProvider),
+              label: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
               bottom: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SettingsOptionTile(
-                    label: tr(L10nKey.settingsAssistantsUseGlobalDefault),
+                    label: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
                     selected: _defaultProviderId.isEmpty,
                     onTap: () => setState(() => _defaultProviderId = ''),
                   ),
@@ -625,14 +628,14 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
             ),
             BistreSettingRow(
-              label: tr(L10nKey.settingsAssistantsDefaultModel),
+              label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
               bottom: ModelPickerField(
                 controller: ctrl,
                 providerId: _defaultProviderId,
                 textController: _ctrl(_AssistantField.model),
                 focusNode: _node(_AssistantField.model),
-                placeholder: tr(L10nKey.settingsAssistantsUseGlobalDefault),
-                semanticsLabel: tr(L10nKey.settingsAssistantsDefaultModel),
+                placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
+                semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
                 onSelectedModel: (id) =>
                     setState(() => _ctrl(_AssistantField.model).text = id),
               ),
@@ -651,12 +654,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
               SettingsInputRow(
                 anchorKey: 'assistants.max_tokens',
-                label: tr(L10nKey.settingsAssistantsMaxTokens),
+                label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
                 controller: _ctrl(_AssistantField.maxTokens),
                 focusNode: _node(_AssistantField.maxTokens),
-                placeholder: tr(L10nKey.settingsAssistantsParamsDefault),
+                placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
                 errorText: _maxTokensError
-                    ? tr(L10nKey.settingsModelInvalidLimit)
+                    ? l10n.t(L10nKey.settingsModelInvalidLimit)
                     : null,
                 onChanged: (_) => setState(() {
                   if (_maxTokensError) _maxTokensError = false;
@@ -685,10 +688,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
           const SizedBox(height: BistreSpacing.s8),
-          Padding(
-            padding: BistreSpacing.xy(0, BistreSpacing.s8),
-            child: _buildActionBar(theme, l10n, ctrl),
-          ),
+          BistreSpacing.symV(BistreSpacing.s8)
+              .pad(_buildActionBar(theme, l10n, ctrl)),
         ],
       ],
     );
@@ -700,11 +701,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     FolioController ctrl,
   ) => BistreActionBar(
     primary: EngravedButton(
-      label: l10n.t(
-        _creating
-            ? L10nKey.settingsAssistantsCreateAction
-            : L10nKey.settingsAssistantsSaveAction,
-      ),
+      label: _creating
+          ? l10n.t(L10nKey.settingsAssistantsCreateAction)
+          : l10n.t(L10nKey.settingsAssistantsSaveAction),
       primary: true,
       onPressed: () => unawaited(_save()),
     ),
@@ -724,7 +723,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (source == null) return;
             final ok = await ctrl.duplicateAssistant(
               source.id,
-              l10n.t(L10nKey.settingsAssistantsCopyName, {'name': source.name}),
+              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
+                'name': source.name,
+              }),
             );
             final copy = ctrl.activeAssistant;
             if (ok && mounted && copy != null) {
@@ -737,7 +738,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           _selectedId != null &&
           ctrl.assistants.length > 1)
         BistreTwoPressConfirmButton.labeled(
-          key: ValueKey('assistant_delete_$_selectedId'),
+          key: ValueKey<String>('assistant_delete_$_selectedId'),
           label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
           confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
           icon: BistreUiIcon.trash,

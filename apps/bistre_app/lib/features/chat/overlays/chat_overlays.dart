@@ -48,33 +48,28 @@ class PinnedRepliesModal extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s12,
         children: [
           const FolioDivider(),
+          const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
-            Padding(
-              padding: BistreSpacing.xy(0, BistreSpacing.s24),
-              child: Center(
-                child: InkText.compact(
-                  l10n.t(L10nKey.chatPinnedEmpty),
-                  color: theme.inkMuted,
-                ),
-              ),
+            BistreSpacing.xy(0, BistreSpacing.s24).pad(
+              InkText.compact(
+                l10n.t(L10nKey.chatPinnedEmpty),
+                color: theme.inkMuted,
+              ).centered,
             )
           else
-            Flexible(
-              child: ScrollEdgeFade(
-                fadeColor: theme.bgElevated,
-                child: ListView.separated(
-                  shrinkWrap: pinned.length <= 6,
-                  itemCount: pinned.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: BistreSpacing.s8),
-                  itemBuilder: (_, index) =>
-                      _pinnedCard(theme, l10n, pinned[index]),
-                ),
+            ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.separated(
+                shrinkWrap: pinned.length <= 6,
+                itemCount: pinned.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: BistreSpacing.s8),
+                itemBuilder: (_, index) =>
+                    _pinnedCard(theme, l10n, pinned[index]),
               ),
-            ),
+            ).flexible,
         ],
       ),
     );
@@ -85,14 +80,15 @@ class PinnedRepliesModal extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineNode node,
   ) {
-    final tr = l10n.t;
-    Widget action(L10nKey key, VoidCallback onPressed) =>
-        EngravedButton(label: tr(key), compact: true, onPressed: onPressed);
+    final roleLabel = node.role == 'user'
+        ? l10n.t(L10nKey.shellRoleUser)
+        : l10n.t(L10nKey.shellRoleAssistant);
+    Widget btn(L10nKey key, VoidCallback onPressed) =>
+        EngravedButton(label: l10n.t(key), compact: true, onPressed: onPressed);
     return FolioSurface(
       borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s4,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -100,28 +96,20 @@ class PinnedRepliesModal extends StatelessWidget {
             spacing: BistreSpacing.s4,
             runSpacing: BistreSpacing.s4,
             children: [
-              InkText(
-                tr(
-                  node.role == 'user'
-                      ? L10nKey.shellRoleUser
-                      : L10nKey.shellRoleAssistant,
-                ),
-                role: InkTextRole.labelStrong,
-                color: theme.accentBrass,
-              ),
+              InkText.label(roleLabel, color: theme.accentBrass),
               Wrap(
                 spacing: BistreSpacing.s4,
                 runSpacing: BistreSpacing.s4,
                 children: [
-                  action(L10nKey.chatPinnedShow, () {
+                  btn(L10nKey.chatPinnedShow, () {
                     onClose();
                     unawaited(controller.revealNode(node.threadId, node.id));
                   }),
-                  action(
+                  btn(
                     L10nKey.chatActionCopy,
                     () => unawaited(controller.copyText(node.content)),
                   ),
-                  action(
+                  btn(
                     L10nKey.chatUnpinReply,
                     () => unawaited(controller.togglePinNode(node.id)),
                   ),
@@ -129,6 +117,7 @@ class PinnedRepliesModal extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: BistreSpacing.s4),
           InkText.compact(
             node.content.trim(),
             maxLines: 4,
@@ -158,58 +147,14 @@ class TurnDetailsModal extends StatefulWidget {
 }
 
 class _TurnDetailsModalState extends State<TurnDetailsModal> {
-  /// The raw provider metadata and exchange bodies are diagnostics: folded until asked for.
-  bool _showRaw = false, _requestOpen = false, _responseOpen = false;
+  /// The raw provider metadata is a diagnostic: folded until asked for.
+  bool _showRaw = false;
 
   /// What was sent and what came back, while core keeps them (replies since it started).
   late final Future<EngineRawExchange?>? _exchange =
       widget.node.role == 'assistant'
       ? widget.controller.rawExchangeFor(widget.node)
       : null;
-
-  Widget _codeFold(
-    BistreLocalizationController l10n,
-    L10nKey title,
-    String text,
-    bool open,
-    VoidCallback onToggle, {
-    bool showCopy = false,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: InkText(l10n.t(title), role: InkTextRole.labelStrong),
-          ),
-          if (showCopy)
-            BistreIconButton(
-              icon: BistreUiIcon.copy,
-              size: 13,
-              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-              onPressed: () => unawaited(widget.controller.copyText(text)),
-            ),
-          BistreIconButton(
-            icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-            size: 14,
-            expanded: open,
-            semanticsLabel: l10n.t(title),
-            onPressed: onToggle,
-          ),
-        ],
-      ),
-      DisclosureReveal(
-        open: open,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-          child: FolioSurface(
-            borderRadius: 8,
-            child: InkText(text, role: InkTextRole.codeBlock),
-          ),
-        ),
-      ),
-    ],
-  );
 
   String _prettyMeta() {
     final raw = widget.node.providerMetaJson?.trim() ?? '';
@@ -234,20 +179,28 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
 
     return _overlayModalFrame(
       theme,
-      l10n,
       onClose: widget.onClose,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       maxWidth: maxW,
       maxHeight: media.height * 0.78,
-      icon: BistreUiIcon.info,
-      title: InkText(
-        l10n.t(L10nKey.chatTurnDetails),
-        role: InkTextRole.titleMedium,
-      ),
-      headerTrailing: EngravedButton(
-        label: l10n.t(L10nKey.chatActionCopy),
-        compact: true,
-        onPressed: () => unawaited(widget.controller.copyText(pretty)),
+      header: Row(
+        children: [
+          const BistreIcon.accent(BistreUiIcon.info),
+          const SizedBox(width: BistreSpacing.s8),
+          InkText.title(l10n.t(L10nKey.chatTurnDetails)).exp,
+          EngravedButton(
+            label: l10n.t(L10nKey.chatActionCopy),
+            compact: true,
+            onPressed: () => unawaited(widget.controller.copyText(pretty)),
+          ),
+          const SizedBox(width: BistreSpacing.s4),
+          BistreIconButton(
+            icon: BistreUiIcon.close,
+            size: 15,
+            semanticsLabel: l10n.t(L10nKey.shellClose),
+            onPressed: widget.onClose,
+          ),
+        ],
       ),
       body: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
@@ -256,23 +209,21 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
           children: [
             // The plain summary first: model, tokens, time, cost.
             if (widget.node.usageMeta case final usage?) ...[
-              InkText(
+              InkText.label(
                 usage.providerName.isEmpty
                     ? l10n.isolate(usage.modelId)
                     : l10n.t(L10nKey.shellModelOnProvider, {
                         'model': l10n.isolate(usage.modelId),
                         'provider': l10n.isolate(usage.providerName),
                       }),
-                role: InkTextRole.labelStrong,
               ),
               const SizedBox(height: BistreSpacing.s8),
               UsageBreakdownRows(usage: usage),
               const SizedBox(height: BistreSpacing.s16),
             ],
             if (sources.isNotEmpty) ...[
-              InkText(
+              InkText.label(
                 l10n.t(L10nKey.chatTurnSources, {'count': sources.length}),
-                role: InkTextRole.labelStrong,
                 color: theme.accentBrass,
               ),
               const SizedBox(height: BistreSpacing.s8),
@@ -287,59 +238,37 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               ],
               const SizedBox(height: BistreSpacing.s12),
             ],
-            _codeFold(
-              l10n,
-              L10nKey.chatTurnRawMetadata,
-              pretty,
-              _showRaw,
-              () => setState(() => _showRaw = !_showRaw),
+            Row(
+              children: [
+                InkText.label(l10n.t(L10nKey.chatTurnRawMetadata)).exp,
+                BistreIconButton(
+                  icon: _showRaw
+                      ? BistreUiIcon.chevronUp
+                      : BistreUiIcon.chevronDown,
+                  size: 14,
+                  expanded: _showRaw,
+                  semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
+                  onPressed: () => setState(() => _showRaw = !_showRaw),
+                ),
+              ],
+            ),
+            DisclosureReveal(
+              open: _showRaw,
+              child: BistreSpacing.only(t: BistreSpacing.s8).pad(
+                FolioSurface(
+                  borderRadius: 8,
+                  child: InkText(pretty, role: InkTextRole.codeBlock),
+                ),
+              ),
             ),
             if (_exchange case final exchange?)
               FutureBuilder<EngineRawExchange?>(
                 future: exchange,
-                builder: (_, snap) {
-                  if (snap.connectionState != ConnectionState.done) {
-                    return const SizedBox.shrink();
-                  }
-                  final ex = snap.data;
-                  return Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      top: BistreSpacing.s12,
-                    ),
-                    child: ex == null
-                        ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            spacing: BistreSpacing.s8,
-                            children: [
-                              _codeFold(
-                                l10n,
-                                L10nKey.chatTurnRawRequest,
-                                '${ex.url}\n\n${ex.requestBody}',
-                                _requestOpen,
-                                () => setState(
-                                  () => _requestOpen = !_requestOpen,
-                                ),
-                                showCopy: true,
-                              ),
-                              _codeFold(
-                                l10n,
-                                L10nKey.chatTurnRawResponse,
-                                ex.response,
-                                _responseOpen,
-                                () => setState(
-                                  () => _responseOpen = !_responseOpen,
-                                ),
-                                showCopy: true,
-                              ),
-                              if (ex.truncated)
-                                InkText.caption(
-                                  l10n.t(L10nKey.chatTurnRawTruncated),
-                                ),
-                            ],
-                          ),
-                  );
-                },
+                builder: (context, snap) => _RawExchangeRows(
+                  loading: snap.connectionState != ConnectionState.done,
+                  exchange: snap.data,
+                  onCopy: (text) => unawaited(widget.controller.copyText(text)),
+                ),
               ),
           ],
         ),
@@ -347,6 +276,110 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     );
   }
 }
+
+/// A reply's raw request body and response stream, each folded until opened; a reply core
+/// no longer keeps says so.
+class _RawExchangeRows extends StatefulWidget {
+  const _RawExchangeRows({
+    required this.loading,
+    required this.exchange,
+    required this.onCopy,
+  });
+
+  final bool loading;
+  final EngineRawExchange? exchange;
+  final ValueChanged<String> onCopy;
+
+  @override
+  State<_RawExchangeRows> createState() => _RawExchangeRowsState();
+}
+
+class _RawExchangeRowsState extends State<_RawExchangeRows> {
+  bool _requestOpen = false, _responseOpen = false;
+
+  Widget _fold(
+    BistreLocalizationController l10n,
+    L10nKey title,
+    String text,
+    bool open,
+    VoidCallback onToggle,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          InkText.label(l10n.t(title)).exp,
+          BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 13,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            onPressed: () => widget.onCopy(text),
+          ),
+          BistreIconButton(
+            icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+            size: 14,
+            expanded: open,
+            semanticsLabel: l10n.t(title),
+            onPressed: onToggle,
+          ),
+        ],
+      ),
+      DisclosureReveal(
+        open: open,
+        child: BistreSpacing.only(t: BistreSpacing.s8).pad(
+          FolioSurface(
+            borderRadius: 8,
+            child: InkText(text, role: InkTextRole.codeBlock),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = BistreLocalizations.of(context);
+    final exchange = widget.exchange;
+    return BistreSpacing.only(t: BistreSpacing.s12).pad(
+      widget.loading
+          ? const SizedBox.shrink()
+          : exchange == null
+          ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _fold(
+                  l10n,
+                  L10nKey.chatTurnRawRequest,
+                  '${exchange.url}\n\n${exchange.requestBody}',
+                  _requestOpen,
+                  () => setState(() => _requestOpen = !_requestOpen),
+                ),
+                const SizedBox(height: BistreSpacing.s8),
+                _fold(
+                  l10n,
+                  L10nKey.chatTurnRawResponse,
+                  exchange.response,
+                  _responseOpen,
+                  () => setState(() => _responseOpen = !_responseOpen),
+                ),
+                if (exchange.truncated)
+                  BistreSpacing.only(
+                    t: BistreSpacing.s4,
+                  ).pad(InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated))),
+              ],
+            ),
+    );
+  }
+}
+
+/// Modal previewing a local image or text attachment cleanly with Escape and Android back support.
+/// One action in the file viewer's action row.
+typedef ViewerAction = ({
+  L10nKey label,
+  BistreUiIcon icon,
+  VoidCallback onPressed,
+});
 
 /// The file viewer: pictures zoom and can be copied, text and code show as selectable text, a
 /// sound file plays where the host can play it, and every file can be saved, shown in its
@@ -373,7 +406,10 @@ class AttachmentViewerModal extends StatefulWidget {
 
   /// Each action is shown only when set (the platform and file allow it).
   final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
-  final VoidCallback? onPlay, onStop, onCopied;
+  final VoidCallback? onPlay, onStop;
+
+  /// After the shown text was copied (the shell shows its notice).
+  final VoidCallback? onCopied;
 
   @override
   State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
@@ -434,42 +470,68 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 720.0);
     final att = widget.attachment;
-    final actions = <Widget>[
-      for (final (label, icon, onPressed) in [
-        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
-        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
-        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
-        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
-        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
+    final actions = <ViewerAction>[
+      if (widget.onPlay case final play?)
+        (label: L10nKey.viewerPlay, icon: BistreUiIcon.volume, onPressed: play),
+      if (widget.onStop case final stop?)
         (
-          L10nKey.settingsStorageOpenFolder,
-          BistreUiIcon.folder,
-          widget.onOpenFolder,
+          label: L10nKey.chatActionStop,
+          icon: BistreUiIcon.stop,
+          onPressed: stop,
         ),
-      ])
-        if (onPressed != null)
-          EngravedButton(
-            label: l10n.t(label),
-            compact: true,
-            icon: icon,
-            onPressed: onPressed,
-          ),
+      if (widget.onCopyPicture case final copy?)
+        (
+          label: L10nKey.viewerCopyPicture,
+          icon: BistreUiIcon.copy,
+          onPressed: copy,
+        ),
+      if (widget.onSaveCopy case final save?)
+        (
+          label: L10nKey.viewerSaveCopy,
+          icon: BistreUiIcon.download,
+          onPressed: save,
+        ),
+      if (widget.onOpenInApp case final open?)
+        (
+          label: L10nKey.viewerOpenApp,
+          icon: BistreUiIcon.exportIcon,
+          onPressed: open,
+        ),
+      if (widget.onOpenFolder case final folder?)
+        (
+          label: L10nKey.settingsStorageOpenFolder,
+          icon: BistreUiIcon.folder,
+          onPressed: folder,
+        ),
     ];
 
     return _overlayModalFrame(
       theme,
-      l10n,
       onClose: widget.onClose,
       reduceMotionOverride: widget.reduceMotionOverride,
       maxWidth: maxW,
       maxHeight: media.height * 0.82,
-      icon: BistreUiIcon.paperclip,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      header: Row(
         children: [
-          InkText(att.name, role: InkTextRole.titleMedium, singleLine: true),
-          InkText.caption(
-            l10n.joinMeta([att.mimeType, l10n.fileSize(att.sizeBytes)]),
+          const BistreIcon.accent(BistreUiIcon.paperclip),
+          const SizedBox(width: BistreSpacing.s8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkText.title(att.name, singleLine: true),
+              InkText.caption(
+                l10n.joinMeta(<String>[
+                  att.mimeType,
+                  l10n.fileSize(att.sizeBytes),
+                ]),
+              ),
+            ],
+          ).exp,
+          BistreIconButton(
+            icon: BistreUiIcon.close,
+            size: 15,
+            semanticsLabel: l10n.t(L10nKey.shellClose),
+            onPressed: widget.onClose,
           ),
         ],
       ),
@@ -479,7 +541,15 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           : Wrap(
               spacing: BistreSpacing.s8,
               runSpacing: BistreSpacing.s8,
-              children: actions,
+              children: [
+                for (final a in actions)
+                  EngravedButton(
+                    label: l10n.t(a.label),
+                    compact: true,
+                    icon: a.icon,
+                    onPressed: a.onPressed,
+                  ),
+              ],
             ),
     );
   }
@@ -532,10 +602,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     );
   }
 
-  Widget _note(BistreThemeData theme, String message) => Padding(
-    padding: BistreSpacing.xy(0, BistreSpacing.s16),
-    child: InkText.compact(message, color: theme.inkMuted),
-  );
+  Widget _note(BistreThemeData theme, String message) =>
+      BistreSpacing.symV(BistreSpacing.s16)
+          .pad(InkText.compact(message, color: theme.inkMuted));
 
   Widget _textPanel(
     BistreThemeData theme,
@@ -546,40 +615,37 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Flexible(
-        child: Stack(
-          children: [
-            ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: FolioSurface(
-                borderRadius: 8,
-                child: SelectableRegion(
-                  selectionControls: _selection,
-                  contextMenuBuilder: buildBistreSelectableContextMenu,
-                  child: InkText(text, role: InkTextRole.codeBlock),
-                ),
+      Stack(
+        children: [
+          ScrollEdgeFade.singleChild(
+            fadeColor: theme.bgElevated,
+            child: FolioSurface(
+              borderRadius: 8,
+              child: SelectableRegion(
+                selectionControls: _selection,
+                contextMenuBuilder: buildBistreSelectableContextMenu,
+                child: InkText(text, role: InkTextRole.codeBlock),
               ),
             ),
-            PositionedDirectional(
-              top: BistreSpacing.s4,
-              end: BistreSpacing.s4,
-              child: BistreIconButton(
-                icon: BistreUiIcon.copy,
-                size: 14,
-                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                onPressed: () => unawaited(() async {
-                  await Clipboard.setData(ClipboardData(text: text));
-                  widget.onCopied?.call();
-                }()),
-              ),
+          ),
+          PositionedDirectional(
+            top: BistreSpacing.s4,
+            end: BistreSpacing.s4,
+            child: BistreIconButton(
+              icon: BistreUiIcon.copy,
+              size: 14,
+              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              onPressed: () => unawaited(() async {
+                await Clipboard.setData(ClipboardData(text: text));
+                widget.onCopied?.call();
+              }()),
             ),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ).flexible,
       if (cut)
-        Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-          child: InkText.caption(
+        BistreSpacing.only(t: BistreSpacing.s8).pad(
+          InkText.caption(
             l10n.t(L10nKey.viewerTextCut, {
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
@@ -593,15 +659,12 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 const int kMaxPreviewDecodePx = 2560;
 
 Widget _overlayModalFrame(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
+  BistreThemeData theme, {
   required VoidCallback onClose,
   required bool reduceMotionOverride,
   required double maxWidth,
   required double maxHeight,
-  required BistreUiIcon icon,
-  required Widget title,
-  Widget? headerTrailing,
+  required Widget header,
   required Widget body,
   Widget? footer,
 }) => FolioModalBackdrop(
@@ -609,38 +672,22 @@ Widget _overlayModalFrame(
   reduceMotionOverride: reduceMotionOverride,
   child: GestureDetector(
     onTap: () {},
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
-      child: FolioSurface(
-        tone: FolioTone.elevated,
-        borderRadius: 12,
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        boxShadow: theme.floatingShadow,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s12,
-          children: [
-            Row(
-              spacing: BistreSpacing.s8,
-              children: [
-                BistreIcon.accent(icon),
-                Expanded(child: title),
-                ?headerTrailing,
-                BistreIconButton(
-                  icon: BistreUiIcon.close,
-                  size: 15,
-                  semanticsLabel: l10n.t(L10nKey.shellClose),
-                  onPressed: onClose,
-                ),
-              ],
-            ),
-            const FolioDivider(),
-            Flexible(child: body),
-            ?footer,
-          ],
-        ),
+    child: FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: 12,
+      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+      boxShadow: theme.floatingShadow,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
+        children: [
+          header,
+          const FolioDivider(),
+          body.flexible,
+          if (footer case final footerWidget?) footerWidget,
+        ],
       ),
-    ),
+    ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
   ),
 );

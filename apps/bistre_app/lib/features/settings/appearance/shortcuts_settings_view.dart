@@ -204,15 +204,14 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: [leading, trailing],
+        children: [leading, const SizedBox(height: 6), trailing],
       );
     }
     return Row(
       children: [
-        Expanded(child: leading),
+        leading.exp,
         const SizedBox(width: 12),
-        if (flexTrailing) Flexible(child: trailing) else trailing,
+        if (flexTrailing) trailing.flexible else trailing,
       ],
     );
   }
@@ -267,13 +266,15 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s16,
           children: [
             BistreSettingsSection(
               anchorKey: 'appearance.shortcuts',
               title: l10n.t(L10nKey.settingsTabShortcuts),
               children: [
                 for (final spec in ShortcutActionSpec.defaults)
-                  _ShortcutRow(
+                  _shortcutRow(
+                    theme,
                     key: ValueKey('shortcut_row_${spec.id}'),
                     label: l10n.t(spec.labelKey),
                     combo: ctrl.shortcutFor(spec.id),
@@ -299,26 +300,20 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                         InkText.caption(l10n.t(L10nKey.shortcutsEscapeFixed)),
                       ],
                     ),
-                    trailing: const _KeycapStrip(combo: _kEscCombo),
+                    trailing: _keycapStrip(theme, _kEscCombo),
                   ),
                 ),
               ],
             ),
-            if (_showQuickEntry) ...[
-              const SizedBox(height: BistreSpacing.s16),
+            if (_showQuickEntry)
               _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
-            ],
-            const SizedBox(height: BistreSpacing.s16),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.shortcutsResetDefaults),
-                onPressed: () {
-                  _cancelRecording();
-                  unawaited(ctrl.resetShortcuts());
-                },
-              ),
-            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.shortcutsResetDefaults),
+              onPressed: () {
+                _cancelRecording();
+                unawaited(ctrl.resetShortcuts());
+              },
+            ).align(AlignmentDirectional.centerStart),
           ],
         );
       },
@@ -353,7 +348,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ShortcutRow(
+            _shortcutRow(
+              theme,
               label: l10n.t(L10nKey.shortcutsQuickEntry),
               combo: combo,
               emptyLabel: l10n.t(L10nKey.shortcutsOff),
@@ -362,14 +358,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               stacked: stacked,
               onTap: () => _startRecording(_kQuickEntryId),
             ),
-            Padding(
-              padding: BistreSpacing.steb(
-                BistreSpacing.s16,
-                0,
-                BistreSpacing.s16,
-                14,
-              ),
-              child: Column(
+            BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
@@ -395,100 +385,69 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   }
 }
 
-class _ShortcutRow extends StatelessWidget {
-  const _ShortcutRow({
-    super.key,
-    required this.label,
-    required this.combo,
-    required this.recording,
-    required this.recordHint,
-    required this.onTap,
-    this.stacked = false,
-    this.emptyLabel = '',
-  });
-
-  final String label;
-
-  /// The keys in saved form; when empty the row shows [emptyLabel].
-  final String combo, emptyLabel, recordHint;
-  final bool recording, stacked;
-  final VoidCallback onTap;
-
-  Widget _buildStatus(BistreThemeData theme) {
-    if (recording) {
-      return Semantics(
-        liveRegion: true,
-        child: WaxSealBadge(label: recordHint, status: WaxSealStatus.warn),
-      );
-    }
-    return ExcludeSemantics(
-      child: combo.isEmpty
-          ? InkText.caption(emptyLabel, color: theme.inkMuted)
-          : _KeycapStrip(combo: combo),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SettingsHoverTile(
-      label: label,
-      borderRadius: BorderRadius.zero,
-      semanticsValue: recording
-          ? recordHint
-          : (combo.isEmpty ? emptyLabel : combo),
-      onTap: onTap,
-      builder: (_, hovered) => ColoredBox(
-        color: recording || hovered ? theme.hoverTint : theme.bgElevated,
-        child: Padding(
-          padding: BistreSpacing.xy(BistreSpacing.s16, 13),
-          child: _ShortcutsSettingsViewState._pairLayout(
-            stacked: stacked,
-            leading: ExcludeSemantics(
-              child: InkText.compact(label, color: theme.inkPrimary),
-            ),
-            trailing: _buildStatus(theme),
-            flexTrailing: recording,
-          ),
+Widget _shortcutRow(
+  BistreThemeData theme, {
+  Key? key,
+  required String label,
+  required String combo,
+  required bool recording,
+  required String recordHint,
+  required VoidCallback onTap,
+  bool stacked = false,
+  String emptyLabel = '',
+}) => SettingsHoverTile(
+  key: key,
+  label: label,
+  borderRadius: BorderRadius.zero,
+  semanticsValue: recording ? recordHint : (combo.isEmpty ? emptyLabel : combo),
+  onTap: onTap,
+  builder: (_, hovered) => ColoredBox(
+    color: recording || hovered ? theme.hoverTint : theme.bgElevated,
+    child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
+      _ShortcutsSettingsViewState._pairLayout(
+        stacked: stacked,
+        leading: ExcludeSemantics(
+          child: InkText.compact(label, color: theme.inkPrimary),
         ),
-      ),
-    );
-  }
-}
-
-class _KeycapStrip extends StatelessWidget {
-  const _KeycapStrip({required this.combo});
-
-  final String combo;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final style = BistreTypography.codeBlock(
-      theme.inkPrimary,
-      config: theme.typography,
-    ).copyWith(fontSize: 11.5, height: 15 / 11.5);
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final key in combo.split('+'))
-            DecoratedBox(
-              decoration: bistreBox(
-                color: theme.bgSurface,
-                borderColor: theme.borderHairline,
-                radius: BistreRadius.chip,
+        trailing: recording
+            ? Semantics(
+                liveRegion: true,
+                child: WaxSealBadge(
+                  label: recordHint,
+                  status: WaxSealStatus.warn,
+                ),
+              )
+            : ExcludeSemantics(
+                child: combo.isEmpty
+                    ? InkText.caption(emptyLabel, color: theme.inkMuted)
+                    : _keycapStrip(theme, combo),
               ),
-              child: Padding(
-                padding: BistreSpacing.steb(8, 3, 8, 3),
-                child: Text(key, style: style),
-              ),
-            ),
-        ],
+        flexTrailing: recording,
       ),
-    );
-  }
+    ),
+  ),
+);
+
+Widget _keycapStrip(BistreThemeData theme, String combo) {
+  final style = BistreTypography.codeBlock(
+    theme.inkPrimary,
+    config: theme.typography,
+  ).copyWith(fontSize: 11.5, height: 15 / 11.5);
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final key in combo.split('+'))
+          bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.chip,
+            border: theme.borderHairline,
+            child: BistreSpacing.xy(8, 3).pad(Text(key, style: style)),
+          ),
+      ],
+    ),
+  );
 }

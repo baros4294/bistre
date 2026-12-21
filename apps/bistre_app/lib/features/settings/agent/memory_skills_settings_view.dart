@@ -147,10 +147,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     ]);
   }
 
-  static Widget _emptyNote(BistreThemeData theme, String text) => Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: InkText.compact(text, color: theme.inkMuted),
-  );
+  static Widget _emptyNote(BistreThemeData theme, String text) =>
+      (const EdgeInsetsDirectional.all(BistreSpacing.s16))
+          .pad(InkText.compact(text, color: theme.inkMuted));
 
   @override
   Widget build(BuildContext context) {
@@ -171,9 +170,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.memory',
           title: l10n.t(L10nKey.memoryTitle),
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: SettingsInputActionBar(
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              SettingsInputActionBar(
                 controller: _ctrls[0],
                 focusNode: _focus[0],
                 placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
@@ -189,16 +187,10 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               _emptyNote(theme, l10n.t(L10nKey.memoryEmpty))
             else
               for (final mem in memories)
-                Padding(
-                  padding: BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12),
-                  child: Row(
+                BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
+                  Row(
                     children: [
-                      Expanded(
-                        child: InkText.compact(
-                          mem.content,
-                          color: theme.inkPrimary,
-                        ),
-                      ),
+                      InkText.compact(mem.content, color: theme.inkPrimary).exp,
                       const SizedBox(width: 6),
                       BistreIconButton(
                         icon: mem.pinned
@@ -233,9 +225,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: LayoutBuilder(
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              LayoutBuilder(
                 builder: (context, box) {
                   final narrow = box.maxWidth < BistreBreakpoints.compactPane;
                   final name = SettingsLabeledInput(
@@ -276,6 +267,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
                     children: [
                       if (narrow) ...[
                         name,
@@ -290,14 +282,11 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             Expanded(flex: 3, child: schedule),
                           ],
                         ),
-                      const SizedBox(height: 10),
                       prompt,
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: narrow
+                      add.align(
+                        narrow
                             ? AlignmentDirectional.centerStart
                             : AlignmentDirectional.centerEnd,
-                        child: add,
                       ),
                     ],
                   );
@@ -342,9 +331,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           title: l10n.t(L10nKey.skillsTitle),
           children: [
             if (skills.isEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                child: Column(
+              (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     InkText.compact(
@@ -370,9 +358,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               )
             else
               for (final sk in skills)
-                Padding(
-                  padding: BistreSpacing.xy(BistreSpacing.s16, 14),
-                  child: Column(
+                BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       PressFeedback(
@@ -384,31 +371,22 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                           onPressed: () => unawaited(_toggleSkill(sk)),
                           child: Row(
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    InkText(
-                                      sk.name,
-                                      role: InkTextRole.labelStrong,
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 2,
+                                children: [
+                                  InkText.label(sk.name),
+                                  if (sk.description.isNotEmpty)
+                                    InkText.caption(
+                                      sk.description,
+                                      color: theme.inkSecondary,
                                     ),
-                                    if (sk.description.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      InkText.caption(
-                                        sk.description,
-                                        color: theme.inkSecondary,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              BistreIcon(
-                                _expandedSkillPath == sk.path
-                                    ? BistreUiIcon.chevronUp
-                                    : BistreUiIcon.chevronDown,
-                                size: 13,
-                                color: theme.inkMuted,
-                              ),
+                                ],
+                              ).exp,
+                              (_expandedSkillPath == sk.path
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown)
+                                  .glyph(13, theme.inkMuted),
                             ],
                           ),
                         ),
@@ -423,16 +401,13 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             const SizedBox(height: 8),
                             const FolioDivider(),
                             const SizedBox(height: 8),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 200),
-                              child: SingleChildScrollView(
-                                child: InkText(
-                                  _expandedSkillBody,
-                                  role: InkTextRole.codeBlock,
-                                  color: theme.inkSecondary,
-                                ),
+                            SingleChildScrollView(
+                              child: InkText(
+                                _expandedSkillBody,
+                                role: InkTextRole.codeBlock,
+                                color: theme.inkSecondary,
                               ),
-                            ),
+                            ).constrain(maxHeight: 200),
                           ],
                         ),
                       ),

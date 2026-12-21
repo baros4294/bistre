@@ -237,7 +237,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Flexible(child: label),
+                      label.flexible,
                     ],
                   );
             return _cachedBody = BistreLiveStatus(

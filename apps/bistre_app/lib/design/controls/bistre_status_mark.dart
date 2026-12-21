@@ -71,9 +71,8 @@ class DiagnosticBannerSurface extends StatelessWidget {
           borderColor: theme.borderHairline,
           boxShadow: theme.cardShadow,
         ),
-        child: Padding(
-          padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-          child: Row(
+        child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
+          Row(
             children: [
               SizedBox.square(
                 dimension: 6,
@@ -85,24 +84,22 @@ class DiagnosticBannerSurface extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: LabelControlLayout(
-                  gap: BistreSpacing.s8,
-                  label: Semantics(
-                    liveRegion: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkText.compact(message),
-                        if (reason case final r? when r.isNotEmpty)
-                          InkText.caption(r, color: theme.inkSecondary),
-                      ],
-                    ),
+              LabelControlLayout(
+                gap: BistreSpacing.s8,
+                label: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkText.compact(message),
+                      if (reason case final r? when r.isNotEmpty)
+                        InkText.caption(r, color: theme.inkSecondary),
+                    ],
                   ),
-                  control: _buildActions(l10n),
                 ),
-              ),
+                control: _buildActions(l10n),
+              ).exp,
               const SizedBox(width: 4),
               BistreIconButton(
                 key: dismissKey,

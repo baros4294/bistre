@@ -21,10 +21,10 @@ Map<String, Object?> resolveToastArgs(
   Map<String, Object?>? raw,
   BistreLocalizationController l10n,
 ) {
-  if (raw == null || raw.isEmpty) return const {};
+  if (raw == null || raw.isEmpty) return const <String, Object?>{};
   final durationMs = raw['durationMs'];
   if (durationMs is! int) return raw;
-  return {
+  return <String, Object?>{
     ...raw,
     'duration': l10n.formatDuration(durationMs, subSecondDecimals: true),
   };
@@ -66,43 +66,35 @@ class CompactTabBadge extends StatelessWidget {
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
-          builder: (_, hovered, focused) => ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            child: DecoratedBox(
-              decoration: bistreBox(
-                color: active
-                    ? theme.accentBrass.withValues(alpha: 0.16)
-                    : (hovered ? theme.hoverTint : theme.bgSurface),
-                radius: BistreRadius.chip,
-                borderColor: focused || active
-                    ? theme.accentBrass
-                    : theme.borderHairline,
-                borderWidth: focused ? 1.8 : 1,
-              ),
-              child: Padding(
-                padding: BistreSpacing.xy(6, 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (active) ...[
-                      StreamingPulseDot(
-                        color: theme.accentBrass,
-                        size: 6,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    InkText(
-                      count.toString(),
-                      role: InkTextRole.labelStrong,
-                      color: active ? theme.accentBrass : theme.inkPrimary,
+          builder: (_, hovered, focused) => bistrePanel(
+            active
+                ? theme.accentBrass.withValues(alpha: 0.16)
+                : (hovered ? theme.hoverTint : theme.bgSurface),
+            radius: BistreRadius.chip,
+            border: focused || active
+                ? theme.accentBrass
+                : theme.borderHairline,
+            borderWidth: focused ? 1.8 : 1,
+            child: BistreSpacing.sym(6).pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 4,
+                children: [
+                  if (active)
+                    StreamingPulseDot(
+                      color: theme.accentBrass,
+                      size: 6,
+                      reduceMotionOverride: reduceMotionOverride,
                     ),
-                  ],
-                ),
+                  InkText.label(
+                    count.toString(),
+                    color: active ? theme.accentBrass : theme.inkPrimary,
+                  ),
+                ],
               ),
             ),
-          ),
+          ).constrain(minWidth: 32, minHeight: 32),
         ),
       ),
     );
@@ -127,39 +119,35 @@ class BootFailedPage extends StatelessWidget {
         : null;
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      l10n.t(L10nKey.bootFailed),
-                      role: InkTextRole.titleMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                    if (detail != null) ...[
-                      const SizedBox(height: BistreSpacing.s8),
-                      InkText.caption(detail, textAlign: TextAlign.center),
-                    ],
-                  ],
-                ),
+      child: (const EdgeInsetsDirectional.all(BistreSpacing.s24).pad(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: BistreSpacing.s8,
+                children: [
+                  InkText(
+                    l10n.t(L10nKey.bootFailed),
+                    role: InkTextRole.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (detail != null)
+                    InkText.caption(detail, textAlign: TextAlign.center),
+                ],
               ),
-              const SizedBox(height: BistreSpacing.s16),
-              EngravedButton(
-                label: l10n.t(L10nKey.bootTryAgain),
-                primary: true,
-                onPressed: onRetry,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: BistreSpacing.s16),
+            EngravedButton(
+              label: l10n.t(L10nKey.bootTryAgain),
+              primary: true,
+              onPressed: onRetry,
+            ),
+          ],
         ),
-      ),
+      )).centered,
     );
   }
 }
@@ -196,15 +184,12 @@ class HeaderPressable extends StatelessWidget {
         cursor: onPressed != null ? cursor : MouseCursor.defer,
         focusBorderRadius: BistreRadius.r6,
         onTap: onPressed,
-        builder: (_, _, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 24),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: child,
-          ),
-        ),
+        builder: (_, _, _) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: child,
+        ).constrain(minHeight: 24),
       ),
     );
   }
@@ -344,6 +329,7 @@ class HeaderTitleRow extends StatelessWidget {
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     return Row(
+      spacing: 2,
       children: [
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
@@ -356,28 +342,27 @@ class HeaderTitleRow extends StatelessWidget {
               unawaited(controller.renameThread(thread.id, next));
             }
           },
-          displayBuilder: (context, startEditing, focusNode) => Flexible(
-            child: TapTargetExpander(
-              minSize: minTapTarget,
-              child: HeaderPressable(
-                focusNode: focusNode,
-                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-                cursor: SystemMouseCursors.text,
-                onPressed: thread != null ? startEditing : null,
-                child: OwnDirection(
-                  text: thread?.title ?? '',
-                  child: InkText(
-                    thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                    role: InkTextRole.titleMedium,
-                    singleLine: true,
+          displayBuilder: (context, startEditing, focusNode) =>
+              TapTargetExpander(
+                minSize: minTapTarget,
+                child: HeaderPressable(
+                  focusNode: focusNode,
+                  semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+                  cursor: SystemMouseCursors.text,
+                  onPressed: thread != null ? startEditing : null,
+                  child: OwnDirection(
+                    text: thread?.title ?? '',
+                    child: InkText(
+                      thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                      role: InkTextRole.titleMedium,
+                      singleLine: true,
+                      softWrap: false,
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
+              ).flexible,
         ),
-        if (!compact && thread != null && hasMessages) ...[
-          const SizedBox(width: 2),
+        if (!compact && thread != null && hasMessages)
           BistreIconButton(
             icon: BistreUiIcon.refresh,
             size: 14,
@@ -391,9 +376,7 @@ class HeaderTitleRow extends StatelessWidget {
                 ? null
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
-        ],
-        if (!compact && thread != null && (thread.isPinned || hasMessages)) ...[
-          const SizedBox(width: 2),
+        if (!compact && thread != null && (thread.isPinned || hasMessages))
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
             size: 15,
@@ -403,7 +386,6 @@ class HeaderTitleRow extends StatelessWidget {
                 : l10n.t(L10nKey.threadPin),
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
-        ],
       ],
     );
   }
@@ -433,10 +415,10 @@ class ShellChatColumn extends StatelessWidget {
         children: [
           Expanded(flex: centerEmpty ? 2 : 1, child: feed),
           if (!hideComposer)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-              child: SingleChildScrollView(reverse: true, child: composer),
-            ),
+            SingleChildScrollView(
+              reverse: true,
+              child: composer,
+            ).constrain(maxHeight: constraints.maxHeight),
           if (centerEmpty) const Spacer(flex: 3),
         ],
       ),

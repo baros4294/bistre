@@ -269,7 +269,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: BistreSpacing.s8,
       children: [
-        InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
+        InkText.label(label, color: theme.inkPrimary),
         QuillInput(
           key: Key(keyName),
           controller: _ctrls[i],
@@ -343,13 +343,14 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         L10nKey.providerFieldBaseUrl,
         tr(L10nKey.providerSetupServerUrlPlaceholder),
       ),
-      if (!isCustom) ...[
-        const SizedBox(height: BistreSpacing.s8),
-        InkText.caption(
-          tr(L10nKey.providerSetupModelsAutoHint),
-          color: theme.inkMuted,
-        ),
-      ] else ...[
+      if (!isCustom)
+        BistreSpacing.only(t: BistreSpacing.s8).pad(
+          InkText.caption(
+            tr(L10nKey.providerSetupModelsAutoHint),
+            color: theme.inkMuted,
+          ),
+        )
+      else ...[
         const SizedBox(height: BistreSpacing.s12),
         _field(
           theme,
@@ -389,17 +390,14 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         spacing: BistreSpacing.s12,
         runSpacing: BistreSpacing.s8,
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 148),
-            child: EngravedButton(
-              key: const Key('quick_setup_submit'),
-              label: _saving
-                  ? l10n.t(L10nKey.providerSetupVerifying)
-                  : l10n.t(L10nKey.providerSetupCta),
-              primary: true,
-              onPressed: _saving ? null : () => unawaited(_submit()),
-            ),
-          ),
+          EngravedButton(
+            key: const Key('quick_setup_submit'),
+            label: _saving
+                ? l10n.t(L10nKey.providerSetupVerifying)
+                : l10n.t(L10nKey.providerSetupCta),
+            primary: true,
+            onPressed: _saving ? null : () => unawaited(_submit()),
+          ).constrain(minWidth: 148),
           if (_verificationFailed)
             buildQuickSetupFooterLink(
               theme,
@@ -439,12 +437,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             spacing: BistreSpacing.s8,
             children: [
               const BistreIcon.accent(BistreUiIcon.key),
-              Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.providerSetupTitle),
-                  role: InkTextRole.titleMedium,
-                ),
-              ),
+              InkText.title(l10n.t(L10nKey.providerSetupTitle)).exp,
             ],
           ),
           const SizedBox(height: BistreSpacing.s8),

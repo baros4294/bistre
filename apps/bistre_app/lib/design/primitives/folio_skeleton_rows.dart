@@ -87,8 +87,9 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
     double? width,
     double? widthFactor,
   }) {
-    final box = DecoratedBox(
-      decoration: bistreBox(color: color, radius: BorderRadius.circular(6)),
+    final box = bistrePanel(
+      color,
+      radius: BorderRadius.circular(6),
       child: SizedBox(width: width, height: height),
     );
     if (widthFactor == null) return box;
@@ -109,22 +110,18 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
     final secondaryColor = theme.bgSurface.withValues(alpha: pulseOpacity);
     final inner = Row(
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _bar(primaryColor, height: 14, widthFactor: spec.primary),
-              const SizedBox(height: BistreSpacing.s8),
-              _bar(secondaryColor, height: 10, widthFactor: spec.secondary),
-            ],
-          ),
-        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _bar(primaryColor, height: 14, widthFactor: spec.primary),
+            const SizedBox(height: BistreSpacing.s8),
+            _bar(secondaryColor, height: 10, widthFactor: spec.secondary),
+          ],
+        ).exp,
         if (widget.style == FolioSkeletonStyle.listRows)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: BistreSpacing.s16),
-            child: _bar(primaryColor, height: 14, width: spec.trailing),
-          ),
+          BistreSpacing.only(s: BistreSpacing.s16)
+              .pad(_bar(primaryColor, height: 14, width: spec.trailing)),
       ],
     );
 
@@ -135,10 +132,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
         child: inner,
       );
     }
-    return Padding(
-      padding: BistreSpacing.xy(BistreSpacing.s16, 14),
-      child: inner,
-    );
+    return BistreSpacing.xy(BistreSpacing.s16, 14).pad(inner);
   }
 
   @override

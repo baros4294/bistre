@@ -547,28 +547,22 @@ class _BistreSwitchState extends State<BistreSwitch>
                 final t = BistreMotion.easeOut.transform(_ctrl.value);
                 final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
                 return DecoratedBox(
-                  decoration: bistreBox(
+                  decoration: BoxDecoration(
                     color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                    radius: BorderRadius.circular(999),
-                    borderColor: BistreHsv.lerpColor(
-                      offBorder,
-                      theme.accentWax,
-                      t,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: BistreHsv.lerpColor(offBorder, theme.accentWax, t),
+                      width: focused && !widget.value ? 2 : 1,
                     ),
-                    borderWidth: focused && !widget.value ? 2 : 1,
                     boxShadow: focused && widget.value
                         ? dualFocusRingShadows(theme)
                         : null,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(2),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      ),
-                    ),
+                  child: (const EdgeInsetsDirectional.all(2)).pad(
+                    Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    ).align(AlignmentDirectional.centerStart),
                   ),
                 );
               },
@@ -680,9 +674,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
             );
             Widget row(bool useExpand) => Row(
               mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
-              spacing: _tileGap,
               children: [
-                for (var i = 0; i < options.length; i++)
+                for (var i = 0; i < options.length; i++) ...[
+                  if (i > 0) const SizedBox(width: _tileGap),
                   if (useExpand)
                     Expanded(
                       flex: naturalWidths[i].ceil().clamp(1, 10000),
@@ -690,6 +684,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                     )
                   else
                     tile(options[i]),
+                ],
               ],
             );
             final content = fitsSingleRow
@@ -705,16 +700,11 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                     child: row(false),
                   );
 
-            return DecoratedBox(
-              decoration: bistreBox(
-                color: theme.bgSurface,
-                borderColor: theme.borderControl,
-                radius: BorderRadius.circular(9),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(3),
-                child: content,
-              ),
+            return bistrePanel(
+              theme.bgSurface,
+              radius: BorderRadius.circular(9),
+              border: theme.borderControl,
+              child: (const EdgeInsetsDirectional.all(3)).pad(content),
             );
           },
         ),
@@ -795,40 +785,36 @@ class _SegmentTile<T> extends StatelessWidget {
       pressScale: 1.0,
       focusBorderRadius: BistreRadius.r6,
       builder: (context, hovered, _) => DecoratedBox(
-        decoration: bistreBox(
+        decoration: BoxDecoration(
           color: selected
               ? theme.bgElevated
               : (hovered ? theme.hoverTint : null),
-          radius: BistreRadius.chip,
-          borderColor: selected
-              ? theme.borderControl
-              : theme.borderControl.withValues(alpha: 0),
+          borderRadius: BistreRadius.chip,
+          border: Border.all(
+            color: selected
+                ? theme.borderControl
+                : theme.borderControl.withValues(alpha: 0),
+          ),
           boxShadow: selected ? theme.cardShadow : null,
         ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Padding(
-            padding: BistreSpacing.xy(9, 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: InkText.caption(
+        child: BistreSpacing.xy(9, 6)
+            .pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 5,
+                children: [
+                  if (option.leading != null) option.leading!,
+                  InkText.caption(
                     option.label,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     singleLine: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                  ).flexible,
+                ],
+              ),
+            )
+            .constrain(minHeight: 32),
       ),
     );
   }

@@ -100,26 +100,16 @@ class _MathFolioViewState extends State<MathFolioView> {
 
     if (!widget.displayMode) return rendered;
 
-    return DecoratedBox(
-      decoration: bistreBox(
-        color: theme.isDark
-            ? theme.bgCanvas
-            : theme.bgSurface.withValues(alpha: 0.55),
-        radius: BistreRadius.card,
-        borderColor: theme.borderHairline,
-      ),
-      child: Padding(
-        padding: BistreSpacing.steb(14, 12, 10, 12),
-        child: Row(
+    return bistrePanel(
+      theme.isDark ? theme.bgCanvas : theme.bgSurface.withValues(alpha: 0.55),
+      radius: BistreRadius.card,
+      border: theme.borderHairline,
+      child: BistreSpacing.steb(14, 12, 10, 12).pad(
+        Row(
           children: [
-            Expanded(
-              child: FocusableHorizontalScroller(
-                child: Padding(
-                  padding: BistreSpacing.xy(0, 4),
-                  child: rendered,
-                ),
-              ),
-            ),
+            FocusableHorizontalScroller(
+              child: BistreSpacing.symV(4).pad(rendered),
+            ).exp,
             const SizedBox(width: 8),
             BistreCopyIconButton(
               color: theme.inkMuted,
@@ -176,9 +166,8 @@ class _MathExprWidget extends StatelessWidget {
       MathTextNode(:final text) => Text.rich(
         TextSpan(text: text, style: style),
       ),
-      MathFracNode(:final num, :final den) => Padding(
-        padding: BistreSpacing.xy(4, 0),
-        child: MathFractionBox(
+      MathFracNode(:final num, :final den) => BistreSpacing.sym(4).pad(
+        MathFractionBox(
           barColor: hairlineColor,
           numerator: child(num, 0.84),
           denominator: child(den, 0.84),
@@ -192,10 +181,7 @@ class _MathExprWidget extends StatelessWidget {
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
             ),
-            child: Padding(
-              padding: BistreSpacing.steb(2, 1, 3, 0),
-              child: child(body, 0.94),
-            ),
+            child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
           ),
         ],
       ),
@@ -225,15 +211,13 @@ class _MathExprWidget extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           glyph(_openBracketGlyph, 1.45),
-          Padding(
-            padding: BistreSpacing.xy(4, 0),
-            child: Column(
+          BistreSpacing.sym(4).pad(
+            Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final row in rows)
-                  Padding(
-                    padding: BistreSpacing.xy(0, 2),
-                    child: Row(
+                  BistreSpacing.symV(2).pad(
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         for (var c = 0; c < row.length; c++) ...[

@@ -458,8 +458,6 @@ class ImeSubmitGuard {
     int Function()? nowMs,
   }) : _nowMs = nowMs;
 
-  static final Stopwatch _clock = Stopwatch()..start();
-
   final int windowMs, staleClearWindowMs;
   final int Function()? _nowMs;
   bool _wasComposing = false;
@@ -467,10 +465,10 @@ class ImeSubmitGuard {
   ({String text, int ms})? _cleared;
   Timer? _endedTimer, _clearedTimer;
 
-  int get _now => _nowMs?.call() ?? _clock.elapsedMilliseconds;
+  int get _now => _nowMs?.call() ?? 0;
 
   bool _fresh(int stampMs, int limitMs) {
-    final elapsed = _now - stampMs;
+    final elapsed = _nowMs == null ? 0 : _nowMs() - stampMs;
     return elapsed >= 0 && elapsed <= limitMs;
   }
 

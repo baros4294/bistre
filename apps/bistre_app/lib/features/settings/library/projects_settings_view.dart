@@ -324,6 +324,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     bool phone = false,
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: BistreSpacing.s12,
     children: [
       EngravedButton(
         label: l10n.t(L10nKey.settingsProjectsNew),
@@ -337,8 +338,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
           });
         },
       ),
-      if (ctrl.projects.isNotEmpty) ...[
-        const SizedBox(height: BistreSpacing.s12),
+      if (ctrl.projects.isNotEmpty)
         ...buildSettingsEntityList<EngineProject>(
           ctrl.projects,
           phone: phone,
@@ -346,10 +346,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             label: p.name,
             selected: !cardRow && p.id == _selectedId,
             cardRow: cardRow,
-            leading: BistreIcon(
-              BistreUiIcon.folder,
-              size: 15,
-              color: cardRow || p.id == _selectedId
+            leading: BistreUiIcon.folder.glyph(
+              15,
+              cardRow || p.id == _selectedId
                   ? theme.accentBrass
                   : theme.inkSecondary,
             ),
@@ -363,7 +362,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             },
           ),
         ),
-      ],
     ],
   );
 
