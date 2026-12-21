@@ -11,25 +11,9 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import 'studio_run_card.dart' show runModeKey, runStatusBadge, runStatusKey;
+import '../chat/composer/composer_asides.dart' show goalStatusPresentation;
+import 'studio_run_card.dart' show runModeKey, runStatusPresentation;
 import 'studio_section_header.dart';
-
-/// Maps a thread goal's engine status string to its localized label key.
-L10nKey goalStatusKey(String status) => switch (status) {
-  'checking' => L10nKey.studioGoalStatusVerifying,
-  'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-  'completed' => L10nKey.studioGoalStatusCompleted,
-  'stopped' => L10nKey.studioGoalStatusStopped,
-  _ => L10nKey.studioGoalStatusActive,
-};
-
-/// Maps a thread goal's engine status string to its [WaxSealStatus] tone.
-WaxSealStatus goalStatusBadge(String status) => switch (status) {
-  'completed' => WaxSealStatus.ok,
-  'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-  'stopped' => WaxSealStatus.error,
-  _ => WaxSealStatus.neutral,
-};
 
 /// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
@@ -81,8 +65,24 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final g = widget.goal;
+    final (statusKey, badgeStatus) = goalStatusPresentation(g.status);
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
+    Widget smallBtn(BistreUiIcon icon, L10nKey label, VoidCallback? onTap) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 24,
+          semanticsLabel: l10n.t(label),
+          onPressed: onTap,
+        );
+    final objectiveText = InkText(
+      g.objective,
+      role: InkTextRole.bodyCompact,
+      color: theme.inkPrimary,
+      maxLines: hasDetails && _expanded ? 6 : 2,
+      overflow: TextOverflow.ellipsis,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -121,14 +121,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                           color: theme.inkSecondary,
                         ),
                         const SizedBox(width: 6),
-                        BistreIconButton(
-                          icon: BistreUiIcon.chevronStart,
-                          size: 12,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.studioGoalDecreaseMaxChecks,
-                          ),
-                          onPressed: _editMaxChecks > 1
+                        smallBtn(
+                          BistreUiIcon.chevronStart,
+                          L10nKey.studioGoalDecreaseMaxChecks,
+                          _editMaxChecks > 1
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
@@ -138,14 +134,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                           role: InkTextRole.labelStrong,
                         ),
                         const SizedBox(width: 6),
-                        BistreIconButton(
-                          icon: BistreUiIcon.chevronEnd,
-                          size: 12,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.studioGoalIncreaseMaxChecks,
-                          ),
-                          onPressed: _editMaxChecks < 10
+                        smallBtn(
+                          BistreUiIcon.chevronEnd,
+                          L10nKey.studioGoalIncreaseMaxChecks,
+                          _editMaxChecks < 10
                               ? () => setState(() => _editMaxChecks++)
                               : null,
                         ),
@@ -189,40 +181,24 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                                 pressScale: 1.0,
                                 onTap: () =>
                                     setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => InkText(
-                                  g.objective,
-                                  role: InkTextRole.bodyCompact,
-                                  color: theme.inkPrimary,
-                                  maxLines: _expanded ? 6 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                builder: (_, _, _) => objectiveText,
                               ),
                             )
-                          : InkText(
-                              g.objective,
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          : objectiveText,
                     ),
                     if (widget.onSave != null) ...[
                       const SizedBox(width: 2),
-                      BistreIconButton(
-                        icon: BistreUiIcon.edit,
-                        size: 12,
-                        dimension: 24,
-                        semanticsLabel: l10n.t(L10nKey.studioGoalEditObjective),
-                        onPressed: _startEdit,
+                      smallBtn(
+                        BistreUiIcon.edit,
+                        L10nKey.studioGoalEditObjective,
+                        _startEdit,
                       ),
                     ],
                     const SizedBox(width: 2),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.composerGoalClear),
-                      onPressed: widget.onClear,
+                    smallBtn(
+                      BistreUiIcon.close,
+                      L10nKey.composerGoalClear,
+                      widget.onClear,
                     ),
                   ],
                 ),
@@ -232,10 +208,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  WaxSealBadge(
-                    label: l10n.t(goalStatusKey(g.status)),
-                    status: goalStatusBadge(g.status),
-                  ),
+                  WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
                     InkText(
                       l10n.t(
@@ -513,6 +486,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     final thinking = run.partialThinkingBuffer.trim();
     final preview = run.partialTextBuffer.trim();
     final title = thinking.isNotEmpty ? thinking : modeLabel;
+    final (statusKey, badgeStatus) = runStatusPresentation(run.status);
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
       formatMicrosUsd(
@@ -531,8 +505,8 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
           active: run.isActive,
           title: title,
           expanded: expanded,
-          badgeLabel: l10n.t(runStatusKey(run.status)),
-          badgeStatus: runStatusBadge(run.status),
+          badgeLabel: l10n.t(statusKey),
+          badgeStatus: badgeStatus,
         ),
         const SizedBox(height: 4),
         InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),

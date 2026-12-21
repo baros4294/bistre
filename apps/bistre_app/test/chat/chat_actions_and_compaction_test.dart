@@ -5,6 +5,9 @@ import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/android_termux_bridge_card.dart';
+import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
@@ -14,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -570,4 +574,106 @@ void main() {
       }
     },
   );
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  testWidgets('Standalone Agent Settings cards expose header semantics', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = wireShareCodeGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_agent_card_headers');
+    final l10n = loadShellCatalogs();
+    Finder ink(String s) =>
+        find.byWidgetPredicate((w) => w is InkText && w.data == s);
+    bool isHdr(Finder f) =>
+        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
+    try {
+      await pumpFresh(
+        tester,
+        AgentToolsSettingsView(controller: ctrl),
+        size: const Size(1000, 1200),
+        settle: true,
+      );
+      await tester.tap(
+        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
+      );
+      await tester.pumpAndSettle();
+      final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
+      await tester.ensureVisible(mcp);
+      await tester.pump();
+      expect(isHdr(mcp), isTrue);
+
+      await pumpFresh(
+        tester,
+        WebSearchSettingsCard(controller: ctrl),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentWebSearch))), isTrue);
+
+      await pumpFresh(
+        tester,
+        AndroidTermuxBridgeCard(
+          controller: ctrl,
+          onToggle: (_) {},
+          onRequestGrant: () {},
+        ),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentTermuxTitle))), isTrue);
+    } finally {
+      handle.dispose();
+    }
+  });
 }

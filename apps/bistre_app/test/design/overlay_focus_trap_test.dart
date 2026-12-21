@@ -629,4 +629,36 @@ void main() {
       expect(mainFocus.hasFocus, isTrue);
     },
   );
+
+  testWidgets('InkText exposes header semantics only when isHeader is true', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    try {
+      final explicitFalse = DateTime.now().year < 0;
+      await pumpFresh(
+        tester,
+        Column(
+          children: [
+            const InkText('Section Heading', isHeader: true),
+            const InkText('Default Body'),
+            InkText('Explicit Body', isHeader: explicitFalse),
+          ],
+        ),
+        settle: true,
+      );
+      Finder ink(String s) =>
+          find.byWidgetPredicate((w) => w is InkText && w.data == s);
+      bool isHdr(String s) => tester
+          .getSemantics(ink(s))
+          .getSemanticsData()
+          .flagsCollection
+          .isHeader;
+      expect(isHdr('Section Heading'), isTrue);
+      expect(isHdr('Default Body'), isFalse);
+      expect(isHdr('Explicit Body'), isFalse);
+    } finally {
+      handle.dispose();
+    }
+  });
 }

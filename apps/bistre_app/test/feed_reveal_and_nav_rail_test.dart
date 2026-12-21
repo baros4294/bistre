@@ -1,30 +1,34 @@
+import 'dart:ui' show Tristate;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/media_options_control.dart';
+import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
+import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
+import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
-import 'package:bistre_app/features/settings/agent/android_termux_bridge_card.dart';
-import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
-import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
-import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/settings_fixtures.dart';
+import 'support/chat_fixtures.dart' show kSampleRawExchange;
 import 'support/shell_fixtures.dart' show buildNavRail;
 import 'support/shell_harness.dart';
 import 'support/studio_fixtures.dart' show tapVisible;
@@ -211,253 +215,330 @@ void main() {
     }
   });
 
-  testWidgets('Sidebar and CommandPalette visual headings expose isHeader', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = seedProjectGateway().$1;
-    final pinned = gw.seedThread(
-      title: 'Pinned thread',
-      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    gw.threads[gw.threads.indexOf(pinned)] = EngineThread(
-      id: pinned.id,
-      workspaceId: pinned.workspaceId,
-      title: pinned.title,
-      mode: pinned.mode,
-      createdAtMs: pinned.createdAtMs,
-      updatedAtMs: pinned.updatedAtMs,
-      isPinned: true,
-    );
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_sidebar_palette_headers');
-    await ctrl.submitPassage('Pinned reply check');
-    if (ctrl.visibleBranchNodes.isNotEmpty) {
-      await ctrl.togglePinNode(ctrl.visibleBranchNodes.first.id);
-    }
-    final l10n = loadShellCatalogs();
-    Finder ink(String s) =>
-        find.byWidgetPredicate((w) => w is InkText && w.data == s);
-    bool isHdr(Finder f) =>
-        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
-    try {
-      await pumpFresh(
-        tester,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) =>
-              FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
-        ),
-        size: const Size(320, 900),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.appTitle))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.settingsTabProjects))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.sidebarGroupToday))), isTrue);
-
-      ctrl.setSidebarTab(SidebarTab.pinned);
-      await tester.pumpAndSettle();
-      expect(
-        isHdr(
-          find.descendant(
-            of: find.byType(SidebarPinnedList),
-            matching: ink(l10n.t(L10nKey.sidebarTabChat)),
-          ),
-        ),
-        isTrue,
-      );
-      expect(
-        isHdr(
-          find.descendant(
-            of: find.byType(SidebarPinnedList),
-            matching: ink(l10n.t(L10nKey.chatPinnedRepliesTitle)),
-          ),
-        ),
-        isTrue,
-      );
-
-      await pumpFresh(
-        tester,
-        CommandPalette(controller: ctrl, onTriggerSearch: () {}),
-        size: const Size(960, 720),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.paletteSectionActions))), isTrue);
-    } finally {
-      handle.dispose();
-    }
-  });
-
-  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = seedProjectGateway().$1;
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
-    final l10n = loadShellCatalogs();
-    try {
-      await pumpFresh(
-        tester,
-        ChatInspectorDrawer(controller: ctrl),
-        size: const Size(340, 1400),
-        settle: true,
-      );
-      for (final key in <L10nKey>[
-        L10nKey.chatInspectorTitle,
-        L10nKey.chatInspectorProject,
-        L10nKey.chatInspectorOverridePrompt,
-        L10nKey.chatInspectorUsageSpendLimit,
-      ]) {
-        final label = l10n.t(key);
-        final finder = find
-            .byWidgetPredicate((w) => w is InkText && w.data == label)
-            .first;
-        await tester.ensureVisible(finder);
-        await tester.pump();
-        expect(
-          tester
-              .getSemantics(finder)
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-          reason: 'Missing header: $label',
+  testWidgets(
+    'Chat disclosures and popovers update expanded state on tap and Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        const usage = NodeUsageMeta(
+          modelId: 'test-chat-model',
+          inputTokens: 120,
+          outputTokens: 80,
+          costKnown: false,
         );
+        final l10n = await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const UsageDetailsPill(
+                  usage: usage,
+                  summaryText: '200 tokens',
+                  spokenLabel: '200 tokens',
+                ),
+                const CostUnavailableButton(usage: usage),
+                InlineSourcesDrawer(
+                  sources: const <EngineGroundingSource>[
+                    EngineGroundingSource(
+                      nodeId: 'n1',
+                      title: 'Docs',
+                      url: 'https://example.com',
+                    ),
+                  ],
+                  onOpenLink: (_) {},
+                  onCopyLink: (_) {},
+                ),
+                MediaOptionsPopoverBody(
+                  info: const EngineModelCatalogInfo(
+                    writesImages: true,
+                    aspectRatios: <String>['1:1'],
+                    resolutions: <String>['1K'],
+                  ),
+                  value: const MediaOptions(),
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
+          ),
+          size: const Size(900, 760),
+        );
+
+        final sourcesBtn = find.descendant(
+          of: find.byType(InlineSourcesDrawer),
+          matching: find.byType(EngravedButton),
+        );
+        expect(
+          _chatButtonFlags(tester, sourcesBtn).isExpanded,
+          Tristate.isFalse,
+        );
+        await tester.tap(sourcesBtn);
+        await tester.pumpAndSettle();
+        expect(
+          _chatButtonFlags(tester, sourcesBtn).isExpanded,
+          Tristate.isTrue,
+        );
+
+        final moreBtn = find.byWidgetPredicate(
+          (w) =>
+              w is EngravedButton &&
+              w.label == l10n.t(L10nKey.chatMediaMoreOptions),
+        );
+        expect(_chatButtonFlags(tester, moreBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(moreBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, moreBtn).isExpanded, Tristate.isTrue);
+
+        final usageBtn = find.descendant(
+          of: find.byType(UsageDetailsPill),
+          matching: find.byWidgetPredicate(
+            (w) => w is BistreInteractive && w.semanticsLabel == '200 tokens',
+          ),
+        );
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(usageBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isFalse);
+
+        final costBtn = find.descendant(
+          of: find.byType(CostUnavailableButton),
+          matching: find.byType(BistreIconButton),
+        );
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(costBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isFalse);
+      } finally {
+        handle.dispose();
       }
-    } finally {
-      handle.dispose();
-    }
-  });
+    },
+  );
 
-  testWidgets('Standalone Agent Settings cards expose header semantics', (
+  testWidgets(
+    'MessageNavRail map trigger and ComposerNotice model picker update expanded state on Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final gw = RecordingStubGateway();
+        final chat = gw.seedThread(title: 'Recovery', updatedAtMs: 1000);
+        gw.seedNode(threadId: chat.id, role: 'user', content: 'Hello');
+        await withShell(tester, gw: gw, (shell) async {
+          await shell.controller.selectThread(chat.id);
+          gw.emit(
+            DiagnosticRaisedEvent(
+              threadId: chat.id,
+              key: 'diag.provider.rate_limited',
+              detailCode: 'http_429',
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final nodes = <EngineNode>[
+            EngineNode(
+              id: 'n1',
+              threadId: chat.id,
+              role: 'user',
+              content: 'Hello',
+              createdAtMs: 1,
+            ),
+            EngineNode(
+              id: 'n2',
+              threadId: chat.id,
+              role: 'assistant',
+              content: 'Hi there',
+              createdAtMs: 2,
+            ),
+          ];
+          final l10n = await pumpFresh(
+            tester,
+            Stack(
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 680,
+                    child: ComposerNotice(controller: shell.controller),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: MessageNavRail(
+                    nodes: nodes,
+                    visible: true,
+                    onJumpTop: () {},
+                    onJumpPrev: () {},
+                    onJumpNext: () {},
+                    onJumpLatest: () {},
+                    onJumpToIndex: (_) {},
+                  ),
+                ),
+              ],
+            ),
+            size: const Size(1000, 720),
+          );
+
+          final mapBtn = iconButtonByLabel(l10n.t(L10nKey.chatNavMap));
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isFalse);
+          await tester.tap(mapBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isFalse);
+
+          final switchBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.chatFixSwitchModel),
+          );
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(switchBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isTrue,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isFalse,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets('TurnDetailsModal raw exchange folds expose expanded semantics', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
-    final gw = wireShareCodeGateway();
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_agent_card_headers');
-    final l10n = loadShellCatalogs();
-    Finder ink(String s) =>
-        find.byWidgetPredicate((w) => w is InkText && w.data == s);
-    bool isHdr(Finder f) =>
-        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
     try {
-      await pumpFresh(
-        tester,
-        AgentToolsSettingsView(controller: ctrl),
-        size: const Size(1000, 1200),
-        settle: true,
-      );
-      await tester.tap(
-        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
-      );
-      await tester.pumpAndSettle();
-      final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
-      await tester.ensureVisible(mcp);
-      await tester.pump();
-      expect(isHdr(mcp), isTrue);
+      final gw = RecordingStubGateway()
+        ..on<EngineRawExchange?>('rawExchange', (_) => kSampleRawExchange);
+      await withShell(tester, gw: gw, (shell) async {
+        const node = EngineNode(
+          id: 'a1',
+          threadId: 't1',
+          role: 'assistant',
+          content: 'Reply',
+          createdAtMs: 10,
+          providerMetaJson: '{"request_id":"req-1"}',
+        );
+        final l10n = await pumpFresh(
+          tester,
+          TurnDetailsModal(
+            node: node,
+            controller: shell.controller,
+            onClose: () {},
+          ),
+          size: const Size(900, 760),
+        );
+        await tester.pumpAndSettle();
 
-      await pumpFresh(
-        tester,
-        WebSearchSettingsCard(controller: ctrl),
-        size: const Size(800, 400),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentWebSearch))), isTrue);
-
-      await pumpFresh(
-        tester,
-        AndroidTermuxBridgeCard(
-          controller: ctrl,
-          onToggle: (_) {},
-          onRequestGrant: () {},
-        ),
-        size: const Size(800, 400),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentTermuxTitle))), isTrue);
+        final reqBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnRawRequest));
+        final resBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnRawResponse));
+        expect(_chatButtonFlags(tester, reqBtn).isExpanded, Tristate.isFalse);
+        expect(_chatButtonFlags(tester, resBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(reqBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, reqBtn).isExpanded, Tristate.isTrue);
+        await tester.tap(resBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, resBtn).isExpanded, Tristate.isTrue);
+      });
     } finally {
       handle.dispose();
     }
   });
 
-  testWidgets('Standalone Provider and Budget cards expose header semantics', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = wireShareCodeGateway();
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_provider_budget_headers');
-    final l10n = loadShellCatalogs();
-    Finder ink(String s) =>
-        find.byWidgetPredicate((w) => w is InkText && w.data == s);
-    bool isHdr(Finder f) =>
-        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
-    try {
-      await pumpFresh(
-        tester,
-        const BudgetTodaySpendCard(
-          spendBadgeLabel: r'$0.00 / $5.00',
-          isUnlimited: false,
-          ratio: 0.25,
-          reduceMotionOverride: true,
-        ),
-        size: const Size(800, 300),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.settingsBudgetTodaySpend))), isTrue);
+  testWidgets(
+    'Settings font picker and provider icon row expose expanded semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          var fontOpen = false;
+          var iconOpen = false;
+          final filterCtrl = TextEditingController();
+          final filterFocus = FocusNode();
+          addTearDown(() {
+            filterCtrl.dispose();
+            filterFocus.dispose();
+          });
 
-      await pumpFresh(
-        tester,
-        ProvidersSettingsView(controller: ctrl),
-        size: const Size(1280, 900),
-        settle: true,
-      );
-      final name = ctrl.providers.first.name;
-      expect(
-        isHdr(
-          find.byWidgetPredicate(
-            (w) => w is SettingsPageHeader && w.title == name,
-          ),
-        ),
-        isTrue,
-      );
+          final l10n = await pumpFresh(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) => SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AppearanceFontPickerRow(
+                      controller: shell.controller,
+                      isMono: false,
+                      open: fontOpen,
+                      filterCtrl: filterCtrl,
+                      filterFocus: filterFocus,
+                      filter: '',
+                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
+                      onFilterChanged: (_) {},
+                      onBrowse: () {},
+                    ),
+                    ProviderIconRow(
+                      searchFieldKey: const Key('provider_icon_search'),
+                      iconSlug: '',
+                      open: iconOpen,
+                      onToggle: () => setState(() => iconOpen = !iconOpen),
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            size: const Size(900, 760),
+          );
 
-      await pumpFresh(
-        tester,
-        Builder(
-          builder: (context) => buildProviderEmptyState(
-            BistreTheme.of(context),
-            BistreLocalizations.of(context),
-            onOpenCreate: (_) {},
-            onOpenImport: () {},
-          ),
-        ),
-        size: const Size(800, 400),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.providerEmptyTitle))), isTrue);
-    } finally {
-      handle.dispose();
-    }
-  });
+          final fontBtn = find.descendant(
+            of: find.byType(AppearanceFontPickerRow),
+            matching: find.byType(EngravedButton),
+          );
+          expect(
+            _chatButtonFlags(tester, fontBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(fontBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, fontBtn).isExpanded, Tristate.isTrue);
+
+          final iconBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.providerIconChange),
+          );
+          expect(
+            _chatButtonFlags(tester, iconBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(iconBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, iconBtn).isExpanded, Tristate.isTrue);
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
 }
 
 (String, List<String>) _seedSpecialCardsThread(RecordingStubGateway gw) {
@@ -541,4 +622,15 @@ void main() {
     special.id,
     <String>[nComp.id, nGoal.id, nWake.id, nAsk.id, nTool.id],
   );
+}
+
+SemanticsFlags _chatButtonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }
