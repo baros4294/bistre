@@ -121,10 +121,6 @@ class _BootFailedPageState extends State<BootFailedPage> {
         (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
     final dir = widget.bootDataDir?.trim() ?? '';
     final dataDir = isDesktop && dir.isNotEmpty && dir != 'memory' ? dir : null;
-    final linkStyle = BistreTypography.captionMeta(
-      theme.accentBrass,
-      config: theme.typography,
-    ).copyWith(decoration: TextDecoration.underline);
 
     return ColoredBox(
       color: theme.bgCanvas,
@@ -179,7 +175,10 @@ class _BootFailedPageState extends State<BootFailedPage> {
                     ),
                     child: Text(
                       l10n.t(L10nKey.bootSupportLink),
-                      style: linkStyle,
+                      style: BistreTypography.captionMeta(
+                        theme.accentBrass,
+                        config: theme.typography,
+                      ).copyWith(decoration: TextDecoration.underline),
                       textAlign: TextAlign.center,
                     ),
                   ),

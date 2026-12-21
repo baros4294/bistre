@@ -7,6 +7,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
@@ -262,7 +263,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   }, threadId: threadId);
 
   Future<void> refreshRunsAndPower() =>
-      nonFatalVoid('runs_power_refresh', () async {
+      runNonFatal<void>('runs_power_refresh', () async {
         final (runs, power) = await (
           gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
           gateway.powerGuardStatus(),
@@ -272,17 +273,17 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.fullAgentRunsLoaded = true;
         session.powerStatus = power;
         notify(StoreMask.session);
-      });
+      }, null);
 
   Future<void> _refreshPendingSteering(String threadId) =>
-      nonFatalVoid('steering_refresh', () async {
+      runNonFatal<void>('steering_refresh', () async {
         final list = await gateway.listPendingSteering(threadId);
         if (session.disposed) return;
         session.setPendingSteeringFor(threadId, list);
         if (threadStore.activeThread?.id == threadId) {
           notify(StoreMask.sessionComposer);
         }
-      });
+      }, null);
 
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();

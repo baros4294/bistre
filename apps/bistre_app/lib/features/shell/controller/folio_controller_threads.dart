@@ -189,10 +189,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isSameBranchState(tid, gen, bGen)) return false;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify(StoreMask.run);
-    try {
+    return _startThreadRun<bool>(tid, false, () async {
       final committed = await gateway.editUserNodeAndStream(
         threadId: tid,
         nodeId: nodeId,
@@ -211,11 +208,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
       notify(StoreMask.threadCtx);
       return true;
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-      return false;
-    }
+    });
   }
 
   /// Asks core's Title model (Settings > Default models) for a short title for [threadId].
@@ -394,7 +387,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
-    await _startThreadRun(tid, () async {
+    await _startThreadRun<void>(tid, null, () async {
       if (guidance.isEmpty) {
         await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
       } else {
@@ -424,15 +417,20 @@ mixin FolioThreadsMixin on FolioControllerBase {
     });
   }
 
-  Future<void> _startThreadRun(String tid, Future<void> Function() run) async {
+  Future<T> _startThreadRun<T>(
+    String tid,
+    T fallback,
+    Future<T> Function() run,
+  ) async {
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify(StoreMask.run);
     try {
-      await run();
+      return await run();
     } catch (e) {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
+      return fallback;
     }
   }
 
@@ -443,8 +441,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen) || isThreadStreaming(tid)) return;
-    await _startThreadRun(
+    await _startThreadRun<void>(
       tid,
+      null,
       () => gateway.continueTurn(
         threadId: tid,
         assistantNodeId: assistantNode.id,
@@ -456,8 +455,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> regenerateFromUserNode(EngineNode userNode) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null || isThreadStreaming(tid)) return;
-    await _startThreadRun(
+    await _startThreadRun<void>(
       tid,
+      null,
       () => gateway.regenerateReply(threadId: tid, userNodeId: userNode.id),
     );
   }
@@ -470,7 +470,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         .where((n) => n.role == 'user')
         .firstOrNull;
     if (tid == null || lastUser == null) return;
-    await _startThreadRun(tid, () async {
+    await _startThreadRun<void>(tid, null, () async {
       await gateway.allowUnpricedOnce(tid);
       if (session.disposed) return;
       await gateway.regenerateReply(threadId: tid, userNodeId: lastUser.id);
@@ -542,7 +542,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
   Future<void> loadAgentWorkspaceConfig() =>
-      nonFatalVoid('agent_workspace_config_load', () async {
+      runNonFatal<void>('agent_workspace_config_load', () async {
         final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
           gateway.getKvMeta('agent.workspace_root'),
           gateway.getKvMeta('agent.web_search'),
@@ -565,7 +565,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
               .map(EngineMcpServerConfig.fromJson)
               .toList(growable: false);
         }
-      });
+      }, null);
 
   @override
   Future<int> loadThreadKvExtras(
@@ -578,7 +578,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         generation != threadStore.threadGeneration ||
         startVersion != threadStore.threadExtrasVersion ||
         session.disposed;
-    return nonFatalOr('thread_kv_extras_load', 0, () async {
+    return runNonFatal('thread_kv_extras_load', () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         gateway.getKvMeta('thread_pinned_nodes:$threadId'),
         gateway.getKvMeta('thread_spend_limit:$threadId'),
@@ -601,7 +601,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ..activeChatSpendLimitMicros = int.tryParse((rawLimit ?? '').trim());
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    });
+    }, 0);
   }
 
   void setReplyPrefill(String text) {
@@ -640,13 +640,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     }
     notify(StoreMask.thread);
-    await nonFatalVoid('toggle_pin_node', () async {
+    await runNonFatal<void>('toggle_pin_node', () async {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
         jsonEncode(next.toList(growable: false)),
       );
       showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
-    });
+    }, null);
   }
 
   void togglePinnedPanel() {

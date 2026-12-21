@@ -8,6 +8,7 @@ import '../../../platform/crash_recorder.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 
 mixin FolioChatMixin on FolioControllerBase {
   /// Whether [nodeId] is left out of the chat's context.
@@ -53,12 +54,13 @@ mixin FolioChatMixin on FolioControllerBase {
       updateSettings(prefs.settings.copyWith(persistentMode: enabled));
 
   Future<void> _syncAndroidPower(AndroidPowerState state, String tag) async {
-    await nonFatalVoid(
+    await runNonFatal<void>(
       tag,
       () async => session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       ),
+      null,
     );
     notify(StoreMask.session);
   }
@@ -126,18 +128,20 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<int> refreshBackgroundTasks({
     bool notifyOnComplete = true,
     int? generation,
-  }) => nonFatalOr('background_tasks', 0, () async {
+  }) {
     final threadId = threadStore.activeThread?.id;
-    final tasks = await gateway.listBackgroundTasks(threadId: threadId);
-    if (threadId != null
-        ? !isCurrentThread(threadId, generation)
-        : (session.disposed || threadStore.activeThread != null)) {
-      return 0;
-    }
-    session.chatState.backgroundTasks = tasks;
-    if (notifyOnComplete) notify(StoreMask.session);
-    return StoreMask.session;
-  });
+    return runNonFatal('background_tasks', () async {
+      final tasks = await gateway.listBackgroundTasks(threadId: threadId);
+      if (threadId != null
+          ? !isCurrentThread(threadId, generation)
+          : (session.disposed || threadStore.activeThread != null)) {
+        return 0;
+      }
+      session.chatState.backgroundTasks = tasks;
+      if (notifyOnComplete) notify(StoreMask.session);
+      return StoreMask.session;
+    }, 0);
+  }
 
   Future<void> killBackgroundTask(String taskId) => guardVoid(() async {
     await gateway.killBackgroundTask(taskId);
@@ -145,10 +149,10 @@ mixin FolioChatMixin on FolioControllerBase {
   });
 
   Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) =>
-      nonFatalOr(
+      runNonFatal(
         'background_task_output',
-        null,
         () => gateway.getBackgroundTaskOutput(taskId),
+        null,
       );
 
   String get sideQuestion => session.chatState.sideQuestion;
@@ -162,7 +166,7 @@ mixin FolioChatMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return nonFatalOr('chat_action_state', 0, () async {
+    return runNonFatal('chat_action_state', () async {
       final (excluded, goal, persistentRaw) = await (
         gateway.listExcludedNodes(threadId),
         gateway.getThreadGoal(threadId),
@@ -181,7 +185,7 @@ mixin FolioChatMixin on FolioControllerBase {
       const mask = StoreMask.sessionComposer | StoreMask.feed;
       if (notifyOnComplete) notify(mask);
       return mask;
-    });
+    }, 0);
   }
 
   /// Leaves [nodeId] out of the chat's context, or brings it back.
@@ -295,14 +299,15 @@ mixin FolioChatMixin on FolioControllerBase {
   }
 
   /// The raw request and response of [node] while core keeps them, else null.
-  Future<EngineRawExchange?> rawExchangeFor(EngineNode node) async {
+  Future<EngineRawExchange?> rawExchangeFor(EngineNode node) {
     final requestId = node.usageMeta?.requestId ?? '';
-    if (requestId.isEmpty) return null;
-    return nonFatalOr(
-      'raw_exchange',
-      null,
-      () => gateway.rawExchange(requestId),
-    );
+    return requestId.isEmpty
+        ? Future<EngineRawExchange?>.value()
+        : runNonFatal(
+            'raw_exchange',
+            () => gateway.rawExchange(requestId),
+            null,
+          );
   }
 
   /// Whether a title regeneration request is currently running for [threadId].
@@ -452,10 +457,10 @@ mixin FolioChatMixin on FolioControllerBase {
     } catch (e) {
       fail(e, threadId: tid);
       if (!session.disposed && threadStore.activeThread?.id == tid) {
-        await nonFatalVoid('delete_node_reload', () async {
+        await runNonFatal<void>('delete_node_reload', () async {
           await reloadActiveNodes(tid);
           if (!session.disposed) notify(StoreMask.thread);
-        });
+        }, null);
       }
     }
   }

@@ -221,11 +221,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
   });
 
   Future<void> _maybeAutoFetchModels(String providerId) =>
-      nonFatalVoid('auto_fetch_models', () async {
+      runNonFatal<void>('auto_fetch_models', () async {
         final adv = await loadProviderAdvanced(providerId);
         if (!adv.autoFetchModels || session.disposed) return;
         await fetchModelsForProvider(providerId);
-      });
+      }, null);
 
   Future<int?> fetchModelsForProvider(
     String providerId, {
@@ -273,7 +273,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         ? pickDefaultTextModel(list)
         : null;
     if (session.disposed || picked == null) return;
-    await nonFatalVoid('auto_select_model', () async {
+    await runNonFatal<void>('auto_select_model', () async {
       await gateway.updateProvider(
         providerId: providerId,
         defaultModel: picked,
@@ -298,7 +298,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
           notifyUi: false,
         );
       }
-    });
+    }, null);
   }
 
   // --- OTA Updates & Storage Management ---
@@ -465,10 +465,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
       attachment.mimeType != 'image/svg+xml';
 
   Future<void> copyPictureOf(ComposerAttachment attachment) async {
-    final copied = await nonFatalOr(
+    final copied = await runNonFatal(
       'copy_picture',
-      false,
       () => BistreDesktopHost.copyPicture(attachment.path),
+      false,
     );
     showToast(
       copied ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,

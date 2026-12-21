@@ -130,64 +130,57 @@ class McpServerRow extends StatelessWidget {
     );
   }
 
-  Widget _buildHeaderRow(BistreLocalizationController l10n) =>
-      LabelControlLayout(
-        label: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            InkText(server.name, role: InkTextRole.labelStrong),
-            const SizedBox(height: 2),
-            InkText(
-              _meta(l10n, server, report),
-              role: InkTextRole.captionMeta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-        control: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            BistreSwitch(
-              key: ValueKey<String>('mcp_enabled_${server.id}'),
-              value: server.enabled,
-              semanticsLabel: server.name,
-              reduceMotionOverride: controller.reduceMotionOverride,
-              onChanged: (v) => unawaited(
-                updateMcpServerConfig(
-                  controller,
-                  server.copyWith(enabled: v),
-                  quiet: true,
-                ),
-              ),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpDiscover),
-              compact: true,
-              onPressed: onDiscover,
-            ),
-            BistreIconButton(
-              icon: BistreUiIcon.trash,
-              size: 14,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove),
-              onPressed: () => unawaited(controller.removeMcpServer(server.id)),
-            ),
-          ],
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
+    void saveQuiet(EngineMcpServerConfig next) =>
+        unawaited(updateMcpServerConfig(ctrl, next, quiet: true));
     return FolioSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeaderRow(l10n),
+          LabelControlLayout(
+            label: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkText(server.name, role: InkTextRole.labelStrong),
+                const SizedBox(height: 2),
+                InkText(
+                  _meta(l10n, server, report),
+                  role: InkTextRole.captionMeta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+            control: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                BistreSwitch(
+                  key: ValueKey<String>('mcp_enabled_${server.id}'),
+                  value: server.enabled,
+                  semanticsLabel: server.name,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (v) => saveQuiet(server.copyWith(enabled: v)),
+                ),
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsAgentMcpDiscover),
+                  compact: true,
+                  onPressed: onDiscover,
+                ),
+                BistreIconButton(
+                  icon: BistreUiIcon.trash,
+                  size: 14,
+                  dimension: 28,
+                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove),
+                  onPressed: () => unawaited(ctrl.removeMcpServer(server.id)),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 8),
           if (failure case final err?) ...[
             _buildInlineFailure(context, l10n, err),
@@ -205,13 +198,8 @@ class McpServerRow extends StatelessWidget {
               controller: ctrl,
               serverId: server.id,
               authMode: server.authMode,
-              onAuthModeChanged: (mode) => unawaited(
-                updateMcpServerConfig(
-                  ctrl,
-                  server.copyWith(authMode: mode),
-                  quiet: true,
-                ),
-              ),
+              onAuthModeChanged: (mode) =>
+                  saveQuiet(server.copyWith(authMode: mode)),
             ),
         ],
       ),

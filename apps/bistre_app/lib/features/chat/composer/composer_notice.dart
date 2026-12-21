@@ -264,67 +264,67 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     );
   }
 
-  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) =>
-      switch (diag) {
-        'diag.provider.not_configured' ||
-        'diag.provider.pinned_unavailable' ||
-        'diag.provider.model_required' ||
-        'diag.provider.auth_failed' ||
-        'diag.provider.quota_exhausted' ||
-        'diag.provider.reply_refused' ||
-        'diag.provider.body_invalid' ||
-        'diag.provider.headers_invalid' => (
-          L10nKey.settingsTabProviders,
-          SettingsTab.providers,
-          null,
-        ),
-        'diag.crypto.vault_unavailable' => (
-          L10nKey.settingsTabProviders,
-          SettingsTab.providers,
-          'providers.enabled',
-        ),
-        'diag.network.destination_blocked' => (
-          L10nKey.settingsTabProviders,
-          SettingsTab.providers,
-          'providers.base_url',
-        ),
-        'diag.hooks.approval_required' => (
-          L10nKey.chatFixReviewHooks,
-          SettingsTab.agent,
-          null,
-        ),
-        'diag.mcp.request_failed' => (
-          L10nKey.chatFixMcpServers,
-          SettingsTab.agent,
-          'agent.mcp',
-        ),
-        'diag.tool.path_denied' => (
-          L10nKey.chatFixWorkspaceFolders,
-          SettingsTab.agent,
-          'agent.workspace_dir',
-        ),
-        'diag.tool.tier_blocked' || 'diag.tool.approval_required' => (
-          L10nKey.chatFixToolPermissions,
-          SettingsTab.agent,
-          'agent.permissions',
-        ),
-        'diag.storage.disk_full' || 'diag.storage.search_index_corrupt' => (
-          L10nKey.chatFixStorage,
-          SettingsTab.updates,
-          'updates.db_size',
-        ),
-        'diag.sync.conflict' || 'diag.sync.failed' => (
-          L10nKey.chatFixSyncSettings,
-          SettingsTab.updates,
-          'updates.sync',
-        ),
-        'diag.wallet.check_unavailable' => (
-          L10nKey.chatFixSpendingLimit,
-          SettingsTab.trust,
-          null,
-        ),
-        _ => null,
-      };
+  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) {
+    (L10nKey, SettingsTab, String?) to(L10nKey k, SettingsTab t, [String? a]) =>
+        (k, t, a);
+    return switch (diag) {
+      'diag.provider.not_configured' ||
+      'diag.provider.pinned_unavailable' ||
+      'diag.provider.model_required' ||
+      'diag.provider.auth_failed' ||
+      'diag.provider.quota_exhausted' ||
+      'diag.provider.reply_refused' ||
+      'diag.provider.body_invalid' ||
+      'diag.provider.headers_invalid' => to(
+        L10nKey.settingsTabProviders,
+        SettingsTab.providers,
+      ),
+      'diag.crypto.vault_unavailable' => to(
+        L10nKey.settingsTabProviders,
+        SettingsTab.providers,
+        'providers.enabled',
+      ),
+      'diag.network.destination_blocked' => to(
+        L10nKey.settingsTabProviders,
+        SettingsTab.providers,
+        'providers.base_url',
+      ),
+      'diag.hooks.approval_required' => to(
+        L10nKey.chatFixReviewHooks,
+        SettingsTab.agent,
+      ),
+      'diag.mcp.request_failed' => to(
+        L10nKey.chatFixMcpServers,
+        SettingsTab.agent,
+        'agent.mcp',
+      ),
+      'diag.tool.path_denied' => to(
+        L10nKey.chatFixWorkspaceFolders,
+        SettingsTab.agent,
+        'agent.workspace_dir',
+      ),
+      'diag.tool.tier_blocked' || 'diag.tool.approval_required' => to(
+        L10nKey.chatFixToolPermissions,
+        SettingsTab.agent,
+        'agent.permissions',
+      ),
+      'diag.storage.disk_full' || 'diag.storage.search_index_corrupt' => to(
+        L10nKey.chatFixStorage,
+        SettingsTab.updates,
+        'updates.db_size',
+      ),
+      'diag.sync.conflict' || 'diag.sync.failed' => to(
+        L10nKey.chatFixSyncSettings,
+        SettingsTab.updates,
+        'updates.sync',
+      ),
+      'diag.wallet.check_unavailable' => to(
+        L10nKey.chatFixSpendingLimit,
+        SettingsTab.trust,
+      ),
+      _ => null,
+    };
+  }
 
   /// Fixable notices jump straight to the fix via a declarative action table.
   static Widget? _fixFor(

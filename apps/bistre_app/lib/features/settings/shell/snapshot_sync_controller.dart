@@ -12,6 +12,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart';
 
 /// Standalone controller for local SQLite database restore and encrypted WebDAV/S3 snapshot sync.
 class SnapshotSyncController extends ChangeNotifier {
@@ -53,10 +54,10 @@ class SnapshotSyncController extends ChangeNotifier {
   }
 
   Future<void> loadConfig() =>
-      _folio.nonFatalVoid('load_sync_config', () async {
+      _folio.runNonFatal<void>('load_sync_config', () async {
         config = await _folio.gateway.getSyncConfig();
         _emit();
-      });
+      }, null);
 
   Future<bool> saveConfig(EngineSyncConfigInput input) =>
       _runBusy(false, () async {
