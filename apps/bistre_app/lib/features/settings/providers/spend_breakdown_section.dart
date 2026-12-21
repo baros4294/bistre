@@ -317,11 +317,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.shield,
-                    size: 16,
-                    color: theme.accentBrass,
-                  ),
+                  const BistreIcon.accent(BistreUiIcon.shield),
                   const SizedBox(width: 8),
                   Flexible(
                     child: InkText(

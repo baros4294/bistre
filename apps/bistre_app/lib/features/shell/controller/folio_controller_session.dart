@@ -157,8 +157,7 @@ mixin FolioSessionMixin on FolioControllerBase {
         }
         recordToolActivity(SessionStore.entryFromExecution(event));
         if (event.threadId == threadStore.activeThread?.id &&
-            event.checkpointId != null &&
-            event.checkpointId!.isNotEmpty) {
+            (event.checkpointId?.isNotEmpty ?? false)) {
           unawaited(refreshCheckpoints());
         }
       case UpdateDownloadProgressEvent():
@@ -253,13 +252,12 @@ mixin FolioSessionMixin on FolioControllerBase {
     catalog.storageStats = stats;
     session.agentRuns = runs;
     session.powerStatus = power;
-    if (steering != null) {
-      session.setPendingSteeringFor(threadId, steering);
-    }
-    final mask = steering != null
-        ? StoreMask.sessionComposer
-        : StoreMask.session;
-    notify(StoreMask.thread | StoreMask.catalog | mask);
+    if (steering != null) session.setPendingSteeringFor(threadId, steering);
+    notify(
+      StoreMask.thread |
+          StoreMask.catalog |
+          (steering != null ? StoreMask.sessionComposer : StoreMask.session),
+    );
   }, threadId: threadId);
 
   Future<void> refreshRunsAndPower() =>
@@ -285,31 +283,32 @@ mixin FolioSessionMixin on FolioControllerBase {
         }
       });
 
+  Future<bool> _reloadPendingSteering(String tid, {L10nKey? toast}) async {
+    final list = await gateway.listPendingSteering(tid);
+    if (session.disposed) return false;
+    session.setPendingSteeringFor(tid, list);
+    if (toast != null) showToast(toast);
+    notify(StoreMask.sessionComposer);
+    return true;
+  }
+
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();
-    final targetThreadId = threadStore.activeThread?.id;
-    if (clean.isEmpty || targetThreadId == null) return false;
+    final tid = threadStore.activeThread?.id;
+    if (clean.isEmpty || tid == null) return false;
     return guardOr(false, () async {
-      await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
-      final list = await gateway.listPendingSteering(targetThreadId);
-      if (session.disposed) return false;
-      session.setPendingSteeringFor(targetThreadId, list);
-      showToast(L10nKey.toastSteeringQueued);
-      notify(StoreMask.sessionComposer);
-      return true;
-    }, threadId: targetThreadId);
+      await gateway.enqueueSteering(threadId: tid, content: clean);
+      return _reloadPendingSteering(tid, toast: L10nKey.toastSteeringQueued);
+    }, threadId: tid);
   }
 
   Future<void> removeSteeringMessage(String steeringId) async {
-    final targetThreadId = threadStore.activeThread?.id;
-    if (targetThreadId == null) return;
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
     await guardBool(() async {
       await gateway.deleteSteering(steeringId);
-      final list = await gateway.listPendingSteering(targetThreadId);
-      if (session.disposed) return;
-      session.setPendingSteeringFor(targetThreadId, list);
-      notify(StoreMask.sessionComposer);
-    }, threadId: targetThreadId);
+      await _reloadPendingSteering(tid);
+    }, threadId: tid);
   }
 
   Future<void> resolveIndeterminateRun(

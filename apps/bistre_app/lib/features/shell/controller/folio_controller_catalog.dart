@@ -115,9 +115,8 @@ mixin FolioCatalogMixin on FolioControllerBase {
     });
   }
 
-  Future<void> clearProviderApiKey(String providerId) async {
-    await catalog.pendingDeletes.stageApiKeyDelete(this, providerId);
-  }
+  Future<void> clearProviderApiKey(String providerId) =>
+      catalog.pendingDeletes.stageApiKeyDelete(this, providerId);
 
   Future<bool> saveProviderConfig({
     required String providerId,
@@ -337,13 +336,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
       catalog.updateCheck = await gateway.checkForUpdates(
         feedUrlOverride: feedUrlOverride,
       );
-      catalog.checkingUpdates = false;
-      notify(StoreMask.catalog);
     } catch (e) {
-      catalog.checkingUpdates = false;
       if (!background) _recordOtaError(e);
-      notify(StoreMask.catalog);
     }
+    catalog.checkingUpdates = false;
+    notify(StoreMask.catalog);
   }
 
   Future<void> stageAvailableUpdate() => _stageUpdateImpl(reinstall: false);
@@ -368,22 +365,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
     );
     notify(StoreMask.catalog);
     try {
-      if (reinstall) {
-        await gateway.reinstallUpdate(check.currentVersion);
-      } else {
-        await gateway.stageUpdate(check.latestVersion);
-      }
+      await (reinstall
+          ? gateway.reinstallUpdate(check.currentVersion)
+          : gateway.stageUpdate(check.latestVersion));
       if (session.disposed) return;
       catalog.pendingUpdateVersion = targetVersion;
-      catalog.stagingUpdate = false;
       catalog.updateBannerDismissed = false;
-      updateDownloadProgress.value = null;
-      notify(StoreMask.catalog);
     } catch (e) {
       if (session.disposed) return;
       // The reason goes to Updates; the banner's download gets a way there.
-      catalog.stagingUpdate = false;
-      updateDownloadProgress.value = null;
       _recordOtaError(e);
       showToast(
         L10nKey.toastUpdateStageFailed,
@@ -392,8 +382,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
         onAction: () => openSettings(SettingsTab.updates),
         duration: const Duration(seconds: 6),
       );
-      notify(StoreMask.catalog);
     }
+    if (session.disposed) return;
+    catalog.stagingUpdate = false;
+    updateDownloadProgress.value = null;
+    notify(StoreMask.catalog);
   }
 
   /// Loads the staged update left from an earlier session, so Install update survives a
@@ -522,9 +515,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   Future<void> openDataFolder() async {
     final dir = catalog.storageStats?.dataDir ?? '';
-    if (dir.isNotEmpty) {
-      await BistreDesktopHost.openFolder(dir);
-    }
+    if (dir.isNotEmpty) await BistreDesktopHost.openFolder(dir);
   }
 
   Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>
@@ -648,11 +639,16 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   // --- Assistants CRUD (zero hardcoded mode presets) ---
 
+  EngineAssistant? _assistantById(String id) =>
+      catalog.assistants.where((a) => a.id == id).firstOrNull;
+
+  Future<void> _reloadAssistants() async => catalog.assistants = catalog
+      .pendingDeletes
+      .filterAssistants(await gateway.listAssistants());
+
   Future<void> selectAssistant(String assistantId) async {
     catalog.activeAssistantId = assistantId;
-    final assistant = catalog.assistants
-        .where((a) => a.id == assistantId)
-        .firstOrNull;
+    final assistant = _assistantById(assistantId);
     final active = threadStore.activeThread;
     if (prefs.uiPrefs.newChatOnAssistantSwitch &&
         assistant != null &&
@@ -713,9 +709,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
           topPMilli: topPMilli,
         );
       }
-      catalog.assistants = catalog.pendingDeletes.filterAssistants(
-        await gateway.listAssistants(),
-      );
+      await _reloadAssistants();
       await selectAssistant(created.id);
       showToast(L10nKey.toastAssistantCreated);
     });
@@ -753,9 +747,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         topPMilli: topPMilli,
         clearTopP: clearTopP,
       );
-      catalog.assistants = catalog.pendingDeletes.filterAssistants(
-        await gateway.listAssistants(),
-      );
+      await _reloadAssistants();
       showToast(L10nKey.toastAssistantUpdated);
       notify(StoreMask.provider);
     });
@@ -763,9 +755,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   /// Copies the assistant [assistantId] under [name] with its prompt and defaults.
   Future<bool> duplicateAssistant(String assistantId, String name) async {
-    final source = catalog.assistants
-        .where((a) => a.id == assistantId)
-        .firstOrNull;
+    final source = _assistantById(assistantId);
     if (source == null) return false;
     return createCustomAssistant(
       name: name,

@@ -31,6 +31,22 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   bool get dataWipePending => catalog.library.wipePending;
 
+  void openProjectEditor(String projectId) {
+    catalog.editingProjectId = projectId;
+    prefs.openInlineEditor(project: true);
+    notify(StoreMask.catalog | StoreMask.prefs);
+  }
+
+  void openProjectSettings([String? projectId]) {
+    if (projectId != null) catalog.editingProjectId = projectId;
+    openSettings(SettingsTab.projects);
+  }
+
+  void openAssistantSettings([String? assistantId]) {
+    if (assistantId != null) catalog.editingAssistantId = assistantId;
+    openSettings(SettingsTab.assistants);
+  }
+
   @override
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
@@ -113,11 +129,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       return false;
     } finally {
       catalog.library.installingSkill = false;
-      notify(
-        StoreMask.catalog |
-            (failed ? StoreMask.session : 0) |
-            (failed ? StoreMask.composerSession : 0),
-      );
+      notify(StoreMask.catalog | (failed ? StoreMask.sessionComposer : 0));
     }
   }
 

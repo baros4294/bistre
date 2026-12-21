@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/calm_chime.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
@@ -51,13 +52,9 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   int _ttsEpoch = 0;
 
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
-      // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-      guardOr<List<String>?>(
-        null,
-        () async =>
-            List<String>.of(await gateway.getProviderApiKeys(providerId)),
-      );
+  // Fail closed: never overwrite existing keys when the OS vault cannot be read.
+  Future<List<String>?> _readProviderKeysOrFail(String id) =>
+      guardOr(null, () async => List.of(await gateway.getProviderApiKeys(id)));
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -85,8 +82,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     if (existing == null || index <= 0 || index >= existing.length) {
       return false;
     }
-    final promoted = existing.removeAt(index);
-    existing.insert(0, promoted);
+    existing.insert(0, existing.removeAt(index));
     return saveProviderApiKey(providerId, existing.join('\n'));
   }
 
@@ -95,16 +91,16 @@ mixin FolioMediaMixin on FolioControllerBase {
   static const int _kCachedModelsFormatVersion = 1;
 
   Future<void> loadCachedModelsForProviders() async {
-    final seen = <String>{};
-    final missingIds = <String>[
+    final missingIds = {
       for (final p in catalog.providers)
-        if (!catalog.modelsByProvider.containsKey(p.id) && seen.add(p.id)) p.id,
-    ];
+        if (!catalog.modelsByProvider.containsKey(p.id)) p.id,
+    }.toList(growable: false);
     if (missingIds.isEmpty) return;
     var loadedAny = false;
     await runBoundedConcurrency<String>(missingIds, (providerId) async {
-      if (session.disposed) return;
-      if (await _loadCachedModelsEntry(providerId)) loadedAny = true;
+      if (!session.disposed && await _loadCachedModelsEntry(providerId)) {
+        loadedAny = true;
+      }
     });
     if (loadedAny && !session.disposed) notify(StoreMask.catalog);
   }
@@ -144,19 +140,17 @@ mixin FolioMediaMixin on FolioControllerBase {
     }, false);
   }
 
-  Future<void> saveCachedModels(
-    String providerId,
-    List<EngineProviderModel> models,
-  ) => nonFatalVoid('cached_models_save', () async {
-    final payload = jsonEncode(<String, Object?>{
-      'v': _kCachedModelsFormatVersion,
-      'models': <Map<String, String>>[
-        for (final m in models)
-          <String, String>{'id': m.id, 'displayName': m.displayName},
-      ],
-    });
-    await gateway.setKvMeta('provider.cached_models:$providerId', payload);
-  });
+  Future<void> saveCachedModels(String id, List<EngineProviderModel> models) =>
+      nonFatalVoid('cached_models_save', () async {
+        final items = [
+          for (final m in models) {'id': m.id, 'displayName': m.displayName},
+        ];
+        final body = jsonEncode({
+          'v': _kCachedModelsFormatVersion,
+          'models': items,
+        });
+        await gateway.setKvMeta('provider.cached_models:$id', body);
+      });
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(
@@ -246,14 +240,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
+    prefs.uiPrefs = const UiDisplayPrefs();
     try {
       final decoded = decodeKvJsonMap(rawUiPrefs);
-      prefs.uiPrefs = decoded != null
-          ? UiDisplayPrefs.fromJson(decoded)
-          : const UiDisplayPrefs();
+      if (decoded != null) prefs.uiPrefs = UiDisplayPrefs.fromJson(decoded);
     } on FormatException catch (e) {
       noteNonFatal('ui_prefs_reload', e);
-      prefs.uiPrefs = const UiDisplayPrefs();
     }
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
@@ -329,13 +321,10 @@ mixin FolioMediaMixin on FolioControllerBase {
   String get effectiveWebSearchEndpoint =>
       activeAssistantTools.webSearchEndpoint ?? catalog.webSearchEndpoint;
 
-  void _setAssistantToolsEntry(String id, AssistantToolConfig? config) {
-    if (config == null || config.isEmpty) {
-      catalog.assistantTools.remove(id);
-    } else {
-      catalog.assistantTools[id] = config;
-    }
-  }
+  void _setAssistantToolsEntry(String id, AssistantToolConfig? config) =>
+      config == null || config.isEmpty
+      ? catalog.assistantTools.remove(id)
+      : catalog.assistantTools[id] = config;
 
   Future<void> loadAllAssistantTools() => runBoundedConcurrency<String>(
     <String>[for (final a in catalog.assistants) a.id],
@@ -378,46 +367,42 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> setEffectiveTrustPreset(String preset) async {
+  Future<void> setEffectiveTrustPreset(String preset) {
     final normalized = _normalizePreset(preset);
     final asst = activeAssistant;
-    if (asst != null && activeAssistantHasToolOverrides) {
-      await saveAssistantTools(
-        asst.id,
-        activeAssistantTools.copyWith(trustPreset: normalized),
-      );
-    } else {
-      await updateSettings(
-        prefs.settings.copyWith(trustPreset: normalized),
-        quiet: true,
-      );
-    }
+    return asst != null && activeAssistantHasToolOverrides
+        ? saveAssistantTools(
+            asst.id,
+            activeAssistantTools.copyWith(trustPreset: normalized),
+          )
+        : updateSettings(
+            prefs.settings.copyWith(trustPreset: normalized),
+            quiet: true,
+          );
   }
 
   Future<void> setEffectiveWebSearchEndpoint(String endpoint) async {
     final clean = endpoint.trim();
     final asst = activeAssistant;
     if (asst != null && activeAssistantHasToolOverrides) {
-      final liftPreset = clean.isNotEmpty && effectiveTrustPreset == 'off'
-          ? 'guided_craft'
-          : activeAssistantTools.trustPreset;
-      await saveAssistantTools(
+      return saveAssistantTools(
         asst.id,
         activeAssistantTools.copyWith(
           webSearchEndpoint: clean,
-          trustPreset: liftPreset,
+          trustPreset: clean.isNotEmpty && effectiveTrustPreset == 'off'
+              ? 'guided_craft'
+              : activeAssistantTools.trustPreset,
         ),
       );
-    } else {
-      if (clean.isNotEmpty &&
-          _normalizePreset(prefs.settings.trustPreset) == 'off') {
-        await updateSettings(
-          prefs.settings.copyWith(trustPreset: 'guided_craft'),
-          quiet: true,
-        );
-      }
-      await setWebSearchEndpoint(clean);
     }
+    if (clean.isNotEmpty &&
+        _normalizePreset(prefs.settings.trustPreset) == 'off') {
+      await updateSettings(
+        prefs.settings.copyWith(trustPreset: 'guided_craft'),
+        quiet: true,
+      );
+    }
+    await setWebSearchEndpoint(clean);
   }
 
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
@@ -529,26 +514,9 @@ mixin FolioMediaMixin on FolioControllerBase {
   static Uint8List _encodePcm16MonoWav(
     Uint8List pcm, {
     required int sampleRateHz,
-  }) {
-    final dataLen = pcm.length;
-    final out = Uint8List(44 + dataLen);
-    final hdr = ByteData.sublistView(out, 0, 44);
-    out.setRange(0, 4, 'RIFF'.codeUnits);
-    hdr.setUint32(4, 36 + dataLen, Endian.little);
-    out.setRange(8, 12, 'WAVE'.codeUnits);
-    out.setRange(12, 16, 'fmt '.codeUnits);
-    hdr.setUint32(16, 16, Endian.little);
-    hdr.setUint16(20, 1, Endian.little); // PCM
-    hdr.setUint16(22, 1, Endian.little); // mono
-    hdr.setUint32(24, sampleRateHz, Endian.little);
-    hdr.setUint32(28, sampleRateHz * 2, Endian.little);
-    hdr.setUint16(32, 2, Endian.little);
-    hdr.setUint16(34, 16, Endian.little);
-    out.setRange(36, 40, 'data'.codeUnits);
-    hdr.setUint32(40, dataLen, Endian.little);
-    out.setRange(44, 44 + dataLen, pcm);
-    return out;
-  }
+  }) =>
+      CalmChime.allocateMonoPcm16Wav(pcm.length, sampleRateHz: sampleRateHz)
+        ..setRange(44, 44 + pcm.length, pcm);
 
   Future<String?> dictateVoiceOnce() async {
     if (media.dictatingActive) {

@@ -83,6 +83,11 @@ class SnapshotSyncController extends ChangeNotifier {
         },
       );
 
+  static String? _cleanPassphrase(String? raw) {
+    final s = raw?.trim();
+    return s == null || s.isEmpty ? null : s;
+  }
+
   Future<EngineSyncPushResult?> pushSnapshot({
     String? passphrase,
     bool forceOverwrite = false,
@@ -90,9 +95,8 @@ class SnapshotSyncController extends ChangeNotifier {
     fallbackValue: null,
     errorKey: L10nKey.diagSyncFailed,
     action: () async {
-      final clean = passphrase?.trim();
       final result = await _folio.gateway.pushSyncSnapshot(
-        passphrase: clean != null && clean.isNotEmpty ? clean : null,
+        passphrase: _cleanPassphrase(passphrase),
         forceOverwrite: forceOverwrite,
       );
       if (result.isConflict) {
@@ -111,9 +115,8 @@ class SnapshotSyncController extends ChangeNotifier {
     fallbackValue: false,
     errorKey: L10nKey.diagSyncFailed,
     action: () async {
-      final clean = passphrase?.trim();
       await _folio.gateway.pullSyncSnapshot(
-        passphrase: clean != null && clean.isNotEmpty ? clean : null,
+        passphrase: _cleanPassphrase(passphrase),
       );
       conflictManifest = null;
       await _reloadAfterRestore();
@@ -234,11 +237,8 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
                 },
               ),
               compact: true,
-              leading: BistreIcon(
-                BistreUiIcon.refresh,
-                size: 13,
-                color: theme.statusErr,
-              ),
+              icon: BistreUiIcon.refresh,
+              iconColor: theme.statusErr,
               onPressed: _sync.busy || ctrl.hasAnyActiveRun
                   ? null
                   : () {

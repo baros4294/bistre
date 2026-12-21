@@ -11,6 +11,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../studio/studio_overview_sections.dart'
+    show goalStatusBadge, goalStatusKey;
 import '../markdown/markdown_folio_view.dart';
 
 /// Tallest side answer above the composer before it scrolls, at 100% text.
@@ -48,23 +50,6 @@ class ComposerAsides extends StatelessWidget {
   }
 }
 
-/// Localized label key for a thread goal status string.
-L10nKey goalStatusL10nKey(String status) => switch (status) {
-  'checking' => L10nKey.studioGoalStatusVerifying,
-  'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-  'completed' => L10nKey.studioGoalStatusCompleted,
-  'stopped' => L10nKey.studioGoalStatusStopped,
-  _ => L10nKey.studioGoalStatusActive,
-};
-
-/// Visual badge tone for a thread goal status string.
-WaxSealStatus goalStatusBadge(String status) => switch (status) {
-  'completed' => WaxSealStatus.ok,
-  'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-  'stopped' => WaxSealStatus.error,
-  _ => WaxSealStatus.neutral,
-};
-
 class _GoalStrip extends StatelessWidget {
   const _GoalStrip({required this.goal, required this.onClear});
 
@@ -76,7 +61,6 @@ class _GoalStrip extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final completed = goal.completed;
-    final statusBadge = goalStatusBadge(goal.status);
     return FolioSurface(
       borderRadius: 11,
       padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
@@ -112,8 +96,8 @@ class _GoalStrip extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       WaxSealBadge(
-                        label: l10n.t(goalStatusL10nKey(goal.status)),
-                        status: statusBadge,
+                        label: l10n.t(goalStatusKey(goal.status)),
+                        status: goalStatusBadge(goal.status),
                       ),
                     ],
                   ),
@@ -173,11 +157,7 @@ class ComposerQuoteBanner extends StatelessWidget {
             ),
             child: Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.reply,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                const BistreIcon.accent(BistreUiIcon.reply, size: 13),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(
                   child: InkText(
@@ -218,7 +198,7 @@ class _SideAnswerCard extends StatelessWidget {
     String? answer,
   ) => Row(
     children: [
-      BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
+      const BistreIcon.accent(BistreUiIcon.chat, size: 13),
       const SizedBox(width: BistreSpacing.s8),
       Expanded(
         child: InkText(

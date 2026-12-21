@@ -193,7 +193,9 @@ class _McpServerRowState extends State<McpServerRow> {
             icon: BistreUiIcon.trash,
             size: 14,
             dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove),
+            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
+              'name': server.name,
+            }),
             onPressed: () => unawaited(ctrl.removeMcpServer(server.id)),
           ),
         ],
