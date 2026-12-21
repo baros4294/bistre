@@ -293,6 +293,13 @@
         }
       }
     },
+    "automations.delete_confirm": {
+      "message": "اضغط مرة أخرى لحذف الجدول",
+      "context": "Accessible label for the armed delete confirmation state on a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "automations.empty": {
       "message": "لا توجد مهام مجدولة بعد. أنشئ ملخصات أو فحوصات أو تذكيرات دورية.",
       "context": "Empty state for scheduled tasks",
@@ -404,6 +411,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "automations.prompt_required": {
+      "message": "أدخل ما يجب أن تفعله هذه المهمة.",
+      "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.schedule_label": {
       "message": "الجدول",
       "context": "Field label above the interval or cron input in Scheduled tasks.",
@@ -416,6 +430,13 @@
       "context": "Placeholder for schedule expression input",
       "tone": "calm_editorial",
       "max_chars": 56,
+      "placeholders": {}
+    },
+    "automations.schedule_required": {
+      "message": "أدخل جدولاً (مثل every 30m أو 0 9 * * *).",
+      "context": "Inline validation error when the scheduled task schedule field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "automations.title": {
@@ -3818,6 +3839,13 @@
         }
       }
     },
+    "memory.delete_confirm": {
+      "message": "اضغط مرة أخرى لحذف الذاكرة",
+      "context": "Accessible label for the armed delete confirmation state on a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "memory.empty": {
       "message": "لا توجد ذكريات محفوظة بعد. أضف معلومات تريد تذكرها عبر المحادثات.",
       "context": "Empty state for cross-chat memory",
@@ -5095,6 +5123,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.agent.mcp_name_required": {
+      "message": "أدخل اسماً لهذا الخادم.",
+      "context": "Inline validation error when the MCP server name field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_oauth_unset": {
       "message": "لم يُضبط رمز OAuth 2.1",
       "context": "Settings > Agent > MCP HTTP server: status when OAuth 2.1 mode has no stored token yet",
@@ -5176,6 +5211,13 @@
           "example": "Docs"
         }
       }
+    },
+    "settings.agent.mcp_remove_confirm": {
+      "message": "اضغط مرة أخرى لإزالة خادم MCP",
+      "context": "Accessible label for the armed remove confirmation state on an MCP server row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
       "message": "خادم MCP",
@@ -6205,6 +6247,13 @@
       "context": "Action deleting an assistant",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_confirm": {
+      "message": "اضغط مرة أخرى للحذف",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.assistants.delete_named": {
@@ -8426,6 +8475,13 @@
           "example": "notes.md"
         }
       }
+    },
+    "settings.storage.delete_file_confirm": {
+      "message": "اضغط مرة أخرى لحذف الملف",
+      "context": "Accessible label for the armed delete confirmation state on a storage file row in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
     },
     "settings.storage.dev_badge": {
       "message": "بيئة التطوير",
