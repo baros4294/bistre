@@ -152,17 +152,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
 
   Widget _buildOtaProgressPanel(UpdateDownloadProgress? progress) {
     final ctrl = widget.controller;
-    final check = ctrl.updateCheck;
     final sample =
         progress ??
         UpdateDownloadProgress(
-          version: check?.latestVersion ?? ctrl.health?.coreVersion ?? '',
+          version:
+              ctrl.updateCheck?.latestVersion ?? ctrl.health?.coreVersion ?? '',
           downloadedBytes: 0,
-          totalBytes: check?.downloadSizeBytes ?? 0,
+          totalBytes: ctrl.updateCheck?.downloadSizeBytes ?? 0,
           phase: 'downloading',
         );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         InkText(
           UpdateTopBanner.progressLabel(
@@ -172,7 +173,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           role: InkTextRole.captionMeta,
           color: BistreTheme.of(context).inkSecondary,
         ),
-        const SizedBox(height: 6),
         FolioProgressBar(
           progress: sample.isVerifying ? -1 : (sample.fraction ?? -1),
           reduceMotionOverride: ctrl.settings.reduceMotionOverride,
@@ -180,6 +180,25 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       ],
     );
   }
+
+  Widget _compactBtn(
+    L10nKey key,
+    VoidCallback? onPressed, {
+    bool primary = false,
+    BistreUiIcon? icon,
+    Color? iconColor,
+    bool? expanded,
+    double iconSize = 14,
+  }) => EngravedButton(
+    label: BistreLocalizations.of(context).t(key),
+    primary: primary,
+    compact: true,
+    icon: icon,
+    iconColor: iconColor,
+    iconSize: iconSize,
+    expanded: expanded,
+    onPressed: onPressed,
+  );
 
   Widget _exportButton(
     L10nKey labelKey,
@@ -189,10 +208,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     Future<bool> Function(String path) writeToPath, {
     L10nKey? titleKey,
     bool enabled = true,
-  }) => EngravedButton(
-    label: BistreLocalizations.of(context).t(labelKey),
-    compact: true,
-    onPressed: !enabled
+  }) => _compactBtn(
+    labelKey,
+    !enabled
         ? null
         : () => unawaited(
             _saveFileWithToast(
@@ -212,10 +230,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     Future<void> Function(String path) onPicked,
   ) {
     final l10n = BistreLocalizations.of(context);
-    return EngravedButton(
-      label: l10n.t(labelKey),
-      compact: true,
-      onPressed: () => unawaited(() async {
+    return _compactBtn(
+      labelKey,
+      () => unawaited(() async {
         final chosen = await BistreDesktopHost.pickLocalFile(
           title: l10n.t(labelKey),
           filterLabel: l10n.t(filterKey),
@@ -227,17 +244,21 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   }
 
   Widget _confirmBtn(
-    String label,
-    String confirmLabel,
+    L10nKey labelKey,
+    L10nKey confirmKey,
     BistreUiIcon icon,
-    Future<void> Function() action,
-  ) => BistreTwoPressConfirmButton.labeled(
-    label: label,
-    confirmLabel: confirmLabel,
-    icon: icon,
-    iconSize: 13,
-    onConfirmed: () => unawaited(action()),
-  );
+    Future<void> Function() action, [
+    Map<String, Object?> confirmArgs = const {},
+  ]) {
+    final tr = BistreLocalizations.of(context).t;
+    return BistreTwoPressConfirmButton.labeled(
+      label: tr(labelKey),
+      confirmLabel: tr(confirmKey, confirmArgs),
+      icon: icon,
+      iconSize: 13,
+      onConfirmed: () => unawaited(action()),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -281,32 +302,27 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     final check = ctrl.updateCheck;
     final installedVersion = ctrl.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
-    final canReinstall =
-        isUpToDate &&
-        check.latestVersion == check.currentVersion &&
-        ctrl.pendingUpdateVersion == null;
     final checkIsPrimary =
         !(check != null && check.updateAvailable) &&
         ctrl.pendingUpdateVersion == null;
-    final checkButton = EngravedButton(
-      label: ctrl.checkingUpdates
-          ? tr(L10nKey.settingsOtaChecking)
-          : tr(L10nKey.settingsOtaCheckButton),
+    final checkButton = _compactBtn(
+      ctrl.checkingUpdates
+          ? L10nKey.settingsOtaChecking
+          : L10nKey.settingsOtaCheckButton,
+      ctrl.checkingUpdates ? null : () => unawaited(_saveFeedAndCheck()),
       primary: checkIsPrimary,
-      compact: true,
       icon: BistreUiIcon.download,
       iconColor: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
-      onPressed: ctrl.checkingUpdates
-          ? null
-          : () => unawaited(_saveFeedAndCheck()),
     );
-    final reinstallButton = canReinstall
-        ? EngravedButton(
-            label: ctrl.stagingUpdate
-                ? tr(L10nKey.settingsOtaStaging)
-                : tr(L10nKey.settingsOtaReinstall),
-            compact: true,
-            onPressed: ctrl.stagingUpdate
+    final reinstallButton =
+        isUpToDate &&
+            check.latestVersion == check.currentVersion &&
+            ctrl.pendingUpdateVersion == null
+        ? _compactBtn(
+            ctrl.stagingUpdate
+                ? L10nKey.settingsOtaStaging
+                : L10nKey.settingsOtaReinstall,
+            ctrl.stagingUpdate
                 ? null
                 : () => unawaited(ctrl.reinstallCurrentVersion()),
           )
@@ -353,15 +369,14 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   ? L10nKey.settingsOtaInstallAndroidHint
                   : L10nKey.settingsOtaInstallDesktopHint,
             ),
-            trailing: EngravedButton(
-              label: ctrl.installingUpdate
-                  ? tr(L10nKey.settingsOtaInstalling)
-                  : tr(L10nKey.settingsOtaInstall),
-              primary: true,
-              compact: true,
-              onPressed: ctrl.installingUpdate || ctrl.hasAnyActiveRun
+            trailing: _compactBtn(
+              ctrl.installingUpdate
+                  ? L10nKey.settingsOtaInstalling
+                  : L10nKey.settingsOtaInstall,
+              ctrl.installingUpdate || ctrl.hasAnyActiveRun
                   ? null
                   : () => unawaited(ctrl.installUpdate()),
+              primary: true,
             ),
           ),
         if (check != null &&
@@ -373,6 +388,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
                 children: [
                   Wrap(
                     spacing: 8,
@@ -399,33 +415,26 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         ),
                     ],
                   ),
-                  if (check.releaseNotes.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                  if (check.releaseNotes.isNotEmpty)
                     InkText(
                       check.releaseNotes,
                       role: InkTextRole.bodyCompact,
                       color: theme.inkSecondary,
                     ),
-                  ],
-                  if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
-                    const SizedBox(height: 8),
+                  if (ctrl.hasAnyActiveRun || check.activeRunsBlocking)
                     InkText(
                       tr(L10nKey.settingsOtaActiveRunsNotice),
                       role: InkTextRole.captionMeta,
                       color: theme.statusWarn,
                     ),
-                  ],
-                  const SizedBox(height: 10),
                   ValueListenableBuilder<UpdateDownloadProgress?>(
                     valueListenable: ctrl.updateDownloadProgress,
                     builder: (_, progress, _) =>
                         !ctrl.stagingUpdate && progress == null
-                        ? EngravedButton(
-                            label: tr(L10nKey.settingsOtaDownloadStage),
+                        ? _compactBtn(
+                            L10nKey.settingsOtaDownloadStage,
+                            () => unawaited(ctrl.stageAvailableUpdate()),
                             primary: true,
-                            compact: true,
-                            onPressed: () =>
-                                unawaited(ctrl.stageAvailableUpdate()),
                           )
                         : _buildOtaProgressPanel(progress),
                   ),
@@ -440,38 +449,33 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               isError: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
                 children: [
                   InkText(
                     tr(L10nKey.settingsOtaCheckErrorTitle),
                     role: InkTextRole.labelStrong,
                     color: theme.statusErr,
                   ),
-                  const SizedBox(height: 4),
                   InkText(
                     l10n.tRawKey(otaDiag),
                     role: InkTextRole.bodyCompact,
                     color: theme.inkSecondary,
                   ),
-                  const SizedBox(height: 6),
-                  EngravedButton(
-                    label: tr(L10nKey.settingsOtaTechnicalDetails),
+                  _compactBtn(
+                    L10nKey.settingsOtaTechnicalDetails,
+                    () => setState(() => _showOtaDetails = !_showOtaDetails),
                     expanded: _showOtaDetails,
-                    compact: true,
                     icon: _showOtaDetails
                         ? BistreUiIcon.chevronUp
                         : BistreUiIcon.chevronDown,
                     iconSize: 12,
-                    onPressed: () =>
-                        setState(() => _showOtaDetails = !_showOtaDetails),
                   ),
-                  if (_showOtaDetails) ...[
-                    const SizedBox(height: 6),
+                  if (_showOtaDetails)
                     InkText(
                       [otaDiag, ?ctrl.lastOtaDetail].join(': '),
                       role: InkTextRole.codeBlock,
                       color: theme.inkMuted,
                     ),
-                  ],
                 ],
               ),
             ),
@@ -512,22 +516,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           onSubmitted: () => unawaited(_saveFeedAndCheck()),
           bottomExtra: Align(
             alignment: AlignmentDirectional.centerEnd,
-            child: EngravedButton(
-              label: tr(L10nKey.settingsAppearanceFontReset),
-              compact: true,
-              onPressed: () {
-                setState(() {
-                  _feedUrlCtrl.text = _kDefaultRepoSlug;
-                  _feedUrlInvalid = false;
-                });
-                unawaited(
-                  ctrl.updateSettings(
-                    s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
-                    quiet: true,
-                  ),
-                );
-              },
-            ),
+            child: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
+              setState(() {
+                _feedUrlCtrl.text = _kDefaultRepoSlug;
+                _feedUrlInvalid = false;
+              });
+              unawaited(
+                ctrl.updateSettings(
+                  s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
+                  quiet: true,
+                ),
+              );
+            }),
           ),
         ),
       ],
@@ -618,12 +618,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             anchorKey: 'updates.data_dir',
             label: tr(L10nKey.settingsStorageDataDir),
             description: stats?.dataDir ?? '',
-            trailing: EngravedButton(
-              label: tr(L10nKey.settingsStorageOpenFolder),
-              compact: true,
+            trailing: _compactBtn(
+              L10nKey.settingsStorageOpenFolder,
+              () => unawaited(ctrl.openDataFolder()),
               icon: BistreUiIcon.folder,
               iconColor: theme.accentBrass,
-              onPressed: () => unawaited(ctrl.openDataFolder()),
             ),
             bottom: ctrl.isDevEnvironment
                 ? Align(
@@ -672,12 +671,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             BistreSettingRow(
               label: tr(L10nKey.settingsStorageDeleteAllChats),
               trailing: _confirmBtn(
-                tr(L10nKey.sidebarClearAll),
-                tr(L10nKey.sidebarClearAllConfirm, {
-                  'count': ctrl.threads.length,
-                }),
+                L10nKey.sidebarClearAll,
+                L10nKey.sidebarClearAllConfirm,
                 BistreUiIcon.trash,
                 ctrl.clearAllThreads,
+                {'count': ctrl.threads.length},
               ),
             ),
           BistreSettingRow(
@@ -685,8 +683,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             label: tr(L10nKey.settingsStorageResetSettings),
             description: tr(L10nKey.settingsStorageResetSettingsHint),
             trailing: _confirmBtn(
-              tr(L10nKey.settingsStorageResetSettingsAction),
-              tr(L10nKey.settingsStorageResetSettingsConfirm),
+              L10nKey.settingsStorageResetSettingsAction,
+              L10nKey.settingsStorageResetSettingsConfirm,
               BistreUiIcon.refresh,
               ctrl.resetUserSettings,
             ),
@@ -700,14 +698,13 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   : L10nKey.settingsStorageEraseHint,
             ),
             trailing: ctrl.dataWipePending
-                ? EngravedButton(
-                    label: tr(L10nKey.settingsStorageEraseCancel),
-                    compact: true,
-                    onPressed: () => unawaited(ctrl.cancelDataWipe()),
+                ? _compactBtn(
+                    L10nKey.settingsStorageEraseCancel,
+                    () => unawaited(ctrl.cancelDataWipe()),
                   )
                 : _confirmBtn(
-                    tr(L10nKey.settingsStorageEraseAction),
-                    tr(L10nKey.settingsStorageEraseConfirm),
+                    L10nKey.settingsStorageEraseAction,
+                    L10nKey.settingsStorageEraseConfirm,
                     BistreUiIcon.trash,
                     ctrl.requestDataWipe,
                   ),

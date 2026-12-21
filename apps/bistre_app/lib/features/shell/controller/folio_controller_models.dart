@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
+import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -42,13 +43,9 @@ class ComposerAttachment {
     this.inlineReference = '',
   });
 
-  final String id;
-  final String name;
-  final String mimeType;
-  final String path;
+  final String id, name, mimeType, path, inlineReference;
   final int sizeBytes;
   final bool isImage;
-  final String inlineReference;
 }
 
 /// Sibling branch coordinates for a DAG node (e.g. `1 / 2`).
@@ -60,8 +57,7 @@ class BranchSlotInfo {
   });
 
   final String parentKey;
-  final int index;
-  final int total;
+  final int index, total;
 }
 
 /// How many messages a chat opens with; longer chats load older pages on request.
@@ -118,8 +114,7 @@ const int kMaxToolActivitiesPerThread = 200;
 class PromptPreset {
   const PromptPreset({required this.name, required this.text});
 
-  final String name;
-  final String text;
+  final String name, text;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
@@ -135,17 +130,14 @@ class FolioChatActionState {
   EngineThreadGoal? goal;
   bool? threadPersistentOverride;
   String sideQuestion = '';
-  String? sideAnswer;
-  bool sideBusy = false;
+  String? sideAnswer, lastDiagnosticDetail;
+  bool sideBusy = false, dictationPaused = false, liveVoiceHandsFree = false;
+  bool androidKeepReadyInBackground = false;
   final Set<String> generatingTitleThreads = <String>{};
   final List<String> uiLogEntries = <String>[];
-  String? lastDiagnosticDetail;
   List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
-  bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
-  bool liveVoiceHandsFree = false;
-  bool androidKeepReadyInBackground = false;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
   AndroidAccessibilityStatus androidAccessibilityStatus =
@@ -159,9 +151,7 @@ class FolioLibraryState {
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false;
-  bool wipePending = false;
-  bool installingSkill = false;
+  bool loaded = false, wipePending = false, installingSkill = false;
 }
 
 /// What the Android foreground service should do.
@@ -174,10 +164,8 @@ class AndroidServicePlan {
     this.keepReady = false,
   });
 
-  final bool run;
+  final bool run, holdLocks, keepReady;
   final int activeCount;
-  final bool holdLocks;
-  final bool keepReady;
 
   @override
   bool operator ==(Object other) =>
@@ -230,15 +218,12 @@ const Set<String> kVolatilePortableMetaKeys = <String>{
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
-  final Object? decoded;
   try {
-    decoded = jsonDecode(raw);
+    final scrubbed = _scrubPortableMetaValue(jsonDecode(raw));
+    return scrubbed == null ? null : jsonEncode(scrubbed);
   } on FormatException {
     return null;
   }
-  final scrubbed = _scrubPortableMetaValue(decoded);
-  if (scrubbed == null) return null;
-  return jsonEncode(scrubbed);
 }
 
 Object? _scrubPortableMetaValue(Object? value) {
@@ -298,12 +283,12 @@ Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
-  if (!copy.containsKey('provider_meta_json')) return copy;
-  final rawMeta = copy['provider_meta_json'];
-  if (rawMeta is String) {
-    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
-  } else if (rawMeta is Map<String, dynamic>) {
-    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
+  if (copy.containsKey('provider_meta_json')) {
+    copy['provider_meta_json'] = switch (copy['provider_meta_json']) {
+      final String s => sanitizePortableMetaJson(s),
+      final Map<String, dynamic> m => _scrubPortableMetaValue(m),
+      final other => other,
+    };
   }
   return copy;
 }
@@ -330,4 +315,31 @@ String defaultExportFileName(String? title, String format) {
       .trim()
       .replaceAll(' ', '-');
   return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
+}
+
+/// Shared async error-handling helpers for `FolioController` mixins.
+extension FolioControllerGuardExt on FolioControllerBase {
+  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
+      guardOr<bool>(false, () async {
+        await action();
+        if (!session.disposed &&
+            prefs.settingsOpen &&
+            (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+        return true;
+      }, threadId: threadId);
+
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    String? threadId,
+  }) async {
+    try {
+      return await action();
+    } catch (e) {
+      fail(e, threadId: threadId);
+      return fallback;
+    }
+  }
 }

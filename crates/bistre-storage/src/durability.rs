@@ -214,18 +214,14 @@ pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
 /// Attempts to reopen the writer connection without `SQLITE_OPEN_CREATE` (`A-121`)
 /// after a transient `SQLITE_IOERR`, preventing silent creation of an unmigrated DB.
 pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
-    match open_writer_connection(db_path, false) {
+    match open_writer_connection(db_path, false).and_then(|fresh| {
+        configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite).map(|()| fresh)
+    }) {
         Ok(fresh) => {
-            if let Err(err) = configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite) {
-                tracing::warn!(error = %err, "failed to configure reopened sqlite writer");
-                return;
-            }
             *conn = fresh;
             tracing::warn!("reopened sqlite writer connection after io error");
         }
-        Err(err) => {
-            tracing::warn!(error = %err, "could not reopen sqlite writer connection");
-        }
+        Err(err) => tracing::warn!(error = %err, "could not reopen sqlite writer connection"),
     }
 }
 
@@ -252,14 +248,9 @@ pub(crate) fn finalize_forensic_delete(
 fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i64) -> bool {
     let sql = format!("SELECT v FROM {config_table} WHERE k = 'secure-delete'");
     match conn.query_row(&sql, [], |r| r.get::<_, i64>(0)).optional() {
-        Ok(Some(val)) => val == expected,
-        Ok(None) => false,
+        Ok(v) => v == Some(expected),
         Err(err) => {
-            tracing::debug!(
-                table = config_table,
-                error = %err,
-                "could not read FTS5 secure-delete config"
-            );
+            tracing::debug!(table = config_table, error = %err, "could not read FTS5 secure-delete config");
             false
         }
     }
@@ -271,35 +262,24 @@ fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i
 /// trigram segment rewrites to the coalesced background scrub (`D4-05`).
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool> {
     let mut word_enabled = true;
-    for table in ["nodes_fts", "memory_entries_fts"] {
+    for (table, expected) in [
+        ("nodes_fts", 1_i64),
+        ("memory_entries_fts", 1),
+        ("nodes_fts_tri", 0),
+    ] {
         let config_table = format!("{table}_config");
         if fts_table_exists(conn, table)?
-            && !fts5_secure_delete_matches(conn, &config_table, 1)
+            && !fts5_secure_delete_matches(conn, &config_table, expected)
             && let Err(err) = conn.execute(
-                &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', 1)"),
+                &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', {expected})"),
                 [],
             )
         {
-            word_enabled = false;
-            tracing::warn!(
-                table,
-                error = %err,
-                "FTS5 secure-delete pragma unavailable; will optimize/rebuild on scrub"
-            );
+            if table == "nodes_fts" {
+                word_enabled = false;
+            }
+            tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
         }
-    }
-    if fts_table_exists(conn, "nodes_fts_tri")?
-        && !fts5_secure_delete_matches(conn, "nodes_fts_tri_config", 0)
-        && let Err(err) = conn.execute(
-            "INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 0)",
-            [],
-        )
-    {
-        tracing::warn!(
-            table = "nodes_fts_tri",
-            error = %err,
-            "could not disable FTS5 secure-delete on nodes_fts_tri"
-        );
     }
     Ok(word_enabled)
 }
@@ -453,7 +433,7 @@ pub fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
         }
     }
     match serde_json::to_string(&val) {
-        Ok(encoded) => Some(encoded),
+        Ok(s) => Some(s),
         Err(err) => {
             tracing::debug!(error = %err, "portable metadata serialization failed");
             None
@@ -471,12 +451,7 @@ pub(crate) fn format_exported_thread_json(
     let exported_nodes: Vec<serde_json::Value> = nodes
         .into_iter()
         .map(|node| {
-            let mut obj = serde_json::json!({
-                "id": node.id,
-                "parent_id": node.parent_id,
-                "role": node.role,
-                "content": node.content,
-            });
+            let mut obj = serde_json::json!({ "id": node.id, "parent_id": node.parent_id, "role": node.role, "content": node.content });
             if let (Some(meta), Some(map)) = (
                 sanitize_portable_meta(node.provider_meta_json.as_deref()),
                 obj.as_object_mut(),
@@ -486,21 +461,11 @@ pub(crate) fn format_exported_thread_json(
             obj
         })
         .collect();
-    let mut thread_obj = serde_json::json!({
-        "title": thread.title,
-        "mode": thread.mode,
-        "topic": thread.topic,
-        "is_pinned": thread.is_pinned,
-        "nodes": exported_nodes,
-    });
+    let mut thread_obj = serde_json::json!({ "title": thread.title, "mode": thread.mode, "topic": thread.topic, "is_pinned": thread.is_pinned, "nodes": exported_nodes });
     if let (Some(head), Some(map)) = (thread.active_head_node_id, thread_obj.as_object_mut()) {
         map.insert("active_head_node_id".into(), head.into());
     }
-    let payload = serde_json::json!({
-        "format_version": 2_u32,
-        "exported_at_ms": exported_at_ms,
-        "threads": [thread_obj],
-    });
+    let payload = serde_json::json!({ "format_version": 2_u32, "exported_at_ms": exported_at_ms, "threads": [thread_obj] });
     serde_json::to_string_pretty(&payload)
         .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))
 }

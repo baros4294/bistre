@@ -27,9 +27,12 @@ fn collect_turns(db: &StorageHandle, thread: &ThreadSummary) -> BistreResult<Vec
                 NodeRole::Tool => ["Tool", "tool"],
                 NodeRole::CompactionSummary => ["Summary", "summary"],
             };
-            let model = extract_model_id(&n, thread);
-            let ts = format_utc_iso(n.created_at_ms);
-            Turn(role, model, ts, n.content.trim().to_owned())
+            Turn(
+                role,
+                extract_model_id(&n, thread),
+                format_utc_iso(n.created_at_ms),
+                n.content.trim().to_owned(),
+            )
         })
         .collect())
 }
@@ -41,11 +44,8 @@ pub(crate) fn export_thread_markdown(
     let mut md = format!("# {}\n\n", t.title);
     for Turn([label, _], model, ts, body) in collect_turns(db, t)? {
         md.extend(["## ", label]);
-        if let Some(m) = model {
-            md.extend([" · ", &m]);
-        }
-        if let Some(ts) = ts {
-            md.extend([" · ", &ts]);
+        for part in [model.as_deref(), ts.as_deref()].into_iter().flatten() {
+            md.extend([" · ", part]);
         }
         md.extend(["\n\n", &body, "\n\n---\n\n"]);
     }
@@ -57,8 +57,10 @@ pub(crate) fn export_thread_html(db: &StorageHandle, t: &ThreadSummary) -> Bistr
     let mut html = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>{HTML_STYLES}</style>\n</head>\n<body>\n<main class=\"transcript\">\n<header class=\"doc-header\">\n<h1>{title}</h1>\n"
     );
-    let doc_model = trim_non_empty(t.model_id_override.as_deref());
-    let doc_ts = format_utc_iso(t.updated_at_ms);
+    let (doc_model, doc_ts) = (
+        trim_non_empty(t.model_id_override.as_deref()),
+        format_utc_iso(t.updated_at_ms),
+    );
     if doc_model.is_some() || doc_ts.is_some() {
         html.push_str("<div class=\"doc-meta\">");
         append_meta_html(&mut html, doc_model, doc_ts.as_deref());
@@ -66,16 +68,19 @@ pub(crate) fn export_thread_html(db: &StorageHandle, t: &ThreadSummary) -> Bistr
     }
     html.push_str("</header>\n");
     for Turn([label, slug], model, ts, body) in collect_turns(db, t)? {
-        html.extend(["<article class=\"message role-", slug]);
         html.extend([
+            "<article class=\"message role-",
+            slug,
             "\">\n<header class=\"msg-header\">\n<span class=\"role\">",
             label,
             "</span>",
         ]);
         append_meta_html(&mut html, model.as_deref(), ts.as_deref());
-        html.push_str("\n</header>\n<div class=\"msg-body\">");
-        html.push_str(&escape_html(&body));
-        html.push_str("</div>\n</article>\n");
+        html.extend([
+            "\n</header>\n<div class=\"msg-body\">",
+            &escape_html(&body),
+            "</div>\n</article>\n",
+        ]);
     }
     html.push_str("</main>\n</body>\n</html>\n");
     Ok(html)

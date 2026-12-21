@@ -31,14 +31,9 @@ class InspectorSliderRow extends StatelessWidget {
     this.onChangeEnd,
   });
 
-  final String label;
-  final String displayValue;
-  final double value;
-  final double min;
-  final double max;
-  final double step;
+  final String label, displayValue, unsetLabel;
+  final double value, min, max, step;
   final bool unset;
-  final String unsetLabel;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
 
@@ -94,11 +89,10 @@ class InspectorDisclosureSection extends StatelessWidget {
   });
 
   final String label;
-  final bool open;
-  final bool reduceMotionOverride;
+  final String? badge;
+  final bool open, reduceMotionOverride;
   final VoidCallback onToggle;
   final Widget child;
-  final String? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -181,16 +175,11 @@ class InspectorUsageSpendSection extends StatelessWidget {
     required this.onRemoveLimit,
   });
 
-  final int totalInputTokens;
-  final int totalOutputTokens;
-  final int totalCostMicros;
+  final int totalInputTokens, totalOutputTokens, totalCostMicros;
   final TextEditingController limitController;
   final FocusNode limitFocusNode;
-  final bool hasActiveLimit;
-  final bool limitInvalid;
-  final VoidCallback onLimitChanged;
-  final VoidCallback onApplyLimit;
-  final VoidCallback onRemoveLimit;
+  final bool hasActiveLimit, limitInvalid;
+  final VoidCallback onLimitChanged, onApplyLimit, onRemoveLimit;
 
   @override
   Widget build(BuildContext context) {
@@ -199,22 +188,18 @@ class InspectorUsageSpendSection extends StatelessWidget {
     final hasUsage = totalInputTokens > 0 || totalOutputTokens > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
         InkText(
           l10n.t(L10nKey.chatInspectorUsageSpendLimit),
           role: InkTextRole.captionMeta,
         ),
-        if (hasUsage) ...[
-          const SizedBox(height: 8),
-          _buildUsageReadout(theme, l10n),
-        ],
-        const SizedBox(height: 10),
+        if (hasUsage) _buildUsageReadout(theme, l10n),
         InkText(
           l10n.t(L10nKey.settingsBudgetChatLimit),
           role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
-        const SizedBox(height: 6),
         _buildLimitInput(l10n),
       ],
     );
@@ -312,49 +297,43 @@ class InspectorActionsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final hasNodes = controller.visibleBranchNodes.isNotEmpty;
-    final canMutate = !controller.isStreaming && hasNodes;
+    final canMutate =
+        !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
+    Widget act(
+      L10nKey k,
+      BistreUiIcon icon,
+      VoidCallback? fn, [
+      Color? color,
+    ]) => EngravedButton(
+      label: l10n.t(k),
+      compact: true,
+      leading: BistreIcon(icon, size: 13, color: color),
+      onPressed: fn,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.chatCompactAction),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.document,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed:
-              !controller.isStreaming &&
-                  controller.visibleBranchNodes.length > 4
+        act(
+          L10nKey.chatCompactAction,
+          BistreUiIcon.document,
+          !controller.isStreaming && controller.visibleBranchNodes.length > 4
               ? () => unawaited(controller.compactActiveThread())
               : null,
+          theme.inkSecondary,
         ),
-        EngravedButton(
-          label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.newChat,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: canMutate
-              ? () => unawaited(controller.summarizeIntoNewChat())
-              : null,
+        act(
+          L10nKey.chatInspectorSummarizeNewChat,
+          BistreUiIcon.newChat,
+          canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
+          theme.inkSecondary,
         ),
         InkText(
           l10n.t(L10nKey.chatInspectorExportSection),
           role: InkTextRole.captionMeta,
         ),
         for (final fmt in ChatExportFormat.values)
-          EngravedButton(
-            label: l10n.t(fmt.inspectorKey),
-            compact: true,
-            leading: BistreIcon(fmt.icon, size: 13),
-            onPressed: () => fmt.run(l10n, controller),
-          ),
+          act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
         // Clearing cannot be undone: the first press asks, the second clears.
         BistreTwoPressConfirmButton.labeled(
           key: ValueKey<String?>(controller.activeThread?.id),

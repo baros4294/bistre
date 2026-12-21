@@ -50,6 +50,7 @@ fn toposort_imported_nodes(nodes: &[ImportedNodeInput]) -> BistreResult<Vec<usiz
             ));
         }
     }
+    let cycle = || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_node_cycle");
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     let mut in_degree: Vec<usize> = vec![0; nodes.len()];
     for (idx, node) in nodes.iter().enumerate() {
@@ -57,10 +58,7 @@ fn toposort_imported_nodes(nodes: &[ImportedNodeInput]) -> BistreResult<Vec<usiz
             continue;
         };
         if !node.old_id.is_empty() && pid == node.old_id {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "import_node_cycle",
-            ));
+            return Err(cycle());
         }
         if let Some(&parent_idx) = index_by_id.get(pid) {
             if let Some(list) = children.get_mut(parent_idx) {
@@ -91,10 +89,7 @@ fn toposort_imported_nodes(nodes: &[ImportedNodeInput]) -> BistreResult<Vec<usiz
         }
     }
     if ordered.len() != nodes.len() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_node_cycle",
-        ));
+        return Err(cycle());
     }
     Ok(ordered)
 }
@@ -116,14 +111,12 @@ impl StorageHandle {
     /// transaction so a failure mid-import rolls back every thread cleanly (`D3-05`).
     pub fn import_threads_atomic(&self, threads: Vec<ImportedThreadInput>) -> BistreResult<u32> {
         let now = now_unix_ms();
-        self.write_node_change(move |conn| {
-            let tx = crate::durability::immediate_tx(conn)?;
+        self.write_node_change_tx(move |tx| {
             let mut imported_count = 0_u32;
             for bundle in &threads {
-                insert_imported_thread(&tx, bundle, now)?;
+                insert_imported_thread(tx, bundle, now)?;
                 imported_count = imported_count.saturating_add(1);
             }
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(imported_count)
         })
     }
@@ -142,7 +135,9 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
             apply_kv_mutations(tx, &input.kv_sets, &input.kv_deletes)?;
-            apply_assistants(tx, &input.assistants, now)?;
+            for asst in &input.assistants {
+                upsert_assistant_on(tx, asst, now)?;
+            }
             apply_projects(tx, &input.projects, now)?;
             apply_memories(tx, &input.memories, now)?;
             apply_cron_jobs(tx, &input.cron_jobs)?;
@@ -249,15 +244,13 @@ fn apply_kv_mutations(
     Ok(())
 }
 
-fn apply_assistants(
-    tx: &Transaction<'_>,
-    assistants: &[AssistantRecord],
-    now: i64,
-) -> BistreResult<()> {
-    for asst in assistants {
-        upsert_assistant_on(tx, asst, now)?;
+fn id_or_v7(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        Uuid::now_v7().to_string()
+    } else {
+        trimmed.to_owned()
     }
-    Ok(())
 }
 
 fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) -> BistreResult<()> {
@@ -265,11 +258,7 @@ fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) ->
         if proj.name.trim().is_empty() || proj.id == DEFAULT_WORKSPACE_ID {
             continue;
         }
-        let id = if proj.id.trim().is_empty() {
-            Uuid::now_v7().to_string()
-        } else {
-            proj.id.trim().to_owned()
-        };
+        let id = id_or_v7(&proj.id);
         let created = if proj.created_at_ms > 0 {
             proj.created_at_ms
         } else {
@@ -289,13 +278,8 @@ fn apply_memories(
         if mem.key.trim().is_empty() {
             continue;
         }
-        let id = if mem.id.trim().is_empty() {
-            Uuid::now_v7().to_string()
-        } else {
-            mem.id.trim().to_owned()
-        };
         let normalized = MemoryEntryRecord {
-            id,
+            id: id_or_v7(&mem.id),
             scope: mem.scope.trim().to_owned(),
             scope_id: mem.scope_id.trim().to_owned(),
             key: mem.key.trim().to_owned(),
@@ -318,13 +302,8 @@ fn apply_cron_jobs(tx: &Transaction<'_>, jobs: &[CronJobRecord]) -> BistreResult
         if job.name.trim().is_empty() {
             continue;
         }
-        let id = if job.id.trim().is_empty() {
-            Uuid::now_v7().to_string()
-        } else {
-            job.id.trim().to_owned()
-        };
         let mut normalized = job.clone();
-        normalized.id = id;
+        normalized.id = id_or_v7(&job.id);
         job.name.trim().clone_into(&mut normalized.name);
         upsert_cron_job_on(tx, &normalized)?;
     }

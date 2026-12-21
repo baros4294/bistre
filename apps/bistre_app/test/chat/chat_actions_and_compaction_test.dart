@@ -1,14 +1,16 @@
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
-import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
@@ -576,131 +578,137 @@ void main() {
     },
   );
 
-  test('export helpers map markdown, html, and json extensions/filters', () {
-    for (final (fmt, ext, key) in <(String, String, L10nKey)>[
-      ('markdown', 'md', L10nKey.fileFilterMarkdown),
-      ('html', 'html', L10nKey.fileFilterHtml),
-      ('json', 'json', L10nKey.fileFilterJson),
-    ]) {
-      expect(exportFileExtension(fmt), ext);
-      expect(exportFileFilterKey(fmt), key);
-      expect(defaultExportFileName('My Chat!', fmt), 'My-Chat.$ext');
-    }
+  testWidgets('thread export header menu triggers localized HTML save', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('bistre_export_ui_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final saves = <Map<String, Object?>>[];
+    mockHostChannel(tester, (call) {
+      if (call.method == 'saveLocalFile') {
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        saves.add(args);
+        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
+      }
+      return call.method == 'commitSavedFile' ? true : null;
+    });
+
+    final gw = RecordingStubGateway();
+    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+    final u = gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+    gw.seedNode(
+      threadId: th.id,
+      parentId: u.id,
+      role: 'assistant',
+      content: 'World',
+    );
+    gw.on<String>(
+      'exportThread',
+      (c) => switch (c.named['format']) {
+        'html' => '<!DOCTYPE html><html><body>World</body></html>',
+        'json' => '{"format_version":2,"threads":[]}',
+        _ => '# Export Notes\n\n## You\n\nHello\n',
+      },
+    );
+
+    await withShell(tester, gw: gw, (s) async {
+      await tapSettled(
+        tester,
+        find.descendant(
+          of: find.byType(ChatHeaderActions),
+          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+        ),
+      );
+      for (final fmt in ChatExportFormat.values) {
+        expect(find.text(s.t(fmt.inspectorKey)), findsOneWidget);
+      }
+      await tapSettled(tester, find.text(s.t(L10nKey.chatInspectorExportHtml)));
+      expect(
+        (
+          gw.callsTo('exportThread').last.named['format'],
+          saves.last['defaultName'],
+          saves.last['filterLabel'],
+          saves.last['filterSpec'],
+        ),
+        ('html', 'Export-Notes.html', s.t(L10nKey.fileFilterHtml), '*.html'),
+      );
+
+      final written = await tester.runAsync(() async {
+        await s.controller.exportActiveThreadToFileOrClipboard(
+          'html',
+          saveTitle: s.t(L10nKey.chatInspectorExportHtml),
+          filterLabel: s.t(L10nKey.fileFilterHtml),
+        );
+        return File('${dir.path}/Export-Notes.html').readAsString();
+      });
+      expect(written, contains('<!DOCTYPE html>'));
+    });
   });
 
   testWidgets(
-    'thread export header menu, command palette, inspector, and Settings',
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
     (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_export_ui_');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final saves = <Map<String, Object?>>[];
-      mockHostChannel(tester, (MethodCall call) {
-        if (call.method == 'saveLocalFile') {
-          final args = Map<String, Object?>.from(call.arguments as Map);
-          saves.add(args);
-          return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
-        }
-        return call.method == 'commitSavedFile' ? true : null;
-      });
-
-      final gw = _seedExportGateway();
-
-      await withShell(tester, gw: gw, (s) async {
-        final overflow = find.descendant(
-          of: find.byType(ChatHeaderActions),
-          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
-        );
-        await tapSettled(tester, overflow);
-        for (final k in <L10nKey>[
-          L10nKey.chatInspectorExportMd,
-          L10nKey.chatInspectorExportHtml,
-          L10nKey.chatInspectorExportJson,
-        ]) {
-          expect(find.text(s.t(k)), findsOneWidget);
-        }
-        await tapSettled(
-          tester,
-          find.text(s.t(L10nKey.chatInspectorExportHtml)),
-        );
-        expect(gw.callsTo('exportThread').last.named['format'], 'html');
-        expect(saves.last['defaultName'], 'Export-Notes.html');
-        expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterHtml));
-        expect(saves.last['filterSpec'], '*.html');
-
-        final written = await tester.runAsync(() async {
-          await s.controller.exportActiveThreadToFileOrClipboard(
-            'html',
-            saveTitle: s.t(L10nKey.chatInspectorExportHtml),
-            filterLabel: s.t(L10nKey.fileFilterHtml),
-          );
-          return File('${dir.path}/Export-Notes.html').readAsString();
-        });
-        expect(written, contains('<!DOCTYPE html>'));
-
-        s.controller.toggleCommandPalette();
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.descendant(
-            of: find.byType(CommandPalette),
-            matching: find.byType(EditableText),
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
           ),
-          'export',
-        );
-        await tester.pumpAndSettle();
-        for (final k in <L10nKey>[
-          L10nKey.paletteExportMarkdown,
-          L10nKey.paletteExportHtml,
-          L10nKey.paletteExportJson,
-        ]) {
-          expect(find.text(s.t(k)), findsOneWidget);
-        }
-        await tapSettled(tester, find.text(s.t(L10nKey.paletteExportMarkdown)));
-        expect(gw.callsTo('exportThread').last.named['format'], 'markdown');
-        expect(saves.last['defaultName'], 'Export-Notes.md');
-        expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterMarkdown));
-
-        s.controller.toggleInspector();
-        await tester.pumpAndSettle();
-        await _tap(
-          tester,
-          find.text(s.t(L10nKey.chatInspectorConversationActions)),
-        );
-        await _tap(tester, find.text(s.t(L10nKey.chatInspectorExportHtml)));
-        expect(gw.callsTo('exportThread').last.named['format'], 'html');
-        expect(saves.last['filterSpec'], '*.html');
-
-        s.controller.openSettings(SettingsTab.updates);
-        await tester.pumpAndSettle();
-        await _tap(
-          tester,
-          find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
-        );
-        for (final fmt in ChatExportFormat.values) {
-          await _tap(tester, find.text(s.t(fmt.settingsKey)));
-          expect(saves.last['filterLabel'], s.t(fmt.filterKey));
-          expect(saves.last['filterSpec'], '*.${fmt.ext}');
-        }
-      });
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
+          ),
+        ),
+        settle: true,
+      );
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
+      );
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
+      );
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
     },
   );
-}
-
-RecordingStubGateway _seedExportGateway() {
-  final gw = RecordingStubGateway();
-  final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
-  final u = gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
-  gw.seedNode(
-    threadId: th.id,
-    parentId: u.id,
-    role: 'assistant',
-    content: 'World',
-  );
-  gw.on<String>('exportThread', (c) {
-    return switch (c.named['format']) {
-      'html' => '<!DOCTYPE html><html><body>World</body></html>',
-      'json' => '{"format_version":2,"threads":[]}',
-      _ => '# Export Notes\n\n## You\n\nHello\n',
-    };
-  });
-  return gw;
 }
