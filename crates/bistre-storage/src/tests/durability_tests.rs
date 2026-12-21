@@ -84,7 +84,9 @@ fn pre_migration_backup_runs_outside_tx_and_typed_errors_and_cleanup() -> TestRe
     let db_path = dir.path().join("dir#hash").join("backup_hygiene.sqlite");
     {
         let storage = StorageHandle::open(&db_path)?;
-        assert!(storage.bootstrap_integrity_verified());
+        let health = storage.health()?;
+        assert_eq!(health.schema_version, CURRENT_SCHEMA_VERSION);
+        assert!(health.wal_mode_active);
         storage.shutdown()?;
     }
     // Re-stamp v14 -> v15 to verify pre-migration VACUUM INTO succeeds outside BEGIN IMMEDIATE.

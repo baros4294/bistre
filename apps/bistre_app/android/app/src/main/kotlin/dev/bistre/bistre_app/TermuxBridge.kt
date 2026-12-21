@@ -173,33 +173,6 @@ object TermuxBridge {
         }
     }
 
-    fun runBackgroundCommand(
-        context: Context,
-        executablePath: String,
-        arguments: List<String>,
-        workDir: String?,
-    ): Boolean {
-        val status = statusMap(context)
-        if (status["installed"] != true || status["permissionGranted"] != true) {
-            return false
-        }
-        val appCtx = context.applicationContext
-        val (effectiveDir, _, err) = prepareWorkDirForTermux(appCtx, workDir)
-        if (err != null) return false
-        val intent = Intent().apply {
-            setClassName(TERMUX_PKG, TERMUX_SERVICE)
-            action = ACTION_RUN_COMMAND
-            putExtra("com.termux.RUN_COMMAND_PATH", executablePath)
-            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arguments.toTypedArray())
-            if (!effectiveDir.isNullOrBlank()) {
-                putExtra("com.termux.RUN_COMMAND_WORKDIR", effectiveDir)
-            }
-            putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-            putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
-        }
-        return startTermuxService(appCtx, intent).first
-    }
-
     /**
      * Executes an explicitly approved shell command via Termux and captures bounded stdout/stderr
      * and exit status via the static explicit [TermuxResultReceiver]. Fails closed when Termux is

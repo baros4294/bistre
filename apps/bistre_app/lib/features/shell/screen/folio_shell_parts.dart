@@ -388,3 +388,46 @@ class ShellChatColumn extends StatelessWidget {
     ),
   );
 }
+
+/// Top shell banner stack: persistent safe-mode banner, crash report banner, and OTA update banner.
+class FolioShellBanners extends StatelessWidget {
+  const FolioShellBanners({super.key, required this.controller});
+
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = controller;
+    final hasCrash = ctrl.pendingCrashReport != null;
+    final inSafeMode = ctrl.safeMode;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FolioTopBanner(
+          key: const Key('shell.safe_mode_banner'),
+          visible: inSafeMode,
+          icon: BistreUiIcon.shield,
+          accentColor: theme.statusWarn,
+          message: l10n.t(L10nKey.shellSafeModeBanner),
+          actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+          actionPrimary: true,
+          onAction: ctrl.exitSafeMode,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+        ),
+        FolioTopBanner(
+          visible: hasCrash,
+          icon: BistreUiIcon.info,
+          message: l10n.t(L10nKey.shellCrashBanner),
+          actionLabel: l10n.t(L10nKey.shellCrashCopy),
+          onAction: () => unawaited(ctrl.copyCrashReport()),
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: ctrl.dismissCrashReport,
+        ),
+        UpdateTopBanner(controller: ctrl, suppressed: hasCrash || inSafeMode),
+      ],
+    );
+  }
+}

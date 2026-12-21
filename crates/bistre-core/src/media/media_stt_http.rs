@@ -11,7 +11,9 @@ use bistre_protocol::{
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
-use super::media_gen_http::{MediaHttpConfig, build_media_url_and_headers, key_attempt_slots};
+use super::media_gen_http::{
+    MediaHttpConfig, build_media_url_and_headers, fail, key_attempt_slots,
+};
 use crate::credentials::{KeyRing, is_key_failover_status};
 
 /// Per-attempt timeout for STT HTTP requests (`/audio/transcriptions` or Gemini audio).
@@ -29,10 +31,6 @@ pub(crate) struct TranscriptionResult {
     pub text: String,
     pub reported_seconds: Option<u64>,
     pub usage: UsageMetrics,
-}
-
-fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(key, detail)
 }
 
 fn is_transient_stt_status(status: u16) -> bool {

@@ -39,11 +39,15 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) => nonFatalOr(
-    'load_provider_api_keys',
-    const <String>[],
-    () => gateway.getProviderApiKeys(providerId),
-  );
+  Future<List<String>> loadProviderApiKeys(String providerId) async {
+    final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
+    if (pending != null) return pending;
+    return nonFatalOr(
+      'load_provider_api_keys',
+      const <String>[],
+      () => gateway.getProviderApiKeys(providerId),
+    );
+  }
 
   int _ttsEpoch = 0;
 
@@ -58,6 +62,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
     if (clean.isEmpty) return false;
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null) return false;
     final merged = <String>[
@@ -70,18 +75,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     return saveProviderApiKey(providerId, merged.join('\n'));
   }
 
-  Future<bool> removeProviderApiKeyAt(String providerId, int index) async {
-    final existing = await _readProviderKeysOrFail(providerId);
-    if (existing == null || index < 0 || index >= existing.length) return false;
-    existing.removeAt(index);
-    if (existing.isEmpty) {
-      await clearProviderApiKey(providerId);
-      return true;
-    }
-    return saveProviderApiKey(providerId, existing.join('\n'));
-  }
+  Future<bool> removeProviderApiKeyAt(String providerId, int index) => catalog
+      .pendingDeletes
+      .stageApiKeyDelete(this, providerId, removeIndex: index);
 
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null || index <= 0 || index >= existing.length) {
       return false;

@@ -492,47 +492,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final mainArea = BistreScaffold(
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
-        builder: (context, _) {
-          final hasCrash = ctrl.pendingCrashReport != null;
-          final inSafeMode = ctrl.safeMode;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(
-                theme,
-                l10n,
-                ctrl,
-                isWide: isWide,
-                canDockInspector: canDockInspector,
-              ),
-              FolioTopBanner(
-                key: const Key('shell.safe_mode_banner'),
-                visible: inSafeMode,
-                icon: BistreUiIcon.shield,
-                accentColor: theme.statusWarn,
-                message: l10n.t(L10nKey.shellSafeModeBanner),
-                actionLabel: l10n.t(L10nKey.shellSafeModeExit),
-                actionPrimary: true,
-                onAction: ctrl.exitSafeMode,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-              ),
-              FolioTopBanner(
-                visible: hasCrash,
-                icon: BistreUiIcon.info,
-                message: l10n.t(L10nKey.shellCrashBanner),
-                actionLabel: l10n.t(L10nKey.shellCrashCopy),
-                onAction: () => unawaited(ctrl.copyCrashReport()),
-                dismissLabel: l10n.t(L10nKey.shellDismiss),
-                onDismiss: ctrl.dismissCrashReport,
-              ),
-              UpdateTopBanner(
-                controller: ctrl,
-                suppressed: hasCrash || inSafeMode,
-              ),
-            ],
-          );
-        },
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(
+              theme,
+              l10n,
+              ctrl,
+              isWide: isWide,
+              canDockInspector: canDockInspector,
+            ),
+            FolioShellBanners(controller: ctrl),
+          ],
+        ),
       ),
       body: panes,
       footer: const SizedBox.shrink(),

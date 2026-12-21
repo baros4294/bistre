@@ -4,19 +4,28 @@ name: Policy Gate (Lane 2)
 # Zero-checkout: NEVER checks out or executes untrusted PR code. Inspects changed paths,
 # labels, and (base_sha, head_sha) strictly via the GitHub API against refs/heads/main.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] -- zero checkout; API-only policy check
-    branches: ["main"]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; API-only policy check
+    workflows: ["CI"]
+    types: [requested, completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional pull request number targeting main (evaluates all open main PRs if omitted)"
+        required: false
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: policy-gate-${{ github.event.pull_request.number }}
+  group: policy-gate-${{ github.event.workflow_run.head_sha || inputs.pr_number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   protected-surfaces:
     name: Protected Surfaces Policy Gate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -29,41 +38,59 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           valid_sha='^[0-9a-f]{40}$'
-          if ! [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]]; then
-            echo "ERROR: invalid PR base/head SHA pair (${BASE_SHA}, ${HEAD_SHA})"
-            exit 1
-          fi
 
-          pr_json="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")"
-          pr_head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
-          if [ "$pr_head_sha" != "$HEAD_SHA" ]; then
-            echo "ERROR: PR #${PR_NUMBER} head SHA moved (${HEAD_SHA} -> ${pr_head_sha}); refusing stale policy evaluation." >&2
-            exit 1
-          fi
-          has_policy_label="$(jq -r '[.labels[].name] | any(. == "policy-approved")' <<<"$pr_json")"
-          files_list="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename')"
+          evaluate_pr() {
+            local pr_number="$1"
+            local expected_head_sha="${2:-}"
 
-          protected_hits=()
-          while IFS= read -r path; do
-            [ -z "$path" ] && continue
-            case "$path" in
-              .github/workflows/*|.github/scripts/*|.github/codeql/*|packaging/*|tools/bistre_guard/*|tools/bistre_lints/*|tools/bistre-lint-ast/*|.guard/policy.lock.json|analysis_options.yaml|apps/bistre_app/analysis_options.yaml|clippy.toml|deny.toml|justfile|build.rs|*/build.rs|apps/bistre_app/hook/build.dart|pubspec.lock)
-                protected_hits+=("$path")
-                ;;
-            esac
-          done <<<"$files_list"
+            local pr_json state base_ref BASE_SHA HEAD_SHA has_policy_label files_list
+            pr_json="$(gh api "repos/${REPO}/pulls/${pr_number}")"
+            state="$(jq -r '.state // ""' <<<"$pr_json")"
+            base_ref="$(jq -r '.base.ref // ""' <<<"$pr_json")"
+            BASE_SHA="$(jq -r '.base.sha // ""' <<<"$pr_json")"
+            HEAD_SHA="$(jq -r '.head.sha // ""' <<<"$pr_json")"
 
-          hits_joined="$(printf '%s\n' "${protected_hits[@]+"${protected_hits[@]}"}")"
-          export HAS_POLICY_LABEL="$has_policy_label"
-          export PROTECTED_HITS="$hits_joined"
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
+            if [ "$state" != "open" ] || [ "$base_ref" != "main" ]; then
+              echo "Skipping PR #${pr_number}: state=${state}, base=${base_ref}."
+              return 0
+            fi
+            if ! [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]]; then
+              echo "ERROR: invalid PR #${pr_number} base/head SHA pair (${BASE_SHA}, ${HEAD_SHA})" >&2
+              return 1
+            fi
+            if [ -n "$expected_head_sha" ] && [ "$HEAD_SHA" != "$expected_head_sha" ]; then
+              echo "ERROR: PR #${pr_number} head SHA moved (${expected_head_sha} -> ${HEAD_SHA}); refusing stale policy evaluation." >&2
+              return 1
+            fi
+
+            has_policy_label="$(jq -r '[.labels[].name] | any(. == "policy-approved")' <<<"$pr_json")"
+            files_list="$(gh api "repos/${REPO}/pulls/${pr_number}/files" --paginate --jq '.[].filename')"
+
+            local protected_hits=()
+            while IFS= read -r path; do
+              [ -z "$path" ] && continue
+              case "$path" in
+                .github/workflows/*|.github/scripts/*|.github/codeql/*|.githooks/*|packaging/*|tools/bistre_guard/*|tools/bistre_lints/*|tools/bistre_i18n/*|tools/bistre-lint-ast/*|tools/cli_ui/*|.guard/policy.lock.json|analysis_options.yaml|apps/bistre_app/analysis_options.yaml|clippy.toml|deny.toml|justfile|build.rs|*/build.rs|apps/bistre_app/hook/build.dart|pubspec.lock)
+                  protected_hits+=("$path")
+                  ;;
+              esac
+            done <<<"$files_list"
+
+            local hits_joined
+            hits_joined="$(printf '%s\n' "${protected_hits[@]+"${protected_hits[@]}"}")"
+            export PR_NUMBER="$pr_number"
+            export BASE_SHA="$BASE_SHA"
+            export HEAD_SHA="$HEAD_SHA"
+            export HAS_POLICY_LABEL="$has_policy_label"
+            export PROTECTED_HITS="$hits_joined"
+            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
           import os
           OK, BAD, DASH = "\u2713", "\u2717", "\u2014"
           pr = os.environ.get("PR_NUMBER", "")
@@ -96,28 +123,75 @@ jobs:
               print("\n</details>")
           PY
 
-          if [ "${#protected_hits[@]}" -gt 0 ] && [ "$has_policy_label" != "true" ]; then
-            policy_state="failure"
-            policy_desc="Protected surfaces modified without policy-approved label (${#protected_hits[@]} file(s))"
-          elif [ "${#protected_hits[@]}" -gt 0 ]; then
-            policy_state="success"
-            policy_desc="Protected surfaces approved via policy-approved label (${#protected_hits[@]} file(s))"
-          else
-            policy_state="success"
-            policy_desc="No protected surfaces modified"
+            local policy_state policy_desc
+            if [ "${#protected_hits[@]}" -gt 0 ] && [ "$has_policy_label" != "true" ]; then
+              policy_state="failure"
+              policy_desc="Protected surfaces modified without policy-approved label (${#protected_hits[@]} file(s))"
+            elif [ "${#protected_hits[@]}" -gt 0 ]; then
+              policy_state="success"
+              policy_desc="Protected surfaces approved via policy-approved label (${#protected_hits[@]} file(s))"
+            else
+              policy_state="success"
+              policy_desc="No protected surfaces modified"
+            fi
+
+            gh api "repos/${REPO}/statuses/${HEAD_SHA}" \
+              -f state="$policy_state" \
+              -f context="bistre/policy-gate" \
+              -f description="${policy_desc:0:130}" \
+              -f target_url="$RUN_URL" --silent
+
+            if [ "$policy_state" != "success" ]; then
+              echo "ERROR: PR #${pr_number} modifies protected verification/policy surfaces without owner label 'policy-approved':" >&2
+              printf '  - %s\n' "${protected_hits[@]}" >&2
+              echo "Fix: revert unauthorized guard/lint/CI/lock edits, or obtain owner review + 'policy-approved' label." >&2
+              return 1
+            fi
+
+            echo "OK: Lane 2 policy gate passed for PR #${pr_number} (${BASE_SHA}, ${HEAD_SHA})."
+            return 0
+          }
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_PR_NUMBER" ]; then
+              if ! [[ "$INPUT_PR_NUMBER" =~ ^[0-9]+$ ]]; then
+                echo "ERROR: invalid pr_number input '${INPUT_PR_NUMBER}'" >&2
+                exit 1
+              fi
+              evaluate_pr "$INPUT_PR_NUMBER"
+              exit $?
+            fi
+
+            pr_numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate --jq '.[].number')"
+            if [ -z "$pr_numbers" ]; then
+              echo "No open pull requests targeting main."
+              exit 0
+            fi
+            rc=0
+            while IFS= read -r num; do
+              [ -z "$num" ] && continue
+              evaluate_pr "$num" || rc=1
+            done <<<"$pr_numbers"
+            exit "$rc"
           fi
 
-          gh api "repos/${REPO}/statuses/${HEAD_SHA}" \
-            -f state="$policy_state" \
-            -f context="bistre/policy-gate" \
-            -f description="${policy_desc:0:130}" \
-            -f target_url="$RUN_URL" --silent
-
-          if [ "$policy_state" != "success" ]; then
-            echo "ERROR: PR #${PR_NUMBER} modifies protected verification/policy surfaces without owner label 'policy-approved':" >&2
-            printf '  - %s\n' "${protected_hits[@]}" >&2
-            echo "Fix: revert unauthorized guard/lint/CI/lock edits, or obtain owner review + 'policy-approved' label." >&2
+          if ! [[ "$WORKFLOW_HEAD_SHA" =~ $valid_sha ]]; then
+            echo "ERROR: invalid workflow_run head SHA '${WORKFLOW_HEAD_SHA}'" >&2
             exit 1
           fi
 
-          echo "OK: Lane 2 policy gate passed for (${BASE_SHA}, ${HEAD_SHA})."
+          pr_number="$(gh api "repos/${REPO}/commits/${WORKFLOW_HEAD_SHA}/pulls" 2>/dev/null \
+            | jq -r --arg sha "$WORKFLOW_HEAD_SHA" '[.[] | select(.state == "open" and .base.ref == "main" and .head.sha == $sha)] | first | .number // empty' || true)"
+
+          if [ -z "$pr_number" ]; then
+            # Fallback for fork PRs where /commits/{sha}/pulls does not index fork commits.
+            pr_number="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
+              | jq -rs --arg sha "$WORKFLOW_HEAD_SHA" '[.[][] | select(.head.sha == $sha)] | first | .number // empty')"
+          fi
+
+          if [ -z "$pr_number" ]; then
+            echo "No open pull request targeting main matches ${WORKFLOW_HEAD_SHA}; skipping."
+            exit 0
+          fi
+
+          evaluate_pr "$pr_number" "$WORKFLOW_HEAD_SHA"
