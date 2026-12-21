@@ -261,7 +261,17 @@ class UpdateTopBanner extends StatelessWidget {
       builder: (context, progress, _) {
         final check = ctrl.updateCheck;
         final pending = ctrl.pendingUpdateVersion;
-        final visible = !suppressed && ctrl.showUpdateBanner;
+        final isStaging =
+            ctrl.stagingUpdate ||
+            (progress != null &&
+                (progress.isDownloading || progress.isVerifying));
+        final deferNonUrgent =
+            MediaQuery.viewInsetsOf(context).bottom > 0 &&
+            isCompactHeight(context);
+        final visible =
+            !suppressed &&
+            ctrl.showUpdateBanner &&
+            (!deferNonUrgent || ctrl.installingUpdate || isStaging);
 
         String message = '';
         String? actionLabel;
@@ -273,9 +283,7 @@ class UpdateTopBanner extends StatelessWidget {
         if (ctrl.installingUpdate) {
           message = l10n.t(L10nKey.settingsOtaInstalling);
           barProgress = -1;
-        } else if (ctrl.stagingUpdate ||
-            (progress != null &&
-                (progress.isDownloading || progress.isVerifying))) {
+        } else if (isStaging) {
           final sample =
               progress ??
               UpdateDownloadProgress(
@@ -339,7 +347,7 @@ class HeaderTitleRow extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final thread = active;
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
-    final phone = isPhoneWidth(context);
+    final compact = isCompactViewport(context);
     return Row(
       children: [
         InlineTitleEditor(
@@ -374,7 +382,7 @@ class HeaderTitleRow extends StatelessWidget {
             ),
           ),
         ),
-        if (!phone && thread != null && hasMessages) ...[
+        if (!compact && thread != null && hasMessages) ...[
           const SizedBox(width: 2),
           BistreIconButton(
             icon: BistreUiIcon.refresh,
@@ -390,7 +398,7 @@ class HeaderTitleRow extends StatelessWidget {
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
         ],
-        if (!phone && thread != null && (thread.isPinned || hasMessages)) ...[
+        if (!compact && thread != null && (thread.isPinned || hasMessages)) ...[
           const SizedBox(width: 2),
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,

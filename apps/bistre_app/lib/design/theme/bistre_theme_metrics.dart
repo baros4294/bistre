@@ -1,7 +1,12 @@
 import 'package:flutter/widgets.dart';
 
 export 'bistre_decorations.dart'
-    show BistreBreakpoints, isPhoneWidth, kPhoneBreakpoint;
+    show
+        BistreBreakpoints,
+        isCompactHeight,
+        isCompactViewport,
+        isPhoneWidth,
+        kPhoneBreakpoint;
 
 /// Dynamic typography & reading geometry owned by the end user (zero forced presets).
 @immutable
@@ -192,15 +197,11 @@ class BistreMotion {
   static bool shouldReduceMotion(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) {
-    if (reduceMotionOverride) return true;
-    final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
-    final disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final accessibleNav =
-        MediaQuery.maybeAccessibleNavigationOf(context) ?? false;
-    return reduceMotion || disableAnimations || accessibleNav;
-  }
+  }) =>
+      reduceMotionOverride ||
+      (MediaQuery.maybeReduceMotionOf(context) ?? false) ||
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      (MediaQuery.maybeAccessibleNavigationOf(context) ?? false);
 
   /// Motion timings (`docs/DESIGN.md` §6): 150 ms arriving,
   /// 110 ms leaving, 180 ms travelling, 240 ms panel slide (keeps peak 60 Hz step <= ~31 px).
@@ -249,29 +250,17 @@ class BistreMotion {
   static Duration overlayDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) {
-    if (shouldReduceMotion(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    )) {
-      return Duration.zero;
-    }
-    return arriving;
-  }
+  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
+      ? Duration.zero
+      : arriving;
 
   /// Smooth GPU-composited slide/fade duration for drawers and spatial panels (transform/opacity only).
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) {
-    if (shouldReduceMotion(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    )) {
-      return Duration.zero;
-    }
-    return panelSlide;
-  }
+  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
+      ? Duration.zero
+      : panelSlide;
 
   static const Curve easeOut = Curves.easeOutCubic;
   static const Curve easeIn = Curves.easeInCubic;
