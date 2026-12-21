@@ -208,9 +208,13 @@ final _TimelineMemoLru<({int added, int removed})> _diffCountsMemo =
 final _TimelineMemoLru<Object?> _outputMemo = _TimelineMemoLru<Object?>();
 
 int _debugDiffParseCount = 0;
+int _debugArgsDecodeCount = 0;
 
 @visibleForTesting
 int get debugDiffParseCount => _debugDiffParseCount;
+
+@visibleForTesting
+int get debugArgsDecodeCount => _debugArgsDecodeCount;
 
 @visibleForTesting
 int get debugTimelineMemoEntries =>
@@ -228,12 +232,14 @@ void clearTimelineMemoCaches() {
   _diffCountsMemo.clear();
   _outputMemo.clear();
   _debugDiffParseCount = 0;
+  _debugArgsDecodeCount = 0;
 }
 
 /// Memoized JSON decode of tool call `argumentsJson` keyed by `(callId, payloadHash)`.
 Map<String, Object?> memoizedDecodeToolArgs(String callId, String raw) {
   if (raw.trim().isEmpty) return const <String, Object?>{};
   return _argsMemo.resolve(callId, raw, (s) {
+    _debugArgsDecodeCount++;
     try {
       final v = jsonDecode(s);
       return v is Map<String, Object?> ? v : const <String, Object?>{};

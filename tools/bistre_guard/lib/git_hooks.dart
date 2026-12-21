@@ -19,11 +19,13 @@ bool pushRangeTouchesCrates(Directory repoRoot, List<String> refLines) {
     if (localSha == zeroSha) continue;
     final List<String> diffArgs = remoteSha == zeroSha
         ? <String>[
-            'diff-tree',
-            '--no-commit-id',
+            'log',
+            '--format=',
             '--name-only',
-            '-r',
+            '-m',
             localSha,
+            '--not',
+            '--remotes',
             '--',
             'crates/',
           ]

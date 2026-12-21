@@ -421,6 +421,23 @@ void main() {
     },
   );
 
+  test(
+    'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
+    () {
+      expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
+        isTrue,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'desktopNotifySound': false,
+        }).desktopNotifySound,
+        isFalse,
+      );
+    },
+  );
+
   testWidgets(
     'BistreSegmentedControl exposes group semantics labels on agent tools and MCP transport',
     (t) async {

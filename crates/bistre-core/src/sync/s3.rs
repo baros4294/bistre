@@ -1,14 +1,14 @@
 //! S3-compatible HTTP adapter implementing [`SyncBackend`] using AWS Signature V4.
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use reqwest::StatusCode;
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
 use crate::BoxFuture;
-use crate::http_clients::{read_body_capped, sync_client};
+use crate::http_clients::sync_client;
 use crate::sync::backend::{
-    SyncBackend, join_remote_key, normalize_remote_prefix, validate_sync_endpoint,
+    SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
+    map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
 
@@ -83,31 +83,13 @@ impl S3Backend {
     }
 
     fn bucket_url(&self) -> BistreResult<reqwest::Url> {
-        let mut url = self.endpoint.clone();
-        {
-            let mut segs = url.path_segments_mut().map_err(|()| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-            })?;
-            segs.pop_if_empty();
-            segs.push(&self.bucket);
-        }
-        Ok(url)
+        append_path_segments(&self.endpoint, &self.bucket)
     }
 
     fn object_url(&self, rel_key: &str) -> BistreResult<reqwest::Url> {
         let joined = join_remote_key(&self.prefix, rel_key)?;
-        let mut url = self.bucket_url()?;
-        {
-            let mut segs = url.path_segments_mut().map_err(|()| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-            })?;
-            for seg in joined.split('/') {
-                if !seg.is_empty() {
-                    segs.push(seg);
-                }
-            }
-        }
-        Ok(url)
+        let bucket_url = self.bucket_url()?;
+        append_path_segments(&bucket_url, &joined)
     }
 }
 
@@ -136,7 +118,7 @@ impl SyncBackend for S3Backend {
             if status.is_success() {
                 return Ok(());
             }
-            Err(map_s3_status(status, "s3_head_bucket"))
+            Err(map_sync_http_status(status, "s3_head_bucket"))
         })
     }
 
@@ -165,21 +147,7 @@ impl SyncBackend for S3Backend {
                 .map_err(|_| {
                     BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_get_network")
                 })?;
-            let status = resp.status();
-            if status == StatusCode::NOT_FOUND {
-                return Ok(None);
-            }
-            if !status.is_success() {
-                return Err(map_s3_status(status, "s3_get"));
-            }
-            let body = read_body_capped(
-                resp,
-                max_bytes,
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_get_read"),
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_snapshot_too_large"),
-            )
-            .await?;
-            Ok(Some(body))
+            read_sync_get_response(resp, max_bytes, "s3_get", "s3_get_read").await
         })
     }
 
@@ -211,20 +179,7 @@ impl SyncBackend for S3Backend {
                 .map_err(|_| {
                     BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_put_network")
                 })?;
-            if !resp.status().is_success() {
-                return Err(map_s3_status(resp.status(), "s3_put"));
-            }
-            Ok(())
+            check_sync_put_response(resp.status(), "s3_put")
         })
     }
-}
-
-fn map_s3_status(status: StatusCode, op: &str) -> BistreError {
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, format!("{op}_auth"));
-    }
-    BistreError::with_detail(
-        DiagnosticKey::SyncFailed,
-        format!("{op}_http_{}", status.as_u16()),
-    )
 }

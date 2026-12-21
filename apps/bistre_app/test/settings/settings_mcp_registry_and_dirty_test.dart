@@ -626,7 +626,7 @@ void main() {
         );
         expect(
           _quillWithLabel(s.t(L10nKey.settingsBudgetChatLimit)),
-          findsOneWidget,
+          findsNothing,
         );
       });
     },

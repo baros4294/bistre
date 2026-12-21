@@ -21,6 +21,20 @@ const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
       SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
     };
 
+Widget _rowActionBtn(
+  BistreUiIcon icon,
+  String label,
+  VoidCallback? onPressed, {
+  Color? color,
+}) => BistreIconButton(
+  icon: icon,
+  size: 13,
+  dimension: 24,
+  color: color,
+  semanticsLabel: label,
+  onPressed: onPressed,
+);
+
 Widget _sidebarRowFrame(
   BistreThemeData theme, {
   required bool isSelected,
@@ -30,6 +44,7 @@ Widget _sidebarRowFrame(
   required VoidCallback onTap,
   required Widget leading,
   required List<Widget> actions,
+  FocusNode? focusNode,
   Widget? restBadge,
   bool hideActions = false,
 }) => BistreActionRow(
@@ -58,6 +73,7 @@ Widget _sidebarRowFrame(
           children: [
             Expanded(
               child: BistreInteractive(
+                focusNode: focusNode,
                 selected: isSelected,
                 showDefaultFocusRing: false,
                 semanticsLabel: semanticsLabel,
@@ -163,13 +179,13 @@ class AssistantListTile extends StatelessWidget {
           ],
         ),
         actions: [
-          _rowIcon(
+          _rowActionBtn(
             BistreUiIcon.edit,
             aLabel(L10nKey.settingsAssistantsEditNamed),
             onEdit,
           ),
           if (canDelete && onDelete != null)
-            _rowIcon(
+            _rowActionBtn(
               BistreUiIcon.trash,
               aLabel(L10nKey.settingsAssistantsDeleteNamed),
               onDelete,
@@ -183,20 +199,6 @@ class AssistantListTile extends StatelessWidget {
     );
   }
 }
-
-Widget _rowIcon(
-  BistreUiIcon icon,
-  String label,
-  VoidCallback? onPressed, {
-  Color? color,
-}) => BistreIconButton(
-  icon: icon,
-  size: 13,
-  dimension: 24,
-  color: color,
-  semanticsLabel: label,
-  onPressed: onPressed,
-);
 
 class ThreadListTile extends StatelessWidget {
   const ThreadListTile({
@@ -214,6 +216,7 @@ class ThreadListTile extends StatelessWidget {
     required this.onRequestDelete,
     this.onMoveToProject,
     this.onOpenInSplitView,
+    this.focusNode,
     this.selectionMode = false,
     this.isChecked = false,
   });
@@ -233,6 +236,7 @@ class ThreadListTile extends StatelessWidget {
   final VoidCallback onRequestDelete;
   final VoidCallback? onMoveToProject;
   final VoidCallback? onOpenInSplitView;
+  final FocusNode? focusNode;
   final bool selectionMode;
   final bool isChecked;
 
@@ -258,6 +262,7 @@ class ThreadListTile extends StatelessWidget {
               ),
         child: _sidebarRowFrame(
           theme,
+          focusNode: focusNode,
           isSelected: selectionMode ? isChecked : isSelected,
           forceShowActions: isConfirmingDelete,
           hideActions: selectionMode,
@@ -315,7 +320,7 @@ class ThreadListTile extends StatelessWidget {
             ],
           ),
           actions: [
-            _rowIcon(
+            _rowActionBtn(
               thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
               tLabel(
                 thread.isPinned
@@ -326,24 +331,24 @@ class ThreadListTile extends StatelessWidget {
               color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
             ),
             if (onMoveToProject != null)
-              _rowIcon(
+              _rowActionBtn(
                 BistreUiIcon.folder,
                 tLabel(L10nKey.threadMoveToProjectNamed),
                 onMoveToProject,
                 color: theme.inkMuted,
               ),
-            _rowIcon(
+            _rowActionBtn(
               BistreUiIcon.edit,
               tLabel(L10nKey.threadRenameNamed),
               onRename,
             ),
-            _rowIcon(
+            _rowActionBtn(
               BistreUiIcon.refresh,
               tLabel(L10nKey.threadRegenerateTitleNamed),
               isGeneratingTitle ? null : onRegenerateTitle,
               color: isGeneratingTitle ? theme.accentBrass : theme.inkMuted,
             ),
-            _rowIcon(
+            _rowActionBtn(
               BistreUiIcon.trash,
               tLabel(
                 isConfirmingDelete
@@ -479,9 +484,8 @@ class _RunStateMark extends StatelessWidget {
 /// repeats the default on every row says nothing).
 String? sidebarAssistantSubtitle(FolioController ctrl, EngineThread thread) {
   if (ctrl.assistants.length < 2) return null;
-  final assistant = ctrl.assistants
-      .where((a) => a.id == thread.assistantId)
+  final a = ctrl.assistants
+      .where((e) => e.id == thread.assistantId)
       .firstOrNull;
-  if (assistant == null || assistant.isBuiltin) return null;
-  return assistant.name;
+  return (a == null || a.isBuiltin) ? null : a.name;
 }
