@@ -32,6 +32,7 @@ export '../chrome/shortcut_combo.dart'
 export 'assistant_tool_config.dart';
 export 'catalog_store.dart';
 export 'folio_controller_models.dart';
+export 'kv_persistence_helper.dart' show handleKeyboardImageInsertion;
 export 'media_voice_store.dart';
 export 'session_store.dart';
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;

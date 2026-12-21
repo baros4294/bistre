@@ -9612,6 +9612,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "toast.image_attach_failed": {
+      "message": "Không thể đính kèm ảnh đó.",
+      "context": "Error toast when staging a keyboard-inserted image on disk fails",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_empty": {
+      "message": "Ảnh đó không có dữ liệu.",
+      "context": "Error toast when a keyboard-inserted image has no bytes",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_too_large": {
+      "message": "Ảnh quá lớn (tối đa {maxMb} MB).",
+      "context": "Error toast when a keyboard-inserted image exceeds the size limit",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "maxMb": {
+          "type": "int",
+          "example": "32"
+        }
+      }
+    },
+    "toast.image_unsupported": {
+      "message": "Định dạng ảnh này chưa được hỗ trợ.",
+      "context": "Error toast when a keyboard-inserted image has an unsupported MIME type",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "toast.imported": {
       "message": "Nhập thành công",
       "context": "Toast shown after importing chats or settings from file",

@@ -9612,6 +9612,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "toast.image_attach_failed": {
+      "message": "Couldn't attach that image.",
+      "context": "Error toast when staging a keyboard-inserted image on disk fails",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_empty": {
+      "message": "That image was empty.",
+      "context": "Error toast when a keyboard-inserted image has no bytes",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_too_large": {
+      "message": "Image is too large (max {maxMb} MB).",
+      "context": "Error toast when a keyboard-inserted image exceeds the size limit",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "maxMb": {
+          "type": "int",
+          "example": "32"
+        }
+      }
+    },
+    "toast.image_unsupported": {
+      "message": "That image format isn't supported.",
+      "context": "Error toast when a keyboard-inserted image has an unsupported MIME type",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "toast.imported": {
       "message": "Imported successfully",
       "context": "Toast shown after importing chats or settings from file",

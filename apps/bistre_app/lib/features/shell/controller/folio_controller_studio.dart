@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
@@ -11,6 +12,7 @@ import '../../../platform/pasted_file_staging.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 
 mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
@@ -183,27 +185,21 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) async {
     final targetThreadId = threadStore.activeThread?.id;
-    if (bytes == null || bytes.isEmpty) {
-      noteNonFatal('keyboard_insert_empty', mimeType);
-      return false;
-    }
-    if (bytes.length > kMaxPastedImageBytes) {
-      noteNonFatal('keyboard_insert_too_large', bytes.length);
-      return false;
-    }
-    final ext = kImageMimeExt[mimeType.trim().toLowerCase()];
-    if (ext == null) {
-      noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
-      return false;
-    }
+    final ext = validateInsertedImagePayload(
+      this,
+      mimeType: mimeType,
+      bytes: bytes,
+    );
+    if (ext == null) return false;
     try {
       return await _stageAndAttachPasted(
         '$imageFileName.$ext',
-        bytes,
+        bytes!,
         targetThreadId,
       );
     } catch (e) {
       fail(e, threadId: targetThreadId);
+      showToast(L10nKey.toastImageAttachFailed, tone: ToastTone.error);
       return false;
     }
   }

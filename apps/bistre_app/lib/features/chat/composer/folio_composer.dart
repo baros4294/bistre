@@ -256,12 +256,12 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _onKeyboardContentInserted(KeyboardInsertedContent content) {
     if (!mounted) return;
-    final l10n = BistreLocalizations.of(context);
     unawaited(
-      widget.controller.attachInsertedImage(
-        mimeType: content.mimeType,
-        bytes: content.data,
-        imageFileName: l10n.t(L10nKey.composerPastedImageName),
+      handleKeyboardImageInsertion(
+        widget.controller,
+        content,
+        BistreLocalizations.of(context).t(L10nKey.composerPastedImageName),
+        () => mounted,
       ),
     );
   }

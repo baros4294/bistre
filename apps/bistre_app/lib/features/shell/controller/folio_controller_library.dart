@@ -8,6 +8,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 
 mixin FolioLibraryMixin on FolioControllerBase {
   /// The open chat's files, newest first (loaded by [refreshChatFiles]).
@@ -129,24 +130,32 @@ mixin FolioLibraryMixin on FolioControllerBase {
     }
   }
 
+  Future<void> _mutateAppSkills(
+    Future<void> Function() action,
+    L10nKey toast, {
+    ToastTone tone = ToastTone.info,
+  }) => guardVoid(() async {
+    await action();
+    catalog.library.appSkills = await gateway.listAppSkills();
+    showToast(toast, tone: tone);
+    notify(StoreMask.catalog);
+  });
+
   /// Saves the reply [node] as a new skill named by its chat.
   Future<void> saveReplyAsSkill(EngineNode node) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    await guardVoid(() async {
-      await gateway.saveReplyAsSkill(threadId: threadId, nodeId: node.id);
-      catalog.library.appSkills = await gateway.listAppSkills();
-      showToast(L10nKey.toastSkillSaved, tone: ToastTone.ok);
-      notify(StoreMask.catalog);
-    });
+    await _mutateAppSkills(
+      () => gateway.saveReplyAsSkill(threadId: threadId, nodeId: node.id),
+      L10nKey.toastSkillSaved,
+      tone: ToastTone.ok,
+    );
   }
 
-  Future<void> removeAppSkill(EngineSkillIndex skill) => guardVoid(() async {
-    await gateway.removeAppSkill(skill.path);
-    catalog.library.appSkills = await gateway.listAppSkills();
-    showToast(L10nKey.toastDeleted);
-    notify(StoreMask.catalog);
-  });
+  Future<void> removeAppSkill(EngineSkillIndex skill) => _mutateAppSkills(
+    () => gateway.removeAppSkill(skill.path),
+    L10nKey.toastDeleted,
+  );
 
   /// `/draft`: the user's next message drafted by the chat's model, or null when it failed
   /// (the reason shows as the chat's notice).
@@ -183,32 +192,24 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   /// Writes every chat with its files to a zip at [destPath].
-  Future<bool> exportChatsZip(
-    String destPath, {
-    bool notifySuccess = true,
-  }) async {
-    try {
-      await gateway.exportChatsZip(destPath);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failZipIo(e);
-      return false;
-    }
-  }
+  Future<bool> exportChatsZip(String destPath, {bool notifySuccess = true}) =>
+      guardControllerBoolToast(
+        this,
+        () => gateway.exportChatsZip(destPath),
+        notifySuccess ? L10nKey.toastExported : null,
+      );
 
   /// Imports the chats (and, from a zip, their files) at [srcPath].
-  Future<void> importChatsZip(String srcPath) async {
-    try {
+  Future<void> importChatsZip(String srcPath) => guardControllerBoolToast(
+    this,
+    () async {
       await gateway.importChatsZip(srcPath);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       catalog.storageStats = await gateway.getStorageStats();
-      showToast(L10nKey.toastImported);
       notify(StoreMask.thread | StoreMask.catalog);
-    } catch (e) {
-      _failZipIo(e);
-    }
-  }
+    },
+    L10nKey.toastImported,
+  );
 
   Future<void> _setDataWipe(Future<void> Function() action) =>
       guardVoid(() async {
@@ -295,34 +296,37 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
-  Future<void> _saveMcpServers({L10nKey? toast}) => guardVoid(() async {
-    await gateway.setKvMeta(
-      'agent.mcp_servers',
-      jsonEncode(
-        catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-      ),
+  Future<void> _persistMcpServers({L10nKey? toast}) async {
+    final payload = jsonEncode(
+      catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
     );
-    if (toast != null) showToast(toast);
-    notify(StoreMask.catalog);
-  });
+    if (await persistControllerKv(
+      this,
+      'agent.mcp_servers',
+      payload,
+      savedToastKey: toast,
+    )) {
+      notify(StoreMask.catalog);
+    }
+  }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) {
     catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    return _saveMcpServers(toast: L10nKey.toastSettingsSaved);
+    return _persistMcpServers(toast: L10nKey.toastSettingsSaved);
   }
 
   Future<void> setMcpServerEnabled(String serverId, bool enabled) {
     catalog.mcpServers = catalog.mcpServers
         .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
         .toList(growable: false);
-    return _saveMcpServers();
+    return _persistMcpServers();
   }
 
   Future<void> removeMcpServer(String serverId) {
     catalog.mcpServers = catalog.mcpServers
         .where((s) => s.id != serverId)
         .toList(growable: false);
-    return _saveMcpServers(toast: L10nKey.toastDeleted);
+    return _persistMcpServers(toast: L10nKey.toastDeleted);
   }
 
   /// One page of MCP Registry results; `null` when the registry could not be reached.
