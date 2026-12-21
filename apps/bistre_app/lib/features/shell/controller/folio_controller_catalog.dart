@@ -241,11 +241,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
   });
 
   Future<void> _maybeAutoFetchModels(String providerId) =>
-      tryNonFatal<void>('auto_fetch_models', null, () async {
+      runNonFatal<void>('auto_fetch_models', () async {
         final adv = await loadProviderAdvanced(providerId);
         if (!adv.autoFetchModels || session.disposed) return;
         await fetchModelsForProvider(providerId);
-      });
+      }, null);
 
   Future<int?> fetchModelsForProvider(
     String providerId, {

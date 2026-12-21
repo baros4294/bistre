@@ -351,13 +351,12 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<bool> refreshAgentRuns() =>
-      tryNonFatal('list_agent_runs', false, () async {
-        session.agentRuns = await gateway.listAgentRuns(
-          limit: SessionStore.kAgentRunsPageLimit,
-        );
-        return true;
-      });
+  Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
+    session.agentRuns = await gateway.listAgentRuns(
+      limit: SessionStore.kAgentRunsPageLimit,
+    );
+    return true;
+  }, false);
 
   // --- Quick Entry & Projects ---
 
@@ -385,10 +384,10 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() => tryNonFatal<void>(
+  Future<void> loadProjects() => runNonFatal<void>(
     'load_projects',
-    null,
     () async => catalog.projects = await gateway.listProjects(),
+    null,
   );
 
   Future<EngineProject?> saveProject(EngineProject project) =>

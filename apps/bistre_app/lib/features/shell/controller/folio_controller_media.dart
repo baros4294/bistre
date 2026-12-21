@@ -39,13 +39,15 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) async =>
-      catalog.pendingDeletes.effectiveApiKeys(providerId) ??
-      await tryNonFatal(
-        'load_provider_api_keys',
-        const <String>[],
-        () => gateway.getProviderApiKeys(providerId),
-      );
+  Future<List<String>> loadProviderApiKeys(String providerId) async {
+    final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
+    if (pending != null) return pending;
+    return runNonFatal(
+      'load_provider_api_keys',
+      () => gateway.getProviderApiKeys(providerId),
+      const <String>[],
+    );
+  }
 
   int _ttsEpoch = 0;
 
@@ -92,50 +94,59 @@ mixin FolioMediaMixin on FolioControllerBase {
   static const int _kCachedModelsFormatVersion = 1;
 
   Future<void> loadCachedModelsForProviders() async {
-    for (final p in catalog.providers) {
-      await ensureCachedModelsLoaded(p.id);
-    }
+    final seen = <String>{};
+    final missingIds = <String>[
+      for (final p in catalog.providers)
+        if (!catalog.modelsByProvider.containsKey(p.id) && seen.add(p.id)) p.id,
+    ];
+    if (missingIds.isEmpty) return;
+    var loadedAny = false;
+    await runBoundedConcurrency<String>(missingIds, (providerId) async {
+      if (session.disposed) return;
+      if (await _loadCachedModelsEntry(providerId)) loadedAny = true;
+    });
+    if (loadedAny && !session.disposed) notify(StoreMask.catalog);
   }
 
   Future<void> ensureCachedModelsLoaded(String providerId) async {
-    if (catalog.modelsByProvider.containsKey(providerId)) return;
-    try {
+    if (await _loadCachedModelsEntry(providerId) && !session.disposed) {
+      notify(StoreMask.catalog);
+    }
+  }
+
+  Future<bool> _loadCachedModelsEntry(String providerId) async {
+    if (catalog.modelsByProvider.containsKey(providerId)) return false;
+    return runNonFatal('cached_models_load', () async {
       final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
-      if (raw == null || raw.trim().isEmpty) return;
+      if (raw == null || raw.trim().isEmpty) return false;
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, Object?> ||
           decoded['v'] != _kCachedModelsFormatVersion ||
           decoded['models'] is! List<Object?>) {
-        return;
+        return false;
       }
-      final list = <EngineProviderModel>[];
-      for (final item in decoded['models']! as List<Object?>) {
-        if (item is Map<String, Object?>) {
-          final id = (item['id'] as String? ?? '').trim();
-          final name = (item['displayName'] as String? ?? '').trim();
-          if (id.isNotEmpty) {
-            list.add(
+      final list = <EngineProviderModel>[
+        for (final item in decoded['models']! as List<Object?>)
+          if (item case {'id': final String rawId})
+            if (rawId.trim() case final id when id.isNotEmpty)
               EngineProviderModel(
                 id: id,
-                displayName: name.isEmpty ? id : name,
+                displayName: switch (item['displayName']) {
+                  final String n when n.trim().isNotEmpty => n.trim(),
+                  _ => id,
+                },
               ),
-            );
-          }
-        }
-      }
-      if (list.isNotEmpty && !session.disposed) {
-        catalog.modelsByProvider[providerId] = list;
-        notify(StoreMask.catalog);
-      }
-    } catch (e) {
-      noteNonFatal('cached_models_load', e);
-    }
+      ];
+      if (list.isEmpty || session.disposed) return false;
+      catalog.modelsByProvider[providerId] = list;
+      return true;
+    }, false);
   }
 
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) => tryNonFatal<void>('cached_models_save', null, () async {
+  ) => runNonFatal<void>('cached_models_save', () async {
     final payload = jsonEncode(<String, Object?>{
       'v': _kCachedModelsFormatVersion,
       'models': <Map<String, String>>[
@@ -144,7 +155,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       ],
     });
     await gateway.setKvMeta('provider.cached_models:$providerId', payload);
-  });
+  }, null);
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(
@@ -160,18 +171,14 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) => tryNonFatal<EngineModelCatalogInfo?>(
-    'lookup_model_catalog_info',
-    null,
-    () async {
-      var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-      if (info == null) {
-        await gateway.refreshPrices();
-        info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-      }
-      return info;
-    },
-  );
+  ) => runNonFatal('lookup_model_catalog_info', () async {
+    var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+    if (info == null) {
+      await gateway.refreshPrices();
+      info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+    }
+    return info;
+  }, null);
 
   // --- Export / Import & Storage File Manager ---
 
@@ -199,8 +206,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       );
       final count = await gateway.importThreadsJson(raw);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
+      await refreshHealthAndStorageStats(this);
       showToast(L10nKey.toastImported);
       notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
       return count;
@@ -334,18 +340,20 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> loadAllAssistantTools() async {
-    for (final a in catalog.assistants) {
-      try {
-        final raw = await gateway.getKvMeta(
-          '${AssistantToolConfig.kvPrefix}${a.id}',
-        );
-        _setAssistantToolsEntry(a.id, AssistantToolConfig.fromJsonString(raw));
-      } catch (e) {
-        noteNonFatal('load_assistant_tools', e);
-      }
-    }
-  }
+  Future<void> loadAllAssistantTools() => runBoundedConcurrency<String>(
+    <String>[for (final a in catalog.assistants) a.id],
+    (assistantId) => runNonFatal<void>('load_assistant_tools', () async {
+      if (session.disposed) return;
+      final raw = await gateway.getKvMeta(
+        '${AssistantToolConfig.kvPrefix}$assistantId',
+      );
+      if (session.disposed) return;
+      _setAssistantToolsEntry(
+        assistantId,
+        AssistantToolConfig.fromJsonString(raw),
+      );
+    }, null),
+  );
 
   Future<void> saveAssistantTools(
     String assistantId,
@@ -418,20 +426,20 @@ mixin FolioMediaMixin on FolioControllerBase {
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
   /// (logged with its diagnostic key).
   Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
-      tryNonFatal<List<EnginePurposeUsage>?>(
+      runNonFatal(
         'wallet_usage_by_purpose',
-        null,
         () => gateway.getWalletUsageByPurpose(
           clock().subtract(Duration(days: days)),
         ),
+        null,
       );
 
   Future<void> refreshStorageFiles() =>
-      tryNonFatal<void>('list_storage_files', null, () async {
+      runNonFatal<void>('list_storage_files', () async {
         catalog.storageFiles = await gateway.listStorageFiles();
         catalog.storageStats = await gateway.getStorageStats();
         notify(StoreMask.catalog);
-      });
+      }, null);
 
   Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
     await gateway.deleteStorageFile(relPath);
@@ -824,11 +832,11 @@ mixin FolioMediaMixin on FolioControllerBase {
     await BistreDesktopHost.stopMicCapture();
     await BistreDesktopHost.stopAudioPlayback();
     if (sid != null && sid != 'hands_free') {
-      try {
-        await gateway.stopLiveVoiceSession(sid);
-      } catch (e) {
-        noteNonFatal('stop_live_voice', e);
-      }
+      await runNonFatal<void>(
+        'stop_live_voice',
+        () => gateway.stopLiveVoiceSession(sid),
+        null,
+      );
     }
     _notifyVoice();
   }

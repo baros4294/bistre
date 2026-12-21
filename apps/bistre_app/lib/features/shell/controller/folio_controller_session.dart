@@ -265,7 +265,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   }
 
   Future<void> refreshRunsAndPower() =>
-      tryNonFatal<void>('runs_power_refresh', null, () async {
+      runNonFatal<void>('runs_power_refresh', () async {
         final (runs, power) = await (
           gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
           gateway.powerGuardStatus(),
@@ -275,17 +275,17 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.fullAgentRunsLoaded = true;
         session.powerStatus = power;
         notify(StoreMask.session);
-      });
+      }, null);
 
   Future<void> _refreshPendingSteering(String threadId) =>
-      tryNonFatal<void>('steering_refresh', null, () async {
+      runNonFatal<void>('steering_refresh', () async {
         final list = await gateway.listPendingSteering(threadId);
         if (session.disposed) return;
         session.setPendingSteeringFor(threadId, list);
         if (threadStore.activeThread?.id == threadId) {
           notify(StoreMask.sessionComposer);
         }
-      });
+      }, null);
 
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();

@@ -325,7 +325,7 @@ class CatalogPendingDeletes {
     var flushed = false;
     Future<void> run(String tag, Future<void> Function() fn) async {
       flushed = true;
-      await c.tryNonFatal<void>(tag, null, fn);
+      await c.runNonFatal<void>(tag, fn, null);
     }
 
     for (final id in _assistants.drain()) {

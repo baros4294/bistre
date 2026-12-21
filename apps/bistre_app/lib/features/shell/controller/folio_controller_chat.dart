@@ -127,9 +127,9 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<int> refreshBackgroundTasks({
     bool notifyOnComplete = true,
     int? generation,
-  }) async {
+  }) {
     final threadId = threadStore.activeThread?.id;
-    try {
+    return runNonFatal('background_tasks', () async {
       final tasks = await gateway.listBackgroundTasks(threadId: threadId);
       if (threadId != null
           ? !isCurrentThread(threadId, generation)
@@ -139,10 +139,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.backgroundTasks = tasks;
       if (notifyOnComplete) notify(StoreMask.session);
       return StoreMask.session;
-    } catch (e) {
-      noteNonFatal('background_tasks', e);
-      return 0;
-    }
+    }, 0);
   }
 
   Future<void> killBackgroundTask(String taskId) => guardVoid(() async {
@@ -150,14 +147,12 @@ mixin FolioChatMixin on FolioControllerBase {
     await refreshBackgroundTasks();
   });
 
-  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async {
-    try {
-      return await gateway.getBackgroundTaskOutput(taskId);
-    } catch (e) {
-      noteNonFatal('background_task_output', e);
-      return null;
-    }
-  }
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) =>
+      runNonFatal(
+        'background_task_output',
+        () => gateway.getBackgroundTaskOutput(taskId),
+        null,
+      );
 
   String get sideQuestion => session.chatState.sideQuestion;
   String? get sideAnswer => session.chatState.sideAnswer;
@@ -170,7 +165,7 @@ mixin FolioChatMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    try {
+    return runNonFatal('chat_action_state', () async {
       final (excluded, goal, persistentRaw) = await (
         gateway.listExcludedNodes(threadId),
         gateway.getThreadGoal(threadId),
@@ -189,10 +184,7 @@ mixin FolioChatMixin on FolioControllerBase {
       const mask = StoreMask.sessionComposer | StoreMask.feed;
       if (notifyOnComplete) notify(mask);
       return mask;
-    } catch (e) {
-      noteNonFatal('chat_action_state', e);
-      return 0;
-    }
+    }, 0);
   }
 
   /// Leaves [nodeId] out of the chat's context, or brings it back.
@@ -310,15 +302,15 @@ mixin FolioChatMixin on FolioControllerBase {
   }
 
   /// The raw request and response of [node] while core keeps them, else null.
-  Future<EngineRawExchange?> rawExchangeFor(EngineNode node) async {
+  Future<EngineRawExchange?> rawExchangeFor(EngineNode node) {
     final requestId = node.usageMeta?.requestId ?? '';
-    if (requestId.isEmpty) return null;
-    try {
-      return await gateway.rawExchange(requestId);
-    } catch (e) {
-      noteNonFatal('raw_exchange', e);
-      return null;
-    }
+    return requestId.isEmpty
+        ? Future<EngineRawExchange?>.value()
+        : runNonFatal(
+            'raw_exchange',
+            () => gateway.rawExchange(requestId),
+            null,
+          );
   }
 
   /// Whether a title regeneration request is currently running for [threadId].

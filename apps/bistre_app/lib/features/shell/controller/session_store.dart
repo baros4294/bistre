@@ -323,27 +323,20 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
-  bool isToolActivityTerminal(String threadId, String runId, String callId) {
-    if (resolvedApprovalKeys.contains(_approvalKey(runId, callId))) return true;
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return false;
-    for (final row in rows) {
-      if (row.id == callId &&
-          (runId.isEmpty || row.runId == runId) &&
-          row.status != 'awaiting_approval') {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool isToolActivityTerminal(String threadId, String runId, String callId) =>
+      resolvedApprovalKeys.contains(_approvalKey(runId, callId)) ||
+      (toolActivitiesByThread[threadId]?.any(
+            (r) =>
+                r.id == callId &&
+                (runId.isEmpty || r.runId == runId) &&
+                r.status != 'awaiting_approval',
+          ) ??
+          false);
 
   void markThreadApprovalsResolved(String threadId) {
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return;
-    for (final row in rows) {
-      if (row.status == 'awaiting_approval') {
-        markApprovalResolved(row.runId, row.id);
-      }
+    for (final r
+        in toolActivitiesByThread[threadId] ?? const <ToolActivityEntry>[]) {
+      if (r.status == 'awaiting_approval') markApprovalResolved(r.runId, r.id);
     }
   }
 
@@ -364,16 +357,14 @@ class SessionStore extends ChangeNotifier {
     if (threadId == null || threadId.isEmpty) return;
     final raw = rawDetail ?? '';
     final ms = int.tryParse(_reRetryMs.firstMatch(raw)?.group(1) ?? '');
-    final reason = _reReason.firstMatch(raw)?.group(1);
-    final attempt = int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? '');
     if (ms == null) {
       backoffByThread.remove(threadId);
       return;
     }
     backoffByThread[threadId] = ThreadBackoffState(
       retryAt: DateTime.now().add(Duration(milliseconds: ms)),
-      attempt: attempt,
-      reasonDetail: reason,
+      attempt: int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? ''),
+      reasonDetail: _reReason.firstMatch(raw)?.group(1),
     );
   }
 
@@ -412,15 +403,12 @@ class SessionStore extends ChangeNotifier {
     globalDiagnostic = null;
   }
 
-  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) {
-    settingsDiagnostic = key == null
-        ? null
-        : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
-  }
+  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) =>
+      settingsDiagnostic = key == null
+      ? null
+      : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
 
-  void clearSettingsDiagnostic() {
-    settingsDiagnostic = null;
-  }
+  void clearSettingsDiagnostic() => settingsDiagnostic = null;
 
   String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;
   set lastDiagnosticKey(String? key) {
@@ -455,6 +443,23 @@ class SessionStore extends ChangeNotifier {
     } else {
       pendingSteeringByThread[threadId] = items;
     }
+  }
+
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) {
+    final c = candidateIds is Set<String> ? candidateIds : candidateIds.toSet();
+    if (c.isEmpty) return const <String>[];
+    return <String>{
+      for (final id in liveRuns.keys)
+        if (c.contains(id)) id,
+      for (final id in startingRuns)
+        if (c.contains(id)) id,
+      for (final r in agentRuns)
+        if (r.isActive && c.contains(r.threadId)) r.threadId,
+      for (final t in chatState.backgroundTasks)
+        if (t.status == 'running' && c.contains(t.threadId)) t.threadId,
+    }.toList(growable: false);
   }
 
   /// Removes all per-thread transient maps when [threadId] is deleted or cleared (`A-040`).
