@@ -130,7 +130,9 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.settings,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+                semanticsLabel: l10n.t(L10nKey.providerModelSettingsNamed, {
+                  'model': model.id,
+                }),
                 onPressed: onConfigure,
               ),
               const SizedBox(width: 4),
@@ -138,7 +140,9 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.trash,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsProviderRemoveModel),
+                semanticsLabel: l10n.t(L10nKey.settingsProviderRemoveModel, {
+                  'model': model.id,
+                }),
                 onPressed: onHide,
               ),
             ],

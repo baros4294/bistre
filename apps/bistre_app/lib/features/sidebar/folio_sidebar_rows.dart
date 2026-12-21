@@ -101,6 +101,7 @@ class AssistantListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
     final preview = assistant.roleSubtitle.isNotEmpty
         ? assistant.roleSubtitle
         : assistant.systemPrompt;
@@ -162,21 +163,17 @@ class AssistantListTile extends StatelessWidget {
           ],
         ),
         actions: [
-          BistreIconButton(
-            icon: BistreUiIcon.edit,
-            size: 13,
-            dimension: 24,
-            semanticsLabel: l10n.t(L10nKey.settingsAssistantsEditTitle),
-            onPressed: onEdit,
+          _rowIcon(
+            BistreUiIcon.edit,
+            aLabel(L10nKey.settingsAssistantsEditNamed),
+            onEdit,
           ),
           if (canDelete && onDelete != null)
-            BistreIconButton(
-              icon: BistreUiIcon.trash,
-              size: 13,
-              dimension: 24,
+            _rowIcon(
+              BistreUiIcon.trash,
+              aLabel(L10nKey.settingsAssistantsDeleteNamed),
+              onDelete,
               color: theme.inkMuted,
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-              onPressed: onDelete,
             ),
         ],
         restBadge: isSelected
@@ -186,6 +183,20 @@ class AssistantListTile extends StatelessWidget {
     );
   }
 }
+
+Widget _rowIcon(
+  BistreUiIcon icon,
+  String label,
+  VoidCallback? onPressed, {
+  Color? color,
+}) => BistreIconButton(
+  icon: icon,
+  size: 13,
+  dimension: 24,
+  color: color,
+  semanticsLabel: label,
+  onPressed: onPressed,
+);
 
 class ThreadListTile extends StatelessWidget {
   const ThreadListTile({
@@ -229,6 +240,7 @@ class ThreadListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    String tLabel(L10nKey k) => l10n.t(k, {'title': thread.title});
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 2),
       child: ContextMenuRegion(
@@ -303,49 +315,43 @@ class ThreadListTile extends StatelessWidget {
             ],
           ),
           actions: [
-            BistreIconButton(
-              icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-              size: 13,
-              dimension: 24,
+            _rowIcon(
+              thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+              tLabel(
+                thread.isPinned
+                    ? L10nKey.threadUnpinNamed
+                    : L10nKey.threadPinNamed,
+              ),
+              onTogglePin,
               color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
-              semanticsLabel: thread.isPinned
-                  ? l10n.t(L10nKey.threadUnpin)
-                  : l10n.t(L10nKey.threadPin),
-              onPressed: onTogglePin,
             ),
             if (onMoveToProject != null)
-              BistreIconButton(
-                icon: BistreUiIcon.folder,
-                size: 13,
-                dimension: 24,
+              _rowIcon(
+                BistreUiIcon.folder,
+                tLabel(L10nKey.threadMoveToProjectNamed),
+                onMoveToProject,
                 color: theme.inkMuted,
-                semanticsLabel: l10n.t(L10nKey.threadMoveToProject),
-                onPressed: onMoveToProject,
               ),
-            BistreIconButton(
-              icon: BistreUiIcon.edit,
-              size: 13,
-              dimension: 24,
-              semanticsLabel: l10n.t(L10nKey.threadRename),
-              onPressed: onRename,
+            _rowIcon(
+              BistreUiIcon.edit,
+              tLabel(L10nKey.threadRenameNamed),
+              onRename,
             ),
-            BistreIconButton(
-              icon: BistreUiIcon.refresh,
-              size: 13,
-              dimension: 24,
+            _rowIcon(
+              BistreUiIcon.refresh,
+              tLabel(L10nKey.threadRegenerateTitleNamed),
+              isGeneratingTitle ? null : onRegenerateTitle,
               color: isGeneratingTitle ? theme.accentBrass : theme.inkMuted,
-              semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
-              onPressed: isGeneratingTitle ? null : onRegenerateTitle,
             ),
-            BistreIconButton(
-              icon: BistreUiIcon.trash,
-              size: 13,
-              dimension: 24,
+            _rowIcon(
+              BistreUiIcon.trash,
+              tLabel(
+                isConfirmingDelete
+                    ? L10nKey.threadConfirmDeleteNamed
+                    : L10nKey.threadDeleteNamed,
+              ),
+              onRequestDelete,
               color: isConfirmingDelete ? theme.statusErr : theme.inkMuted,
-              semanticsLabel: isConfirmingDelete
-                  ? l10n.t(L10nKey.threadConfirmDelete)
-                  : l10n.t(L10nKey.threadDelete),
-              onPressed: onRequestDelete,
             ),
           ],
           restBadge: thread.isPinned

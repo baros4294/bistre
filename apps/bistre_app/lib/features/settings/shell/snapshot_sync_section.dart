@@ -47,13 +47,17 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   bool _confirmingPull = false;
   bool _dirty = false;
 
-  @override
-  void initState() {
-    super.initState();
+  void _attachSync() {
     _sync = SnapshotSyncController(widget.controller)
       ..addListener(_onSyncChanged);
     _hydrateFromConfig(_sync.config, force: true);
     unawaited(_sync.loadConfig());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attachSync();
   }
 
   @override
@@ -63,10 +67,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       _sync
         ..removeListener(_onSyncChanged)
         ..dispose();
-      _sync = SnapshotSyncController(widget.controller)
-        ..addListener(_onSyncChanged);
-      _hydrateFromConfig(_sync.config, force: true);
-      unawaited(_sync.loadConfig());
+      _attachSync();
     }
   }
 
@@ -417,6 +418,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           label: l10n.t(L10nKey.settingsSyncBackend),
           description: statusText,
           trailing: BistreSegmentedControl<String>(
+            semanticsLabel: l10n.t(L10nKey.settingsSyncBackend),
             selected: _backend,
             options: settingsSegmentedOptions<String>(l10n, const [
               ('disabled', L10nKey.settingsSyncBackendOff),

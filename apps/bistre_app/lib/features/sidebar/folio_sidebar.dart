@@ -695,21 +695,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
     required bool expand,
   }) => BistreSegmentedControl<SidebarTab>(
     expand: expand,
+    semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
     selected: ctrl.sidebarTab,
     onSelected: ctrl.setSidebarTab,
-    options: <BistreSegmentedOption<SidebarTab>>[
-      BistreSegmentedOption<SidebarTab>(
-        value: SidebarTab.assistant,
-        label: l10n.t(L10nKey.sidebarTabAssistant),
-      ),
-      BistreSegmentedOption<SidebarTab>(
-        value: SidebarTab.chat,
-        label: l10n.t(L10nKey.sidebarTabChat),
-      ),
-      BistreSegmentedOption<SidebarTab>(
-        value: SidebarTab.pinned,
-        label: l10n.t(L10nKey.sidebarTabPinned),
-      ),
+    options: [
+      for (final (tab, key) in const [
+        (SidebarTab.assistant, L10nKey.sidebarTabAssistant),
+        (SidebarTab.chat, L10nKey.sidebarTabChat),
+        (SidebarTab.pinned, L10nKey.sidebarTabPinned),
+      ])
+        BistreSegmentedOption<SidebarTab>(value: tab, label: l10n.t(key)),
     ],
   );
 }

@@ -82,6 +82,7 @@ class StorageFileManagerRow extends StatelessWidget {
                                 dimension: 28,
                                 semanticsLabel: l10n.t(
                                   L10nKey.settingsStorageDeleteFile,
+                                  <String, Object?>{'name': f.relPath},
                                 ),
                                 onPressed: () => unawaited(
                                   controller.deleteStorageFile(f.relPath),

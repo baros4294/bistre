@@ -173,7 +173,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
           icon: BistreUiIcon.trash,
           size: 14,
           dimension: 40,
-          semanticsLabel: l10n.t(L10nKey.shellRemove),
+          semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+            'name': key,
+          }),
           onPressed: () => unawaited(_removeVariable(key)),
         ),
       ],

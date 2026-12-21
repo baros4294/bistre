@@ -314,6 +314,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                               dimension: 28,
                               semanticsLabel: l10n.t(
                                 L10nKey.settingsAgentRemoveFolder,
+                                {'folder': folder},
                               ),
                               onPressed: () =>
                                   unawaited(ctrl.removeWorkspaceFolder(folder)),
@@ -440,6 +441,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                               ),
                             )
                           : BistreSegmentedControl<String>(
+                              semanticsLabel: l10n.t(name),
                               selected: ctrl.toolPermissionFor(tool),
                               onSelected: (v) =>
                                   unawaited(ctrl.setToolPermission(tool, v)),
@@ -546,6 +548,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: BistreSegmentedControl<String>(
+                          semanticsLabel: l10n.t(
+                            L10nKey.settingsAgentMcpTransport,
+                          ),
                           selected: _mcpTransport,
                           onSelected: (v) => setState(() {
                             _mcpTransport = v;
@@ -655,44 +660,33 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             title: l10n.t(L10nKey.settingsSleepSectionTitle),
             subtitle: l10n.t(L10nKey.settingsSleepSectionSubtitle),
             children: [
-              for (final (anchorKey, labelKey, descKey, val, patch)
-                  in <
-                    (
-                      String?,
-                      L10nKey,
-                      L10nKey?,
-                      bool,
-                      EngineSettings Function(bool),
-                    )
-                  >[
-                    (
-                      'agent.keep_awake',
-                      L10nKey.settingsSleepKeepAwake,
-                      null,
-                      ctrl.settings.keepAwakeWhileRunning,
-                      (v) => ctrl.settings.copyWith(keepAwakeWhileRunning: v),
-                    ),
-                    if (ctrl.powerStatus.daemonConnected)
-                      (
-                        null,
-                        L10nKey.settingsSleepDaemonActive,
-                        L10nKey.settingsSleepDaemonActiveDesc,
-                        ctrl.settings.daemonKeepAliveWhenActive,
-                        (v) => ctrl.settings.copyWith(
-                          daemonKeepAliveWhenActive: v,
-                        ),
-                      ),
-                    if (Platform.isWindows)
-                      (
-                        'agent.windows_battery',
-                        L10nKey.settingsSleepWindowsBattery,
-                        L10nKey.settingsSleepWindowsBatteryDesc,
-                        ctrl.settings.windowsKeepAwakeOnBattery,
-                        (v) => ctrl.settings.copyWith(
-                          windowsKeepAwakeOnBattery: v,
-                        ),
-                      ),
-                  ])
+              for (final (anchorKey, labelKey, descKey, val, patch) in [
+                (
+                  'agent.keep_awake',
+                  L10nKey.settingsSleepKeepAwake,
+                  null,
+                  ctrl.settings.keepAwakeWhileRunning,
+                  (bool v) => ctrl.settings.copyWith(keepAwakeWhileRunning: v),
+                ),
+                if (ctrl.powerStatus.daemonConnected)
+                  (
+                    null,
+                    L10nKey.settingsSleepDaemonActive,
+                    L10nKey.settingsSleepDaemonActiveDesc,
+                    ctrl.settings.daemonKeepAliveWhenActive,
+                    (bool v) =>
+                        ctrl.settings.copyWith(daemonKeepAliveWhenActive: v),
+                  ),
+                if (Platform.isWindows)
+                  (
+                    'agent.windows_battery',
+                    L10nKey.settingsSleepWindowsBattery,
+                    L10nKey.settingsSleepWindowsBatteryDesc,
+                    ctrl.settings.windowsKeepAwakeOnBattery,
+                    (bool v) =>
+                        ctrl.settings.copyWith(windowsKeepAwakeOnBattery: v),
+                  ),
+              ])
                 SettingsToggleRow(
                   anchorKey: anchorKey,
                   label: l10n.t(labelKey),
@@ -794,26 +788,24 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                           ),
                         ),
                 ),
-                for (final (show, labelKey, btnKey, onTap)
-                    in <(bool, L10nKey, L10nKey, VoidCallback)>[
-                      (
-                        !ctrl.androidPowerState.notificationsEnabled,
-                        L10nKey.settingsSleepAndroidNotifications,
-                        L10nKey.settingsSleepAndroidNotificationsAllow,
-                        () => unawaited(
-                          ctrl.requestAndroidNotificationPermission(),
-                        ),
-                      ),
-                      (
-                        ctrl.androidPowerState.backgroundRestricted ||
-                            ctrl.androidPowerState.isStandbyRestricted,
-                        L10nKey.settingsSleepAndroidBgRestricted,
-                        L10nKey.settingsSleepAndroidOpenAppInfo,
-                        () => unawaited(
-                          BistrePowerGuardHost.openAndroidAppSettings(),
-                        ),
-                      ),
-                    ])
+                for (final (show, labelKey, btnKey, onTap) in [
+                  (
+                    !ctrl.androidPowerState.notificationsEnabled,
+                    L10nKey.settingsSleepAndroidNotifications,
+                    L10nKey.settingsSleepAndroidNotificationsAllow,
+                    () =>
+                        unawaited(ctrl.requestAndroidNotificationPermission()),
+                  ),
+                  (
+                    ctrl.androidPowerState.backgroundRestricted ||
+                        ctrl.androidPowerState.isStandbyRestricted,
+                    L10nKey.settingsSleepAndroidBgRestricted,
+                    L10nKey.settingsSleepAndroidOpenAppInfo,
+                    () => unawaited(
+                      BistrePowerGuardHost.openAndroidAppSettings(),
+                    ),
+                  ),
+                ])
                   if (show)
                     BistreSettingRow(
                       label: l10n.t(labelKey),
