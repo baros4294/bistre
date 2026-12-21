@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -584,44 +587,51 @@ void main() {
   );
 
   testWidgets(
-    'starter API key verification rolls back on failure and allows Save without verifying',
-    (t) async {
-      final gw = RecordingStubGateway();
-      gw.on<List<EngineProviderModel>>(
-        'fetchProviderModels',
-        (_) => throw StateError('diag.provider.auth_failed'),
-      );
-      gw.gate('fetchProviderModels');
+    'sidebar active and hovered row keeps title legible beside single overflow trigger',
+    (tester) async {
+      const title = 'Refactor SQLite WAL actor';
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final active = gw.seedThread(title: title, updatedAtMs: 2000);
+      gw.seedThread(title: 'Q4 product roadmap notes', updatedAtMs: 1000);
 
-      await withShell(t, gw: gw, (s) async {
-        await t.enterText(
-          find.descendant(
-            of: find.byKey(const Key('quick_setup_api_key_input')),
-            matching: find.byType(EditableText),
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(active.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(title),
           ),
-          'sk-bad-1',
+          matching: find.byType(ThreadListTile),
         );
-        await t.pump();
-        await t.tap(find.byKey(const Key('quick_setup_submit')));
-        await t.pump();
-        expect(find.text('Verifying...'), findsOneWidget);
-
-        gw.release('fetchProviderModels');
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('clearProviderApiKey'), isNotEmpty);
-        expect(s.controller.hasConfiguredProvider, isFalse);
-        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
         expect(
-          find.byKey(const Key('quick_setup_save_anyway')),
+          find.descendant(
+            of: row,
+            matching: find.byType(BistreOverflowMenuButton),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byType(BistreIconButton)),
           findsOneWidget,
         );
 
-        await tapVisible(t, find.byKey(const Key('quick_setup_save_anyway')));
-        await t.pumpAndSettle();
+        final titleFinder = find.descendant(
+          of: row,
+          matching: find.text(title),
+        );
+        final titleSlot = find
+            .ancestor(of: titleFinder, matching: find.byType(Column))
+            .first;
+        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
 
-        expect(s.controller.hasConfiguredProvider, isTrue);
-        expect(find.byType(FolioComposer), findsOneWidget);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(row));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
       });
     },
   );

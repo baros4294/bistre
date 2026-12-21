@@ -127,6 +127,11 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     if (existing != null) setState(() => _load(existing));
   }
 
+  void _closeMobileDetail() {
+    _flushDirtyExisting();
+    setState(() => _mobileShowingDetail = false);
+  }
+
   bool _handleMobileBack() {
     if (!mounted ||
         _lastWide ||
@@ -134,8 +139,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         widget.controller.projects.isEmpty) {
       return false;
     }
-    _flushDirtyExisting();
-    setState(() => _mobileShowingDetail = false);
+    _closeMobileDetail();
     return true;
   }
 
@@ -307,10 +311,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       mobileBackLabel: ctrl.projects.isNotEmpty
           ? l10n.t(L10nKey.settingsTabProjects)
           : null,
-      onMobileBack: () {
-        _flushDirtyExisting();
-        setState(() => _mobileShowingDetail = false);
-      },
+      onMobileBack: _closeMobileDetail,
       masterChildrenBuilder: (_, wide) => [
         _buildList(theme, l10n, ctrl, phone: !wide),
       ],
@@ -350,7 +351,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             leading: BistreIcon(
               BistreUiIcon.folder,
               size: 15,
-              color: (!cardRow && p.id == _selectedId) || cardRow
+              color: cardRow || p.id == _selectedId
                   ? theme.accentBrass
                   : theme.inkSecondary,
             ),

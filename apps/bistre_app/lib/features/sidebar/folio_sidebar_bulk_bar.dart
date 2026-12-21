@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -12,7 +11,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 
-/// Builds the thread row context menu entries (Pin/Unpin, Move to project, Rename, Regenerate, Delete).
+/// Builds the thread row menu entries (Split view, Pin/Unpin, Move to project, Rename, Regenerate, Delete).
 List<ContextMenuEntry> buildThreadContextMenuEntries({
   required BistreLocalizationController l10n,
   required bool isPinned,
@@ -22,41 +21,48 @@ List<ContextMenuEntry> buildThreadContextMenuEntries({
   required VoidCallback onRequestDelete,
   VoidCallback? onMoveToProject,
   VoidCallback? onOpenInSplitView,
-}) => <ContextMenuEntry>[
-  if (onOpenInSplitView != null)
-    ContextMenuEntry(
-      label: l10n.t(L10nKey.threadOpenInSplitView),
-      icon: BistreUiIcon.sidebar,
-      onSelected: onOpenInSplitView,
+  bool isGeneratingTitle = false,
+  bool isConfirmingDelete = false,
+}) {
+  ContextMenuEntry entry(
+    L10nKey k,
+    BistreUiIcon icon,
+    VoidCallback? fn, {
+    bool destructive = false,
+  }) => ContextMenuEntry(
+    label: l10n.t(k),
+    icon: icon,
+    onSelected: fn,
+    destructive: destructive,
+  );
+  return <ContextMenuEntry>[
+    if (onOpenInSplitView != null)
+      entry(
+        L10nKey.threadOpenInSplitView,
+        BistreUiIcon.sidebar,
+        onOpenInSplitView,
+      ),
+    entry(
+      isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
+      isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+      onTogglePin,
     ),
-  ContextMenuEntry(
-    label: isPinned ? l10n.t(L10nKey.threadUnpin) : l10n.t(L10nKey.threadPin),
-    icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-    onSelected: onTogglePin,
-  ),
-  if (onMoveToProject != null)
-    ContextMenuEntry(
-      label: l10n.t(L10nKey.threadMoveToProject),
-      icon: BistreUiIcon.folder,
-      onSelected: onMoveToProject,
+    if (onMoveToProject != null)
+      entry(L10nKey.threadMoveToProject, BistreUiIcon.folder, onMoveToProject),
+    entry(L10nKey.threadRename, BistreUiIcon.edit, onRename),
+    entry(
+      L10nKey.threadRegenerateTitle,
+      BistreUiIcon.refresh,
+      isGeneratingTitle ? null : onRegenerateTitle,
     ),
-  ContextMenuEntry(
-    label: l10n.t(L10nKey.threadRename),
-    icon: BistreUiIcon.edit,
-    onSelected: onRename,
-  ),
-  ContextMenuEntry(
-    label: l10n.t(L10nKey.threadRegenerateTitle),
-    icon: BistreUiIcon.refresh,
-    onSelected: onRegenerateTitle,
-  ),
-  ContextMenuEntry(
-    label: l10n.t(L10nKey.threadDelete),
-    icon: BistreUiIcon.trash,
-    onSelected: onRequestDelete,
-    destructive: true,
-  ),
-];
+    entry(
+      isConfirmingDelete ? L10nKey.threadConfirmDelete : L10nKey.threadDelete,
+      BistreUiIcon.trash,
+      onRequestDelete,
+      destructive: true,
+    ),
+  ];
+}
 
 /// Pure-Widgets selection checkbox rendered on sidebar thread rows in selection mode.
 class SidebarSelectionCheckbox extends StatelessWidget {
@@ -159,11 +165,13 @@ class SidebarBulkActionBar extends StatelessWidget {
         ),
       ),
       if (hasVisibleThreads)
-        _buildBulkChipButton(
+        _bulkChipButton(
           theme,
-          label: allVisibleSelected
-              ? l10n.t(L10nKey.sidebarBulkDeselectAll)
-              : l10n.t(L10nKey.sidebarBulkSelectAll),
+          label: l10n.t(
+            allVisibleSelected
+                ? L10nKey.sidebarBulkDeselectAll
+                : L10nKey.sidebarBulkSelectAll,
+          ),
           onTap: onToggleSelectAll,
         ),
       const SizedBox(width: 4),
@@ -186,28 +194,32 @@ class SidebarBulkActionBar extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
-        _buildBulkChipButton(
+        _bulkChipButton(
           theme,
           icon: BistreUiIcon.folder,
           label: l10n.t(L10nKey.sidebarBulkMove),
           enabled: hasSelection,
           onTap: onMove,
         ),
-        _buildBulkChipButton(
+        _bulkChipButton(
           theme,
           icon: allSelectedPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-          label: allSelectedPinned
-              ? l10n.t(L10nKey.sidebarBulkUnpin)
-              : l10n.t(L10nKey.sidebarBulkPin),
+          label: l10n.t(
+            allSelectedPinned
+                ? L10nKey.sidebarBulkUnpin
+                : L10nKey.sidebarBulkPin,
+          ),
           enabled: hasSelection,
           onTap: onTogglePin,
         ),
-        _buildBulkChipButton(
+        _bulkChipButton(
           theme,
           icon: BistreUiIcon.trash,
-          label: isConfirmingDelete
-              ? l10n.t(L10nKey.threadConfirmDelete)
-              : l10n.t(L10nKey.sidebarBulkDelete),
+          label: l10n.t(
+            isConfirmingDelete
+                ? L10nKey.threadConfirmDelete
+                : L10nKey.sidebarBulkDelete,
+          ),
           enabled: hasSelection,
           destructive: true,
           emphasized: isConfirmingDelete,
@@ -218,7 +230,7 @@ class SidebarBulkActionBar extends StatelessWidget {
   }
 }
 
-Widget _buildBulkChipButton(
+Widget _bulkChipButton(
   BistreThemeData theme, {
   BistreUiIcon? icon,
   required String label,
@@ -291,58 +303,50 @@ class SidebarProjectPickerDialog extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): onClose,
-      },
-      child: FocusScope(
-        autofocus: true,
-        child: BistreModalDialog(
-          title: l10n.t(L10nKey.threadMoveToProject),
-          closeLabel: l10n.t(L10nKey.threadCancel),
-          onClose: onClose,
-          maxWidth: 340,
-          maxHeight: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildProjectPickerRow(
-                  theme,
-                  icon: BistreUiIcon.chat,
-                  label: l10n.t(L10nKey.chatInspectorNoProject),
-                  selected: currentProjectId == null,
-                  autofocus: true,
-                  onTap: () => onSelect(null),
-                ),
-                for (final project in projects)
-                  _buildProjectPickerRow(
-                    theme,
-                    icon: BistreUiIcon.folder,
-                    label: project.name,
-                    selected: currentProjectId == project.id,
-                    onTap: () => onSelect(project.id),
-                  ),
-                if (projects.isEmpty)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
-                    child: InkText(
-                      l10n.t(L10nKey.chatInspectorNoProject),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ),
-              ],
+    return BistreModalDialog(
+      title: l10n.t(L10nKey.threadMoveToProject),
+      closeLabel: l10n.t(L10nKey.threadCancel),
+      onClose: onClose,
+      maxWidth: 340,
+      maxHeight: 420,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _projectPickerRow(
+              theme,
+              icon: BistreUiIcon.chat,
+              label: l10n.t(L10nKey.chatInspectorNoProject),
+              selected: currentProjectId == null,
+              autofocus: true,
+              onTap: () => onSelect(null),
             ),
-          ),
+            for (final project in projects)
+              _projectPickerRow(
+                theme,
+                icon: BistreUiIcon.folder,
+                label: project.name,
+                selected: currentProjectId == project.id,
+                onTap: () => onSelect(project.id),
+              ),
+            if (projects.isEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
+                child: InkText(
+                  l10n.t(L10nKey.chatInspectorNoProject),
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkMuted,
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
-Widget _buildProjectPickerRow(
+Widget _projectPickerRow(
   BistreThemeData theme, {
   required BistreUiIcon icon,
   required String label,

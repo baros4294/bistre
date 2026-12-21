@@ -10528,18 +10528,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "thread.confirm_delete_named": {
-      "message": "Confirm delete {title}",
-      "context": "Accessible label for confirming deletion of a specific chat row",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.delete": {
       "message": "Delete chat",
       "context": "Delete chat action",
@@ -10547,36 +10535,12 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.delete_named": {
-      "message": "Delete {title}",
-      "context": "Accessible label for deleting a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.move_to_project": {
       "message": "Move to project",
       "context": "Menu and row action to move a chat into or out of a project",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
-    },
-    "thread.move_to_project_named": {
-      "message": "Move {title} to project",
-      "context": "Accessible label for moving a specific chat row to a project",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "thread.open_in_split_view": {
       "message": "Open in split view",
@@ -10592,18 +10556,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.pin_named": {
-      "message": "Pin {title}",
-      "context": "Accessible label for pinning a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.regenerate_title": {
       "message": "Regenerate title",
       "context": "Menu action on a chat row to ask the title model for a new short chat title.",
@@ -10611,36 +10563,12 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "thread.regenerate_title_named": {
-      "message": "Regenerate title for {title}",
-      "context": "Accessible label for regenerating the title of a specific chat row",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.rename": {
       "message": "Rename",
       "context": "Rename chat action",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "thread.rename_named": {
-      "message": "Rename {title}",
-      "context": "Accessible label for renaming a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "thread.rename_placeholder": {
       "message": "Chat title...",
@@ -10669,18 +10597,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "thread.unpin_named": {
-      "message": "Unpin {title}",
-      "context": "Accessible label for unpinning a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "toast.assistant_created": {
       "message": "Assistant added",
