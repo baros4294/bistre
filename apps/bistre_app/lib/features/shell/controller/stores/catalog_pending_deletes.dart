@@ -181,8 +181,7 @@ class CatalogPendingDeletes {
     int? removeIndex,
   }) async {
     if (_apiKeys.containsKey(pid)) await commitApiKeyNow(c, pid);
-    final existing = await guardControllerOrNull(
-      c,
+    final existing = await c.guardNullable(
       () async => List<String>.of(await c.gateway.getProviderApiKeys(pid)),
     );
     if (existing == null) return false;
@@ -326,7 +325,7 @@ class CatalogPendingDeletes {
     var flushed = false;
     Future<void> run(String tag, Future<void> Function() fn) async {
       flushed = true;
-      await runControllerNonFatal<void>(c, tag, fn, null);
+      await c.runNonFatal<void>(tag, fn, null);
     }
 
     for (final id in _assistants.drain()) {

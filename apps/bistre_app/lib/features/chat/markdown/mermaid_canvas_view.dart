@@ -273,7 +273,7 @@ class _MermaidPainter extends CustomPainter {
   void _paintSequence(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
     final linePaint = Paint()
-      ..color = theme.borderHairline
+      ..color = theme.borderControl
       ..strokeWidth = 1.2;
     final arrowPaint = Paint()
       ..color = theme.accentWax

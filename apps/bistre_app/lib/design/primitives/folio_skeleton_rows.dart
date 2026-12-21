@@ -58,9 +58,8 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
   @override
   void didUpdateWidget(covariant FolioSkeletonRows oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride)
       _syncMotion();
-    }
   }
 
   void _syncMotion() {
@@ -82,14 +81,26 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
     super.dispose();
   }
 
-  Widget _bar(Color color, {required double height, double? width}) =>
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: SizedBox(width: width, height: height),
-      );
+  Widget _bar(
+    Color color, {
+    required double height,
+    double? width,
+    double? widthFactor,
+  }) {
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: SizedBox(width: width, height: height),
+    );
+    if (widthFactor == null) return box;
+    return FractionallySizedBox(
+      widthFactor: widthFactor,
+      alignment: AlignmentDirectional.centerStart,
+      child: box,
+    );
+  }
 
   Widget _buildRow(BistreThemeData theme, int index, double pulseOpacity) {
     final spec = _kRowSpecs[index % _kRowSpecs.length];
@@ -99,13 +110,6 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
       0.42,
     ).withValues(alpha: pulseOpacity);
     final secondaryColor = theme.bgSurface.withValues(alpha: pulseOpacity);
-    final trailingBar = widget.style == FolioSkeletonStyle.listRows
-        ? Padding(
-            padding: const EdgeInsetsDirectional.only(start: BistreSpacing.s16),
-            child: _bar(primaryColor, height: 14, width: spec.trailing),
-          )
-        : null;
-
     final inner = Row(
       children: [
         Expanded(
@@ -113,21 +117,17 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              FractionallySizedBox(
-                widthFactor: spec.primary,
-                alignment: AlignmentDirectional.centerStart,
-                child: _bar(primaryColor, height: 14),
-              ),
+              _bar(primaryColor, height: 14, widthFactor: spec.primary),
               const SizedBox(height: BistreSpacing.s8),
-              FractionallySizedBox(
-                widthFactor: spec.secondary,
-                alignment: AlignmentDirectional.centerStart,
-                child: _bar(secondaryColor, height: 10),
-              ),
+              _bar(secondaryColor, height: 10, widthFactor: spec.secondary),
             ],
           ),
         ),
-        ?trailingBar,
+        if (widget.style == FolioSkeletonStyle.listRows)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: BistreSpacing.s16),
+            child: _bar(primaryColor, height: 14, width: spec.trailing),
+          ),
       ],
     );
 

@@ -5,6 +5,8 @@ import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
@@ -562,6 +564,67 @@ void main() {
         isNull,
       );
     });
+  });
+
+  test('Library, MCP, data wipe, greeting, and sync failures route to settingsDiagnostic', () async {
+    const io = 'diag.storage.io_error';
+    const unavail = 'diag.storage.unavailable';
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    final syncCtrl = SnapshotSyncController(ctrl);
+    addTearDown(() async {
+      syncCtrl.dispose();
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    ctrl.openSettings(SettingsTab.agent);
+    Never fail(String diag) => throw StateError(diag);
+    gw
+      ..on<EngineSkillIndex>('installSkill', (_) => fail(io))
+      ..on<void>('removeAppSkill', (_) => fail(io))
+      ..on<void>('requestDataWipe', (_) => fail(unavail))
+      ..on<bool>('cancelDataWipe', (_) => fail(unavail))
+      ..on<void>('setMcpToken', (_) => fail(io))
+      ..on<void>('setKvMeta', (_) => fail('diag.storage.disk_full'))
+      ..on<EngineSyncTestResult>(
+        'testSyncConnection',
+        (_) => fail('diag.sync.failed'),
+      );
+
+    const skill = EngineSkillIndex(
+      name: 'demo',
+      description: 'demo',
+      path: '/tmp/demo/SKILL.md',
+    );
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (() => ctrl.installSkill('https://example.test/skill.zip'), io),
+      (() => ctrl.removeAppSkill(skill), io),
+      (ctrl.requestDataWipe, unavail),
+      (ctrl.cancelDataWipe, unavail),
+      (() => ctrl.setMcpToken('srv-1', 'tok-secret-123456'), io),
+      (
+        () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
+        'diag.storage.disk_full',
+      ),
+      (syncCtrl.testConnection, 'diag.sync.failed'),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
+      expect(
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
+        ),
+        (key, null, false),
+      );
+    }
   });
 
   testWidgets(

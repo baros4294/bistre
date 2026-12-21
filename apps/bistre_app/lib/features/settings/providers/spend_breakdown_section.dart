@@ -14,9 +14,29 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 
-enum SpendBreakdownRange { today, week, month, allTime }
+enum SpendBreakdownRange {
+  today(L10nKey.settingsBudgetBreakdownRangeToday, 'spend_range_today'),
+  week(L10nKey.settingsBudgetBreakdownRange7d, 'spend_range_7d'),
+  month(L10nKey.settingsBudgetBreakdownRange30d, 'spend_range_30d'),
+  allTime(L10nKey.settingsBudgetBreakdownRangeAll, 'spend_range_all');
 
-enum SpendBreakdownGrouping { model, provider, purpose }
+  const SpendBreakdownRange(this.labelKey, this.keyName);
+  final L10nKey labelKey;
+  final String keyName;
+}
+
+enum SpendBreakdownGrouping {
+  model(L10nKey.settingsBudgetBreakdownGroupModel, 'spend_group_model'),
+  provider(
+    L10nKey.settingsBudgetBreakdownGroupProvider,
+    'spend_group_provider',
+  ),
+  purpose(L10nKey.settingsBudgetBreakdownGroupPurpose, 'spend_group_purpose');
+
+  const SpendBreakdownGrouping(this.labelKey, this.keyName);
+  final L10nKey labelKey;
+  final String keyName;
+}
 
 /// On-demand settled spend breakdown by Model, Provider, or Purpose across Today, 7 days,
 /// 30 days, and All time inside Safety & Budget settings.
@@ -100,34 +120,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     setState(() => _range = next);
     unawaited(_loadRange(next));
   }
-
-  static L10nKey _rangeLabel(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => L10nKey.settingsBudgetBreakdownRangeToday,
-    SpendBreakdownRange.week => L10nKey.settingsBudgetBreakdownRange7d,
-    SpendBreakdownRange.month => L10nKey.settingsBudgetBreakdownRange30d,
-    SpendBreakdownRange.allTime => L10nKey.settingsBudgetBreakdownRangeAll,
-  };
-
-  static String _rangeKeyName(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => 'spend_range_today',
-    SpendBreakdownRange.week => 'spend_range_7d',
-    SpendBreakdownRange.month => 'spend_range_30d',
-    SpendBreakdownRange.allTime => 'spend_range_all',
-  };
-
-  static L10nKey _groupLabel(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => L10nKey.settingsBudgetBreakdownGroupModel,
-    SpendBreakdownGrouping.provider =>
-      L10nKey.settingsBudgetBreakdownGroupProvider,
-    SpendBreakdownGrouping.purpose =>
-      L10nKey.settingsBudgetBreakdownGroupPurpose,
-  };
-
-  static String _groupKeyName(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => 'spend_group_model',
-    SpendBreakdownGrouping.provider => 'spend_group_provider',
-    SpendBreakdownGrouping.purpose => 'spend_group_purpose',
-  };
 
   static L10nKey _purposeLabel(EngineSpendPurpose p) => switch (p) {
     EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
@@ -221,8 +213,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 for (final r in SpendBreakdownRange.values)
                   _filterChip(
                     l10n,
-                    keyName: _rangeKeyName(r),
-                    labelKey: _rangeLabel(r),
+                    keyName: r.keyName,
+                    labelKey: r.labelKey,
                     hintKey: L10nKey.settingsBudgetBreakdownRangeHint,
                     hintParam: 'range',
                     selected: _range == r,
@@ -245,8 +237,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             for (final g in SpendBreakdownGrouping.values)
               _filterChip(
                 l10n,
-                keyName: _groupKeyName(g),
-                labelKey: _groupLabel(g),
+                keyName: g.keyName,
+                labelKey: g.labelKey,
                 hintKey: L10nKey.settingsBudgetBreakdownGroupHint,
                 hintParam: 'group',
                 selected: _group == g,

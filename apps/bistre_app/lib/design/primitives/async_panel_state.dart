@@ -31,9 +31,7 @@ sealed class AsyncPanelState<T> {
   T? get dataOrNull => switch (this) {
     AsyncPanelReady<T>(:final data) ||
     AsyncPanelRefreshing<T>(:final data) => data,
-    AsyncPanelLoading<T>() ||
-    AsyncPanelEmpty<T>() ||
-    AsyncPanelError<T>() => null,
+    _ => null,
   };
 }
 
