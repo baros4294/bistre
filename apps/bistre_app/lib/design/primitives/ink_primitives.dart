@@ -41,7 +41,6 @@ class BistreScaffold extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final bottomAvoidance = insets.bottom > pad.bottom
         ? insets.bottom
         : pad.bottom;
@@ -49,12 +48,7 @@ class BistreScaffold extends StatelessWidget {
     return ColoredBox(
       color: theme.bgCanvas,
       child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: pad.top,
-          start: isRtl ? pad.right : pad.left,
-          end: isRtl ? pad.left : pad.right,
-          bottom: bottomAvoidance,
-        ),
+        padding: pad.copyWith(bottom: bottomAvoidance),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -130,6 +124,7 @@ class InkText extends StatelessWidget {
     super.key,
     this.role = InkTextRole.bodyProse,
     this.color,
+    this.fontWeight,
     this.maxLines,
     this.overflow,
     this.softWrap,
@@ -139,6 +134,7 @@ class InkText extends StatelessWidget {
   final String data;
   final InkTextRole role;
   final Color? color;
+  final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
   final bool? softWrap;
@@ -151,6 +147,7 @@ class InkText extends StatelessWidget {
       BistreTheme.of(context),
       color: color,
       boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+      fontWeight: fontWeight,
     );
     return Text(
       data,

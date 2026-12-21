@@ -106,9 +106,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     if (session.bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
     if (encoded == prefs.settings.windowBoundsJson &&
-        prefs.pendingQuietSettings == null) {
+        prefs.pendingQuietSettings == null)
       return;
-    }
     await applySettingsPatch(
       (s) => s.copyWith(windowBoundsJson: encoded),
       quiet: !immediate,
@@ -160,9 +159,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;
     prefs.systemIsDark = isDark;
-    if (prefs.settings.theme == 'system') {
-      notify(StoreMask.prefsAppearance);
-    }
+    if (prefs.settings.theme == 'system') notify(StoreMask.prefsAppearance);
   }
 
   // --- Open Chat Tabs ---
@@ -304,9 +301,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     required String appTitle,
     String? defaultThreadTitle,
   }) {
-    if (prefs.settings.maskWindowTitleAndNotifications || prefs.settingsOpen) {
+    if (prefs.settings.maskWindowTitleAndNotifications || prefs.settingsOpen)
       return appTitle;
-    }
     final raw = threadStore.activeThread?.title.trim() ?? '';
     final def = defaultThreadTitle ?? threadStore.defaultThreadTitle;
     if (raw.isEmpty || raw == def) return appTitle;
@@ -356,8 +352,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify(StoreMask.catalog | StoreMask.prefs);
   }
 
-  void closeSettings() =>
-      _setBoolFlag(prefs.settingsOpen, () => prefs.settingsOpen = false);
+  void closeSettings() {
+    if (!prefs.settingsOpen) return;
+    prefs.settingsOpen = false;
+    final hadDiag = session.settingsDiagnostic != null;
+    session.clearSettingsDiagnostic();
+    notify(StoreMask.prefs | (hadDiag ? StoreMask.session : 0));
+  }
 
   void setSettingsTab(SettingsTab tab) {
     prefs.settingsTab = tab;
@@ -419,9 +420,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   /// Opens a web source in the default browser, and says so when none opened it.
   Future<void> openWebLink(String url) async {
-    if (!await BistreDesktopHost.openWebLink(url)) {
+    if (!await BistreDesktopHost.openWebLink(url))
       showToast(L10nKey.chatSourceOpenFailed, tone: ToastTone.error);
-    }
   }
 
   Future<void> copyText(String text) async {
@@ -525,6 +525,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
         // An older save's response never overwrites a newer value.
         if (seq != prefs.settingsSeq) return false;
         prefs.settings = saved;
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) notify(StoreMask.prefsAppearance);
         return true;
@@ -543,9 +544,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
     late final Future<bool> op;
     op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
-      if (identical(prefs.settingsSaveChain, op)) {
+      if (identical(prefs.settingsSaveChain, op))
         prefs.settingsSaveChain = null;
-      }
     });
     prefs.settingsSaveChain = op;
     return op;
