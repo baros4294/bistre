@@ -219,7 +219,7 @@ class _PassageItemState extends State<PassageItem>
                 ),
               if (!isAssistant && !widget.prefs.renderUserMarkdown)
                 _collapsedIfLong(
-                  HighlightedPlainText(text: widget.node.content),
+                  buildHighlightedPlainText(context, widget.node.content),
                   l10n,
                   isAssistant,
                 )

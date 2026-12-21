@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -31,38 +30,12 @@ class CommandPalette extends StatefulWidget {
   State<CommandPalette> createState() => _CommandPaletteState();
 }
 
-class _CommandPaletteState extends State<CommandPalette> {
-  final TextEditingController _queryController = TextEditingController();
-  final FocusNode _queryFocus = FocusNode();
-  final ScrollController _scrollCtrl = ScrollController();
-  final Map<int, GlobalKey> _itemKeys = {};
+class _CommandPaletteState extends State<CommandPalette>
+    with PaletteModalStateMixin<CommandPalette> {
   String _query = '';
-  int _selectedIndex = 0;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _queryFocus.requestFocus();
-    });
-  }
-
-  @override
-  void dispose() {
-    _queryController.dispose();
-    _queryFocus.dispose();
-    _scrollCtrl.dispose();
-    super.dispose();
-  }
-
-  void _selectAndReveal(int index) {
-    setState(() => _selectedIndex = index);
-    revealPaletteItem(
-      context,
-      _itemKeys[index],
-      widget.controller.reduceMotionOverride,
-    );
-  }
+  bool get paletteReduceMotion => widget.controller.reduceMotionOverride;
 
   List<_PaletteEntry> _buildEntries(
     BistreLocalizationController l10n,
@@ -204,7 +177,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     final entries = _buildEntries(l10n, ctrl);
     final clampedIndex = entries.isEmpty
         ? 0
-        : _selectedIndex.clamp(0, entries.length - 1);
+        : selectedIndex.clamp(0, entries.length - 1);
 
     final placeholder = l10n.t(L10nKey.palettePlaceholder);
     return PaletteModalFrame(
@@ -213,43 +186,26 @@ class _CommandPaletteState extends State<CommandPalette> {
       topPadding: 68,
       maxWidth: 580,
       maxHeight: 460,
+      queryController: queryController,
+      queryFocus: queryFocus,
+      placeholder: placeholder,
+      semanticsLabel: placeholder,
+      onSubmitted: () {
+        if (entries.isNotEmpty) _runEntry(entries[clampedIndex]);
+      },
+      onChanged: (q) => setState(() {
+        _query = q;
+        selectedIndex = 0;
+      }),
       onKeyEvent: (_, event) => handlePaletteKeyEvent(
         event: event,
-        editingValue: _queryController.value,
+        editingValue: queryController.value,
         itemCount: entries.length,
         selectedIndex: clampedIndex,
-        onSelect: _selectAndReveal,
+        onSelect: selectAndReveal,
         onActivate: () => _runEntry(entries[clampedIndex]),
       ),
       children: [
-        Padding(
-          padding: BistreSpacing.steb(16, 13, 12, 13),
-          child: Row(
-            children: [
-              const BistreIcon.accent(BistreUiIcon.search),
-              const SizedBox(width: BistreSpacing.s12),
-              Expanded(
-                child: QuillInput(
-                  controller: _queryController,
-                  focusNode: _queryFocus,
-                  placeholder: placeholder,
-                  semanticsLabel: placeholder,
-                  maxLines: 1,
-                  submitOnEnter: false,
-                  frameless: true,
-                  onSubmitted: () {
-                    if (entries.isNotEmpty) _runEntry(entries[clampedIndex]);
-                  },
-                  onChanged: (q) => setState(() {
-                    _query = q;
-                    _selectedIndex = 0;
-                  }),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const FolioDivider(),
         BistreListboxLiveAnnouncement(
           announcement: entries.isEmpty ? '' : entries[clampedIndex].label,
         ),
@@ -265,7 +221,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                 )
               : ScrollEdgeFade.singleChild(
                   fadeColor: theme.bgElevated,
-                  controller: _scrollCtrl,
+                  controller: scrollCtrl,
                   padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 10),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -290,7 +246,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     final entry = entries[index];
     final isSelected = index == clampedIndex;
     return Column(
-      key: _itemKeys.putIfAbsent(index, GlobalKey.new),
+      key: itemKeys.putIfAbsent(index, GlobalKey.new),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (index == 0 || entries[index - 1].section != entry.section)
@@ -302,53 +258,43 @@ class _CommandPaletteState extends State<CommandPalette> {
               isHeader: true,
             ),
           ),
-        BistreInteractive(
+        buildPaletteTile(
+          theme: theme,
           semanticsLabel: entry.label,
-          selected: isSelected,
-          onHoverChanged: (inside) {
-            if (inside && _selectedIndex != index) {
-              setState(() => _selectedIndex = index);
-            }
+          isSelected: isSelected,
+          onHoverEnter: () {
+            if (selectedIndex != index) setState(() => selectedIndex = index);
           },
           onTap: () => _runEntry(entry),
-          builder: (_, _, _) => DecoratedBox(
-            decoration: bistreBox(
-              color: isSelected ? theme.bgSurface : null,
-              borderColor: isSelected ? theme.borderControl : null,
-              radius: BistreRadius.control,
-            ),
-            child: Padding(
-              padding: BistreSpacing.xy(10, 7),
-              child: Row(
-                children: [
-                  BistreIcon(
-                    entry.icon,
-                    size: 14,
-                    color: isSelected ? theme.accentBrass : theme.inkSecondary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: InkText(
-                      entry.label,
-                      role: isSelected
-                          ? InkTextRole.labelStrong
-                          : InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                      singleLine: true,
-                    ),
-                  ),
-                  if (entry.shortcut.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    if (entry.isKeyCombo && isTouchPlatform)
-                      const SizedBox.shrink()
-                    else if (entry.isKeyCombo)
-                      buildPaletteKeycaps(theme, entry.shortcut)
-                    else
-                      InkText.caption(entry.shortcut),
-                  ],
-                ],
+          padding: BistreSpacing.xy(10, 7),
+          child: Row(
+            children: [
+              BistreIcon(
+                entry.icon,
+                size: 14,
+                color: isSelected ? theme.accentBrass : theme.inkSecondary,
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkText(
+                  entry.label,
+                  role: isSelected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ),
+              ),
+              if (entry.shortcut.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                if (entry.isKeyCombo && isTouchPlatform)
+                  const SizedBox.shrink()
+                else if (entry.isKeyCombo)
+                  buildPaletteKeycaps(theme, entry.shortcut)
+                else
+                  InkText.caption(entry.shortcut),
+              ],
+            ],
           ),
         ),
       ],

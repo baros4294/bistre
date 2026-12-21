@@ -23,14 +23,50 @@ class PaletteModalFrame extends StatelessWidget {
     required this.topPadding,
     required this.maxWidth,
     required this.maxHeight,
+    required this.queryController,
+    required this.queryFocus,
+    required this.placeholder,
+    required this.semanticsLabel,
+    required this.onSubmitted,
+    required this.onChanged,
+    this.trailing,
     required this.children,
   });
 
-  final VoidCallback onDismiss;
+  final VoidCallback onDismiss, onSubmitted;
   final bool reduceMotionOverride;
   final FocusOnKeyEventCallback onKeyEvent;
   final double topPadding, maxWidth, maxHeight;
+  final TextEditingController queryController;
+  final FocusNode queryFocus;
+  final String placeholder, semanticsLabel;
+  final ValueChanged<String> onChanged;
+  final Widget? trailing;
   final List<Widget> children;
+
+  Widget _buildSearchHeader() => Padding(
+    padding: BistreSpacing.steb(16, 12, 10, 12),
+    child: Row(
+      children: [
+        const BistreIcon.accent(BistreUiIcon.search),
+        const SizedBox(width: BistreSpacing.s12),
+        Expanded(
+          child: QuillInput(
+            controller: queryController,
+            focusNode: queryFocus,
+            placeholder: placeholder,
+            semanticsLabel: semanticsLabel,
+            maxLines: 1,
+            submitOnEnter: false,
+            frameless: true,
+            onSubmitted: onSubmitted,
+            onChanged: onChanged,
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +104,8 @@ class PaletteModalFrame extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      _buildSearchHeader(),
+                      const FolioDivider(),
                       ...children,
                       if (!isTouchPlatform) ...[
                         const FolioDivider(),
@@ -132,6 +170,32 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
   );
 }
 
+/// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
+Widget buildPaletteTile({
+  required BistreThemeData theme,
+  required String semanticsLabel,
+  required bool isSelected,
+  required VoidCallback onHoverEnter,
+  required VoidCallback onTap,
+  required EdgeInsetsGeometry padding,
+  required Widget child,
+}) => BistreInteractive(
+  semanticsLabel: semanticsLabel,
+  selected: isSelected,
+  onHoverChanged: (inside) {
+    if (inside) onHoverEnter();
+  },
+  onTap: onTap,
+  builder: (_, _, _) => DecoratedBox(
+    decoration: bistreBox(
+      color: isSelected ? theme.bgSurface : null,
+      borderColor: isSelected ? theme.borderControl : null,
+      radius: BistreRadius.control,
+    ),
+    child: Padding(padding: padding, child: child),
+  ),
+);
+
 /// Result card rendered inside `GlobalSearchModal` displaying the chat title,
 /// speaker role, formatted timestamp, and matched snippet.
 class GlobalSearchHitCard extends StatelessWidget {
@@ -157,109 +221,116 @@ class GlobalSearchHitCard extends StatelessWidget {
     final roleLabel = hit.role == 'assistant'
         ? l10n.t(L10nKey.shellRoleAssistant)
         : l10n.t(L10nKey.shellRoleUser);
-    final title = resolveGlobalSearchThreadTitle(controller, hit, l10n);
-    final timestamp = formatGlobalSearchTimestamp(
-      hit.createdAtMs,
-      l10n,
-      use24Hour: use24Hour,
-    );
+    final title = hit.threadTitle.trim().isNotEmpty
+        ? hit.threadTitle.trim()
+        : controller.threads
+                  .where(
+                    (t) => t.id == hit.threadId && t.title.trim().isNotEmpty,
+                  )
+                  .firstOrNull
+                  ?.title ??
+              l10n.t(L10nKey.shellThreadDefaultTitle);
+    String timestamp = '';
+    if (hit.createdAtMs > 0) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(hit.createdAtMs);
+      final m = dt.month.toString().padLeft(2, '0');
+      final d = dt.day.toString().padLeft(2, '0');
+      timestamp =
+          '${dt.year}-$m-$d · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
+    }
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 4),
-      child: BistreInteractive(
+      child: buildPaletteTile(
+        theme: theme,
         semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',
-        selected: isSelected,
-        onHoverChanged: (inside) {
-          if (inside) onHoverEnter();
-        },
+        isSelected: isSelected,
+        onHoverEnter: onHoverEnter,
         onTap: onTap,
-        builder: (_, _, _) => DecoratedBox(
-          decoration: bistreBox(
-            color: isSelected ? theme.bgSurface : null,
-            borderColor: isSelected ? theme.borderControl : null,
-            radius: BistreRadius.control,
-          ),
-          child: Padding(
-            padding: BistreSpacing.xy(10, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        padding: BistreSpacing.xy(10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    BistreIcon(
-                      BistreUiIcon.chat,
-                      size: 13,
-                      color: isSelected
-                          ? theme.accentBrass
-                          : theme.inkSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: InkText(
-                        title,
-                        role: isSelected
-                            ? InkTextRole.labelStrong
-                            : InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        singleLine: true,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    InkText.caption(roleLabel, color: theme.accentBrass),
-                    if (timestamp.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      InkText.caption(timestamp, color: theme.inkMuted),
-                    ],
-                  ],
+                BistreIcon(
+                  BistreUiIcon.chat,
+                  size: 13,
+                  color: isSelected ? theme.accentBrass : theme.inkSecondary,
                 ),
-                const SizedBox(height: 4),
-                InkText.compact(
-                  hit.snippet,
-                  color: theme.inkSecondary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: InkText(
+                    title,
+                    role: isSelected
+                        ? InkTextRole.labelStrong
+                        : InkTextRole.bodyCompact,
+                    color: theme.inkPrimary,
+                    singleLine: true,
+                  ),
                 ),
+                const SizedBox(width: 8),
+                InkText.caption(roleLabel, color: theme.accentBrass),
+                if (timestamp.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  InkText.caption(timestamp, color: theme.inkMuted),
+                ],
               ],
             ),
-          ),
+            const SizedBox(height: 4),
+            InkText.compact(
+              hit.snippet,
+              color: theme.inkSecondary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-String resolveGlobalSearchThreadTitle(
-  FolioController ctrl,
-  EngineSearchHit hit,
-  BistreLocalizationController l10n,
-) {
-  if (hit.threadTitle.trim().isNotEmpty) return hit.threadTitle.trim();
-  return ctrl.threads
-          .where((t) => t.id == hit.threadId && t.title.trim().isNotEmpty)
-          .firstOrNull
-          ?.title ??
-      l10n.t(L10nKey.shellThreadDefaultTitle);
-}
+/// Shared controller, focus, scroll, and keyboard-selection lifecycle for
+/// `CommandPalette` and `GlobalSearchModal`.
+mixin PaletteModalStateMixin<T extends StatefulWidget> on State<T> {
+  String get initialPaletteQuery => '';
+  bool get paletteReduceMotion;
 
-String formatGlobalSearchTimestamp(
-  int createdAtMs,
-  BistreLocalizationController l10n, {
-  required bool use24Hour,
-}) {
-  if (createdAtMs <= 0) return '';
-  final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
-  String p(int v) => v.toString().padLeft(2, '0');
-  return '${dt.year}-${p(dt.month)}-${p(dt.day)} · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
-}
+  late final TextEditingController queryController = TextEditingController(
+    text: initialPaletteQuery,
+  );
+  final FocusNode queryFocus = FocusNode();
+  final ScrollController scrollCtrl = ScrollController();
+  final Map<int, GlobalKey> itemKeys = {};
+  int selectedIndex = 0;
 
-/// Scrolls a keyed item inside `CommandPalette` or `GlobalSearchModal` into view.
-void revealPaletteItem(BuildContext ctx, GlobalKey? key, bool reduceMotion) =>
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) queryFocus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    queryController.dispose();
+    queryFocus.dispose();
+    scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void selectAndReveal(int index) {
+    setState(() => selectedIndex = index);
     BistreListboxScroll.revealKeyedItem(
-      ctx,
-      key,
+      context,
+      itemKeys[index],
       alignment: 0.5,
       alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
-      reduceMotionOverride: reduceMotion,
+      reduceMotionOverride: paletteReduceMotion,
     );
+  }
+}
 
 /// Shared keyboard navigation handler for `CommandPalette` and `GlobalSearchModal`.
 KeyEventResult handlePaletteKeyEvent({

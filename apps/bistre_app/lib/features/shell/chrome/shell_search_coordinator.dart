@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show immutable;
-
 import '../../../bridge/bistre_engine.dart';
 import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller_base.dart';
@@ -9,31 +7,12 @@ import '../controller/folio_controller_models.dart';
 import '../controller/thread_store.dart';
 
 /// One navigable match inside the active conversation for `Ctrl+F` inline find.
-@immutable
-class InlineFindMatch {
-  const InlineFindMatch({
-    required this.nodeId,
-    required this.occurrenceInNode,
-    required this.createdAtMs,
-    required this.isLoaded,
-  });
-
-  final String nodeId;
-  final int occurrenceInNode, createdAtMs;
-  final bool isLoaded;
-
-  @override
-  bool operator ==(Object other) =>
-      other is InlineFindMatch &&
-      other.nodeId == nodeId &&
-      other.occurrenceInNode == occurrenceInNode &&
-      other.createdAtMs == createdAtMs &&
-      other.isLoaded == isLoaded;
-
-  @override
-  int get hashCode =>
-      Object.hash(nodeId, occurrenceInNode, createdAtMs, isLoaded);
-}
+typedef InlineFindMatch = ({
+  String nodeId,
+  int occurrenceInNode,
+  int createdAtMs,
+  bool isLoaded,
+});
 
 List<InlineFindMatch> buildInlineFindMatches({
   required String query,
@@ -44,14 +23,12 @@ List<InlineFindMatch> buildInlineFindMatches({
   if (trimmed.isEmpty) return const [];
   final loadedOrder = <String, int>{};
   final matches = <InlineFindMatch>[];
-  void add(String id, int occ, int ts, bool loaded) => matches.add(
-    InlineFindMatch(
-      nodeId: id,
-      occurrenceInNode: occ,
-      createdAtMs: ts,
-      isLoaded: loaded,
-    ),
-  );
+  void add(String id, int occ, int ts, bool loaded) => matches.add((
+    nodeId: id,
+    occurrenceInNode: occ,
+    createdAtMs: ts,
+    isLoaded: loaded,
+  ));
   for (var i = 0; i < visibleNodes.length; i++) {
     final node = visibleNodes[i];
     loadedOrder[node.id] = i;

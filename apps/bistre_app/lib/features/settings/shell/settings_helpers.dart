@@ -64,17 +64,6 @@ class SettingsTextFields {
   void dispose() => disposeNotifiers(<ChangeNotifier>[...ctrls, ...focus]);
 }
 
-/// Rebinds [listener] when a widget's [Listenable] instance changes in `didUpdateWidget`.
-void rebindListenable(
-  Listenable oldListenable,
-  Listenable newListenable,
-  VoidCallback listener,
-) {
-  if (identical(oldListenable, newListenable)) return;
-  oldListenable.removeListener(listener);
-  newListenable.addListener(listener);
-}
-
 /// Manages [Listenable] controller subscriptions and optional mobile/subpage back-handler
 /// registration across `initState`, `didUpdateWidget`, and `dispose` for Settings views.
 mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {

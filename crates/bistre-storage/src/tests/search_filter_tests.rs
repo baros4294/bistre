@@ -221,3 +221,38 @@ fn search_nodes_handles_mixed_latin_and_cjk_queries() -> BistreResult<()> {
     assert_eq!(store.search_nodes("rust 設計", Some(&t.id), 10)?.len(), 0);
     Ok(())
 }
+
+#[test]
+fn scoped_search_keeps_strict_and_hits_without_broadening_to_or() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("scoped_and_no_or.db")?;
+    let t = store.create_thread(None, "Scoped", ThreadMode::Act, None, None)?;
+    let both = add_node(&store, &t.id, NodeRole::User, "cobalt lantern blueprint")?;
+    add_node(&store, &t.id, NodeRole::User, "cobalt alloy note")?;
+    let scope = crate::ScopedHistoryQuery {
+        thread_id: &t.id,
+        allow_cross_thread: false,
+        workspace_root: None,
+    };
+    let hits = store.search_nodes_scoped("cobalt lantern", &scope, 10)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(first_hit(&hits)?.node_id, both.id);
+    let fallback = store.search_nodes_scoped("cobalt missingterm", &scope, 10)?;
+    assert_eq!(fallback.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn split_mixed_terms_separates_latin_and_cjk_script_boundaries() {
+    assert_eq!(
+        crate::search::split_mixed_terms("API設計"),
+        vec!["API", "設計"]
+    );
+    assert_eq!(
+        crate::search::split_mixed_terms("設計API"),
+        vec!["設計", "API"]
+    );
+    assert_eq!(
+        crate::search::split_mixed_terms("hello世界rust"),
+        vec!["hello", "世界", "rust"]
+    );
+}

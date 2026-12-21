@@ -40,24 +40,7 @@ final class SearchHighlightCursor {
 
 typedef SearchMatchRange = ({int start, int end});
 
-/// Finds non-overlapping case-insensitive match ranges of [query] in [text].
-List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
-  final trimmed = query.trim();
-  if (trimmed.isEmpty || text.isEmpty) return const [];
-  final lowerText = text.toLowerCase(), lowerQuery = trimmed.toLowerCase();
-  final exact = <SearchMatchRange>[];
-  for (var start = 0; start <= lowerText.length - lowerQuery.length;) {
-    final idx = lowerText.indexOf(lowerQuery, start);
-    if (idx < 0) break;
-    exact.add((start: idx, end: idx + lowerQuery.length));
-    start = idx + lowerQuery.length;
-  }
-  if (exact.isNotEmpty) return exact;
-  final terms = lowerQuery
-      .split(RegExp(r'\s+'))
-      .where((t) => t.isNotEmpty)
-      .toSet();
-  if (terms.length <= 1) return const [];
+List<SearchMatchRange> _scanRanges(String lowerText, Iterable<String> terms) {
   final ranges = <SearchMatchRange>[];
   for (var cursor = 0; cursor < lowerText.length;) {
     var bestStart = -1, bestLen = 0;
@@ -76,6 +59,20 @@ List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
     cursor = bestStart + bestLen;
   }
   return ranges;
+}
+
+/// Finds non-overlapping case-insensitive match ranges of [query] in [text].
+List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
+  final trimmed = query.trim();
+  if (trimmed.isEmpty || text.isEmpty) return const [];
+  final lowerText = text.toLowerCase(), lowerQuery = trimmed.toLowerCase();
+  final exact = _scanRanges(lowerText, [lowerQuery]);
+  if (exact.isNotEmpty) return exact;
+  final terms = lowerQuery
+      .split(RegExp(r'\s+'))
+      .where((t) => t.isNotEmpty)
+      .toSet();
+  return terms.length <= 1 ? const [] : _scanRanges(lowerText, terms);
 }
 
 int countSearchMatches(String text, String query) =>
@@ -206,26 +203,23 @@ TextSpan? buildHighlightedSingleSpan(
   TextStyle style,
   BistreThemeData theme,
   SearchHighlightCursor? cursor,
-) {
-  final children = _highlightedSpans(text, style, theme, cursor);
-  return children == null ? null : TextSpan(style: style, children: children);
-}
+) => switch (_highlightedSpans(text, style, theme, cursor)) {
+  final children? => TextSpan(style: style, children: children),
+  null => null,
+};
 
-class HighlightedPlainText extends StatelessWidget {
-  const HighlightedPlainText({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final style = BistreTypography.bodyProse(
-      theme.inkPrimary,
-      config: theme.typography,
-    );
-    final spec = SearchHighlightScope.maybeOf(context)?.spec;
-    if (spec == null) return Text(text, style: style);
-    final spans = splitHighlightedTextSpans(text, style, theme, spec).spans;
-    return Text.rich(TextSpan(children: spans));
-  }
+Widget buildHighlightedPlainText(BuildContext context, String text) {
+  final theme = BistreTheme.of(context);
+  final style = BistreTypography.bodyProse(
+    theme.inkPrimary,
+    config: theme.typography,
+  );
+  final spec = SearchHighlightScope.maybeOf(context)?.spec;
+  return spec == null
+      ? Text(text, style: style)
+      : Text.rich(
+          TextSpan(
+            children: splitHighlightedTextSpans(text, style, theme, spec).spans,
+          ),
+        );
 }

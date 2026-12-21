@@ -91,9 +91,7 @@ List<EngineTreeOutlineNode> stubTreeOutline(List<EngineNode> nodes) =>
           id: n.id,
           parentId: n.parentId,
           role: n.role,
-          preview: n.content.length <= 200
-              ? n.content
-              : n.content.substring(0, 200),
+          preview: n.content.substring(0, n.content.length.clamp(0, 200)),
           createdAtMs: n.createdAtMs,
         ),
     ];

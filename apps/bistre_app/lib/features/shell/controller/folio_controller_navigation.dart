@@ -403,10 +403,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.studioPaneOpen, toggleStudioPane),
     ];
     for (final (open, dismiss) in actions) {
-      if (open) {
-        dismiss();
-        return;
-      }
+      if (open) return dismiss();
     }
   }
 
