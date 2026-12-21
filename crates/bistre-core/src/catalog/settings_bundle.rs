@@ -202,13 +202,11 @@ pub fn import_settings_json(
     }
     let invalid =
         || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
-    let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
-    let Some(obj) = value.as_object_mut() else {
+    let value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
+    let Some(obj) = value.as_object() else {
         return Err(invalid());
     };
     if obj.contains_key("version") {
-        // Older v2 bundles may carry removed worldbook/card keys; ignore them cleanly.
-        obj.remove("worldbook_and_cards");
         import_v2_bundle(storage, value, allow_loosening)
     } else {
         import_v1_flat(storage, value, allow_loosening)

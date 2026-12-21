@@ -4,7 +4,7 @@ use super::{
     BistreError, BistreResult, CURRENT_SCHEMA_VERSION, CheckpointStats, Connection,
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, DiagnosticKey,
     KV_OPENROUTER_SEEDED_KEY, KV_PROVIDERS_SEEDED_KEY, OptionalExtension, Path, ProviderDialect,
-    durability, harness, map_sqlite_err, now_unix_ms, params, story,
+    durability, harness, map_sqlite_err, now_unix_ms, params,
 };
 
 /// Runs one migration step inside `BEGIN IMMEDIATE`, re-checking `user_version`, verifying DB
@@ -114,9 +114,7 @@ fn apply_migrations_v1_to_v8(conn: &mut Connection, db_path: &Path, v: u32) -> B
     if v < 6 {
         apply_batch_step(conn, db_path, 6, "v5_to_v6", harness::SCHEMA_V6_EXPAND_SQL)?;
     }
-    if v < 7 {
-        apply_batch_step(conn, db_path, 7, "v6_to_v7", story::SCHEMA_V7_EXPAND_SQL)?;
-    }
+    // v6 -> v7 (Story Studio) was retired in v19; fresh and v6 DBs advance directly to v8.
     if v < 8 {
         run_tx_migration(conn, db_path, 8, "v7_to_v8", apply_v8_expand_tx)?;
     }
@@ -169,7 +167,8 @@ fn apply_migrations_v9_to_current(
     }
     crate::schema_v16::apply_if_needed(conn, db_path, v)?;
     crate::schema_v17::apply_if_needed(conn, db_path, v)?;
-    crate::schema_v18::apply_if_needed(conn, db_path, v)
+    crate::schema_v18::apply_if_needed(conn, db_path, v)?;
+    crate::schema_v19::apply_if_needed(conn, db_path)
 }
 
 fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

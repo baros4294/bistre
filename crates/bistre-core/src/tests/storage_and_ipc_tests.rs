@@ -349,3 +349,22 @@ fn typed_sse_fast_path_accumulates_text_and_thinking_across_dialects() {
         ("done", "step", Some("e2"))
     );
 }
+
+#[test]
+fn import_v2_rejects_unknown_top_level_fields_fail_closed() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let raw = serde_json::json!({
+        "version": 2,
+        "settings": bistre_protocol::AppSettings::default(),
+        "legacy_removed_section": {}
+    })
+    .to_string();
+    let err = crate::catalog::settings_bundle::import_settings_json(&storage, &raw, true)
+        .err()
+        .ok_or("expected unknown top-level field to fail closed")?;
+    assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
+    Ok(())
+}

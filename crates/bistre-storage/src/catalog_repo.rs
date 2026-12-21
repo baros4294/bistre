@@ -475,14 +475,7 @@ impl StorageHandle {
                 [DEFAULT_WORKSPACE_ID],
             )
             .map_err(map_sqlite_err)?;
-            for table in [
-                "memory_entries",
-                "cron_jobs",
-                "character_cards",
-                "user_personas",
-                "story_entries",
-                "regex_rules",
-            ] {
+            for table in ["memory_entries", "cron_jobs"] {
                 tx.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(map_sqlite_err)?;
             }
