@@ -409,18 +409,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(flex: centerEmpty ? 2 : 1, child: feedLeaf),
-                if (constraints.maxHeight < 220)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight,
-                    ),
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      child: composerLeaf,
-                    ),
-                  )
-                else
-                  composerLeaf,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    child: composerLeaf,
+                  ),
+                ),
                 if (centerEmpty) const Spacer(flex: 3),
               ],
             ),

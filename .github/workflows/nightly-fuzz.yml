@@ -29,6 +29,8 @@ jobs:
         os: ["ubuntu-24.04", "windows-2025"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout repository for extended Rust fuzz and OS confinement suites
     steps:
@@ -36,6 +38,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Install mold fast linker (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
+          echo "::endgroup::"
       - name: Install pinned Rust toolchain
         shell: bash
         run: |
@@ -46,7 +57,7 @@ jobs:
       - name: Restore Rust nightly fuzz cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-nightly-fuzz-v1-${{ matrix.os }}
+          shared-key: rust-fortress-v3-${{ matrix.os }} # consumes ci.yml rust-fortress-v3 key and Linux mold linker flags
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
