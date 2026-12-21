@@ -22,7 +22,9 @@ use crate::guard::policy_lock::{
 use crate::guard::policy_rehash::{
     CONFIRMATION_PHRASE, RehashIo, build_policy_lock_payload, run_interactive_policy_rehash_with,
 };
-use crate::guard::pre_commit::run_pre_commit_on_staged;
+use crate::guard::pre_commit::{
+    list_staged_deleted_files, run_pre_commit_on_staged, run_pre_commit_on_staged_with_deletions,
+};
 use crate::guard::ratchets::{
     FileRatchetMetrics, check_monotonic_ratchets, compute_file_sloc_fields,
 };
@@ -600,4 +602,62 @@ fn sloc_counter_and_balanced_cfg_test_strip_handle_imports_comments_and_dummy_mo
         count_executable_sloc("/* block\ncomment */\n", false, false),
         0
     );
+}
+
+#[test]
+fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() -> Result<(), String> {
+    let tmp = make_tmp_dir("pre_commit_staged_deletions")?;
+    init_git_repo(&tmp)?;
+    atomic_write_bytes(&tmp.join("clippy.toml"), b"msrv = \"1.100.0\"\n")?;
+    atomic_write_bytes(&tmp.join("justfile"), b"guard:\n")?;
+    atomic_write_bytes(&tmp.join("docs/note.txt"), b"hello\n")?;
+    let tracked = vec![
+        "clippy.toml".to_owned(),
+        "docs/note.txt".to_owned(),
+        "justfile".to_owned(),
+    ];
+    let payload = build_policy_lock_payload(&tmp, &tracked, None)?;
+    let lock_json = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+    );
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), lock_json.as_bytes())?;
+    git_ok(&tmp, &["add", "."])?;
+    git_ok(&tmp, &["commit", "-q", "-m", "init"])?;
+
+    // Non-policy deletion passes.
+    git_ok(&tmp, &["rm", "-q", "docs/note.txt"])?;
+    let del_non = list_staged_deleted_files(&tmp)?;
+    assert_eq!(del_non, vec!["docs/note.txt".to_owned()]);
+    assert!(run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_non)?.is_empty());
+
+    // Policy-covered file deletion fails closed.
+    git_ok(&tmp, &["rm", "-q", "clippy.toml"])?;
+    let del_pol = list_staged_deleted_files(&tmp)?;
+    assert!(del_pol.contains(&"clippy.toml".to_owned()));
+    let findings = run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_pol)?;
+    assert!(findings.iter().any(|f| f.rule == "policy-lock"), "{findings:?}");
+
+    // Moving a policy-covered file away fails closed.
+    git_ok(&tmp, &["reset", "-q", "--hard", "HEAD"])?;
+    git_ok(&tmp, &["mv", "clippy.toml", "docs/moved_clippy.toml"])?;
+    let del_mv = list_staged_deleted_files(&tmp)?;
+    assert_eq!(del_mv, vec!["clippy.toml".to_owned()]);
+    let mv_findings = run_pre_commit_on_staged_with_deletions(
+        &tmp,
+        &["docs/moved_clippy.toml".to_owned()],
+        &del_mv,
+    )?;
+    assert!(mv_findings.iter().any(|f| f.rule == "policy-lock"), "{mv_findings:?}");
+
+    // Deleting .guard/policy.lock.json fails closed.
+    git_ok(&tmp, &["reset", "-q", "--hard", "HEAD"])?;
+    git_ok(&tmp, &["rm", "-q", POLICY_LOCK_REL_PATH])?;
+    let del_lock = list_staged_deleted_files(&tmp)?;
+    assert_eq!(del_lock, vec![POLICY_LOCK_REL_PATH.to_owned()]);
+    let lock_findings = run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_lock)?;
+    assert!(lock_findings.iter().any(|f| f.rule == "policy-lock"), "{lock_findings:?}");
+
+    rm_dir(&tmp);
+    Ok(())
 }

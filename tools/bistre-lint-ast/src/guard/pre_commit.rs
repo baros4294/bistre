@@ -33,7 +33,8 @@ use crate::workspace_scan::EXACT_GENERATED_FILES;
 pub(crate) fn run_pre_commit_mode(opts: &GuardOptions) -> Result<usize, String> {
     let start = Instant::now();
     let staged = list_staged_files(&opts.repo_root)?;
-    if staged.is_empty() {
+    let staged_deleted = list_staged_deleted_files(&opts.repo_root)?;
+    if staged.is_empty() && staged_deleted.is_empty() {
         if !opts.has(FLAG_JSONL) {
             let mut out = io::stdout().lock();
             writeln!(out, "OK: pre-commit (no staged files).")
@@ -42,9 +43,9 @@ pub(crate) fn run_pre_commit_mode(opts: &GuardOptions) -> Result<usize, String> 
         return Ok(0);
     }
 
-    let findings = run_pre_commit_on_staged(&opts.repo_root, &staged)?;
+    let findings = run_pre_commit_on_staged_with_deletions(&opts.repo_root, &staged, &staged_deleted)?;
     let elapsed_ms = start.elapsed().as_millis();
-    emit_pre_commit_result(opts, staged.len(), &findings, elapsed_ms)?;
+    emit_pre_commit_result(opts, staged.len(), staged_deleted.len(), &findings, elapsed_ms)?;
     Ok(usize::from(!findings.is_empty()))
 }
 
@@ -53,9 +54,20 @@ pub(crate) fn run_pre_commit_on_staged(
     repo_root: &Path,
     staged: &[String],
 ) -> Result<Vec<Finding>, String> {
+    let staged_deleted = list_staged_deleted_files(repo_root)?;
+    run_pre_commit_on_staged_with_deletions(repo_root, staged, &staged_deleted)
+}
+
+/// Runs all staged-blob pre-commit checks including explicitly staged deletions.
+pub(crate) fn run_pre_commit_on_staged_with_deletions(
+    repo_root: &Path,
+    staged: &[String],
+    staged_deleted: &[String],
+) -> Result<Vec<Finding>, String> {
     let index_files = list_index_files(repo_root)?;
     let touches_policy = staged
         .iter()
+        .chain(staged_deleted.iter())
         .any(|p| p == POLICY_LOCK_REL_PATH || is_policy_covered_file(p));
     let staged_rs: Vec<String> = staged
         .iter()
@@ -114,18 +126,11 @@ pub(crate) fn run_pre_commit_on_staged(
     Ok(findings)
 }
 
-fn list_staged_files(repo_root: &Path) -> Result<Vec<String>, String> {
-    let out = run_cli_command(
-        "git",
-        &[
-            "diff",
-            "--cached",
-            "--name-only",
-            "--diff-filter=ACMR",
-            "-z",
-        ],
-        repo_root,
-    )?;
+fn list_git_diff_cached(repo_root: &Path, extra_args: &[&str]) -> Result<Vec<String>, String> {
+    let mut args = vec!["diff", "--cached", "--name-only"];
+    args.extend_from_slice(extra_args);
+    args.push("-z");
+    let out = run_cli_command("git", &args, repo_root)?;
     if !out.status.success() {
         return Err(format!(
             "git diff --cached failed: {}",
@@ -133,6 +138,14 @@ fn list_staged_files(repo_root: &Path) -> Result<Vec<String>, String> {
         ));
     }
     Ok(parse_nul_paths(&out.stdout))
+}
+
+fn list_staged_files(repo_root: &Path) -> Result<Vec<String>, String> {
+    list_git_diff_cached(repo_root, &["--diff-filter=ACMR"])
+}
+
+pub(crate) fn list_staged_deleted_files(repo_root: &Path) -> Result<Vec<String>, String> {
+    list_git_diff_cached(repo_root, &["--diff-filter=D", "--no-renames"])
 }
 
 fn list_index_files(repo_root: &Path) -> Result<Vec<String>, String> {
@@ -350,6 +363,7 @@ fn collect_touched_crate_rs_sources(
 fn emit_pre_commit_result(
     opts: &GuardOptions,
     staged_count: usize,
+    deleted_count: usize,
     findings: &[Finding],
     elapsed_ms: u128,
 ) -> Result<(), String> {
@@ -400,10 +414,17 @@ fn emit_pre_commit_result(
         let style = TerminalStyle::new(TerminalCapabilities::detect(
             opts.has(FLAG_VERBOSE).then_some(true),
         ));
+        let detail = if deleted_count == 0 {
+            format!("verified {staged_count} staged blob(s)")
+        } else if staged_count == 0 {
+            format!("verified {deleted_count} staged deletion(s)")
+        } else {
+            format!("verified {staged_count} staged blob(s), {deleted_count} deletion(s)")
+        };
         let row = CheckRow {
             status: CheckStatus::Pass,
             label: "pre-commit".to_owned(),
-            detail: format!("verified {staged_count} staged blob(s)"),
+            detail,
             elapsed_ms: Some(elapsed_ms),
         };
         let mut out = io::stdout().lock();
