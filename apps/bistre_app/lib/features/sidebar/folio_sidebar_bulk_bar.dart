@@ -110,15 +110,11 @@ class SidebarBulkActionBar extends StatelessWidget {
   });
 
   final int selectedCount;
-  final bool allVisibleSelected;
-  final bool allSelectedPinned;
-  final bool isConfirmingDelete;
-  final bool hasVisibleThreads;
-  final VoidCallback onToggleSelectAll;
-  final VoidCallback onMove;
-  final VoidCallback onTogglePin;
-  final VoidCallback onDelete;
-  final VoidCallback onCancel;
+  final bool allVisibleSelected,
+      allSelectedPinned,
+      isConfirmingDelete,
+      hasVisibleThreads;
+  final VoidCallback onToggleSelectAll, onMove, onTogglePin, onDelete, onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -228,9 +224,7 @@ class _BulkChipButton extends StatelessWidget {
   final BistreUiIcon? icon;
   final String label;
   final VoidCallback onTap;
-  final bool enabled;
-  final bool destructive;
-  final bool emphasized;
+  final bool enabled, destructive, emphasized;
 
   @override
   Widget build(BuildContext context) {
@@ -246,24 +240,22 @@ class _BulkChipButton extends StatelessWidget {
       semanticsLabel: label,
       onTap: enabled ? onTap : null,
       builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: emphasized
               ? theme.statusErr.withValues(alpha: 0.14)
               : hovered && enabled
               ? theme.hoverTint
               : theme.bgCanvas.withValues(alpha: 0.7),
-          borderRadius: BistreRadius.control,
-          border: Border.all(
-            color: focused
-                ? theme.accentBrass
-                : emphasized
-                ? theme.statusErr
-                : theme.borderHairline,
-            width: focused ? 1.4 : 1,
-          ),
+          borderColor: focused
+              ? theme.accentBrass
+              : emphasized
+              ? theme.statusErr
+              : theme.borderHairline,
+          borderWidth: focused ? 1.4 : 1,
+          radius: BistreRadius.control,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 8, 5),
+          padding: BistreSpacing.xy(8, 5),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -375,24 +367,22 @@ class _ProjectPickerRow extends StatelessWidget {
         semanticsLabel: label,
         onTap: onTap,
         builder: (_, hovered, focused) => DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: selected
                 ? theme.bgSurface
                 : (hovered ? theme.hoverTint : null),
-            borderRadius: BistreRadius.control,
-            border: Border.all(
-              color: focused
-                  ? theme.accentBrass
-                  : selected
-                  ? theme.borderHairline
-                  : theme.hoverTint.withValues(alpha: 0),
-              width: focused ? 1.4 : 1,
-            ),
+            borderColor: focused
+                ? theme.accentBrass
+                : selected
+                ? theme.borderHairline
+                : theme.hoverTint.withValues(alpha: 0),
+            borderWidth: focused ? 1.4 : 1,
+            radius: BistreRadius.control,
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minTapTarget),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+              padding: BistreSpacing.xy(10, 6),
               child: Row(
                 children: [
                   BistreIcon(

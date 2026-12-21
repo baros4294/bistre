@@ -18,17 +18,11 @@ import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
 
-class _ModelOption {
-  const _ModelOption({
-    required this.provider,
-    required this.modelId,
-    required this.vendorGroup,
-  });
-
-  final EngineProvider provider;
-  final String modelId;
-  final String vendorGroup;
-}
+typedef _ModelOption = ({
+  EngineProvider provider,
+  String modelId,
+  String vendorGroup,
+});
 
 /// Cross-provider searchable model picker popover:
 /// - Search input at top (`Enter` selects top match, clear button resets query & filters).
@@ -64,12 +58,12 @@ class ModelPickerPopover extends StatefulWidget {
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  String _providerFilter = '';
-  String _vendorFilter = '';
-  String _openFilterMenu = ''; // '' | 'provider' | 'family'
+  String _providerFilter = '',
+      _vendorFilter = '',
+      _openFilterMenu = '',
+      _cachedOptionsKey = '';
   List<_ModelOption> _cachedOptions = const <_ModelOption>[];
   FuzzySearchIndex<_ModelOption>? _cachedIndex;
-  String _cachedOptionsKey = '';
 
   @override
   void initState() {
@@ -104,7 +98,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           : <String>[p.name];
       for (final id in ids) {
         final vendor = id.contains('/') ? id.split('/').first.trim() : '';
-        out.add(_ModelOption(provider: p, modelId: id, vendorGroup: vendor));
+        out.add((provider: p, modelId: id, vendorGroup: vendor));
       }
     }
     _cachedOptions = out;
@@ -378,25 +372,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 constraints: const BoxConstraints(maxHeight: 280),
                 child: ScrollEdgeFade(
                   fadeColor: theme.bgElevated,
-                  child: filtered.length <= 6
-                      ? SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < filtered.length; i++) ...[
-                                if (i > 0) const SizedBox(height: 4),
-                                buildRow(filtered[i]),
-                              ],
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: EdgeInsetsDirectional.zero,
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 4),
-                          itemBuilder: (context, i) => buildRow(filtered[i]),
-                        ),
+                  child: ListView.separated(
+                    shrinkWrap: filtered.length <= 6,
+                    padding: EdgeInsetsDirectional.zero,
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 4),
+                    itemBuilder: (context, i) => buildRow(filtered[i]),
+                  ),
                 ),
               ),
             ),

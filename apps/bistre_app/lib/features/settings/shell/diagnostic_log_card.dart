@@ -13,7 +13,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_helpers.dart';
 import 'settings_search_registry.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -50,13 +49,12 @@ class MobileSettingsCard extends StatelessWidget {
     final visibleMatches = expanded || !hasOverflow
         ? matches
         : matches.take(kSettingsSearchCollapsedLimit).toList(growable: false);
-    final hiddenCount = matches.length - kSettingsSearchCollapsedLimit;
 
     return DecoratedBox(
       decoration: bistreBox(
         color: theme.bgElevated,
-        borderColor: theme.borderHairline,
         radius: BistreRadius.surface,
+        borderColor: theme.borderHairline,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -80,13 +78,11 @@ class MobileSettingsCard extends StatelessWidget {
                         SizedBox.square(
                           dimension: 36,
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
+                            decoration: bistreBox(
                               color: theme.accentBrass.withValues(alpha: 0.14),
-                              borderRadius: BistreRadius.control,
-                              border: Border.all(
-                                color: theme.accentBrass.withValues(
-                                  alpha: 0.45,
-                                ),
+                              radius: BistreRadius.control,
+                              borderColor: theme.accentBrass.withValues(
+                                alpha: 0.45,
                               ),
                             ),
                             child: Center(
@@ -132,7 +128,7 @@ class MobileSettingsCard extends StatelessWidget {
               announcement: matches.map((m) => m.label).join(', '),
               debounce: BistreLiveStatus.defaultDebounce,
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+                padding: BistreSpacing.steb(14, 0, 14, 12),
                 child: Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -144,11 +140,11 @@ class MobileSettingsCard extends StatelessWidget {
                       ),
                     if (hasOverflow && onToggleExpanded != null)
                       _MobileMatchChip(
-                        label: expanded
-                            ? l10n.t(L10nKey.settingsSearchShowLess)
-                            : l10n.t(L10nKey.settingsSearchShowMore, {
-                                'count': hiddenCount,
-                              }),
+                        label: settingsSearchOverflowLabel(
+                          l10n,
+                          matches.length,
+                          expanded: expanded,
+                        ),
                         muted: true,
                         onPressed: onToggleExpanded!,
                       ),
@@ -184,18 +180,16 @@ class _MobileMatchChip extends StatelessWidget {
         borderRadius: BistreRadius.chip,
         onPressed: onPressed,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: muted
                 ? theme.bgSurface
                 : theme.accentBrass.withValues(
                     alpha: theme.isDark ? 0.16 : 0.1,
                   ),
-            borderRadius: BistreRadius.chip,
-            border: Border.all(
-              color: muted
-                  ? theme.borderHairline
-                  : theme.accentBrass.withValues(alpha: 0.35),
-            ),
+            radius: BistreRadius.chip,
+            borderColor: muted
+                ? theme.borderHairline
+                : theme.accentBrass.withValues(alpha: 0.35),
           ),
           child: Padding(
             padding: BistreSpacing.xy(9, 5),
@@ -222,31 +216,38 @@ class DiagnosticLogCard extends StatefulWidget {
   State<DiagnosticLogCard> createState() => _DiagnosticLogCardState();
 }
 
-class _DiagnosticLogCardState extends State<DiagnosticLogCard>
-    with SettingsControllerListenerMixin<DiagnosticLogCard> {
+class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
   final BistreSelectionControls _selection = BistreSelectionControls();
   bool _expanded = false;
   bool _loading = false;
   String _logText = '';
 
   @override
-  Listenable get listenedController => widget.controller;
-
-  @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     _maybeExpandForSearch(fromInit: true);
   }
 
   @override
   void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
     _maybeExpandForSearch();
   }
 
   @override
-  void onListenedControllerChanged() {
-    if (mounted) _maybeExpandForSearch();
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    _maybeExpandForSearch();
   }
 
   void _maybeExpandForSearch({bool fromInit = false}) {

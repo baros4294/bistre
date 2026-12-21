@@ -142,6 +142,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
 
     Widget padded(Widget child) =>
         Padding(padding: BistreSpacing.xy(14, 12), child: child);
+    Widget emptyText(L10nKey k) =>
+        InkText.compact(l10n.t(k), color: theme.inkMuted);
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -212,10 +214,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         open: sourcesOpen,
         onToggle: () => _toggle('sources', current: sourcesOpen),
         child: sources.isEmpty
-            ? InkText.compact(
-                l10n.t(L10nKey.studioSourcesEmpty),
-                color: theme.inkMuted,
-              )
+            ? emptyText(L10nKey.studioSourcesEmpty)
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -239,10 +238,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         open: runsOpen,
         onToggle: () => _toggle('runs', current: runsOpen),
         child: runs.isEmpty
-            ? InkText.compact(
-                l10n.t(L10nKey.studioRunsEmpty),
-                color: theme.inkMuted,
-              )
+            ? emptyText(L10nKey.studioRunsEmpty)
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

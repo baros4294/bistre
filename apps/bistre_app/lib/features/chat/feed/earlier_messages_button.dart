@@ -20,8 +20,7 @@ class PassageBranchPager extends StatelessWidget {
     required this.onDelta,
   });
 
-  final int index;
-  final int total;
+  final int index, total;
   final ValueChanged<int> onDelta;
 
   @override
@@ -149,9 +148,7 @@ class EarlierMessagesButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s12,
-      ),
+      padding: BistreSpacing.xy(0, BistreSpacing.s12),
       child: Center(
         child: EngravedButton(
           label: l10n.t(L10nKey.chatShowEarlierMessages),

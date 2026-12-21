@@ -2,7 +2,124 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../layout/label_control_layout.dart';
+import '../motion/bistre_motion_widgets.dart';
+import '../primitives/bistre_icons.dart';
+import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+
+/// Shared calm elevated diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
+class DiagnosticBannerSurface extends StatelessWidget {
+  const DiagnosticBannerSurface({
+    super.key,
+    required this.dotColor,
+    required this.message,
+    required this.onDismiss,
+    required this.reduceMotionOverride,
+    this.reason,
+    this.actions = const <Widget>[],
+    this.onCopyDetails,
+    this.beginOffset = const Offset(0, 0.12),
+    this.copyKey,
+    this.dismissKey,
+  });
+
+  final Color dotColor;
+  final String message;
+  final String? reason;
+  final List<Widget> actions;
+  final VoidCallback? onCopyDetails;
+  final VoidCallback onDismiss;
+  final bool reduceMotionOverride;
+  final Offset beginOffset;
+  final Key? copyKey;
+  final Key? dismissKey;
+
+  Widget _buildActions(BistreLocalizationController l10n) {
+    final allActions = <Widget>[
+      ...actions,
+      if (onCopyDetails != null)
+        EngravedButton(
+          key: copyKey,
+          label: l10n.t(L10nKey.chatFixCopyDetails),
+          semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+          compact: true,
+          icon: BistreUiIcon.copy,
+          onPressed: onCopyDetails,
+        ),
+    ];
+    return allActions.isEmpty
+        ? const SizedBox.shrink()
+        : Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: allActions,
+          );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return FolioFadeSlide(
+      beginOffset: beginOffset,
+      reduceMotionOverride: reduceMotionOverride,
+      child: DecoratedBox(
+        decoration: bistreBox(
+          color: theme.bgElevated,
+          radius: BistreRadius.surface,
+          borderColor: theme.borderHairline,
+          boxShadow: theme.cardShadow,
+        ),
+        child: Padding(
+          padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: BistreSpacing.s8),
+              Expanded(
+                child: LabelControlLayout(
+                  gap: BistreSpacing.s8,
+                  label: Semantics(
+                    liveRegion: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkText.compact(message),
+                        if (reason case final r? when r.isNotEmpty)
+                          InkText.caption(r, color: theme.inkSecondary),
+                      ],
+                    ),
+                  ),
+                  control: _buildActions(l10n),
+                ),
+              ),
+              const SizedBox(width: 4),
+              BistreIconButton(
+                key: dismissKey,
+                icon: BistreUiIcon.close,
+                size: 13,
+                dimension: 26,
+                semanticsLabel: l10n.t(L10nKey.shellDismiss),
+                onPressed: onDismiss,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Geometrically distinct compact status shapes so status never relies on color alone (WCAG 1.4.1).
 enum BistreStatusShape { ring, triangle, dot, cross, filledCheck, dash }

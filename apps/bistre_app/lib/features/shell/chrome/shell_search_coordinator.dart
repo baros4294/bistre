@@ -44,32 +44,26 @@ List<InlineFindMatch> buildInlineFindMatches({
   if (trimmed.isEmpty) return const [];
   final loadedOrder = <String, int>{};
   final matches = <InlineFindMatch>[];
+  void add(String id, int occ, int ts, bool loaded) => matches.add(
+    InlineFindMatch(
+      nodeId: id,
+      occurrenceInNode: occ,
+      createdAtMs: ts,
+      isLoaded: loaded,
+    ),
+  );
   for (var i = 0; i < visibleNodes.length; i++) {
     final node = visibleNodes[i];
     loadedOrder[node.id] = i;
     if (node.role.startsWith('tool')) continue;
     for (var occ = 0; occ < countSearchMatches(node.content, trimmed); occ++) {
-      matches.add(
-        InlineFindMatch(
-          nodeId: node.id,
-          occurrenceInNode: occ,
-          createdAtMs: node.createdAtMs,
-          isLoaded: true,
-        ),
-      );
+      add(node.id, occ, node.createdAtMs, true);
     }
   }
   final seenUnloaded = <String>{};
   for (final hit in ftsHits) {
     if (!loadedOrder.containsKey(hit.nodeId) && seenUnloaded.add(hit.nodeId)) {
-      matches.add(
-        InlineFindMatch(
-          nodeId: hit.nodeId,
-          occurrenceInNode: 0,
-          createdAtMs: hit.createdAtMs,
-          isLoaded: false,
-        ),
-      );
+      add(hit.nodeId, 0, hit.createdAtMs, false);
     }
   }
   matches.sort((a, b) {

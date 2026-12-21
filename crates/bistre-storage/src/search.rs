@@ -92,19 +92,13 @@ impl StorageHandle {
                 Err(err) => return Err(err),
             }
         }
-        match search_nodes_trigram_or_hybrid(
-            &conn,
-            &terms,
-            thread_id,
-            filter,
-            capped_limit,
-            &needle,
-        ) {
-            Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
-                search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit)
-            }
-            other => other,
-        }
+        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle)
+            .or_else(|e| match e.key {
+                DiagnosticKey::StorageSearchIndexCorrupt => {
+                    search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit)
+                }
+                _ => Err(e),
+            })
     }
 }
 
@@ -142,9 +136,9 @@ pub(crate) fn split_mixed_terms(raw: &str) -> Vec<String> {
         }
         if !cur.is_empty() {
             terms.push(cur);
-            if terms.len() >= MAX_SEARCH_TERMS {
-                return terms;
-            }
+        }
+        if terms.len() >= MAX_SEARCH_TERMS {
+            break;
         }
     }
     terms
@@ -160,7 +154,7 @@ fn search_nodes_trigram_or_hybrid(
     limit: i64,
     needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let (tri_terms, short_terms): (Vec<&str>, Vec<&str>) = terms
+    let (tri_terms, short_terms): (Vec<_>, Vec<_>) = terms
         .iter()
         .map(String::as_str)
         .partition(|t| t.chars().count() >= 3);
@@ -172,13 +166,14 @@ fn search_nodes_trigram_or_hybrid(
         .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" ");
+    let fts = (
+        "nodes_fts_tri",
+        SEARCH_TRI_IN_THREAD_SQL,
+        SEARCH_TRI_ALL_SQL,
+    );
     run_fts_query(
         conn,
-        (
-            "nodes_fts_tri",
-            SEARCH_TRI_IN_THREAD_SQL,
-            SEARCH_TRI_ALL_SQL,
-        ),
+        fts,
         &tri_query,
         (thread_id, filter, &short_terms),
         limit,
@@ -203,11 +198,10 @@ fn run_fts_query(
             None => crate::query_all(conn, all_sql, params![fts_query, limit], mapper),
         };
     }
-    let join_threads = if filter.workspace_id.is_some() {
-        " CROSS JOIN threads tf ON tf.id = nf.thread_id"
-    } else {
-        ""
-    };
+    let join_threads = filter
+        .workspace_id
+        .as_ref()
+        .map_or("", |_| " CROSS JOIN threads tf ON tf.id = nf.thread_id");
     let mut sql = format!(
         "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
          COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
@@ -218,14 +212,21 @@ fn run_fts_query(
     let mut bind: Vec<Value> = vec![Value::Text(fts_query.to_owned())];
     append_node_filters(&mut sql, &mut bind, ("nf", "tf"), thread_id, filter);
     append_like_terms(&mut sql, &mut bind, "nf", short_terms.iter().copied());
-    bind.push(Value::Integer(limit));
-    sql.push_str(&format!(
-        " ORDER BY {fts_table}.rank LIMIT ?{}) h \
-         CROSS JOIN nodes n ON n.rowid = h.hit_rowid \
-         LEFT JOIN threads t ON t.id = n.thread_id",
-        bind.len()
-    ));
+    push_sql_param(
+        &mut sql,
+        &mut bind,
+        Value::Integer(limit),
+        &[" ORDER BY ", fts_table, ".rank LIMIT ?"],
+        ") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id",
+    );
     crate::query_all(conn, &sql, params_from_iter(bind), mapper)
+}
+
+fn push_sql_param(sql: &mut String, bind: &mut Vec<Value>, val: Value, pre: &[&str], post: &str) {
+    bind.push(val);
+    sql.extend(pre.iter().copied());
+    sql.push_str(&bind.len().to_string());
+    sql.push_str(post);
 }
 
 fn append_like_terms<'a>(
@@ -235,11 +236,14 @@ fn append_like_terms<'a>(
     terms: impl IntoIterator<Item = &'a str>,
 ) {
     for term in terms {
-        bind.push(Value::Text(escape_like_pattern(term)));
-        sql.push_str(&format!(
-            " AND {alias}.content LIKE ?{} ESCAPE '\\'",
-            bind.len()
-        ));
+        let pat = Value::Text(escape_like_pattern(term));
+        push_sql_param(
+            sql,
+            bind,
+            pat,
+            &[" AND ", alias, ".content LIKE ?"],
+            " ESCAPE '\\'",
+        );
     }
 }
 
@@ -250,25 +254,25 @@ fn append_node_filters(
     tid: Option<&str>,
     f: &SearchNodesFilter,
 ) {
-    let mut push = |a, op, val: Option<Value>| {
+    for (a, op, val) in [
+        (n, "thread_id =", tid.map(|s| Value::Text(s.to_owned()))),
+        (t, "workspace_id =", f.workspace_id.clone().map(Value::Text)),
+        (n, "role =", f.role.map(|r| Value::Text(r.as_str().into()))),
+        (
+            n,
+            "created_at_ms >=",
+            f.created_after_ms.map(Value::Integer),
+        ),
+        (
+            n,
+            "created_at_ms <=",
+            f.created_before_ms.map(Value::Integer),
+        ),
+    ] {
         if let Some(v) = val {
-            bind.push(v);
-            sql.push_str(&format!(" AND {a}.{op} ?{}", bind.len()));
+            push_sql_param(sql, bind, v, &[" AND ", a, ".", op, " ?"], "");
         }
-    };
-    push(n, "thread_id =", tid.map(|s| Value::Text(s.to_owned())));
-    push(t, "workspace_id =", f.workspace_id.clone().map(Value::Text));
-    push(n, "role =", f.role.map(|r| Value::Text(r.as_str().into())));
-    push(
-        n,
-        "created_at_ms >=",
-        f.created_after_ms.map(Value::Integer),
-    );
-    push(
-        n,
-        "created_at_ms <=",
-        f.created_before_ms.map(Value::Integer),
-    );
+    }
 }
 
 pub(crate) fn escape_like_pattern(term: &str) -> String {
@@ -286,9 +290,9 @@ pub(crate) fn escape_like_pattern(term: &str) -> String {
 
 pub(crate) fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
     if raw.contains('\0') {
-        std::borrow::Cow::Owned(raw.replace('\0', " "))
+        raw.replace('\0', " ").into()
     } else {
-        std::borrow::Cow::Borrowed(raw)
+        raw.into()
     }
 }
 
@@ -321,21 +325,25 @@ pub(crate) fn search_nodes_by_scan(
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
     let mut sql = String::from(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
-                COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
-         FROM nodes n
-         LEFT JOIN threads t ON t.id = n.thread_id
-         WHERE 1=1",
+        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
+         COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
+         FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1",
     );
     let mut bind: Vec<Value> = Vec::with_capacity(terms.len() + 6);
     append_like_terms(&mut sql, &mut bind, "n", terms.iter().map(String::as_str));
     append_node_filters(&mut sql, &mut bind, ("n", "t"), thread_id, filter);
-    bind.push(Value::Integer(limit));
-    sql.push_str(&format!(" ORDER BY n.rowid DESC LIMIT ?{}", bind.len()));
+    let lim = Value::Integer(limit);
+    push_sql_param(
+        &mut sql,
+        &mut bind,
+        lim,
+        &[" ORDER BY n.rowid DESC LIMIT ?"],
+        "",
+    );
 
     let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
-    crate::query_all(conn, &sql, params_from_iter(bind), |row| {
-        map_search_hit(row, &needle, false)
+    crate::query_all(conn, &sql, params_from_iter(bind), |r| {
+        map_search_hit(r, &needle, false)
     })
 }
 
@@ -344,14 +352,13 @@ pub(crate) fn map_search_hit(
     needle_lower: &str,
     bracket_match: bool,
 ) -> rusqlite::Result<SearchHit> {
-    let role_raw: String = row.get(2)?;
     let content: String = row.get(3)?;
     Ok(SearchHit {
         node_id: row.get(0)?,
         thread_id: row.get(1)?,
         thread_title: row.get(5)?,
         workspace_id: row.get(6)?,
-        role: NodeRole::parse(&role_raw),
+        role: NodeRole::parse(&row.get::<_, String>(2)?),
         snippet: build_search_snippet(&content, needle_lower, bracket_match),
         created_at_ms: row.get(4)?,
     })

@@ -196,27 +196,31 @@ class SessionStore extends ChangeNotifier {
   /// Monotonic IPC event watermark per daemon epoch (`A-039`).
   int? daemonEpoch;
   int lastAppliedEventSeq = -1;
-  final Set<String> resolvedApprovalKeys = {};
+  final Set<String> resolvedApprovalKeys = <String>{};
 
   /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated (`A-095`).
   String? activeThreadId;
 
   String? pendingCrashReport;
   ThreadDiagnosticState? globalDiagnostic;
-  final Map<String, ThreadDiagnosticState> diagnosticsByThread = {};
-  final Map<String, ThreadBackoffState> backoffByThread = {};
+  ThreadDiagnosticState? settingsDiagnostic;
+  final Map<String, ThreadDiagnosticState> diagnosticsByThread =
+      <String, ThreadDiagnosticState>{};
+  final Map<String, ThreadBackoffState> backoffByThread =
+      <String, ThreadBackoffState>{};
   final Map<String, List<EngineSteeringMessage>> pendingSteeringByThread =
       <String, List<EngineSteeringMessage>>{};
 
-  final Map<String, String> liveRuns = {};
-  final Set<String> startingRuns = {};
-  final Map<String, BackgroundTurnBuffer> backgroundTurns = {};
-  final Set<String> unreadDone = {};
+  final Map<String, String> liveRuns = <String, String>{};
+  final Set<String> startingRuns = <String>{};
+  final Map<String, BackgroundTurnBuffer> backgroundTurns =
+      <String, BackgroundTurnBuffer>{};
+  final Set<String> unreadDone = <String>{};
   final Map<String, List<ToolActivityEntry>> toolActivitiesByThread =
       <String, List<ToolActivityEntry>>{};
-  final Set<String> dismissedInterruptions = {};
+  final Set<String> dismissedInterruptions = <String>{};
 
-  List<EngineAgentRun> agentRuns = const [];
+  List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
   bool fullAgentRunsLoaded = false;
   EnginePowerGuardStatus powerStatus = const EnginePowerGuardStatus();
 
@@ -319,27 +323,20 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
-  bool isToolActivityTerminal(String threadId, String runId, String callId) {
-    if (resolvedApprovalKeys.contains(_approvalKey(runId, callId))) return true;
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return false;
-    for (final row in rows) {
-      if (row.id == callId &&
-          (runId.isEmpty || row.runId == runId) &&
-          row.status != 'awaiting_approval') {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool isToolActivityTerminal(String threadId, String runId, String callId) =>
+      resolvedApprovalKeys.contains(_approvalKey(runId, callId)) ||
+      (toolActivitiesByThread[threadId]?.any(
+            (r) =>
+                r.id == callId &&
+                (runId.isEmpty || r.runId == runId) &&
+                r.status != 'awaiting_approval',
+          ) ??
+          false);
 
   void markThreadApprovalsResolved(String threadId) {
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return;
-    for (final row in rows) {
-      if (row.status == 'awaiting_approval') {
-        markApprovalResolved(row.runId, row.id);
-      }
+    for (final r
+        in toolActivitiesByThread[threadId] ?? const <ToolActivityEntry>[]) {
+      if (r.status == 'awaiting_approval') markApprovalResolved(r.runId, r.id);
     }
   }
 
@@ -360,16 +357,14 @@ class SessionStore extends ChangeNotifier {
     if (threadId == null || threadId.isEmpty) return;
     final raw = rawDetail ?? '';
     final ms = int.tryParse(_reRetryMs.firstMatch(raw)?.group(1) ?? '');
-    final reason = _reReason.firstMatch(raw)?.group(1);
-    final attempt = int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? '');
     if (ms == null) {
       backoffByThread.remove(threadId);
       return;
     }
     backoffByThread[threadId] = ThreadBackoffState(
       retryAt: DateTime.now().add(Duration(milliseconds: ms)),
-      attempt: attempt,
-      reasonDetail: reason,
+      attempt: int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? ''),
+      reasonDetail: _reReason.firstMatch(raw)?.group(1),
     );
   }
 
@@ -408,6 +403,13 @@ class SessionStore extends ChangeNotifier {
     globalDiagnostic = null;
   }
 
+  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) =>
+      settingsDiagnostic = key == null
+      ? null
+      : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
+
+  void clearSettingsDiagnostic() => settingsDiagnostic = null;
+
   String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;
   set lastDiagnosticKey(String? key) {
     final tid = activeThreadId;
@@ -430,7 +432,7 @@ class SessionStore extends ChangeNotifier {
   List<EngineSteeringMessage> pendingSteeringFor(String? threadId) =>
       threadId == null
       ? const <EngineSteeringMessage>[]
-      : (pendingSteeringByThread[threadId] ?? const []);
+      : (pendingSteeringByThread[threadId] ?? const <EngineSteeringMessage>[]);
 
   void setPendingSteeringFor(
     String threadId,
@@ -503,7 +505,7 @@ class SessionStore extends ChangeNotifier {
 }
 
 /// Argument names that say what a tool acts on, in the order they are tried.
-const List<String> _approvalTargetKeys = [
+const List<String> _approvalTargetKeys = <String>[
   'path',
   'file',
   'file_path',

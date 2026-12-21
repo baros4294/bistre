@@ -199,7 +199,7 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> _reconcileEventsLagged() async {
     final tid = threadStore.activeThread?.id;
-    await Future.wait([
+    await Future.wait<void>(<Future<void>>[
       if (tid != null)
         _refreshAfterRun(tid)
       else
@@ -262,7 +262,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   }, threadId: threadId);
 
   Future<void> refreshRunsAndPower() =>
-      nonFatalVoid('runs_power_refresh', () async {
+      runNonFatal<void>('runs_power_refresh', () async {
         final (runs, power) = await (
           gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
           gateway.powerGuardStatus(),
@@ -272,29 +272,30 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.fullAgentRunsLoaded = true;
         session.powerStatus = power;
         notify(StoreMask.session);
-      });
+      }, null);
 
   Future<void> _refreshPendingSteering(String threadId) =>
-      nonFatalVoid('steering_refresh', () async {
+      runNonFatal<void>('steering_refresh', () async {
         final list = await gateway.listPendingSteering(threadId);
         if (session.disposed) return;
         session.setPendingSteeringFor(threadId, list);
         if (threadStore.activeThread?.id == threadId) {
           notify(StoreMask.sessionComposer);
         }
-      });
+      }, null);
 
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();
     final targetThreadId = threadStore.activeThread?.id;
     if (clean.isEmpty || targetThreadId == null) return false;
-    return guardBool(() async {
+    return guardOr<bool>(false, () async {
       await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
       final list = await gateway.listPendingSteering(targetThreadId);
-      if (session.disposed) return;
+      if (session.disposed) return false;
       session.setPendingSteeringFor(targetThreadId, list);
       showToast(L10nKey.toastSteeringQueued);
       notify(StoreMask.sessionComposer);
+      return true;
     }, threadId: targetThreadId);
   }
 
@@ -419,15 +420,15 @@ mixin FolioSessionMixin on FolioControllerBase {
     int generation, {
     bool deferExtras = false,
   }) async {
-    final q = search.query;
+    final query = search.query;
     final (page, steering, pin, checkpoints, draft, hits) = await (
       loadNodes(thread.id),
       gateway.listPendingSteering(thread.id),
       gateway.getContextStartPin(thread.id),
       gateway.listCheckpoints(thread.id),
       gateway.loadDraft(thread.id),
-      q.isNotEmpty
-          ? gateway.searchNodes(q, threadId: thread.id, limit: 200)
+      query.isNotEmpty
+          ? gateway.searchNodes(query, threadId: thread.id, limit: 200)
           : Future<List<EngineSearchHit>?>.value(),
     ).wait;
     final spend = page.earlier
@@ -449,7 +450,9 @@ mixin FolioSessionMixin on FolioControllerBase {
         draft: draft,
       ),
     );
-    if (hits != null && search.query == q) refreshInlineFindMatches(hits: hits);
+    if (hits != null && search.query == query) {
+      refreshInlineFindMatches(hits: hits);
+    }
   }
 
   Future<void> selectThread(String threadId) async {

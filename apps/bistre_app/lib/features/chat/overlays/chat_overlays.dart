@@ -53,9 +53,7 @@ class PinnedRepliesModal extends StatelessWidget {
           const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                vertical: BistreSpacing.s24,
-              ),
+              padding: BistreSpacing.xy(0, BistreSpacing.s24),
               child: Center(
                 child: InkText.compact(
                   l10n.t(L10nKey.chatPinnedEmpty),
@@ -67,26 +65,14 @@ class PinnedRepliesModal extends StatelessWidget {
             Flexible(
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: pinned.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < pinned.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              _pinnedCard(theme, l10n, pinned[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) =>
-                            _pinnedCard(theme, l10n, pinned[index]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: pinned.length <= 6,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) =>
+                      _pinnedCard(theme, l10n, pinned[index]),
+                ),
               ),
             ),
         ],
@@ -102,6 +88,8 @@ class PinnedRepliesModal extends StatelessWidget {
     final roleLabel = node.role == 'user'
         ? l10n.t(L10nKey.shellRoleUser)
         : l10n.t(L10nKey.shellRoleAssistant);
+    Widget btn(L10nKey key, VoidCallback onPressed) =>
+        EngravedButton(label: l10n.t(key), compact: true, onPressed: onPressed);
     return FolioSurface(
       borderRadius: 10,
       child: Column(
@@ -122,25 +110,17 @@ class PinnedRepliesModal extends StatelessWidget {
                 spacing: BistreSpacing.s4,
                 runSpacing: BistreSpacing.s4,
                 children: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatPinnedShow),
-                    compact: true,
-                    onPressed: () {
-                      onClose();
-                      unawaited(controller.revealNode(node.threadId, node.id));
-                    },
+                  btn(L10nKey.chatPinnedShow, () {
+                    onClose();
+                    unawaited(controller.revealNode(node.threadId, node.id));
+                  }),
+                  btn(
+                    L10nKey.chatActionCopy,
+                    () => unawaited(controller.copyText(node.content)),
                   ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActionCopy),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(controller.copyText(node.content)),
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatUnpinReply),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(controller.togglePinNode(node.id)),
+                  btn(
+                    L10nKey.chatUnpinReply,
+                    () => unawaited(controller.togglePinNode(node.id)),
                   ),
                 ],
               ),

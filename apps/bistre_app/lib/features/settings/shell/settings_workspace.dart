@@ -14,6 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_error_banner.dart';
 import 'settings_helpers.dart' show SettingsHoverTile;
 import 'settings_mobile.dart';
 import 'settings_rows.dart' show SettingsSearchField;
@@ -150,17 +151,13 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                               selected: ctrl.settingsTab,
                               highlightedAnchorKey: ctrl.highlightedSettingKey,
                               onSelected: (tab, [match]) {
-                                if (match != null) {
-                                  ctrl.openSettingsAt(
-                                    match.entry.tab,
-                                    sectionKey: match.entry.sectionKey,
-                                    settingKey: match.entry.anchorKey,
-                                    anchorKey: match.entry.anchorKey,
-                                    disclosureId: match.entry.disclosureId,
-                                  );
-                                } else {
-                                  ctrl.openSettingsAt(tab);
-                                }
+                                ctrl.openSettingsAt(
+                                  match?.entry.tab ?? tab,
+                                  sectionKey: match?.entry.sectionKey,
+                                  settingKey: match?.entry.anchorKey,
+                                  anchorKey: match?.entry.anchorKey,
+                                  disclosureId: match?.entry.disclosureId,
+                                );
                                 restoreFocusNextFrame(_activePaneFocus);
                               },
                             ),
@@ -173,31 +170,25 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           top: false,
                           start: false,
                           includeKeyboard: true,
-                          child: SettingsAnchorScope(
-                            pendingAnchorKey:
-                                ctrl.prefs.pendingSettingsAnchorKey,
-                            navigationSeq: ctrl.prefs.settingsNavigationSeq,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
-                            onHighlightCleared: ctrl.clearHighlightedSetting,
-                            announcementForAnchor: (anchorKey) {
-                              final entry = settingsSearchEntryByAnchor(
-                                anchorKey,
-                              );
-                              if (entry == null) return null;
-                              return l10n.t(L10nKey.settingsSearchRevealed, {
-                                'label': l10n.t(entry.labelKey),
-                              });
-                            },
-                            child: Focus(
-                              focusNode: _activePaneFocus,
-                              skipTraversal: true,
-                              child: FolioFadeSlide(
-                                key: ValueKey<SettingsTab>(ctrl.settingsTab),
-                                beginOffset: const Offset(0, 0.012),
-                                fade: false,
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                child: buildActivePage(ctrl, ctrl.settingsTab),
+                          child: SettingsErrorBanner.wrapPane(
+                            ctrl,
+                            child: buildAnchorScope(
+                              l10n,
+                              ctrl,
+                              child: Focus(
+                                focusNode: _activePaneFocus,
+                                skipTraversal: true,
+                                child: FolioFadeSlide(
+                                  key: ValueKey<SettingsTab>(ctrl.settingsTab),
+                                  beginOffset: const Offset(0, 0.012),
+                                  fade: false,
+                                  reduceMotionOverride:
+                                      ctrl.reduceMotionOverride,
+                                  child: buildActivePage(
+                                    ctrl,
+                                    ctrl.settingsTab,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -276,7 +267,7 @@ class _SearchableSettingsNav extends StatefulWidget {
 class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
   final TextEditingController _query = TextEditingController();
   final FocusNode _focus = FocusNode();
-  final Set<SettingsTab> _expandedTabs = {};
+  final Set<SettingsTab> _expandedTabs = <SettingsTab>{};
 
   @override
   void dispose() {
@@ -301,11 +292,11 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         selected: active,
         onPressed: onPressed,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: active
                 ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
                 : null,
-            borderRadius: BistreRadius.control,
+            radius: BistreRadius.control,
           ),
           child: Padding(
             padding: BistreSpacing.xy(8, accent ? 4 : 5),
@@ -370,7 +361,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
               final shown = isExpanded || !hasOverflow
                   ? matches
                   : matches.take(kSettingsSearchCollapsedLimit);
-              return [
+              return <Widget>[
                 for (final match in shown)
                   _buildSubItem(
                     theme,
@@ -382,12 +373,11 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                 if (hasOverflow)
                   _buildSubItem(
                     theme,
-                    label: isExpanded
-                        ? l10n.t(L10nKey.settingsSearchShowLess)
-                        : l10n.t(L10nKey.settingsSearchShowMore, {
-                            'count':
-                                matches.length - kSettingsSearchCollapsedLimit,
-                          }),
+                    label: settingsSearchOverflowLabel(
+                      l10n,
+                      matches.length,
+                      expanded: isExpanded,
+                    ),
                     accent: true,
                     onPressed: () => setState(() {
                       if (!_expandedTabs.add(t.$1)) _expandedTabs.remove(t.$1);
@@ -419,10 +409,10 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     borderRadius: BistreRadius.card,
     onTap: onTap,
     builder: (_, hovered) => DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-        borderRadius: BistreRadius.card,
-        border: selected ? Border.all(color: theme.borderHairline) : null,
+        radius: BistreRadius.card,
+        borderColor: selected ? theme.borderHairline : null,
         boxShadow: selected ? theme.cardShadow : null,
       ),
       child: Padding(

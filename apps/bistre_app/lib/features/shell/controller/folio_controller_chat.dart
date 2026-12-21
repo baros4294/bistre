@@ -8,7 +8,6 @@ import '../../../platform/crash_recorder.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 
 mixin FolioChatMixin on FolioControllerBase {
   /// Whether [nodeId] is left out of the chat's context.
@@ -412,7 +411,7 @@ mixin FolioChatMixin on FolioControllerBase {
       return;
     }
     dismissToast();
-    try {
+    await guardVoid(() async {
       if (threadStore.activeThread?.id == threadId) {
         await reloadActiveNodes(threadId);
         if (!session.disposed && threadStore.activeThread?.id == threadId) {
@@ -422,9 +421,7 @@ mixin FolioChatMixin on FolioControllerBase {
         }
       }
       if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
+    }, threadId: threadId);
     if (!session.disposed) notify(StoreMask.thread);
   }
 
@@ -457,12 +454,10 @@ mixin FolioChatMixin on FolioControllerBase {
     } catch (e) {
       fail(e, threadId: tid);
       if (!session.disposed && threadStore.activeThread?.id == tid) {
-        try {
+        await runNonFatal<void>('delete_node_reload', () async {
           await reloadActiveNodes(tid);
           if (!session.disposed) notify(StoreMask.thread);
-        } catch (reloadErr) {
-          noteNonFatal('delete_node_reload', reloadErr);
-        }
+        }, null);
       }
     }
   }

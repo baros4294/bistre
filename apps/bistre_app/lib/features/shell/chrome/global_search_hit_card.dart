@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -250,6 +251,16 @@ String formatGlobalSearchTimestamp(
   return '${dt.year}-${p(dt.month)}-${p(dt.day)} · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
 }
 
+/// Scrolls a keyed item inside `CommandPalette` or `GlobalSearchModal` into view.
+void revealPaletteItem(BuildContext ctx, GlobalKey? key, bool reduceMotion) =>
+    BistreListboxScroll.revealKeyedItem(
+      ctx,
+      key,
+      alignment: 0.5,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+      reduceMotionOverride: reduceMotion,
+    );
+
 /// Shared keyboard navigation handler for `CommandPalette` and `GlobalSearchModal`.
 KeyEventResult handlePaletteKeyEvent({
   required KeyEvent event,
@@ -259,40 +270,24 @@ KeyEventResult handlePaletteKeyEvent({
   required ValueChanged<int> onSelect,
   required VoidCallback onActivate,
 }) {
-  if (event is! KeyDownEvent ||
-      isImeComposing(editingValue) ||
-      itemCount == 0) {
+  if (event is! KeyDownEvent || isImeComposing(editingValue)) {
     return KeyEventResult.ignored;
   }
-  final key = event.logicalKey;
-  if (key == LogicalKeyboardKey.arrowDown ||
-      key == LogicalKeyboardKey.arrowUp) {
-    final delta = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
-    onSelect((selectedIndex + delta + itemCount) % itemCount);
+  final next = BistreListboxStep.nextIndex(
+    event,
+    currentIndex: selectedIndex,
+    itemCount: itemCount,
+    composingValue: editingValue,
+  );
+  if (next != null) {
+    onSelect(next);
     return KeyEventResult.handled;
   }
-  if (key == LogicalKeyboardKey.enter ||
-      key == LogicalKeyboardKey.numpadEnter) {
+  if ((event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
+      itemCount > 0) {
     onActivate();
     return KeyEventResult.handled;
   }
   return KeyEventResult.ignored;
 }
-
-/// Scrolls the selected item in a palette modal into view on the next frame.
-void ensurePaletteItemVisible({
-  required BuildContext Function() contextOf,
-  required GlobalKey? itemKey,
-  required bool reduceMotionOverride,
-}) => WidgetsBinding.instance.addPostFrameCallback((_) {
-  final ctx = itemKey?.currentContext;
-  if (ctx == null || !ctx.mounted) return;
-  Scrollable.ensureVisible(
-    ctx,
-    duration: BistreMotion.leaveDuration(
-      contextOf(),
-      reduceMotionOverride: reduceMotionOverride,
-    ),
-    alignment: 0.5,
-  );
-});

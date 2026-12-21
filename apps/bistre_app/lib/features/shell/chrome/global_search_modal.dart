@@ -109,10 +109,10 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
 
   void _selectAndReveal(int index) {
     setState(() => _selectedIndex = index);
-    ensurePaletteItemVisible(
-      contextOf: () => context,
-      itemKey: _itemKeys[index],
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    revealPaletteItem(
+      context,
+      _itemKeys[index],
+      widget.controller.reduceMotionOverride,
     );
   }
 

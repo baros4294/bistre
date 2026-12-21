@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
-import 'kv_persistence_helper.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -298,6 +297,11 @@ extension FolioControllerGuardExt on FolioControllerBase {
   Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
       guardOr<bool>(false, () async {
         await action();
+        if (!session.disposed &&
+            prefs.settingsOpen &&
+            (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
         return true;
       }, threadId: threadId);
 
@@ -313,7 +317,4 @@ extension FolioControllerGuardExt on FolioControllerBase {
       return fallback;
     }
   }
-
-  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
-      runNonFatal<void>(where, action, null);
 }

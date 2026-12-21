@@ -94,12 +94,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final status = threadStore.workspaceHooks;
     final root = threadStore.workspaceRootPath;
     if (status == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.approveWorkspaceHooks(root, status.digest);
       showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
+    });
     await refreshWorkspaceHooks();
   }
 
@@ -137,8 +135,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> loadExtendedKvPrefs() async {
-    try {
+  Future<void> loadExtendedKvPrefs() => runNonFatal<void>(
+    'load_extended_prefs',
+    () async {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
       final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
         gateway.getKvMeta('settings.default_models'),
@@ -180,10 +179,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!session.disposed) unawaited(refreshGitBranch());
       });
-    } catch (e) {
-      noteNonFatal('load_extended_prefs', e);
-    }
-  }
+    },
+    null,
+  );
 
   /// Saves the composer's format choice across image, video, and audio modalities.
   Future<void> setMediaOptions(MediaOptions next) => persistOptimistic(
@@ -255,14 +253,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
     final sw = Stopwatch()..start();
-    await fetchModelsForProvider(providerId, showErrorToast: true);
+    final count = await fetchModelsForProvider(
+      providerId,
+      showErrorToast: true,
+    );
     sw.stop();
-    if (session.lastDiagnosticKey == null) {
+    if (count != null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
           'durationMs': sw.elapsedMilliseconds,
-          'count': modelsForProvider(providerId).length,
+          'count': count,
         },
         tone: ToastTone.ok,
       );
@@ -435,15 +436,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
       return;
     }
     dismissToast();
-    var mask = StoreMask.thread;
-    try {
+    await guardVoid(() async {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      mask |= StoreMask.sessionComposer;
-    }
-    notify(mask);
+      notify(StoreMask.thread);
+    });
   }
 
   /// Commits every chat and message still inside its Undo window (app pause, close, or dispose).

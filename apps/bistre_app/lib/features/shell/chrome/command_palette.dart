@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -56,10 +57,10 @@ class _CommandPaletteState extends State<CommandPalette> {
 
   void _selectAndReveal(int index) {
     setState(() => _selectedIndex = index);
-    ensurePaletteItemVisible(
-      contextOf: () => context,
-      itemKey: _itemKeys[index],
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    revealPaletteItem(
+      context,
+      _itemKeys[index],
+      widget.controller.reduceMotionOverride,
     );
   }
 
@@ -70,71 +71,71 @@ class _CommandPaletteState extends State<CommandPalette> {
     final actionsSection = l10n.t(L10nKey.paletteSectionActions);
     final chatsSection = l10n.t(L10nKey.paletteSectionFolios);
     final assistantsSection = l10n.t(L10nKey.paletteSectionAssistants);
-    _PaletteEntry action(
+    _PaletteEntry act(
       BistreUiIcon icon,
-      L10nKey labelKey,
-      VoidCallback onRun, {
-      String? shortcutId,
-    }) => _PaletteEntry(
+      L10nKey key,
+      VoidCallback onRun, [
+      String? sid,
+    ]) => (
       section: actionsSection,
       icon: icon,
-      label: l10n.t(labelKey),
-      shortcut: shortcutId == null ? '' : ctrl.shortcutFor(shortcutId),
-      isKeyCombo: shortcutId != null,
+      label: l10n.t(key),
+      shortcut: sid == null ? '' : ctrl.shortcutFor(sid),
+      isKeyCombo: sid != null,
       onRun: onRun,
     );
 
     final all = <_PaletteEntry>[
-      action(
+      act(
         BistreUiIcon.key,
         L10nKey.settingsTabProviders,
         ctrl.openSettings,
-        shortcutId: 'settings',
+        'settings',
       ),
-      action(
+      act(
         BistreUiIcon.newChat,
         L10nKey.shortcutNewFolio,
         () => unawaited(ctrl.createNewFolio()),
-        shortcutId: 'new_chat',
+        'new_chat',
       ),
-      action(
+      act(
         BistreUiIcon.sliders,
         L10nKey.chatInspectorTitle,
         ctrl.toggleInspector,
       ),
-      action(
+      act(
         BistreUiIcon.sidebar,
         L10nKey.shortcutSidebar,
         ctrl.toggleSidebar,
-        shortcutId: 'sidebar',
+        'sidebar',
       ),
-      action(
+      act(
         ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
         L10nKey.shortcutTheme,
         ctrl.toggleTheme,
-        shortcutId: 'theme',
+        'theme',
       ),
-      action(
+      act(
         ctrl.layoutMode == FolioLayoutMode.openFolio
             ? BistreUiIcon.bubbles
             : BistreUiIcon.document,
         L10nKey.shortcutLayout,
         ctrl.toggleLayoutMode,
-        shortcutId: 'layout',
+        'layout',
       ),
-      action(
+      act(
         BistreUiIcon.search,
         L10nKey.shortcutFindInChat,
         widget.onTriggerFindInChat,
-        shortcutId: 'find_in_chat',
+        'find_in_chat',
       ),
-      action(
+      act(
         BistreUiIcon.search,
         L10nKey.shortcutSearch,
         widget.onTriggerSearch,
-        shortcutId: 'search',
+        'search',
       ),
-      action(
+      act(
         BistreUiIcon.think,
         L10nKey.settingsTabDefaultModels,
         () => ctrl.openSettingsAt(
@@ -142,39 +143,38 @@ class _CommandPaletteState extends State<CommandPalette> {
           sectionKey: 'default_models',
         ),
       ),
-      action(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleStudioPane),
-      action(
-        BistreUiIcon.sidebar,
-        L10nKey.paletteSplitView,
-        ctrl.toggleSplitView,
-      ),
-      action(
+      act(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleStudioPane),
+      act(BistreUiIcon.sidebar, L10nKey.paletteSplitView, ctrl.toggleSplitView),
+      act(
         BistreUiIcon.download,
         L10nKey.settingsTabUpdates,
         () => ctrl.openSettings(SettingsTab.updates),
       ),
-      action(
+      act(
         BistreUiIcon.keyboard,
         L10nKey.shortcutShortcuts,
         () => ctrl.openSettingsAt(
           SettingsTab.appearance,
           sectionKey: 'shortcuts',
         ),
-        shortcutId: 'shortcuts',
+        'shortcuts',
       ),
       for (final thread in ctrl.threads)
-        _PaletteEntry(
+        (
           section: chatsSection,
           icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.chat,
           label: thread.title,
+          shortcut: '',
+          isKeyCombo: false,
           onRun: () => unawaited(ctrl.selectThread(thread.id)),
         ),
       for (final assistant in ctrl.assistants)
-        _PaletteEntry(
+        (
           section: assistantsSection,
           icon: BistreUiIcon.assistant,
           label: assistant.name,
           shortcut: assistant.roleSubtitle,
+          isKeyCombo: false,
           onRun: () => unawaited(ctrl.selectAssistant(assistant.id)),
         ),
     ];
@@ -223,14 +223,10 @@ class _CommandPaletteState extends State<CommandPalette> {
       ),
       children: [
         Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 12, 13),
+          padding: BistreSpacing.steb(16, 13, 12, 13),
           child: Row(
             children: [
-              BistreIcon(
-                BistreUiIcon.search,
-                size: 16,
-                color: theme.accentBrass,
-              ),
+              const BistreIcon.accent(BistreUiIcon.search),
               const SizedBox(width: BistreSpacing.s12),
               Expanded(
                 child: QuillInput(
@@ -254,6 +250,9 @@ class _CommandPaletteState extends State<CommandPalette> {
           ),
         ),
         const FolioDivider(),
+        BistreListboxLiveAnnouncement(
+          announcement: entries.isEmpty ? '' : entries[clampedIndex].label,
+        ),
         Flexible(
           child: entries.isEmpty
               ? BistreLiveStatus.text(
@@ -355,20 +354,11 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 }
 
-class _PaletteEntry {
-  const _PaletteEntry({
-    required this.section,
-    required this.icon,
-    required this.label,
-    required this.onRun,
-    this.shortcut = '',
-    this.isKeyCombo = false,
-  });
-
-  final String section;
-  final BistreUiIcon icon;
-  final String label;
-  final String shortcut;
-  final bool isKeyCombo;
-  final VoidCallback onRun;
-}
+typedef _PaletteEntry = ({
+  String section,
+  BistreUiIcon icon,
+  String label,
+  String shortcut,
+  bool isKeyCombo,
+  VoidCallback onRun,
+});

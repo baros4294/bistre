@@ -7,7 +7,6 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -16,9 +15,9 @@ mixin FolioRunsMixin on FolioControllerBase {
   ThreadRunState threadRunState(String threadId) {
     if (session.liveRuns.containsKey(threadId)) {
       final waiting =
-          (session.toolActivitiesByThread[threadId] ?? const []).any(
-            (e) => e.status == 'awaiting_approval',
-          ) ||
+          (session.toolActivitiesByThread[threadId] ??
+                  const <ToolActivityEntry>[])
+              .any((e) => e.status == 'awaiting_approval') ||
           _latestRunOf(threadId)?.status == 'waiting_approval';
       return waiting ? ThreadRunState.awaitingApproval : ThreadRunState.running;
     }
@@ -189,7 +188,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -202,7 +200,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   Future<void> reconcileAfterReconnect() async {
     if (session.disposed || session.engineShutDown) return;
     final activeTid = threadStore.activeThread?.id;
-    await Future.wait([
+    await Future.wait<void>(<Future<void>>[
       reconcileLiveRuns(),
       restorePendingApprovals(),
       refreshRunsAndPower(),
@@ -259,7 +257,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   Future<void> onAppResumed() async {
     if (session.bootState != BootState.ready) return;
     final isAndroid = BistrePowerGuardHost.isAndroid;
-    await Future.wait([
+    await Future.wait<void>(<Future<void>>[
       gateway
           .notifyPowerEvent('app_resumed')
           .then<void>(
@@ -317,7 +315,8 @@ mixin FolioRunsMixin on FolioControllerBase {
           )
         : entry;
     final list = List<ToolActivityEntry>.of(
-      session.toolActivitiesByThread[entry.threadId] ?? const [],
+      session.toolActivitiesByThread[entry.threadId] ??
+          const <ToolActivityEntry>[],
     );
     final idx = list.indexWhere(
       (e) => e.id == capped.id && e.runId == capped.runId,
@@ -358,7 +357,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   Future<void> _jumpToNodeWindow(
     String threadId,
     String nodeId,
-  ) => nonFatalVoid('reveal_node_window', () async {
+  ) => runNonFatal<void>('reveal_node_window', () async {
     const int kJumpBefore = 30;
     final window = await gateway.listNodesWindowAround(
       threadId: threadId,
@@ -378,26 +377,27 @@ mixin FolioRunsMixin on FolioControllerBase {
     threadStore.branchSelectionVersion++;
     if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
     notify(StoreMask.thread);
-  });
+  }, null);
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
     final tid = threadId ?? threadStore.activeThread?.id;
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    return guardBool(() async {
+    return guardOr<bool>(false, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,
         content: clean,
       );
       threadStore.bumpThreadRevision(tid);
-      if (session.disposed) return;
+      if (session.disposed) return false;
       if (isStillOn(tid, gen) &&
           !threadStore.nodes.any((n) => n.id == committed.id)) {
         threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
       }
       notify(StoreMask.thread | StoreMask.sessionComposer);
+      return true;
     }, threadId: tid);
   }
 
@@ -443,12 +443,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    await nonFatalVoid('android_fgs_sync', () async {
+    await runNonFatal<void>('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify(StoreMask.session);
-    });
+    }, null);
   }
 }

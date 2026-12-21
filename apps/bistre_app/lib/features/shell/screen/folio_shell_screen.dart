@@ -53,9 +53,8 @@ class FolioShellScreen extends StatefulWidget {
 class _FolioShellScreenState extends State<FolioShellScreen> {
   static const Duration _kBackExitWindow = Duration(seconds: 2);
 
-  final FocusNode _composerFocus = FocusNode();
+  final FocusNode _composerFocus = FocusNode(), _searchFocus = FocusNode();
   final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
   final FolioOverlayController _providerPopoverCtrl = FolioOverlayController();
   final LayerLink _providerPillLink = LayerLink();
   final InteractiveSidebarController _mobileSidebarCtrl =
@@ -65,13 +64,36 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final GlobalKey _providerPillKey = GlobalKey();
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
-  bool _isWideViewport = true;
-  bool _wasInspectorDocked = false;
-  bool _hadConfiguredProvider = false;
+  bool _isWideViewport = true,
+      _wasInspectorDocked = false,
+      _hadConfiguredProvider = false;
   String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
+
+  void _invokeShellAction(String action) {
+    final c = widget.controller;
+    (<String, VoidCallback>{
+      'palette': c.toggleCommandPalette,
+      'new_chat': () => unawaited(c.createNewFolio()),
+      'sidebar': _toggleSidebarAdaptive,
+      'settings': c.openSettings,
+      'shortcuts': () =>
+          c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts'),
+      'find_in_chat': _openSearchAndFocus,
+      'search': _toggleGlobalSearch,
+      'stop_reply': () {
+        if (c.isStreaming) unawaited(c.cancelStreaming());
+      },
+      'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
+      'theme': c.toggleTheme,
+      'layout': c.toggleLayoutMode,
+      'escape': _handleEscape,
+      'next_tab': () => unawaited(c.cycleTab(1)),
+      'prev_tab': () => unawaited(c.cycleTab(-1)),
+    })[action]?.call();
+  }
 
   @override
   void initState() {
@@ -79,41 +101,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _shellActions = <Type, Action<Intent>>{
       _ShellIntent: CallbackAction<_ShellIntent>(
         onInvoke: (intent) {
-          switch (intent.action) {
-            case 'palette':
-              widget.controller.toggleCommandPalette();
-            case 'new_chat':
-              unawaited(widget.controller.createNewFolio());
-            case 'sidebar':
-              _toggleSidebarAdaptive();
-            case 'settings':
-              widget.controller.openSettings();
-            case 'shortcuts':
-              widget.controller.openSettingsAt(
-                SettingsTab.appearance,
-                sectionKey: 'shortcuts',
-              );
-            case 'find_in_chat':
-              _openSearchAndFocus();
-            case 'search':
-              _toggleGlobalSearch();
-            case 'stop_reply':
-              if (widget.controller.isStreaming) {
-                unawaited(widget.controller.cancelStreaming());
-              }
-            case 'jump_prompt':
-              widget.controller.openSessionTree(onlyUserPrompts: true);
-            case 'theme':
-              widget.controller.toggleTheme();
-            case 'layout':
-              widget.controller.toggleLayoutMode();
-            case 'escape':
-              _handleEscape();
-            case 'next_tab':
-              unawaited(widget.controller.cycleTab(1));
-            case 'prev_tab':
-              unawaited(widget.controller.cycleTab(-1));
-          }
+          _invokeShellAction(intent.action);
           return null;
         },
       ),

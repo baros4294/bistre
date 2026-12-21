@@ -97,47 +97,43 @@ class PassageItem extends StatefulWidget {
 
   /// Settings > Appearance display choices (each one is read here).
   final UiDisplayPrefs prefs;
-  final bool isPinnedContextStart;
-  final bool isPinnedReply;
   final BranchSlotInfo? branchInfo;
-  final bool showBottomDivider;
-  final bool reduceMotionOverride;
+  final bool isPinnedContextStart,
+      isPinnedReply,
+      showBottomDivider,
+      reduceMotionOverride;
 
   /// Touch screens have no hover: the newest turns keep their actions visible.
-  final bool showActionsAtRest;
-  final VoidCallback onCopy;
-  final VoidCallback? onCopyPlain;
-  final VoidCallback? onBranchNewChat;
+  final bool showActionsAtRest, isSpeaking;
+  final VoidCallback onCopy, onReply;
+  final VoidCallback? onCopyPlain,
+      onBranchNewChat,
+      onToggleContextPin,
+      onTogglePinReply,
+      onInspectTurnDetails,
+      onTranslate,
+      onSpeak,
+      onToggleExcluded,
+      onRegenerate,
+      onContinue,
+      onDelete;
 
   /// Saves this reply as one of Bistre's skills.
   final VoidCallback? onSaveAsSkill;
-  final ValueChanged<String> onCopyCode;
+  final ValueChanged<String> onCopyCode, onQuoteThinking;
   final Future<void> Function(String code, String language) onSaveCode;
-  final VoidCallback onReply;
-  final ValueChanged<String> onQuoteThinking;
-  final VoidCallback? onToggleContextPin;
-  final VoidCallback? onTogglePinReply;
-  final VoidCallback? onInspectTurnDetails;
-  final VoidCallback? onTranslate;
 
   /// Web pages this reply used; rendered in an inline expandable `N Sources` drawer.
   final List<EngineGroundingSource> sources;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
   final TurnGroup? turnGroup;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final bool isSpeaking;
-  final VoidCallback? onSpeak;
   final Future<bool> Function(String edited)? onEditResend;
 
   /// Left out of the chat's context: shown dimmed, never sent.
   final bool isExcluded;
-  final VoidCallback? onToggleExcluded;
 
   /// Saves the edited text as a new version of this reply.
   final Future<bool> Function(String edited)? onEditReply;
-  final VoidCallback? onRegenerate;
-  final VoidCallback? onContinue;
-  final VoidCallback? onDelete;
   final ValueChanged<int>? onBranchDelta;
 
   @override

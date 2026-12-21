@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -25,11 +26,14 @@ class ComposerTriggerItem {
   final String description;
   final BistreUiIcon icon;
   final String? badge;
+
+  String get semanticLabel =>
+      description.isEmpty ? label : '$label $description';
 }
 
 /// Vertical, keyboard-navigable (`↑`/`↓`/`Enter`/`Tab`/`Esc`) menu shown directly above
 /// the composer when typing `@` mentions or `/` slash commands.
-class ComposerTriggerMenu extends StatelessWidget {
+class ComposerTriggerMenu extends StatefulWidget {
   const ComposerTriggerMenu({
     super.key,
     required this.title,
@@ -48,31 +52,52 @@ class ComposerTriggerMenu extends StatelessWidget {
   final bool reduceMotionOverride;
 
   @override
+  State<ComposerTriggerMenu> createState() => _ComposerTriggerMenuState();
+}
+
+class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant ComposerTriggerMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.items.length != widget.items.length) {
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _scrollCtrl,
+        index: widget.selectedIndex,
+        itemCount: widget.items.length,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final items = widget.items;
     if (items.isEmpty) return const SizedBox.shrink();
 
+    final safeIdx = widget.selectedIndex.clamp(0, items.length - 1);
     final height = MediaQuery.sizeOf(context).height;
     final insetB = MediaQuery.viewInsetsOf(context).bottom;
     final padV = MediaQuery.paddingOf(context).vertical;
     final maxH = math.min(272.0, math.max(0.0, height - insetB - padV) * 0.38);
-    Widget buildRow(int index) {
-      final item = items[index];
-      return _TriggerRow(
-        item: item,
-        selected: index == selectedIndex,
-        onHover: () => onHoverIndex(index),
-        onTap: () => onSelect(item),
-      );
-    }
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
-      reduceMotionOverride: reduceMotionOverride,
+      reduceMotionOverride: widget.reduceMotionOverride,
       child: DecoratedBox(
-        decoration: bistreBox(
+        decoration: BoxDecoration(
           color: theme.bgElevated,
-          radius: const BorderRadius.vertical(top: Radius.circular(15)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
@@ -81,31 +106,32 @@ class ComposerTriggerMenu extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 6),
-                child: InkText.caption(title, color: theme.accentBrass),
+                padding: BistreSpacing.steb(14, 8, 14, 6),
+                child: InkText.caption(widget.title, color: theme.accentBrass),
               ),
               const FolioDivider(),
+              BistreListboxLiveAnnouncement(
+                announcement: items[safeIdx].semanticLabel,
+              ),
               // A row cut at the bottom fades out: the list scrolls.
               Flexible(
                 child: ScrollEdgeFade(
                   fadeColor: theme.bgElevated,
-                  child: items.length <= 6
-                      ? SingleChildScrollView(
-                          padding: BistreSpacing.xy(6, 4),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < items.length; i++)
-                                buildRow(i),
-                            ],
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: BistreSpacing.xy(6, 4),
-                          itemCount: items.length,
-                          itemBuilder: (_, index) => buildRow(index),
-                        ),
+                  child: ListView.builder(
+                    controller: _scrollCtrl,
+                    shrinkWrap: items.length <= 6,
+                    padding: BistreSpacing.xy(6, 4),
+                    itemCount: items.length,
+                    itemBuilder: (_, index) {
+                      final item = items[index];
+                      return _TriggerRow(
+                        item: item,
+                        selected: index == safeIdx,
+                        onHover: () => widget.onHoverIndex(index),
+                        onTap: () => widget.onSelect(item),
+                      );
+                    },
+                  ),
                 ),
               ),
             ],
@@ -132,18 +158,18 @@ class _TriggerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final semanticName = item.description.isEmpty
-        ? item.label
-        : '${item.label} ${item.description}';
     return BistreInteractive(
       onTap: onTap,
       selected: selected,
-      semanticsLabel: semanticName,
+      semanticsLabel: item.semanticLabel,
       onHoverChanged: (inside) {
         if (inside) onHover();
       },
       builder: (_, _, _) => DecoratedBox(
-        decoration: bistreBox(color: selected ? theme.hoverTint : null),
+        decoration: bistreBox(
+          color: selected ? theme.hoverTint : null,
+          radius: BistreRadius.control,
+        ),
         child: Padding(
           padding: BistreSpacing.xy(10, 7),
           child: Row(
