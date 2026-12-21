@@ -43,12 +43,10 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
   final ScrollController _scrollCtrl = ScrollController();
   final Map<int, GlobalKey> _itemKeys = {};
 
-  String? _selectedProjectId;
-  String? _selectedRole;
+  String? _selectedProjectId, _selectedRole;
   int? _selectedDays;
   List<EngineSearchHit> _hits = const [];
-  int _selectedIndex = 0;
-  int _searchSeq = 0;
+  int _selectedIndex = 0, _searchSeq = 0;
   Timer? _debounce;
 
   @override
@@ -123,16 +121,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     widget.onSelectHit(hit, _queryController.text.trim());
   }
 
-  Widget _filterChip(String label, bool selected, VoidCallback apply) =>
-      InkChip(
-        label: label,
-        selected: selected,
-        onSelected: () {
-          setState(apply);
-          unawaited(_runSearch());
-        },
-      );
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -172,7 +160,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     BistreLocalizationController l10n,
     int clampedIndex,
   ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
+    padding: BistreSpacing.steb(16, 12, 10, 12),
     child: Row(
       children: [
         BistreIcon(BistreUiIcon.search, size: 16, color: theme.accentBrass),
@@ -203,53 +191,63 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     ),
   );
 
+  List<Widget> _chipGroup<T>(
+    List<(T?, String)> options,
+    T? current,
+    ValueChanged<T?> setVal,
+  ) => [
+    for (final (v, label) in options)
+      InkChip(
+        label: label,
+        selected: current == v,
+        onSelected: () {
+          setState(() => setVal(current == v ? null : v));
+          unawaited(_runSearch());
+        },
+      ),
+  ];
+
   Widget _buildFilterBar(
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) {
-    final projects = ctrl.projects;
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 8),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (projects.isNotEmpty)
-            for (final (id, label) in [
+  ) => Padding(
+    padding: BistreSpacing.xy(14, 8),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (ctrl.projects.isNotEmpty)
+          ..._chipGroup<String>(
+            [
               (null, l10n.t(L10nKey.searchFilterAllProjects)),
-              for (final p in projects) (p.id, p.name),
-            ])
-              _filterChip(
-                label,
-                _selectedProjectId == id,
-                () => _selectedProjectId = _selectedProjectId == id ? null : id,
-              ),
-          for (final (roleId, key) in const [
-            (null, L10nKey.searchFilterAllRoles),
-            ('user', L10nKey.shellRoleUser),
-            ('assistant', L10nKey.shellRoleAssistant),
-          ])
-            _filterChip(
-              l10n.t(key),
-              _selectedRole == roleId,
-              () => _selectedRole = _selectedRole == roleId ? null : roleId,
-            ),
-          for (final (days, key) in const [
-            (null, L10nKey.searchFilterAnyTime),
-            (7, L10nKey.searchFilterLast7Days),
-            (30, L10nKey.searchFilterLast30Days),
-            (90, L10nKey.searchFilterLast90Days),
-          ])
-            _filterChip(
-              l10n.t(key),
-              _selectedDays == days,
-              () => _selectedDays = _selectedDays == days ? null : days,
-            ),
-        ],
-      ),
-    );
-  }
+              for (final p in ctrl.projects) (p.id, p.name),
+            ],
+            _selectedProjectId,
+            (v) => _selectedProjectId = v,
+          ),
+        ..._chipGroup<String>(
+          [
+            (null, l10n.t(L10nKey.searchFilterAllRoles)),
+            ('user', l10n.t(L10nKey.shellRoleUser)),
+            ('assistant', l10n.t(L10nKey.shellRoleAssistant)),
+          ],
+          _selectedRole,
+          (v) => _selectedRole = v,
+        ),
+        ..._chipGroup<int>(
+          [
+            (null, l10n.t(L10nKey.searchFilterAnyTime)),
+            (7, l10n.t(L10nKey.searchFilterLast7Days)),
+            (30, l10n.t(L10nKey.searchFilterLast30Days)),
+            (90, l10n.t(L10nKey.searchFilterLast90Days)),
+          ],
+          _selectedDays,
+          (v) => _selectedDays = v,
+        ),
+      ],
+    ),
+  );
 
   Widget _buildResultsBody(
     BuildContext context,
@@ -289,14 +287,14 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
         BistreLiveStatus.text(
           statusLabel,
           color: theme.inkMuted,
-          padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 14, 2),
+          padding: BistreSpacing.steb(14, 6, 14, 2),
           debounce: BistreLiveStatus.defaultDebounce,
         ),
         Flexible(
           child: ScrollEdgeFade.singleChild(
             fadeColor: theme.bgElevated,
             controller: _scrollCtrl,
-            padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 10),
+            padding: BistreSpacing.steb(8, 4, 8, 10),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -309,8 +307,9 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
                     isSelected: i == clampedIndex,
                     use24Hour: use24Hour,
                     onHoverEnter: () {
-                      if (_selectedIndex != i)
+                      if (_selectedIndex != i) {
                         setState(() => _selectedIndex = i);
+                      }
                     },
                     onTap: () => _activateHit(_hits[i]),
                   ),

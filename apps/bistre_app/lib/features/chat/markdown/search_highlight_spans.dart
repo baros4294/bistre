@@ -63,8 +63,7 @@ List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
 
   final ranges = <SearchMatchRange>[];
   for (var cursor = 0; cursor < lowerText.length;) {
-    var bestStart = -1;
-    var bestLen = 0;
+    var bestStart = -1, bestLen = 0;
     for (final term in terms) {
       final idx = lowerText.indexOf(term, cursor);
       if (idx >= 0 &&
@@ -117,12 +116,11 @@ int countSearchMatches(String text, String query) =>
     if (r.start > pos) {
       spans.add(TextSpan(text: text.substring(pos, r.start), style: baseStyle));
     }
+    final isFocused = highlight.focusedOccurrenceIndex == startOccurrence + i;
     spans.add(
       TextSpan(
         text: text.substring(r.start, r.end),
-        style: highlight.focusedOccurrenceIndex == startOccurrence + i
-            ? focusedStyle
-            : regularStyle,
+        style: isFocused ? focusedStyle : regularStyle,
       ),
     );
     pos = r.end;
@@ -185,14 +183,10 @@ void appendHighlightedTextSpans(
   TextStyle style,
   BistreThemeData theme,
   SearchHighlightCursor? cursor,
-) {
-  final highlighted = _highlightedSpans(text, style, theme, cursor);
-  if (highlighted != null) {
-    spans.addAll(highlighted);
-  } else {
-    spans.add(TextSpan(text: text, style: style));
-  }
-}
+) => spans.addAll(
+  _highlightedSpans(text, style, theme, cursor) ??
+      [TextSpan(text: text, style: style)],
+);
 
 TextStyle inlineCodeTextStyle(BistreThemeData theme, TextStyle currentStyle) =>
     BistreTypography.codeBlock(
@@ -232,17 +226,8 @@ class HighlightedPlainText extends StatelessWidget {
       config: theme.typography,
     );
     final spec = SearchHighlightScope.maybeOf(context)?.spec;
-    return spec == null
-        ? Text(text, style: style)
-        : Text.rich(
-            TextSpan(
-              children: splitHighlightedTextSpans(
-                text,
-                style,
-                theme,
-                spec,
-              ).spans,
-            ),
-          );
+    if (spec == null) return Text(text, style: style);
+    final spans = splitHighlightedTextSpans(text, style, theme, spec).spans;
+    return Text.rich(TextSpan(children: spans));
   }
 }

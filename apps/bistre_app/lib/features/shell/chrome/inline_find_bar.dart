@@ -25,8 +25,7 @@ class InlineFindBar extends StatelessWidget {
   final FolioController controller;
   final TextEditingController textController;
   final FocusNode focusNode;
-  final VoidCallback onClose;
-  final VoidCallback onOpenGlobalSearch;
+  final VoidCallback onClose, onOpenGlobalSearch;
 
   KeyEventResult _handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent || isImeComposing(textController.value)) {
@@ -101,23 +100,20 @@ class InlineFindBar extends StatelessWidget {
                 BistreLiveStatus.text(
                   statusText,
                   color: hasMatches ? theme.inkSecondary : theme.inkMuted,
-                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+                  padding: BistreSpacing.xy(4, 0),
                   debounce: BistreLiveStatus.defaultDebounce,
                 ),
-              _iconBtn(
-                BistreUiIcon.chevronUp,
-                l10n.t(L10nKey.chatFindPrev),
-                hasMatches
-                    ? () => unawaited(controller.stepInlineFind(-1))
-                    : null,
-              ),
-              _iconBtn(
-                BistreUiIcon.chevronDown,
-                l10n.t(L10nKey.chatFindNext),
-                hasMatches
-                    ? () => unawaited(controller.stepInlineFind(1))
-                    : null,
-              ),
+              for (final (icon, key, delta) in const [
+                (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
+                (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
+              ])
+                _iconBtn(
+                  icon,
+                  l10n.t(key),
+                  hasMatches
+                      ? () => unawaited(controller.stepInlineFind(delta))
+                      : null,
+                ),
               InkChip(
                 label: l10n.t(L10nKey.chatSearchAllScope),
                 tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),

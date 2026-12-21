@@ -28,9 +28,7 @@ class PaletteModalFrame extends StatelessWidget {
   final VoidCallback onDismiss;
   final bool reduceMotionOverride;
   final FocusOnKeyEventCallback onKeyEvent;
-  final double topPadding;
-  final double maxWidth;
-  final double maxHeight;
+  final double topPadding, maxWidth, maxHeight;
   final List<Widget> children;
 
   @override
@@ -162,10 +160,8 @@ class GlobalSearchHitCard extends StatelessWidget {
 
   final FolioController controller;
   final EngineSearchHit hit;
-  final bool isSelected;
-  final bool use24Hour;
-  final VoidCallback onHoverEnter;
-  final VoidCallback onTap;
+  final bool isSelected, use24Hour;
+  final VoidCallback onHoverEnter, onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -269,8 +265,7 @@ String formatGlobalSearchTimestamp(
   final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
   final mm = dt.month.toString().padLeft(2, '0');
   final dd = dt.day.toString().padLeft(2, '0');
-  final clock = l10n.formatClockTime(dt, use24Hour: use24Hour);
-  return '${dt.year}-$mm-$dd · $clock';
+  return '${dt.year}-$mm-$dd · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
 }
 
 /// Shared keyboard navigation handler for `CommandPalette` and `GlobalSearchModal`.
@@ -288,12 +283,10 @@ KeyEventResult handlePaletteKeyEvent({
     return KeyEventResult.ignored;
   }
   final key = event.logicalKey;
-  if (key == LogicalKeyboardKey.arrowDown) {
-    onSelect((selectedIndex + 1) % itemCount);
-    return KeyEventResult.handled;
-  }
-  if (key == LogicalKeyboardKey.arrowUp) {
-    onSelect((selectedIndex - 1 + itemCount) % itemCount);
+  if (key == LogicalKeyboardKey.arrowDown ||
+      key == LogicalKeyboardKey.arrowUp) {
+    final delta = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
+    onSelect((selectedIndex + delta + itemCount) % itemCount);
     return KeyEventResult.handled;
   }
   if (key == LogicalKeyboardKey.enter ||
