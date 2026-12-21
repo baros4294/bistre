@@ -412,6 +412,10 @@ void main() {
         await tester.pumpAndSettle();
         await tapVisible(
           tester,
+          find.text(s.t(L10nKey.chatInspectorConversationActions)),
+        );
+        await tapVisible(
+          tester,
           find.text(s.t(L10nKey.chatInspectorExportHtml)),
         );
         expect(gw.callsTo('exportThread').last.named['format'], 'html');

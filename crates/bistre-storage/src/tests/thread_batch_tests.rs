@@ -62,6 +62,44 @@ fn move_threads_to_project_batch_moves_atomically_and_rejects_unknown_project() 
 }
 
 #[test]
+fn move_thread_to_project_updates_workspace_and_rejects_missing_project_or_thread() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("single_move.db"))?;
+    let project = storage.save_project(ProjectRecord {
+        name: "Single".to_owned(),
+        ..ProjectRecord::default()
+    })?;
+    let thread = storage.create_thread(None, "Solo", ThreadMode::Act, None, None)?;
+
+    let Err(err) =
+        storage.move_thread_to_project(thread.id.clone(), Some("unknown-project-id".to_owned()))
+    else {
+        return Err("unknown project id must fail".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+
+    let Err(err) =
+        storage.move_thread_to_project("missing-thread-id".to_owned(), Some(project.id.clone()))
+    else {
+        return Err("missing thread id must fail".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+
+    storage.move_thread_to_project(thread.id.clone(), Some(project.id.clone()))?;
+    assert_eq!(
+        storage.get_thread(&thread.id)?.map(|t| t.workspace_id),
+        Some(project.id)
+    );
+
+    storage.move_thread_to_project(thread.id.clone(), None)?;
+    assert_eq!(
+        storage.get_thread(&thread.id)?.map(|t| t.workspace_id),
+        Some(DEFAULT_WORKSPACE_ID.to_owned())
+    );
+    Ok(())
+}
+
+#[test]
 fn update_thread_patch_supports_workspace_id_and_rejects_unknown_workspace() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("patch_ws.db"))?;

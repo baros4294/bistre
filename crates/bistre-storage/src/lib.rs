@@ -13,6 +13,7 @@ mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
 mod fork_plan;
+mod grounding_queries;
 pub mod harness;
 mod harness_recovery;
 mod maintenance;
@@ -530,6 +531,17 @@ where
         .map_err(map_sqlite_err)?
         .query_row(p, f)
         .optional()
+        .map_err(map_sqlite_err)
+}
+
+pub(crate) fn query_one<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<T>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row(p, f)
         .map_err(map_sqlite_err)
 }
 

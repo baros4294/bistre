@@ -413,10 +413,12 @@ impl StorageHandle {
     /// enabling lag-free unread badges (`last_viewed_rev` vs `history_rev`) without reloading nodes.
     pub fn thread_history_rev(&self, thread_id: &str) -> BistreResult<i64> {
         let conn = self.open_reader()?;
-        conn.prepare_cached("SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1")
-            .map_err(map_sqlite_err)?
-            .query_row([thread_id], |row| row.get(0))
-            .map_err(map_sqlite_err)
+        crate::query_one(
+            &conn,
+            "SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
+            [thread_id],
+            |row| row.get(0),
+        )
     }
 
     /// The branch that ends at `leaf_id`, root first: a recursive walk up the parent

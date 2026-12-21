@@ -287,8 +287,11 @@ impl StorageHandle {
     /// Deletes a scheduled cron job by ID.
     pub fn delete_cron_job(&self, job_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute("DELETE FROM cron_jobs WHERE id = ?1", [&job_id])
-                .map_err(map_sqlite_err)?;
+            crate::thread_repo::exec_cached(
+                conn,
+                "DELETE FROM cron_jobs WHERE id = ?1",
+                [&job_id],
+            )?;
             Ok(())
         })
     }
@@ -296,12 +299,12 @@ impl StorageHandle {
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0")
-            .map_err(map_sqlite_err)?;
-        let count: i64 = stmt
-            .query_row([], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
+        let count: i64 = crate::query_one(
+            &conn,
+            "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0",
+            [],
+            |row| row.get(0),
+        )?;
         Ok(u32::try_from(count).unwrap_or(0))
     }
 }

@@ -18,7 +18,6 @@ pub use bistre_protocol::{
 };
 use rusqlite::{Connection, params};
 
-use crate::durability::map_sqlite_err;
 use crate::thread_repo::{THREAD_SELECT, map_node_row};
 use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
@@ -95,36 +94,27 @@ impl StorageHandle {
     /// Returns aggregated counts, token totals, and settled spend for one thread (`A-076`).
     pub fn list_thread_summary(&self, thread_id: &str) -> BistreResult<ThreadNodeSummary> {
         let conn = self.open_reader()?;
-        let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) = {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT COUNT(*),
-                            COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0),
-                            COALESCE(MAX(rowid), 0)
-                     FROM nodes WHERE thread_id = ?1",
-                )
-                .map_err(map_sqlite_err)?;
-            stmt.query_row([thread_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .map_err(map_sqlite_err)?
-        };
-        let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT COALESCE(SUM(input_tokens), 0),
-                            COALESCE(SUM(output_tokens), 0),
-                            COALESCE(SUM(cost_micros), 0)
-                     FROM wallet_ledger
-                     WHERE thread_id = ?1 AND status != 'reserved'",
-                )
-                .map_err(map_sqlite_err)?;
-            stmt.query_row([thread_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .map_err(map_sqlite_err)?
-        };
+        let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
+            crate::query_one(
+                &conn,
+                "SELECT COUNT(*),
+                        COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0),
+                        COALESCE(MAX(rowid), 0)
+                 FROM nodes WHERE thread_id = ?1",
+                [thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )?;
+        let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
+            &conn,
+            "SELECT COALESCE(SUM(input_tokens), 0),
+                    COALESCE(SUM(output_tokens), 0),
+                    COALESCE(SUM(cost_micros), 0)
+             FROM wallet_ledger
+             WHERE thread_id = ?1 AND status != 'reserved'",
+            [thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
         let pinned_ids = load_pinned_ids(&conn, thread_id)?;
         Ok(ThreadNodeSummary {
             thread_id: thread_id.to_owned(),
@@ -154,7 +144,7 @@ impl StorageHandle {
                 "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid
                  FROM nodes WHERE thread_id = ?1 AND id = ?2",
                 params![thread_id, &node_id],
-                |row| Ok((row.get::<_, i64>(7)?, map_node_row(row)?)),
+                |row| Ok((row.get(7)?, map_node_row(row)?)),
             )? {
                 by_id.insert(node.id.clone(), (rowid, node));
             }
@@ -231,14 +221,7 @@ impl StorageHandle {
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
     /// `background_tasks` inside a single consistent SQLite read snapshot (`A-125`).
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
-        let conn = self.open_reader()?;
-        conn.execute_batch("BEGIN DEFERRED;")
-            .map_err(map_sqlite_err)?;
-        let result = collect_live_refs_in_snapshot(&conn);
-        if let Err(err) = conn.execute_batch("COMMIT;") {
-            tracing::warn!(error = %err, "failed to end live-refs read snapshot");
-        }
-        result
+        crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
     }
 }
 
