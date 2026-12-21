@@ -8,6 +8,37 @@ use super::wire_stream::{
 };
 use crate::replay_policy::ReasoningBlock;
 
+pub(super) fn record_first_chunk(
+    slot: &mut Option<std::time::Instant>,
+    tokens: &mut u32,
+    first_ms: &mut u64,
+    started_at: Option<std::time::Instant>,
+    now: std::time::Instant,
+    chunk_text: Option<&str>,
+) {
+    if slot.is_some() {
+        return;
+    }
+    *slot = Some(now);
+    if let Some(txt) = chunk_text {
+        *tokens = u32::try_from(crate::tokenizer::count_tokens(txt).max(1)).unwrap_or(u32::MAX);
+    }
+    if *first_ms == 0
+        && let Some(t0) = started_at
+    {
+        *first_ms =
+            u64::try_from(now.saturating_duration_since(t0).as_millis()).unwrap_or(u64::MAX);
+    }
+}
+
+pub(super) fn first_non_empty_str<'a>(val: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|k| {
+        val.get(*k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    })
+}
+
 fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
     let mut obj = match serde_json::from_str::<serde_json::Map<String, Value>>(target) {
         Ok(m) => m,
@@ -15,11 +46,7 @@ fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
     };
     if let Some(items) = partial_args.as_array() {
         for entry in items {
-            let raw_path = entry
-                .get("jsonPath")
-                .or_else(|| entry.get("json_path"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let raw_path = first_non_empty_str(entry, &["jsonPath", "json_path"]).unwrap_or("");
             let key = raw_path
                 .trim_start_matches("$.")
                 .trim_start_matches('$')
@@ -62,6 +89,21 @@ fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
 }
 
 impl StreamState {
+    pub(super) fn push_validated_tool_call(
+        &mut self,
+        call_id: String,
+        name: String,
+        raw_args: &str,
+        thought_signature: Option<String>,
+        is_summary_replay: bool,
+    ) {
+        if let Some(valid) = validate_and_normalize_tool_args(raw_args) {
+            self.push_tool_call_ex(call_id, name, valid, thought_signature, is_summary_replay);
+        } else {
+            self.out.dropped_incomplete_tool_calls = true;
+        }
+    }
+
     pub(super) fn capture_anthropic(&mut self, val: &Value) {
         let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
         match kind {
@@ -196,29 +238,20 @@ impl StreamState {
         for b in blocks {
             match b.get("type").and_then(Value::as_str) {
                 Some("thinking") => {
-                    let thinking = b
-                        .get("thinking")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    let signature = b
-                        .get("signature")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    if !signature.is_empty() {
+                    if let Some(signature) = first_non_empty_str(b, &["signature"]) {
+                        let thinking = first_non_empty_str(b, &["thinking"])
+                            .unwrap_or("")
+                            .to_owned();
                         self.out
                             .reasoning_blocks
                             .push(ReasoningBlock::AnthropicThinking {
                                 thinking,
-                                signature,
+                                signature: signature.to_owned(),
                             });
                     }
                 }
                 Some("redacted_thinking") => {
-                    if let Some(data) = b.get("data").and_then(Value::as_str)
-                        && !data.is_empty()
-                    {
+                    if let Some(data) = first_non_empty_str(b, &["data"]) {
                         self.out
                             .reasoning_blocks
                             .push(ReasoningBlock::AnthropicRedactedThinking {
@@ -227,9 +260,7 @@ impl StreamState {
                     }
                 }
                 Some("compaction") => {
-                    if let Some(content) = b.get("content").and_then(Value::as_str)
-                        && !content.is_empty()
-                    {
+                    if let Some(content) = first_non_empty_str(b, &["content"]) {
                         self.out
                             .reasoning_blocks
                             .push(ReasoningBlock::AnthropicCompaction {
@@ -238,12 +269,8 @@ impl StreamState {
                     }
                 }
                 Some("tool_use") => {
-                    let cid = b.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-                    let name = b
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
+                    let cid = first_non_empty_str(b, &["id"]).unwrap_or("").to_owned();
+                    let name = first_non_empty_str(b, &["name"]).unwrap_or("").to_owned();
                     let args = b
                         .get("input")
                         .map_or_else(|| "{}".to_owned(), Value::to_string);
@@ -277,11 +304,13 @@ impl StreamState {
                     .push(ReasoningBlock::AnthropicCompaction { content: blk.text });
             }
             "tool_use" if !blk.tool_name.is_empty() => {
-                if let Some(args) = validate_and_normalize_tool_args(&blk.tool_json) {
-                    self.push_tool_call_ex(blk.tool_id, blk.tool_name, args, None, false);
-                } else {
-                    self.out.dropped_incomplete_tool_calls = true;
-                }
+                self.push_validated_tool_call(
+                    blk.tool_id,
+                    blk.tool_name,
+                    &blk.tool_json,
+                    None,
+                    false,
+                );
             }
             _ => {}
         }
@@ -289,11 +318,7 @@ impl StreamState {
 
     pub(super) fn capture_gemini_classic_parts(&mut self, parts: &[Value]) {
         for part in parts {
-            let part_sig = part
-                .get("thoughtSignature")
-                .or_else(|| part.get("thought_signature"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
+            let part_sig = first_non_empty_str(part, &["thoughtSignature", "thought_signature"])
                 .map(ToOwned::to_owned);
             let is_thought = part.get("thought").and_then(Value::as_bool) == Some(true);
             let is_call = part.get("functionCall").is_some();
@@ -337,18 +362,10 @@ impl StreamState {
             let acc = self
                 .gemini_classic_partial_call
                 .get_or_insert_with(OpenAiToolAcc::default);
-            if let Some(name) = fc
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(name) = first_non_empty_str(fc, &["name"]) {
                 name.clone_into(&mut acc.name);
             }
-            if let Some(cid) = fc
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(cid) = first_non_empty_str(fc, &["id"]) {
                 cid.clone_into(&mut acc.call_id);
             }
             if part_sig.is_some() {
@@ -367,11 +384,7 @@ impl StreamState {
                 let sig = done
                     .thought_signature
                     .or_else(|| self.gemini_latest_thought_sig.clone());
-                if let Some(valid) = validate_and_normalize_tool_args(&done.arguments) {
-                    self.push_tool_call_ex(done.call_id, done.name, valid, sig, false);
-                } else {
-                    self.out.dropped_incomplete_tool_calls = true;
-                }
+                self.push_validated_tool_call(done.call_id, done.name, &done.arguments, sig, false);
             }
             return;
         }
@@ -379,21 +392,9 @@ impl StreamState {
             .get("args")
             .map_or_else(|| "{}".to_owned(), Value::to_string);
         self.mark_visible_token(&args);
-        let name = fc
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let cid = fc
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let name = first_non_empty_str(fc, &["name"]).unwrap_or("").to_owned();
+        let cid = first_non_empty_str(fc, &["id"]).unwrap_or("").to_owned();
         let sig = part_sig.or_else(|| self.gemini_latest_thought_sig.clone());
-        if let Some(valid) = validate_and_normalize_tool_args(&args) {
-            self.push_tool_call_ex(cid, name, valid, sig, false);
-        } else {
-            self.out.dropped_incomplete_tool_calls = true;
-        }
+        self.push_validated_tool_call(cid, name, &args, sig, false);
     }
 }
