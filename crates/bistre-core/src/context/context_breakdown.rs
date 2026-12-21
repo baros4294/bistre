@@ -224,64 +224,19 @@ pub(crate) fn branch_context_breakdown(
         .saturating_sub(project_tokens);
 
     let tools = tool_rows(storage, &thread, &history, model_ref)?;
-    let (built_in, mcp_sent, deferred) = (tools.built_in, tools.mcp_sent, tools.deferred);
-
-    let attachments = attachment_totals(&history, data_dir);
-    let messages = compaction::estimate_branch_tokens_for_model("", &history, model_ref);
-    let turns = u32::try_from(history.len()).unwrap_or(u32::MAX);
-    let draft_tokens = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
-
-    let rows = [
-        (ContextCategoryKind::Messages, messages, Some(turns), true),
-        (
-            ContextCategoryKind::BuiltInTools,
-            built_in.0,
-            Some(built_in.1),
-            true,
-        ),
-        (
-            ContextCategoryKind::McpTools,
-            mcp_sent.0,
-            Some(mcp_sent.1),
-            true,
-        ),
-        (ContextCategoryKind::SystemPrompt, system_tokens, None, true),
-        (
-            ContextCategoryKind::ProjectInstructions,
+    let categories =
+        crate::context::cost::build_categories(&crate::context::cost::CategoryInputs {
+            messages: compaction::estimate_branch_tokens_for_model("", &history, model_ref),
+            turns: u32::try_from(history.len()).unwrap_or(u32::MAX),
+            built_in: tools.built_in,
+            mcp_sent: tools.mcp_sent,
+            deferred: tools.deferred,
+            system_tokens,
             project_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::WorkspaceInstructions,
             workspace_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::Attachments,
-            attachments.0,
-            Some(attachments.1),
-            true,
-        ),
-        (ContextCategoryKind::Draft, draft_tokens, None, true),
-        (
-            ContextCategoryKind::DeferredMcpTools,
-            deferred.0,
-            Some(deferred.1),
-            false,
-        ),
-    ];
-    let categories: Vec<_> = rows
-        .into_iter()
-        .filter(|(_, tokens, _, _)| *tokens > 0)
-        .map(|(kind, tokens, count, sent)| ContextCategory {
-            kind,
-            tokens,
-            count,
-            sent,
-        })
-        .collect();
+            attachments: attachment_totals(&history, data_dir),
+            draft_tokens: compaction::estimate_tokens_for_model(draft.trim(), model_ref),
+        });
     let reserve = u64::from(compaction::auto_compact_reserve_percent(
         settings.auto_compact_at_percent,
     ));

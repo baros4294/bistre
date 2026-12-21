@@ -203,7 +203,7 @@ fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestR
     );
 
     let empty = storage.wallet_spend_breakdown(day2_ms + 86_400_000)?;
-    assert!(empty.by_day.is_empty());
+    assert_eq!(empty.by_day.len(), 0);
     Ok(())
 }
 
@@ -236,16 +236,29 @@ fn export_wallet_ledger_supports_csv_and_json_and_excludes_reserved() -> TestRes
     let csv = storage.export_wallet_ledger(0, "csv")?;
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 2, "header + 1 settled row (reserved excluded)");
-    assert!(lines[0].starts_with("id,created_at_ms,day_utc,thread_id,provider_id,model_id,"));
-    assert!(lines[1].contains("\"prov, \"\"quoted\"\"\""));
+    assert!(lines.first().is_some_and(|h| {
+        h.starts_with("id,created_at_ms,day_utc,thread_id,provider_id,model_id,")
+    }));
+    assert!(
+        lines
+            .get(1)
+            .is_some_and(|r| r.contains("\"prov, \"\"quoted\"\"\""))
+    );
     assert!(!csv.contains("prov-reserved"));
 
     let json = storage.export_wallet_ledger(0, "JSON")?;
     let parsed: serde_json::Value = serde_json::from_str(&json)?;
     let arr = parsed.as_array().ok_or("expected json array")?;
     assert_eq!(arr.len(), 1);
-    assert_eq!(arr[0]["provider_id"], "prov, \"quoted\"");
-    assert_eq!(arr[0]["cost_micros"], 2_500);
+    let first = arr.first().ok_or("expected first json row")?;
+    assert_eq!(
+        first.get("provider_id").and_then(serde_json::Value::as_str),
+        Some("prov, \"quoted\"")
+    );
+    assert_eq!(
+        first.get("cost_micros").and_then(serde_json::Value::as_i64),
+        Some(2_500)
+    );
 
     let bad = storage.export_wallet_ledger(0, "xml");
     assert!(bad.is_err());

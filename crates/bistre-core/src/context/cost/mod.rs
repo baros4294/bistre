@@ -4,6 +4,86 @@
 use bistre_protocol::{BistreResult, MoneyMicros, ServiceTier};
 use bistre_storage::StorageHandle;
 
+use crate::context_breakdown::{ContextCategory, ContextCategoryKind};
+
+/// Token counts fed into [`build_categories`].
+pub(crate) struct CategoryInputs {
+    pub(crate) messages: u64,
+    pub(crate) turns: u32,
+    pub(crate) built_in: (u64, u32),
+    pub(crate) mcp_sent: (u64, u32),
+    pub(crate) deferred: (u64, u32),
+    pub(crate) system_tokens: u64,
+    pub(crate) project_tokens: u64,
+    pub(crate) workspace_tokens: u64,
+    pub(crate) attachments: (u64, u32),
+    pub(crate) draft_tokens: u64,
+}
+
+/// Converts per-section token counts and tool totals into non-empty `ContextCategory` rows.
+pub(crate) fn build_categories(inputs: &CategoryInputs) -> Vec<ContextCategory> {
+    [
+        (
+            ContextCategoryKind::Messages,
+            inputs.messages,
+            Some(inputs.turns),
+            true,
+        ),
+        (
+            ContextCategoryKind::BuiltInTools,
+            inputs.built_in.0,
+            Some(inputs.built_in.1),
+            true,
+        ),
+        (
+            ContextCategoryKind::McpTools,
+            inputs.mcp_sent.0,
+            Some(inputs.mcp_sent.1),
+            true,
+        ),
+        (
+            ContextCategoryKind::SystemPrompt,
+            inputs.system_tokens,
+            None,
+            true,
+        ),
+        (
+            ContextCategoryKind::ProjectInstructions,
+            inputs.project_tokens,
+            None,
+            true,
+        ),
+        (
+            ContextCategoryKind::WorkspaceInstructions,
+            inputs.workspace_tokens,
+            None,
+            true,
+        ),
+        (
+            ContextCategoryKind::Attachments,
+            inputs.attachments.0,
+            Some(inputs.attachments.1),
+            true,
+        ),
+        (ContextCategoryKind::Draft, inputs.draft_tokens, None, true),
+        (
+            ContextCategoryKind::DeferredMcpTools,
+            inputs.deferred.0,
+            Some(inputs.deferred.1),
+            false,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, tokens, _, _)| *tokens > 0)
+    .map(|(kind, tokens, count, sent)| ContextCategory {
+        kind,
+        tokens,
+        count,
+        sent,
+    })
+    .collect()
+}
+
 /// The model's context window: the provider's per-model override, else `rates.context_tokens`.
 pub(crate) fn context_limit(
     storage: &StorageHandle,
