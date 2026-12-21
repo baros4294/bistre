@@ -683,14 +683,13 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             if (k > 0) const SizedBox(height: 6),
             rows[k],
           ],
-          if (rows.length > 4 && !_hasPendingApproval)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 6),
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: _collapseBtn(l10n),
-              ),
+          if (rows.length > 4 && !_hasPendingApproval) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: _collapseBtn(l10n),
             ),
+          ],
         ],
       ),
     );

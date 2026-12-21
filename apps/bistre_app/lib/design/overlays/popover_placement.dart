@@ -298,6 +298,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     debugLabel: 'bistre_anchored_popover',
   );
   late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard((_) {
+    if (HoverHint.dismissActive()) return true;
     _dismiss();
     return true;
   });

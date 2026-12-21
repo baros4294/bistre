@@ -175,6 +175,7 @@ class HeaderPressable extends StatelessWidget {
     required this.semanticsLabel,
     required this.onPressed,
     this.expanded,
+    this.focusNode,
     this.cursor = SystemMouseCursors.click,
   });
 
@@ -182,6 +183,7 @@ class HeaderPressable extends StatelessWidget {
   final String semanticsLabel;
   final VoidCallback? onPressed;
   final bool? expanded;
+  final FocusNode? focusNode;
   final MouseCursor cursor;
 
   @override
@@ -189,6 +191,7 @@ class HeaderPressable extends StatelessWidget {
     return HoverHint(
       message: onPressed != null ? semanticsLabel : '',
       child: BistreInteractive(
+        focusNode: focusNode,
         semanticsLabel: semanticsLabel,
         expanded: expanded,
         enabled: onPressed != null,
@@ -357,10 +360,11 @@ class HeaderTitleRow extends StatelessWidget {
               unawaited(controller.renameThread(thread.id, next));
             }
           },
-          displayBuilder: (context, startEditing) => Flexible(
+          displayBuilder: (context, startEditing, focusNode) => Flexible(
             child: TapTargetExpander(
               minSize: minTapTarget,
               child: HeaderPressable(
+                focusNode: focusNode,
                 semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
                 cursor: SystemMouseCursors.text,
                 onPressed: thread != null ? startEditing : null,
