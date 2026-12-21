@@ -50,6 +50,15 @@ class SettingsSearchEntry {
     this.platform = SettingsSearchPlatform.all,
   });
 
+  const SettingsSearchEntry.moreDisplay(
+    this.anchorKey,
+    this.labelKey, {
+    this.descriptionKey,
+    this.platform = SettingsSearchPlatform.all,
+  }) : tab = SettingsTab.appearance,
+       sectionKey = 'more_display',
+       disclosureId = SettingsDisclosureIds.moreDisplay;
+
   final SettingsTab tab;
   final String sectionKey;
   final String anchorKey;
@@ -74,178 +83,130 @@ class SettingsSearchMatch {
   final int rank;
 }
 
+typedef _E = SettingsSearchEntry;
+typedef _K = L10nKey;
 const _p = SettingsTab.providers;
 const _a = SettingsTab.assistants;
 const _j = SettingsTab.projects;
 
 /// Complete declarative registry of searchable controls across all 7 settings tabs.
-const List<SettingsSearchEntry> kSettingsSearchRegistry = <SettingsSearchEntry>[
+const List<SettingsSearchEntry> kSettingsSearchRegistry = [
   // 1. Providers & Keys
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.enabled',
-    L10nKey.providerEnabledToggle,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.name',
-    L10nKey.providerFieldName,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.base_url',
-    L10nKey.providerFieldBaseUrl,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.model',
-    L10nKey.providerFieldModel,
-  ),
-  SettingsSearchEntry(
+  _E(_p, 'provider', 'providers.enabled', _K.providerEnabledToggle),
+  _E(_p, 'provider', 'providers.name', _K.providerFieldName),
+  _E(_p, 'provider', 'providers.base_url', _K.providerFieldBaseUrl),
+  _E(_p, 'provider', 'providers.model', _K.providerFieldModel),
+  _E(
     _p,
     'default_models',
     'providers.default_provider',
-    L10nKey.settingsAssistantsDefaultProvider,
-    descriptionKey: L10nKey.settingsDefaultModelsGlobalHint,
+    _K.settingsAssistantsDefaultProvider,
+    descriptionKey: _K.settingsDefaultModelsGlobalHint,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.default_model',
-    L10nKey.settingsAssistantsDefaultModel,
+    _K.settingsAssistantsDefaultModel,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.thinking_levels',
-    L10nKey.settingsDefaultModelsThinkingLevelsHeading,
-    descriptionKey: L10nKey.settingsDefaultModelsThinkingLevelsHint,
+    _K.settingsDefaultModelsThinkingLevelsHeading,
+    descriptionKey: _K.settingsDefaultModelsThinkingLevelsHint,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.title_prompt',
-    L10nKey.settingsDefaultModelsTitlePrompt,
+    _K.settingsDefaultModelsTitlePrompt,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.auto_compact',
-    L10nKey.settingsDefaultModelsAutoCompact,
+    _K.settingsDefaultModelsAutoCompact,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.history_limit',
-    L10nKey.settingsHistoryLimit,
-    descriptionKey: L10nKey.settingsHistoryLimitHint,
+    _K.settingsHistoryLimit,
+    descriptionKey: _K.settingsHistoryLimitHint,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.target_lang',
-    L10nKey.settingsDefaultModelsTargetLang,
+    _K.settingsDefaultModelsTargetLang,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.speech',
-    L10nKey.settingsDefaultModelsSpeechHeading,
+    _K.settingsDefaultModelsSpeechHeading,
   ),
-  SettingsSearchEntry(
+  _E(
     _p,
     'default_models',
     'providers.stt',
-    L10nKey.settingsDefaultModelsSttHeading,
-    descriptionKey: L10nKey.settingsDefaultModelsSttHint,
+    _K.settingsDefaultModelsSttHeading,
+    descriptionKey: _K.settingsDefaultModelsSttHint,
   ),
   // 2. Assistants
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.name',
-    L10nKey.settingsAssistantsNameLabel,
-  ),
-  SettingsSearchEntry(
+  _E(_a, 'assistants', 'assistants.name', _K.settingsAssistantsNameLabel),
+  _E(
     _a,
     'assistants',
     'assistants.subtitle',
-    L10nKey.settingsAssistantsSubtitleLabel,
+    _K.settingsAssistantsSubtitleLabel,
   ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.icon',
-    L10nKey.settingsAssistantsIconLabel,
-  ),
-  SettingsSearchEntry(
+  _E(_a, 'assistants', 'assistants.icon', _K.settingsAssistantsIconLabel),
+  _E(
     _a,
     'assistants',
     'assistants.instructions',
-    L10nKey.settingsAssistantsInstructionsLabel,
+    _K.settingsAssistantsInstructionsLabel,
   ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.presets',
-    L10nKey.settingsPresetsLabel,
-  ),
-  SettingsSearchEntry(
+  _E(_a, 'assistants', 'assistants.presets', _K.settingsPresetsLabel),
+  _E(
     _a,
     'assistants',
     'assistants.greeting',
-    L10nKey.settingsAssistantsGreeting,
-    descriptionKey: L10nKey.settingsAssistantsGreetingHint,
+    _K.settingsAssistantsGreeting,
+    descriptionKey: _K.settingsAssistantsGreetingHint,
   ),
-  SettingsSearchEntry(
+  _E(
     _a,
     'assistants',
     'assistants.temperature',
-    L10nKey.settingsAssistantsTemperature,
+    _K.settingsAssistantsTemperature,
   ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.max_tokens',
-    L10nKey.settingsAssistantsMaxTokens,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.top_p',
-    L10nKey.settingsAssistantsTopP,
-  ),
-  SettingsSearchEntry(
+  _E(_a, 'assistants', 'assistants.max_tokens', _K.settingsAssistantsMaxTokens),
+  _E(_a, 'assistants', 'assistants.top_p', _K.settingsAssistantsTopP),
+  _E(
     _a,
     'assistants',
     'assistants.custom_tools',
-    L10nKey.settingsAssistantToolsCustomToggle,
-    descriptionKey: L10nKey.settingsAssistantToolsCustomHint,
+    _K.settingsAssistantToolsCustomToggle,
+    descriptionKey: _K.settingsAssistantToolsCustomHint,
   ),
   // 3. Projects
-  SettingsSearchEntry(
-    _j,
-    'projects',
-    'projects.name',
-    L10nKey.settingsAssistantsNameLabel,
-  ),
-  SettingsSearchEntry(
+  _E(_j, 'projects', 'projects.name', _K.settingsAssistantsNameLabel),
+  _E(
     _j,
     'projects',
     'projects.folder',
-    L10nKey.settingsProjectsFolder,
-    descriptionKey: L10nKey.settingsProjectsFolderHint,
+    _K.settingsProjectsFolder,
+    descriptionKey: _K.settingsProjectsFolderHint,
   ),
-  SettingsSearchEntry(
+  _E(
     _j,
     'projects',
     'projects.instructions',
-    L10nKey.settingsProjectsInstructions,
-    descriptionKey: L10nKey.settingsProjectsInstructionsHint,
+    _K.settingsProjectsInstructions,
+    descriptionKey: _K.settingsProjectsInstructionsHint,
   ),
   // 4. Appearance & Shortcuts
   ...kAppearanceSearchEntries,

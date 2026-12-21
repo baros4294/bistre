@@ -42,6 +42,12 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(t, f(L10nKey.settingsOtaReinstall));
       expect(gw.callsTo('reinstallUpdate'), hasLength(1));
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'storage',
+      );
       final lc = await scrollToDiagnosticLog(t);
       Finder inLc(Finder m) => find.descendant(of: lc, matching: m);
       await tapVisible(t, inLc(f(L10nKey.settingsStorageAppLogCopy)));
@@ -277,7 +283,7 @@ void main() {
         );
         expect(s.gateway.callsTo('checkForUpdates'), hasLength(checksBefore));
 
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final nameIn = inputByPlaceholder(
           s.t(L10nKey.settingsAgentMcpServerPlaceholder),
         );
@@ -328,7 +334,12 @@ void main() {
           const EngineSyncTestResult(reachable: true, hasRemoteSnapshot: false),
     );
     await withShell(t, gw: gw, (s) async {
-      await openSettingsTab(t, s.controller, SettingsTab.updates);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'sync',
+      );
       final scroller = find
           .descendant(
             of: find.byType(UpdatesStorageSettingsView),
@@ -417,7 +428,12 @@ void main() {
         ),
       );
       await withShell(t, gw: gw, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.updates,
+          sectionKey: 'sync',
+        );
         final scroller = find
             .descendant(
               of: find.byType(UpdatesStorageSettingsView),

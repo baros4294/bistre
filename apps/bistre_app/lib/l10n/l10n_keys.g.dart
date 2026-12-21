@@ -1130,6 +1130,18 @@ enum L10nKey {
   settingsSubProviders('settings.sub.providers'),
   settingsSubTrust('settings.sub.trust'),
   settingsSubUpdates('settings.sub.updates'),
+  settingsSubtabAgentMcpRuntime('settings.subtab.agent.mcp_runtime'),
+  settingsSubtabAgentMemorySchedules('settings.subtab.agent.memory_schedules'),
+  settingsSubtabAgentWorkspaceTools('settings.subtab.agent.workspace_tools'),
+  settingsSubtabAppearanceProfileLanguage(
+    'settings.subtab.appearance.profile_language',
+  ),
+  settingsSubtabAppearanceTypographyTheme(
+    'settings.subtab.appearance.typography_theme',
+  ),
+  settingsSubtabUpdatesStorageBackup('settings.subtab.updates.storage_backup'),
+  settingsSubtabUpdatesSync('settings.subtab.updates.sync'),
+  settingsSubtabUpdatesUpdates('settings.subtab.updates.updates'),
   settingsSyncAccessKey('settings.sync.access_key'),
   settingsSyncBackend('settings.sync.backend'),
   settingsSyncBackendOff('settings.sync.backend_off'),

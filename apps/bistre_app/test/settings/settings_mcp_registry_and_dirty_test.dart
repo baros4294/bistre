@@ -85,7 +85,7 @@ void main() {
             quiet: true,
           );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
-          await openSettingsTab(t, c, SettingsTab.agent);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
           final open = find.widgetWithText(
             EngravedButton,
             s.t(L10nKey.settingsAgentMcpRegistryOpen),
@@ -229,21 +229,21 @@ void main() {
           expect(btn, findsWidgets);
         }
 
-        await openSettingsTab(t, c, SettingsTab.agent);
-        for (final k in const [
-          L10nKey.settingsAgentRemoveFolder,
-          L10nKey.settingsAgentMcpRemove,
-          L10nKey.memoryPin,
-          L10nKey.memoryUnpin,
-          L10nKey.memoryDelete,
-          L10nKey.automationsDelete,
+        for (final (section, k) in const [
+          ('agent', L10nKey.settingsAgentRemoveFolder),
+          ('mcp', L10nKey.settingsAgentMcpRemove),
+          ('memory', L10nKey.memoryPin),
+          ('memory', L10nKey.memoryUnpin),
+          ('memory', L10nKey.memoryDelete),
+          ('memory', L10nKey.automationsDelete),
         ]) {
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: section);
           final btn = iconButtonByLabel(s.t(k));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
 
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
           s.t(L10nKey.settingsStorageDeleteFile),
         );
@@ -470,7 +470,7 @@ void main() {
         final inputKey = find.byKey(
           const ValueKey<String>('mcp_import_json_input'),
         );
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final openBtn = find.widgetWithText(
           EngravedButton,
           s.t(L10nKey.settingsAgentImportMcpJson),

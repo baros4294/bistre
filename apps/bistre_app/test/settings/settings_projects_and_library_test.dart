@@ -368,7 +368,7 @@ void main() {
         Finder b(L10nKey k) => _btn(s.t(k));
         Finder f(L10nKey k) => find.text(s.t(k));
         await seedLocalAndRemoteMcp(c);
-        c.openSettings(SettingsTab.agent);
+        c.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
         await t.pumpAndSettle();
         final addTok = b(L10nKey.settingsAgentMcpTokenAdd);
         await tapScrolled(t, addTok);
@@ -383,7 +383,7 @@ void main() {
         expect(mcpTokens, isEmpty);
         expect(addTok, findsOneWidget);
 
-        c.openSettings(SettingsTab.updates);
+        c.openSettingsAt(SettingsTab.updates, sectionKey: 'storage');
         await t.pumpAndSettle();
         await tapScrolled(t, b(L10nKey.settingsStorageEraseAction));
         expect(gw.callsTo('requestDataWipe'), isEmpty);

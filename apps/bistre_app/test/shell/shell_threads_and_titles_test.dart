@@ -212,7 +212,8 @@ void main() {
         expect(find.text('Quick actions'), findsOne);
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         c.dismissToast();
-        await openSettingsOn(s, SettingsTab.appearance);
+        c.openSettingsAt(SettingsTab.appearance, sectionKey: 'profile');
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         await scrollSettingsTo(t, find.text('Tiếng Việt'));
         await tapVisible(t, find.text('Tiếng Việt'));
         expect(find.text('Quay lại trò chuyện'), findsOne);

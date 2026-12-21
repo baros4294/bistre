@@ -60,12 +60,17 @@ Future<void> openSettingsTab(
   FolioController c,
   SettingsTab tab, {
   bool reopen = false,
+  String? sectionKey,
 }) async {
   if (reopen) {
     c.closeSettings();
     await t.pumpAndSettle(const Duration(milliseconds: 250));
   }
-  c.openSettings(tab);
+  if (sectionKey != null) {
+    c.openSettingsAt(tab, sectionKey: sectionKey);
+  } else {
+    c.openSettings(tab);
+  }
   await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 

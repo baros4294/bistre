@@ -78,6 +78,7 @@ void main() {
         findsOneWidget,
       );
       expect(isControlStacked(t, rRow), isFalse);
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
       await scrollSettingsTo(t, f(L10nKey.settingsAgentMcpDiscover));
       expect(f(L10nKey.settingsAgentMcpDiscover), findsOneWidget);
       expect(f(L10nKey.providerActionLoadModels), findsNothing);
@@ -89,6 +90,7 @@ void main() {
         isFalse,
       );
 
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'agent');
       final wRow = _k('tool_perm_row_web_search');
       await scrollSettingsTo(t, wRow);
       await tapSettled(t, _in(wRow, f(L10nKey.settingsAgentPermOff)));
@@ -122,6 +124,12 @@ void main() {
         s.t(L10nKey.settingsAgentPermOff),
       );
       expect(s.controller.toolPermissions['web_search'], 'off');
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.agent,
+        sectionKey: 'mcp',
+      );
       await scrollSettingsTo(t, _k('agent_unattended_policy_dropdown'));
       expect(_k('agent_unattended_policy_dropdown'), findsOneWidget);
       final ph = _k('agent_phone_use_row');
@@ -186,7 +194,12 @@ void main() {
       }
 
       await withShell(t, gw: wireMcpRegistryErrorGateway(), (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
         await tapScrolled(
           t,
           find.widgetWithText(
