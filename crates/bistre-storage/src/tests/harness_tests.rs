@@ -1,6 +1,7 @@
 //! Unit tests for `harness.rs`.
 
 use super::*;
+use crate::{DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -70,5 +71,57 @@ fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
         overflow.map(|b| String::from_utf8_lossy(&b).into_owned()),
         Some(big)
     );
+    Ok(())
+}
+
+#[test]
+fn cron_job_row_round_trips_boolean_flags() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("cron.sqlite"))?;
+    let enabled_with_worktree = storage.upsert_cron_job(CronJobRecord {
+        id: "cron-enabled".to_owned(),
+        name: "Enabled worktree job".to_owned(),
+        workspace_id: DEFAULT_WORKSPACE_ID.to_owned(),
+        assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
+        schedule_expr: "0 * * * *".to_owned(),
+        prompt: "Audit".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        use_worktree: true,
+        enabled: true,
+        next_run_ms: 100,
+        last_run_id: None,
+        last_status: "idle".to_owned(),
+    })?;
+    let disabled_no_worktree = storage.upsert_cron_job(CronJobRecord {
+        id: "cron-disabled".to_owned(),
+        name: "Disabled direct job".to_owned(),
+        workspace_id: DEFAULT_WORKSPACE_ID.to_owned(),
+        assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
+        schedule_expr: "30 * * * *".to_owned(),
+        prompt: "Check".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
+        use_worktree: false,
+        enabled: false,
+        next_run_ms: 200,
+        last_run_id: None,
+        last_status: "idle".to_owned(),
+    })?;
+
+    let jobs = storage.list_cron_jobs()?;
+    assert_eq!(jobs.len(), 2);
+    let first = jobs
+        .iter()
+        .find(|j| j.id == enabled_with_worktree.id)
+        .ok_or("missing enabled cron job")?;
+    assert!(first.use_worktree);
+    assert!(first.enabled);
+    let second = jobs
+        .iter()
+        .find(|j| j.id == disabled_no_worktree.id)
+        .ok_or("missing disabled cron job")?;
+    assert!(!second.use_worktree);
+    assert!(!second.enabled);
     Ok(())
 }
