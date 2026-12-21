@@ -158,16 +158,9 @@ void main() {
         _assertNoNestedButtons(threadNode);
         _assertNoNestedButtons(asstNode);
 
-        String tL(L10nKey k) => l10n.t(k, {'title': 'Weekly Notes'});
         String aL(L10nKey k) => l10n.t(k, {'name': 'Writer'});
         final threadLabels = _collectSemanticsLabels(threadNode);
-        for (final k in const [
-          L10nKey.threadPinNamed,
-          L10nKey.threadRenameNamed,
-          L10nKey.threadDeleteNamed,
-        ]) {
-          expect(threadLabels, contains(tL(k)));
-        }
+        expect(threadLabels, contains(l10n.t(L10nKey.shellHeaderChatActions)));
 
         final asstLabels = _collectSemanticsLabels(asstNode);
         expect(asstLabels, contains(aL(L10nKey.settingsAssistantsEditNamed)));
@@ -186,7 +179,9 @@ void main() {
           tester,
           find.descendant(
             of: find.byType(ThreadListTile),
-            matching: iconButtonByLabel(tL(L10nKey.threadRenameNamed)),
+            matching: find.bySemanticsLabel(
+              l10n.t(L10nKey.shellHeaderChatActions),
+            ),
           ),
         );
         await tester.pumpAndSettle();
