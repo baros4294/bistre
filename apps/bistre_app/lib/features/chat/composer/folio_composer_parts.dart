@@ -13,6 +13,8 @@ import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
 import 'media_options_control.dart';
+import 'prompt_library_ops.dart';
+import 'prompt_template_variables.dart';
 import 'thinking_control.dart';
 
 export 'composer_slash_commands.dart'
@@ -463,7 +465,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
             ),
         ];
-  return q.isEmpty
+  final filtered = q.isEmpty
       ? items
       : items
             .where(
@@ -472,6 +474,21 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
                   i.description.toLowerCase().contains(q),
             )
             .toList();
+  if (prefix != '/') return filtered;
+  if (q.isNotEmpty) {
+    final exactToken = '/$q';
+    filtered.sort((a, b) {
+      final aExact = a.token.toLowerCase() == exactToken ? 0 : 1;
+      final bExact = b.token.toLowerCase() == exactToken ? 0 : 1;
+      return aExact.compareTo(bExact);
+    });
+  }
+  final promptItems = buildPromptTriggerItems(
+    query: query,
+    l10n: l10n,
+    prompts: ctrl.userPromptTemplates,
+  );
+  return <ComposerTriggerItem>[...filtered, ...promptItems];
 }
 
 /// The composer chips the active model's catalog entry calls for. Each shows for what the

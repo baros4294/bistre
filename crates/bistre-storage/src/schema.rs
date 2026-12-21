@@ -166,7 +166,8 @@ fn apply_migrations_v9_to_current(
     crate::schema_v16::apply_if_needed(conn, db_path, v)?;
     crate::schema_v17::apply_if_needed(conn, db_path, v)?;
     crate::schema_v18::apply_if_needed(conn, db_path, v)?;
-    crate::schema_v19::apply_if_needed(conn, db_path)
+    crate::schema_v19::apply_if_needed(conn, db_path)?;
+    crate::schema_v20::apply_if_needed(conn, db_path)
 }
 
 fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

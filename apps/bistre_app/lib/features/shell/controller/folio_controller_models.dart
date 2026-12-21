@@ -116,8 +116,9 @@ const int kMaxToolActivitiesPerThread = 200;
 
 /// A saved system prompt, named by its first line.
 class PromptPreset {
-  const PromptPreset({required this.name, required this.text});
+  const PromptPreset({required this.name, required this.text, this.id = ''});
 
+  final String id;
   final String name;
   final String text;
 
@@ -157,9 +158,11 @@ class FolioLibraryState {
   String filesThreadId = '';
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
+  List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
   bool loaded = false;
+  bool promptsLoaded = false;
   bool wipePending = false;
   bool installingSkill = false;
 }

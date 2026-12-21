@@ -37,7 +37,8 @@ use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
-    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
+    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, PromptLibraryCommand,
+    PromptLibraryResult, PromptScope, PromptTemplateRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry,
     StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
     TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp, ota_install,
@@ -90,6 +91,8 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn delete_project(project_id: String) -> ();
             Reply Mutating fn move_thread_to_project(thread_id: String, project_id: Option<String>) -> ();
             Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
+            Reply Idempotent fn list_prompt_templates(scope: Option<PromptScope>, include_hidden: bool) -> Vec<PromptTemplateRecord>;
+            Reply Mutating fn prompt_library_command(command: PromptLibraryCommand) -> PromptLibraryResult;
             Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
             Reply Mutating fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;

@@ -18,7 +18,8 @@ use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
-    NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
+    NodeRole, PowerGuardStatus, ProjectRecord, PromptLibraryCommand, PromptLibraryResult,
+    PromptScope, PromptTemplateRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
     SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
     UnreadDoneEntry, UpdateCheckResult, broadcast,
@@ -49,6 +50,17 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         thread_ids: Vec<String>,
         project_id: Option<String>,
     ) -> EngineFuture<'_, u32>;
+    /// Lists reusable prompt templates filtered by scope and visibility.
+    fn list_prompt_templates(
+        &self,
+        scope: Option<PromptScope>,
+        include_hidden: bool,
+    ) -> EngineFuture<'_, Vec<PromptTemplateRecord>>;
+    /// Executes a prompt library mutation or JSON import/export command.
+    fn prompt_library_command(
+        &self,
+        command: PromptLibraryCommand,
+    ) -> EngineFuture<'_, PromptLibraryResult>;
     fn list_providers(&self) -> EngineFuture<'_, Vec<ProviderProfile>>;
     fn update_provider(
         &self,

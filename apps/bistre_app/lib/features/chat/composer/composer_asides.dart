@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -340,3 +341,68 @@ class _SideAnswerCard extends StatelessWidget {
     );
   }
 }
+
+/// Compact removable attachment pill shown above the composer text input.
+Widget buildComposerAttachmentChip(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  ComposerAttachment att,
+) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: theme.bgSurface,
+    borderRadius: BistreRadius.control,
+    border: Border.all(color: theme.borderHairline),
+  ),
+  child: Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 4, 0),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: TapTargetExpander(
+            minSize: minTapTarget,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              child: PressableArea(
+                label: att.name,
+                onPressed: () => ctrl.openAttachmentPreview(att),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(8, 3, 0, 3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BistreIcon(
+                        BistreUiIcon.paperclip,
+                        size: 11,
+                        color: theme.accentBrass,
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: InkText(
+                          att.name,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkPrimary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        BistreIconButton(
+          icon: BistreUiIcon.close,
+          size: 10,
+          dimension: 18,
+          semanticsLabel: l10n.t(L10nKey.shellRemove),
+          onPressed: () => ctrl.removeAttachment(att.id),
+        ),
+      ],
+    ),
+  ),
+);

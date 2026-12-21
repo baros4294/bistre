@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/composer/prompt_library_ops.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -19,7 +20,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   List<EngineSkillIndex> get appSkills => catalog.library.appSkills;
   bool get installingSkill => catalog.library.installingSkill;
+
   List<PromptPreset> get promptPresets {
+    final systemPrompts = catalog.library.promptTemplates
+        .where((p) => p.isSystemScope && !p.isHidden)
+        .toList(growable: false);
+    if (catalog.library.promptsLoaded || systemPrompts.isNotEmpty) {
+      return <PromptPreset>[
+        for (final p in systemPrompts)
+          PromptPreset(id: p.id, name: p.title, text: p.body),
+      ];
+    }
     final raw = prefs.settings.promptPresetsJson;
     if (catalog.library.presetsSourceJson != raw) {
       catalog.library
@@ -76,10 +87,13 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> refreshLibrary() async {
     try {
       final raw = prefs.settings.promptPresetsJson;
+      final prompts = await gateway.listPromptTemplates(includeHidden: true);
       catalog.library
         ..loaded = true
+        ..promptsLoaded = true
         ..appSkills = await gateway.listAppSkills()
         ..wipePending = await gateway.dataWipePending()
+        ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(prompts)
         ..presetsSourceJson = raw
         ..presets = _parsePresets(raw);
       notify(StoreMask.catalog);
@@ -252,37 +266,39 @@ mixin FolioLibraryMixin on FolioControllerBase {
         () => gateway.setKvMeta('$kGreetingKvPrefix$assistantId', text.trim()),
       );
 
-  /// Saves [text] as a preset named by its first line; a preset of that name is replaced.
+  /// Saves [text] as a system-scoped prompt named by its first line; an existing preset of
+  /// that name is updated in place in the SQLite prompt library.
   Future<void> savePromptPreset(String text) async {
     final clean = text.trim();
     if (clean.isEmpty) return;
     final firstLine = clean.split('\n').first.trim();
     final name = firstLine.characters.take(kPromptPresetNameChars).toString();
-    final next = <PromptPreset>[
-      PromptPreset(name: name, text: clean),
-      for (final p in catalog.library.presets)
-        if (p.name != name) p,
-    ].take(kMaxPromptPresets).toList();
-    await _savePresets(next);
-    showToast(L10nKey.toastPresetSaved);
-  }
-
-  Future<void> deletePromptPreset(PromptPreset preset) =>
-      _savePresets(<PromptPreset>[
-        for (final p in catalog.library.presets)
-          if (p.name != preset.name) p,
-      ]);
-
-  Future<void> _savePresets(List<PromptPreset> next) async {
-    catalog.library.presets = List<PromptPreset>.unmodifiable(next);
-    notify(StoreMask.catalog);
-    await updateSettings(
-      prefs.settings.copyWith(
-        promptPresetsJson: jsonEncode(<Object?>[
-          for (final p in next) p.toJson(),
-        ]),
+    final existing = catalog.library.promptTemplates
+        .where((p) => p.isSystemScope && p.title == name && !p.isBuiltin)
+        .firstOrNull;
+    await savePromptTemplateOp(
+      this,
+      EnginePromptTemplate(
+        id: existing?.id ?? '',
+        title: name,
+        body: clean,
+        tags: existing?.tags ?? const <String>[],
+        scope: 'system',
       ),
     );
+  }
+
+  Future<void> deletePromptPreset(PromptPreset preset) async {
+    if (preset.id.isNotEmpty) {
+      await deletePromptTemplateOp(this, preset.id, showDeletedToast: false);
+      return;
+    }
+    final match = catalog.library.promptTemplates
+        .where((p) => p.isSystemScope && p.title == preset.name)
+        .firstOrNull;
+    if (match != null) {
+      await deletePromptTemplateOp(this, match.id, showDeletedToast: false);
+    }
   }
 
   // --- MCP Server Catalog & Bulk Chat Clear ---

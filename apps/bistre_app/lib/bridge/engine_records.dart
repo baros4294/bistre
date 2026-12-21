@@ -2,6 +2,7 @@ import 'engine_harness_records.dart';
 import 'engine_settings_record.dart';
 import 'engine_thread_records.dart';
 
+export 'engine_prompt_record.dart' show EnginePromptTemplate;
 export 'engine_settings_record.dart' show EngineSettings;
 export 'engine_thread_records.dart';
 

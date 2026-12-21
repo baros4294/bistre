@@ -292,6 +292,44 @@ class FrbBistreEngineGateway
     String? projectId,
   ) => _int('move_threads_to_project_batch', [threadIds, projectId]);
   @override
+  Future<List<EnginePromptTemplate>> listPromptTemplates({
+    String? scope,
+    bool includeHidden = false,
+  }) => _list('list_prompt_templates', EnginePromptTemplate.fromJson, [
+    scope,
+    includeHidden,
+  ]);
+  Future<Map<String, Object?>> _promptCmd(Map<String, Object?> cmd) =>
+      _obj('prompt_library_command', (m) => m, [cmd]);
+  Future<EnginePromptTemplate> _promptSaved(Map<String, Object?> cmd) =>
+      _promptCmd(cmd).then(
+        (r) =>
+            EnginePromptTemplate.fromJson(r['prompt']! as Map<String, Object?>),
+      );
+  @override
+  Future<EnginePromptTemplate> savePromptTemplate(
+    EnginePromptTemplate prompt,
+  ) => _promptSaved({'op': 'save', 'prompt': prompt.toJson()});
+  @override
+  Future<void> deletePromptTemplate(String id) =>
+      _promptCmd({'op': 'delete', 'id': id}).then((_) {});
+  @override
+  Future<EnginePromptTemplate> setPromptTemplateHidden(
+    String id, {
+    required bool isHidden,
+  }) => _promptSaved({'op': 'set_hidden', 'id': id, 'is_hidden': isHidden});
+  @override
+  Future<void> incrementPromptTemplateUsage(String id) =>
+      _promptCmd({'op': 'increment_usage', 'id': id}).then((_) {});
+  @override
+  Future<String> exportPromptTemplatesJson() =>
+      _promptCmd(const {'op': 'export_json'})
+          .then((r) => (r['json'] as String?) ?? '');
+  @override
+  Future<int> importPromptTemplatesJson(String rawJson) =>
+      _promptCmd({'op': 'import_json', 'raw_json': rawJson})
+          .then((r) => (r['count'] as num?)?.toInt() ?? 0);
+  @override
   Future<EngineThread> updateThread({
     required String threadId,
     String? title,

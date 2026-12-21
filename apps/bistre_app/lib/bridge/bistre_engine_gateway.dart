@@ -342,6 +342,19 @@ abstract interface class EngineCatalogGateway {
     List<String> threadIds,
     String? projectId,
   );
+  Future<List<EnginePromptTemplate>> listPromptTemplates({
+    String? scope,
+    bool includeHidden = false,
+  });
+  Future<EnginePromptTemplate> savePromptTemplate(EnginePromptTemplate prompt);
+  Future<void> deletePromptTemplate(String id);
+  Future<EnginePromptTemplate> setPromptTemplateHidden(
+    String id, {
+    required bool isHidden,
+  });
+  Future<void> incrementPromptTemplateUsage(String id);
+  Future<String> exportPromptTemplatesJson();
+  Future<int> importPromptTemplatesJson(String rawJson);
   Future<EngineStorageStats> getStorageStats();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);

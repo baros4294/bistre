@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use tempfile::tempdir;
 
 use crate::durability::open_writer_connection;
-use crate::schema_v19::{RETIRED_STORY_INDEXES, RETIRED_STORY_TABLES};
+use crate::schema_v19::{RETIRED_STORY_INDEXES, RETIRED_STORY_TABLES, SCHEMA_VERSION_BEFORE_V19};
 use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -161,15 +161,17 @@ fn v18_db_with_story_studio_tables_upgrades_to_v19_preserving_threads() -> TestR
             "INSERT INTO story_thread_state (thread_id, updated_at_ms) VALUES (?1, 1)",
             [&thread_id],
         )?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION_BEFORE_V19)?;
     }
 
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let backup_target = SCHEMA_VERSION_BEFORE_V19 + 1;
     assert!(
-        std::fs::metadata(dir.path().join(format!(
-            "upgrade_v18.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-        )))
+        std::fs::metadata(
+            dir.path()
+                .join(format!("upgrade_v18.sqlite.pre-v{backup_target}.bak"))
+        )
         .is_ok()
     );
 
@@ -209,7 +211,7 @@ fn v18_to_v19_migration_is_idempotent_when_tables_already_absent() -> TestResult
     }
     {
         let conn = open_writer_connection(&db_path, false)?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION_BEFORE_V19)?;
     }
 
     let reopened = StorageHandle::open(&db_path)?;

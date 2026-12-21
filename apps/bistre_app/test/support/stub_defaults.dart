@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -103,6 +104,15 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'listAssistants' => g(
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
+    'listPromptTemplates' => g(() => _listPromptTemplates(gw, c)),
+    'savePromptTemplate' => g(() => _savePromptTemplate(gw, c)),
+    'deletePromptTemplate' => g<void>(
+      () => gw.promptTemplates.removeWhere((p) => p.id == s(0)),
+    ),
+    'setPromptTemplateHidden' => g(() => _setPromptHidden(gw, c)),
+    'incrementPromptTemplateUsage' => g<void>(() => _bumpPromptUsage(gw, s(0))),
+    'exportPromptTemplatesJson' => g(() => _exportPromptsJson(gw)),
+    'importPromptTemplatesJson' => g(() => _importPromptsJson(gw, s(0))),
     'listThreads' => g(() => _sortedThreads(gw)),
     'createThread' => g(() => _createThread(gw, c)),
     'updateThread' => g(() => _updateThread(gw, c)),
@@ -388,4 +398,86 @@ EngineProvider _setApiKey(
     keyHint: has ? _keyHint(key) : '',
     hasApiKey: has && key.isNotEmpty,
   );
+}
+
+List<EnginePromptTemplate> _listPromptTemplates(
+  RecordingStubGateway gw,
+  StubCall c,
+) {
+  final scope = c.named['scope'] as String?;
+  final includeHidden = c.named['includeHidden'] as bool? ?? false;
+  return List<EnginePromptTemplate>.unmodifiable(<EnginePromptTemplate>[
+    for (final p in gw.promptTemplates)
+      if ((scope == null || p.scope == scope) && (includeHidden || !p.isHidden))
+        p,
+  ]);
+}
+
+EnginePromptTemplate _savePromptTemplate(RecordingStubGateway gw, StubCall c) {
+  final input = c.arg(0)! as EnginePromptTemplate;
+  final now = ++gw.clock;
+  final id = input.id.trim().isEmpty
+      ? 'prompt-${gw.promptTemplates.length + 1}-$now'
+      : input.id.trim();
+  final saved = input.copyWith(
+    id: id,
+    isBuiltin: false,
+    createdAtMs: input.createdAtMs > 0 ? input.createdAtMs : now,
+    updatedAtMs: now,
+  );
+  final idx = gw.promptTemplates.indexWhere((p) => p.id == id);
+  if (idx >= 0) {
+    gw.promptTemplates[idx] = saved;
+  } else {
+    gw.promptTemplates.insert(0, saved);
+  }
+  return saved;
+}
+
+EnginePromptTemplate _setPromptHidden(RecordingStubGateway gw, StubCall c) {
+  final id = c.arg(0)! as String;
+  final hidden = c.named['isHidden']! as bool;
+  final idx = gw.promptTemplates.indexWhere((p) => p.id == id);
+  final updated = gw.promptTemplates[idx].copyWith(
+    isHidden: hidden,
+    updatedAtMs: ++gw.clock,
+  );
+  return gw.promptTemplates[idx] = updated;
+}
+
+void _bumpPromptUsage(RecordingStubGateway gw, String id) {
+  final idx = gw.promptTemplates.indexWhere((p) => p.id == id);
+  if (idx < 0) return;
+  gw.promptTemplates[idx] = gw.promptTemplates[idx].copyWith(
+    usageCount: gw.promptTemplates[idx].usageCount + 1,
+    updatedAtMs: ++gw.clock,
+  );
+}
+
+String _exportPromptsJson(RecordingStubGateway gw) =>
+    jsonEncode(<String, Object?>{
+      'format_version': 1,
+      'prompts': <Object?>[
+        for (final p in gw.promptTemplates)
+          if (!p.isBuiltin) p.toJson(),
+      ],
+    });
+
+int _importPromptsJson(RecordingStubGateway gw, String raw) {
+  final decoded = jsonDecode(raw);
+  final list = decoded is Map<String, Object?>
+      ? (decoded['prompts'] as List<Object?>? ?? const <Object?>[])
+      : (decoded is List<Object?> ? decoded : const <Object?>[]);
+  var count = 0;
+  for (final item in list) {
+    if (item is Map<String, Object?>) {
+      final parsed = EnginePromptTemplate.fromJson(item);
+      _savePromptTemplate(
+        gw,
+        StubCall('savePromptTemplate', <Object?>[parsed], const {}),
+      );
+      count++;
+    }
+  }
+  return count;
 }
