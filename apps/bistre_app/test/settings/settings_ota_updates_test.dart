@@ -514,7 +514,11 @@ void main() {
           t,
           find.descendant(
             of: fileRow,
-            matching: iconButtonByLabel(s.t(L10nKey.settingsStorageDeleteFile)),
+            matching: iconButtonByLabel(
+              s.l10n.t(L10nKey.settingsStorageDeleteFile, {
+                'name': 'attachments/notes.txt',
+              }),
+            ),
           ),
           find.descendant(
             of: fileRow,

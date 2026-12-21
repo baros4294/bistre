@@ -427,7 +427,7 @@ fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced()
 
     let plan = crate::forensic_cleanup::collect_thread_artifacts(&storage, &t1.id);
     storage.delete_thread(t1.id)?;
-    crate::forensic_cleanup::purge_thread_artifacts(dir.path(), &storage, &plan);
+    crate::forensic_cleanup::purge_thread_batch_artifacts(dir.path(), &storage, &[plan]);
 
     assert!(
         std::fs::metadata(&shared_fb).is_ok(),

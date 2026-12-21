@@ -692,6 +692,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     required bool expand,
   }) => BistreSegmentedControl<SidebarTab>(
     expand: expand,
+    semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
     selected: ctrl.sidebarTab,
     onSelected: ctrl.setSidebarTab,
     options: [

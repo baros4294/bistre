@@ -677,7 +677,11 @@ void main() {
         final ag = find.byType(AgentToolsSettingsView);
         final mcpDel = _in(
           ag,
-          iconButtonByLabel(s.t(L10nKey.settingsAgentMcpRemove)),
+          iconButtonByLabel(
+            s.l10n.t(L10nKey.settingsAgentMcpRemove, {
+              'name': kStdioLocalFilesMcp.name,
+            }),
+          ),
         );
         await scrollSettingsTo(t, mcpDel);
         final r2 = await exerciseEscapeAndConfirm(

@@ -117,6 +117,7 @@ class AssistantListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
     final preview = assistant.roleSubtitle.isNotEmpty
         ? assistant.roleSubtitle
         : assistant.systemPrompt;
@@ -180,13 +181,13 @@ class AssistantListTile extends StatelessWidget {
         actions: [
           _rowActionBtn(
             BistreUiIcon.edit,
-            l10n.t(L10nKey.settingsAssistantsEditTitle),
+            aLabel(L10nKey.settingsAssistantsEditNamed),
             onEdit,
           ),
           if (canDelete && onDelete != null)
             _rowActionBtn(
               BistreUiIcon.trash,
-              l10n.t(L10nKey.settingsAssistantsDeleteAction),
+              aLabel(L10nKey.settingsAssistantsDeleteNamed),
               onDelete,
               color: theme.inkMuted,
             ),
@@ -243,6 +244,7 @@ class ThreadListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    String tLabel(L10nKey k) => l10n.t(k, {'title': thread.title});
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 2),
       child: ContextMenuRegion(
@@ -320,34 +322,38 @@ class ThreadListTile extends StatelessWidget {
           actions: [
             _rowActionBtn(
               thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-              l10n.t(thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin),
+              tLabel(
+                thread.isPinned
+                    ? L10nKey.threadUnpinNamed
+                    : L10nKey.threadPinNamed,
+              ),
               onTogglePin,
               color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
             ),
             if (onMoveToProject != null)
               _rowActionBtn(
                 BistreUiIcon.folder,
-                l10n.t(L10nKey.threadMoveToProject),
+                tLabel(L10nKey.threadMoveToProjectNamed),
                 onMoveToProject,
                 color: theme.inkMuted,
               ),
             _rowActionBtn(
               BistreUiIcon.edit,
-              l10n.t(L10nKey.threadRename),
+              tLabel(L10nKey.threadRenameNamed),
               onRename,
             ),
             _rowActionBtn(
               BistreUiIcon.refresh,
-              l10n.t(L10nKey.threadRegenerateTitle),
+              tLabel(L10nKey.threadRegenerateTitleNamed),
               isGeneratingTitle ? null : onRegenerateTitle,
               color: isGeneratingTitle ? theme.accentBrass : theme.inkMuted,
             ),
             _rowActionBtn(
               BistreUiIcon.trash,
-              l10n.t(
+              tLabel(
                 isConfirmingDelete
-                    ? L10nKey.threadConfirmDelete
-                    : L10nKey.threadDelete,
+                    ? L10nKey.threadConfirmDeleteNamed
+                    : L10nKey.threadDeleteNamed,
               ),
               onRequestDelete,
               color: isConfirmingDelete ? theme.statusErr : theme.inkMuted,
@@ -478,9 +484,8 @@ class _RunStateMark extends StatelessWidget {
 /// repeats the default on every row says nothing).
 String? sidebarAssistantSubtitle(FolioController ctrl, EngineThread thread) {
   if (ctrl.assistants.length < 2) return null;
-  final assistant = ctrl.assistants
-      .where((a) => a.id == thread.assistantId)
+  final a = ctrl.assistants
+      .where((e) => e.id == thread.assistantId)
       .firstOrNull;
-  if (assistant == null || assistant.isBuiltin) return null;
-  return assistant.name;
+  return (a == null || a.isBuiltin) ? null : a.name;
 }

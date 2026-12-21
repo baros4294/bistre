@@ -101,7 +101,9 @@ class McpServerRow extends StatelessWidget {
                 BistreTwoPressConfirmButton.icon(
                   key: ValueKey<String>('mcp_remove_${server.id}'),
                   icon: BistreUiIcon.trash,
-                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove),
+                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
+                    'name': server.name,
+                  }),
                   confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
                   onConfirmed: () => unawaited(ctrl.removeMcpServer(server.id)),
                 ),

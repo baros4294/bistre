@@ -214,6 +214,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         color: mem.pinned ? theme.accentBrass : theme.inkMuted,
                         semanticsLabel: l10n.t(
                           mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
+                          {'content': mem.content},
                         ),
                         onPressed: () =>
                             unawaited(ctrl.toggleMemoryPinned(mem)),
@@ -221,7 +222,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       BistreTwoPressConfirmButton.icon(
                         key: ValueKey<String>('memory_delete_${mem.id}'),
                         icon: BistreUiIcon.trash,
-                        semanticsLabel: l10n.t(L10nKey.memoryDelete),
+                        semanticsLabel: l10n.t(L10nKey.memoryDelete, {
+                          'content': mem.content,
+                        }),
                         confirmLabel: l10n.t(L10nKey.memoryDeleteConfirm),
                         onConfirmed: () =>
                             unawaited(ctrl.deleteMemoryEntry(mem.id)),
@@ -330,7 +333,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       BistreTwoPressConfirmButton.icon(
                         key: ValueKey<String>('cron_delete_${job.id}'),
                         icon: BistreUiIcon.trash,
-                        semanticsLabel: l10n.t(L10nKey.automationsDelete),
+                        semanticsLabel: l10n.t(L10nKey.automationsDelete, {
+                          'name': job.name,
+                        }),
                         confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
                         onConfirmed: () =>
                             unawaited(ctrl.deleteCronJob(job.id)),

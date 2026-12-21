@@ -25,6 +25,11 @@ import '../support/test_helpers.dart';
 
 Finder _k(String key) => find.byKey(ValueKey<String>(key));
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
+Finder _q(String label) =>
+    find.byWidgetPredicate((w) => w is QuillInput && w.semanticsLabel == label);
+Future<void> _type(WidgetTester t, Finder f, String v) =>
+    t.enterText(_in(f, find.byType(EditableText)), v);
 
 void main() {
   test('schedules read as words and engine metrics pluralize singulars', () {
@@ -440,29 +445,86 @@ void main() {
   );
 
   testWidgets(
+    'BistreSegmentedControl exposes group semantics labels on agent tools and MCP transport',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          const tools = <(String, L10nKey)>[
+            ('read_file', L10nKey.settingsAgentToolReadFile),
+            ('edit_file', L10nKey.settingsAgentToolEditFile),
+            ('grep', L10nKey.settingsAgentToolGrep),
+            ('glob', L10nKey.settingsAgentToolGlob),
+            ('shell', L10nKey.settingsAgentToolShell),
+            ('web_fetch', L10nKey.settingsAgentToolWebFetch),
+            ('web_search', L10nKey.settingsAgentWebSearch),
+            ('mcp', L10nKey.settingsAgentToolMcp),
+            ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
+          ];
+          for (final (toolId, nameKey) in tools) {
+            final row = _k('tool_perm_row_$toolId');
+            await scrollSettingsTo(t, row);
+            final seg = _in(row, find.byType(BistreSegmentedControl<String>));
+            expect(seg, findsOneWidget);
+            expect(t.getSemantics(seg).label, s.t(nameKey));
+          }
+
+          final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
+          final transportSeg = find.byWidgetPredicate(
+            (w) =>
+                w is BistreSegmentedControl<String> &&
+                w.semanticsLabel == transportLabel,
+          );
+          await scrollSettingsTo(t, transportSeg);
+          expect(transportSeg, findsOneWidget);
+          expect(t.getSemantics(transportSeg).label, transportLabel);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets('MCP env editor remove button announces variable name', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await withShell(t, (s) async {
+        await s.controller.addMcpServer(
+          kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
+        );
+        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
+        await scrollSettingsTo(t, editBtn);
+        await tapSettled(t, editBtn);
+        final removeLabel = s.l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+          'name': 'API_TOKEN',
+        });
+        final removeBtn = iconButtonByLabel(removeLabel);
+        await scrollSettingsTo(t, removeBtn);
+        expect(removeBtn, findsOneWidget);
+        expect(find.bySemanticsLabel(removeLabel), findsOneWidget);
+      });
+    } finally {
+      sem.dispose();
+    }
+  });
+
+  testWidgets(
     'MCP server add form and import dialog bind per-field errors, focus first invalid, and clear on edit',
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
         await openSettingsTab(t, c, SettingsTab.agent);
         final view = find.byType(AgentToolsSettingsView);
-        final addBtn = _in(
-          view,
-          find.widgetWithText(EngravedButton, s.t(L10nKey.settingsAgentMcpAdd)),
-        );
+        final addBtn = _in(view, _btn(s.t(L10nKey.settingsAgentMcpAdd)));
         await scrollSettingsTo(t, addBtn);
 
         await tapSettled(t, addBtn);
-        final nameInput = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == s.t(L10nKey.settingsAgentMcpNameLabel),
-        );
-        final urlInput = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == s.t(L10nKey.settingsAgentMcpUrlLabel),
-        );
+        final nameInput = _q(s.t(L10nKey.settingsAgentMcpNameLabel));
+        final urlInput = _q(s.t(L10nKey.settingsAgentMcpUrlLabel));
         expect(
           t.widget<QuillInput>(nameInput).errorText,
           s.t(L10nKey.settingsAgentMcpNameRequired),
@@ -473,17 +535,14 @@ void main() {
         );
         expect(t.widget<QuillInput>(nameInput).focusNode.hasFocus, isTrue);
 
-        await t.enterText(_in(nameInput, find.byType(EditableText)), 'Docs');
+        await _type(t, nameInput, 'Docs');
         await t.pumpAndSettle();
         expect(t.widget<QuillInput>(nameInput).errorText, isNull);
         expect(t.widget<QuillInput>(urlInput).errorText, isNotNull);
 
         await tapSettled(t, addBtn);
         expect(t.widget<QuillInput>(urlInput).focusNode.hasFocus, isTrue);
-        await t.enterText(
-          _in(urlInput, find.byType(EditableText)),
-          'https://mcp.example.com/sse',
-        );
+        await _type(t, urlInput, 'https://mcp.example.com/sse');
         await tapSettled(t, addBtn);
         expect(c.mcpServers.length, 1);
 
@@ -493,16 +552,9 @@ void main() {
           _in(view, find.text(s.t(L10nKey.settingsAgentTransportStdio))),
         );
         expect(t.widget<QuillInput>(nameInput).errorText, isNull);
-        final cmdInput = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == s.t(L10nKey.settingsAgentMcpCmdLabel),
-        );
-        await t.enterText(_in(nameInput, find.byType(EditableText)), 'Local');
-        await t.enterText(
-          _in(cmdInput, find.byType(EditableText)),
-          'npx "unclosed',
-        );
+        final cmdInput = _q(s.t(L10nKey.settingsAgentMcpCmdLabel));
+        await _type(t, nameInput, 'Local');
+        await _type(t, cmdInput, 'npx "unclosed');
         await tapSettled(t, addBtn);
         expect(
           t.widget<QuillInput>(cmdInput).errorText,
@@ -512,28 +564,15 @@ void main() {
 
         final importBtn = _in(
           view,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsAgentImportMcpJson),
-          ),
+          _btn(s.t(L10nKey.settingsAgentImportMcpJson)),
         );
         await scrollSettingsTo(t, importBtn);
         await tapSettled(t, importBtn);
-        final dlgInput = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == s.t(L10nKey.settingsAgentImportMcpJson),
-        );
-        await t.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
-        await tapSettled(
-          t,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsAgentMcpImportAction),
-          ),
-        );
+        final dlgInput = _q(s.t(L10nKey.settingsAgentImportMcpJson));
+        await _type(t, dlgInput, '{bad');
+        await tapSettled(t, _btn(s.t(L10nKey.settingsAgentMcpImportAction)));
         expect(t.widget<QuillInput>(dlgInput).errorText, isNotNull);
-        await t.enterText(_in(dlgInput, find.byType(EditableText)), '{}');
+        await _type(t, dlgInput, '{}');
         await t.pump();
         expect(t.widget<QuillInput>(dlgInput).errorText, isNull);
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -556,25 +595,11 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         await openSettingsTab(t, s.controller, SettingsTab.agent);
         final memView = find.byType(MemorySkillsSettingsView);
-        final schedAdd = _in(
-          memView,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.automationsAddAction),
-          ),
-        );
+        final schedAdd = _in(memView, _btn(s.t(L10nKey.automationsAddAction)));
         await scrollSettingsTo(t, schedAdd);
         await tapSettled(t, schedAdd);
-        final schedInput = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == s.t(L10nKey.automationsScheduleLabel),
-        );
-        final promptInput = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == s.t(L10nKey.automationsPromptLabel),
-        );
+        final schedInput = _q(s.t(L10nKey.automationsScheduleLabel));
+        final promptInput = _q(s.t(L10nKey.automationsPromptLabel));
         expect(
           t.widget<QuillInput>(schedInput).errorText,
           s.t(L10nKey.automationsScheduleRequired),
@@ -585,18 +610,12 @@ void main() {
         );
         expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
 
-        await t.enterText(
-          _in(schedInput, find.byType(EditableText)),
-          'bad expr',
-        );
+        await _type(t, schedInput, 'bad expr');
         await t.pumpAndSettle();
         expect(t.widget<QuillInput>(schedInput).errorText, isNull);
         expect(t.widget<QuillInput>(promptInput).errorText, isNotNull);
 
-        await t.enterText(
-          _in(promptInput, find.byType(EditableText)),
-          'Summarize',
-        );
+        await _type(t, promptInput, 'Summarize');
         await tapSettled(t, schedAdd);
         expect(
           t.widget<QuillInput>(schedInput).errorText,
