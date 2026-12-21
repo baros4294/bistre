@@ -7,20 +7,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// v14 -> v15 (additive): `WITHOUT ROWID` append-only streaming chunk journal for O(1) WAL writes.
-pub(crate) const SCHEMA_V15_AGENT_RUN_CHUNKS_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS agent_run_chunks (
-    run_id TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'text',
-    seq INTEGER NOT NULL,
-    chunk TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (run_id, kind, seq),
-    FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status
-    ON agent_runs(thread_id, status, created_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent
-    ON nodes(thread_id, parent_id);
+pub(crate) const SCHEMA_V15_AGENT_RUN_CHUNKS_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS agent_run_chunks (run_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', seq INTEGER NOT NULL, chunk TEXT NOT NULL, created_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, kind, seq), FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status ON agent_runs(thread_id, status, created_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes(thread_id, parent_id);
 ";
 
 pub(crate) const WAL_FLUSH_BYTES_HARD: usize = 65_536;
@@ -219,6 +209,55 @@ impl StreamingWalCheckpointer {
         self.first_unsaved_ms.remove(&key);
         (tail, batch)
     }
+}
+
+pub(crate) fn write_staged_chunks(
+    conn: &mut rusqlite::Connection,
+    batch: &[StagedChunkWrite],
+    now: i64,
+) -> bistre_protocol::BistreResult<()> {
+    crate::run_tx(conn, |tx| {
+        let mut next_seq_stmt = tx
+            .prepare_cached(
+                "SELECT COALESCE(MAX(seq) + 1, 0) FROM agent_run_chunks WHERE run_id = ?1 AND kind = ?2",
+            )
+            .map_err(crate::durability::map_sqlite_err)?;
+        let mut insert_chunk = tx
+            .prepare_cached(
+                "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .map_err(crate::durability::map_sqlite_err)?;
+        let mut touch_run = tx
+            .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
+            .map_err(crate::durability::map_sqlite_err)?;
+        let mut seq_cache: HashMap<(String, &'static str), i64> = HashMap::new();
+        for item in batch {
+            let kind_str = item.kind.as_str();
+            let key = (item.run_id.clone(), kind_str);
+            let seq = match seq_cache.get(&key).copied() {
+                Some(next) => next,
+                None => next_seq_stmt
+                    .query_row(rusqlite::params![&item.run_id, kind_str], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .map_err(crate::durability::map_sqlite_err)?,
+            };
+            seq_cache.insert(key, seq.saturating_add(1));
+            insert_chunk
+                .execute(rusqlite::params![
+                    item.run_id,
+                    kind_str,
+                    seq,
+                    item.payload,
+                    now
+                ])
+                .map_err(crate::durability::map_sqlite_err)?;
+            touch_run
+                .execute(rusqlite::params![item.run_id, now])
+                .map_err(crate::durability::map_sqlite_err)?;
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

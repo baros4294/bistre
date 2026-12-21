@@ -17,6 +17,7 @@ import 'bistre_interactive.dart';
 
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
+export 'bistre_selection_frame.dart';
 export 'bistre_settings_section.dart';
 export 'bistre_status_mark.dart';
 export 'bistre_two_press_confirm.dart';
@@ -81,14 +82,15 @@ class _BistreSliderState extends State<BistreSlider>
     );
   }
 
+  bool get _reduceMotion => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_animFrac.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
+    if (_animFrac.isAnimating && _reduceMotion) {
       _animFrac.value = _fractionFor(widget.value);
     }
   }
@@ -103,10 +105,7 @@ class _BistreSliderState extends State<BistreSlider>
   }
 
   void _animateTo(double target) {
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
+    if (_reduceMotion) {
       _animFrac.value = target;
       return;
     }
@@ -145,7 +144,11 @@ class _BistreSliderState extends State<BistreSlider>
     required bool dragging,
   }) {
     if (width <= 0) return widget.value;
-    final rawFrac = (dx / width).clamp(0.0, 1.0);
+    const inset = BistreSliderPainter.trackInset;
+    final span = width - inset * 2;
+    final rawFrac = span > 0
+        ? ((dx - inset) / span).clamp(0.0, 1.0)
+        : (dx / width).clamp(0.0, 1.0);
     final frac = isRtl ? (1.0 - rawFrac) : rawFrac;
     if (dragging) {
       _dragFraction = frac;
@@ -163,6 +166,26 @@ class _BistreSliderState extends State<BistreSlider>
   }
 
   double? _lastDraggedValue;
+
+  void _dragAt(double dx, double width, bool isRtl) {
+    _lastDraggedValue = _updateFromLocalOffset(
+      dx,
+      width,
+      isRtl,
+      dragging: true,
+    );
+  }
+
+  void _finishDrag({required bool commit}) {
+    final target = commit ? (_lastDraggedValue ?? widget.value) : widget.value;
+    _lastDraggedValue = null;
+    setState(() {
+      _dragging = false;
+      _dragFraction = null;
+    });
+    _animateTo(_fractionFor(target));
+    if (commit) widget.onChangeEnd?.call(target);
+  }
 
   void _commitStep(double next) {
     BistreHaptics.selection();
@@ -189,15 +212,6 @@ class _BistreSliderState extends State<BistreSlider>
     if (next == null) return KeyEventResult.ignored;
     _commitStep(next);
     return KeyEventResult.handled;
-  }
-
-  void _finishDrag(double target) {
-    _lastDraggedValue = null;
-    setState(() {
-      _dragging = false;
-      _dragFraction = null;
-    });
-    _animateTo(_fractionFor(target));
   }
 
   @override
@@ -251,26 +265,12 @@ class _BistreSliderState extends State<BistreSlider>
                   },
                   onHorizontalDragStart: (d) {
                     setState(() => _dragging = true);
-                    _lastDraggedValue = _updateFromLocalOffset(
-                      d.localPosition.dx,
-                      trackW,
-                      isRtl,
-                      dragging: true,
-                    );
+                    _dragAt(d.localPosition.dx, trackW, isRtl);
                   },
                   onHorizontalDragUpdate: (d) =>
-                      _lastDraggedValue = _updateFromLocalOffset(
-                        d.localPosition.dx,
-                        trackW,
-                        isRtl,
-                        dragging: true,
-                      ),
-                  onHorizontalDragEnd: (_) {
-                    final committed = _lastDraggedValue ?? widget.value;
-                    _finishDrag(committed);
-                    widget.onChangeEnd?.call(committed);
-                  },
-                  onHorizontalDragCancel: () => _finishDrag(widget.value),
+                      _dragAt(d.localPosition.dx, trackW, isRtl),
+                  onHorizontalDragEnd: (_) => _finishDrag(commit: true),
+                  onHorizontalDragCancel: () => _finishDrag(commit: false),
                   child: SizedBox(
                     height: 30,
                     width: trackW,
@@ -300,6 +300,9 @@ class _BistreSliderState extends State<BistreSlider>
                           shadow: widget.unset || theme.cardShadow.isEmpty
                               ? null
                               : theme.cardShadow.first,
+                          focusHaloColor: _focused
+                              ? dualFocusHaloColor(theme)
+                              : null,
                         ),
                       ),
                     ),
@@ -330,10 +333,16 @@ class BistreSliderPainter extends CustomPainter {
     required this.thumbBorder,
     required this.thumbBorderWidth,
     required this.shadow,
+    this.focusHaloColor,
   }) : super(repaint: animation);
 
   static const double _thumbSize = 16.0;
   static const double _trackHeight = 4.0;
+  static const double _thumbInset =
+      (_thumbSize / 2.0) * 1.15 + kDualFocusInnerWidth + kDualFocusOuterWidth;
+
+  /// Horizontal track inset reserving space so the thumb's dual focus ring never clips at endpoints.
+  static const double trackInset = _thumbInset - _thumbSize / 2.0;
 
   final Animation<double> animation;
   final double? dragFraction;
@@ -347,29 +356,27 @@ class BistreSliderPainter extends CustomPainter {
   final Color thumbBorder;
   final double thumbBorderWidth;
   final BoxShadow? shadow;
+  final Color? focusHaloColor;
 
   /// Horizontal center of the painted thumb inside a track of [width] logical pixels.
   double thumbCenterXForWidth(double width) {
     final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
-    final usableW = (width - _thumbSize).clamp(0.0, double.infinity);
+    final usableW = (width - _thumbInset * 2).clamp(0.0, double.infinity);
     return isRtl
-        ? width - _thumbSize / 2.0 - fraction * usableW
-        : _thumbSize / 2.0 + fraction * usableW;
+        ? width - _thumbInset - fraction * usableW
+        : _thumbInset + fraction * usableW;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     final cy = size.height / 2.0;
+    final top = cy - _trackHeight / 2.0;
+    const trackRadius = Radius.circular(_trackHeight / 2.0);
     final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
-    final trackRect = Rect.fromLTWH(
-      0,
-      cy - _trackHeight / 2.0,
-      size.width,
-      _trackHeight,
-    );
+    final trackW = (size.width - trackInset * 2).clamp(0.0, double.infinity);
     final trackRRect = RRect.fromRectAndRadius(
-      trackRect,
-      const Radius.circular(_trackHeight / 2.0),
+      Rect.fromLTWH(trackInset, top, trackW, _trackHeight),
+      trackRadius,
     );
     canvas.drawRRect(trackRRect, Paint()..color = trackColor);
     canvas.drawRRect(
@@ -381,26 +388,18 @@ class BistreSliderPainter extends CustomPainter {
     );
 
     if (!unset && fraction > 0) {
-      final fillW = size.width * fraction;
-      final fillRect = isRtl
-          ? Rect.fromLTWH(
-              size.width - fillW,
-              cy - _trackHeight / 2.0,
-              fillW,
-              _trackHeight,
-            )
-          : Rect.fromLTWH(0, cy - _trackHeight / 2.0, fillW, _trackHeight);
+      final fillW = trackW * fraction;
+      final fillLeft = isRtl ? trackInset + trackW - fillW : trackInset;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          fillRect,
-          const Radius.circular(_trackHeight / 2.0),
+          Rect.fromLTWH(fillLeft, top, fillW, _trackHeight),
+          trackRadius,
         ),
         Paint()..color = fillColor,
       );
     }
 
-    final centerX = thumbCenterXForWidth(size.width);
-    final center = Offset(centerX, cy);
+    final center = Offset(thumbCenterXForWidth(size.width), cy);
     final radius = (_thumbSize / 2.0) * thumbScale;
     final s = shadow;
     if (s != null) {
@@ -411,6 +410,20 @@ class BistreSliderPainter extends CustomPainter {
           ..color = s.color
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma),
       );
+    }
+    final halo = focusHaloColor;
+    if (halo != null) {
+      canvas
+        ..drawCircle(
+          center,
+          radius + kDualFocusInnerWidth + kDualFocusOuterWidth,
+          Paint()..color = fillColor,
+        )
+        ..drawCircle(
+          center,
+          radius + kDualFocusInnerWidth,
+          Paint()..color = halo,
+        );
     }
     canvas.drawCircle(center, radius, Paint()..color = thumbFill);
     canvas.drawCircle(
@@ -435,7 +448,8 @@ class BistreSliderPainter extends CustomPainter {
       old.thumbFill != thumbFill ||
       old.thumbBorder != thumbBorder ||
       old.thumbBorderWidth != thumbBorderWidth ||
-      old.shadow != shadow;
+      old.shadow != shadow ||
+      old.focusHaloColor != focusHaloColor;
 }
 
 /// Pure-Widgets tactile toggle switch using GPU `Transform.translate` (zero layout animations).
@@ -642,7 +656,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       textDirection: dir,
       textScaler: scaler,
     );
-    final width = textW + (hasLeading ? 20.0 : 0.0) + (_tilePadH * 2) + 2.0;
+    final width = textW + (hasLeading ? 20.0 : 0.0) + (_tilePadH * 2) + 4.0;
     if (_widthCache.length >= _kMaxWidthCacheEntries) {
       _widthCache.remove(_widthCache.keys.first);
     }
@@ -658,7 +672,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     final style = BistreTypography.captionMeta(
       theme.inkPrimary,
       config: theme.typography,
-    );
+    ).copyWith(fontWeight: FontWeight.w600);
     final naturalWidths = <double>[
       for (final opt in options) _measureTileWidth(opt, style, scaler, dir),
     ];
@@ -671,8 +685,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       container: true,
       label: semanticsLabel,
       child: _IntrinsicHintBox(
-        intrinsicWidth: totalNeeded,
-        intrinsicHeight: 38.0,
+        intrinsicSize: Size(totalNeeded, 38.0),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final avail = constraints.maxWidth.isFinite
@@ -735,62 +748,47 @@ class BistreSegmentedControl<T> extends StatelessWidget {
 /// [LabelControlLayout] can query intrinsic width without triggering Flutter's `LayoutBuilder`
 /// intrinsic-dimension assertion.
 class _IntrinsicHintBox extends SingleChildRenderObjectWidget {
-  const _IntrinsicHintBox({
-    required this.intrinsicWidth,
-    required this.intrinsicHeight,
-    required super.child,
-  });
+  const _IntrinsicHintBox({required this.intrinsicSize, required super.child});
 
-  final double intrinsicWidth;
-  final double intrinsicHeight;
+  final Size intrinsicSize;
 
   @override
   _RenderIntrinsicHintBox createRenderObject(BuildContext context) =>
-      _RenderIntrinsicHintBox(
-        intrinsicWidth: intrinsicWidth,
-        intrinsicHeight: intrinsicHeight,
-      );
+      _RenderIntrinsicHintBox(intrinsicSize);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderIntrinsicHintBox renderObject,
-  ) => renderObject.updateDimensions(intrinsicWidth, intrinsicHeight);
+  ) => renderObject.intrinsicSize = intrinsicSize;
 }
 
 class _RenderIntrinsicHintBox extends RenderProxyBox {
-  _RenderIntrinsicHintBox({
-    required double intrinsicWidth,
-    required double intrinsicHeight,
-  }) : _intrinsicWidth = intrinsicWidth,
-       _intrinsicHeight = intrinsicHeight;
+  _RenderIntrinsicHintBox(this._intrinsicSize);
 
-  double _intrinsicWidth;
-  double _intrinsicHeight;
-
-  void updateDimensions(double width, double height) {
-    if (_intrinsicWidth == width && _intrinsicHeight == height) return;
-    _intrinsicWidth = width;
-    _intrinsicHeight = height;
+  Size _intrinsicSize;
+  set intrinsicSize(Size v) {
+    if (_intrinsicSize == v) return;
+    _intrinsicSize = v;
     markNeedsLayout();
   }
 
   @override
   double computeMinIntrinsicWidth(double height) =>
-      math.min(_intrinsicWidth, 120.0);
+      math.min(_intrinsicSize.width, 120.0);
 
   @override
-  double computeMaxIntrinsicWidth(double height) => _intrinsicWidth;
+  double computeMaxIntrinsicWidth(double height) => _intrinsicSize.width;
 
   @override
-  double computeMinIntrinsicHeight(double width) => _intrinsicHeight;
+  double computeMinIntrinsicHeight(double width) => _intrinsicSize.height;
 
   @override
-  double computeMaxIntrinsicHeight(double width) => _intrinsicHeight;
+  double computeMaxIntrinsicHeight(double width) => _intrinsicSize.height;
 
   @override
   Size computeDryLayout(BoxConstraints constraints) =>
-      constraints.constrain(Size(_intrinsicWidth, _intrinsicHeight));
+      constraints.constrain(_intrinsicSize);
 }
 
 class _SegmentTile<T> extends StatelessWidget {
@@ -823,6 +821,11 @@ class _SegmentTile<T> extends StatelessWidget {
               ? theme.bgElevated
               : (hovered ? theme.hoverTint : null),
           borderRadius: BistreRadius.chip,
+          border: Border.all(
+            color: selected
+                ? theme.borderControl
+                : theme.borderControl.withValues(alpha: 0),
+          ),
           boxShadow: selected ? theme.cardShadow : null,
         ),
         child: ConstrainedBox(
@@ -845,6 +848,7 @@ class _SegmentTile<T> extends StatelessWidget {
                     option.label,
                     role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

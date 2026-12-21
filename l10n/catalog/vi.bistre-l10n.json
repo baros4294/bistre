@@ -1691,6 +1691,181 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.math.spoken.cubed": {
+      "message": "{base} lập phương",
+      "context": "Screen reader announcement for a mathematical expression raised to the third power",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.formula_fallback": {
+      "message": "biểu thức toán học",
+      "context": "Fallback screen reader label when a math formula has no spoken text",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.math.spoken.fraction": {
+      "message": "{numerator} trên {denominator}",
+      "context": "Screen reader announcement for a simple mathematical fraction",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "numerator": {
+          "type": "string",
+          "example": "a"
+        },
+        "denominator": {
+          "type": "string",
+          "example": "b"
+        }
+      }
+    },
+    "chat.math.spoken.fraction_nested": {
+      "message": "phân số, {numerator} trên {denominator}, hết phân số",
+      "context": "Screen reader announcement with explicit boundaries for a nested or compound mathematical fraction",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "numerator": {
+          "type": "string",
+          "example": "a plus b"
+        },
+        "denominator": {
+          "type": "string",
+          "example": "c"
+        }
+      }
+    },
+    "chat.math.spoken.matrix": {
+      "message": "ma trận {rows} nhân {columns}: {content}",
+      "context": "Screen reader announcement for a mathematical matrix with dimensions and row contents",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "rows": {
+          "type": "int",
+          "example": "2"
+        },
+        "columns": {
+          "type": "int",
+          "example": "2"
+        },
+        "content": {
+          "type": "string",
+          "example": "row 1: a, b; row 2: c, d"
+        }
+      }
+    },
+    "chat.math.spoken.matrix_row": {
+      "message": "hàng {index}: {cells}",
+      "context": "Screen reader announcement for a single row inside a mathematical matrix",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "1"
+        },
+        "cells": {
+          "type": "string",
+          "example": "a, b"
+        }
+      }
+    },
+    "chat.math.spoken.script_both": {
+      "message": "{base} chỉ số dưới {index}, mũ {exponent}",
+      "context": "Screen reader announcement for a math symbol with both subscript and superscript",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "index": {
+          "type": "string",
+          "example": "i"
+        },
+        "exponent": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "chat.math.spoken.sqrt": {
+      "message": "căn bậc hai của {radicand}",
+      "context": "Screen reader announcement for a simple square root expression",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "radicand": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.sqrt_nested": {
+      "message": "căn bậc hai của {radicand}, hết căn",
+      "context": "Screen reader announcement with explicit ending boundary for a compound or nested square root",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "radicand": {
+          "type": "string",
+          "example": "a plus b"
+        }
+      }
+    },
+    "chat.math.spoken.squared": {
+      "message": "{base} bình phương",
+      "context": "Screen reader announcement for a mathematical expression raised to the second power",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.subscript": {
+      "message": "{base} chỉ số dưới {index}",
+      "context": "Screen reader announcement for a mathematical base with a subscript",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "index": {
+          "type": "string",
+          "example": "i"
+        }
+      }
+    },
+    "chat.math.spoken.superscript": {
+      "message": "{base} mũ {exponent}",
+      "context": "Screen reader announcement for a mathematical base raised to an exponent",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "exponent": {
+          "type": "string",
+          "example": "n"
+        }
+      }
+    },
     "chat.media.background": {
       "message": "Nền",
       "context": "Image background transparency group label",
@@ -2204,7 +2379,7 @@
       "placeholders": {}
     },
     "chat.peek.signature_verified": {
-      "message": "Suy luận đã ký",
+      "message": "Suy nghĩ đã xác minh",
       "context": "Subtle badge when provider returned a verified thought signature",
       "tone": "concise_action",
       "max_chars": 28,
@@ -3824,7 +3999,7 @@
       "placeholders": {}
     },
     "notice.heal.strip_reply_prefill": {
-      "message": "Đã bỏ qua phần điền sẵn câu trả lời vì mô hình này không hỗ trợ.",
+      "message": "Đã bỏ qua phần mở đầu câu trả lời vì mô hình này không hỗ trợ.",
       "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -5079,7 +5254,7 @@
       "placeholders": {}
     },
     "settings.agent.termux_modal_play_note": {
-      "message": "Bản Termux đã cài không khai báo quyền RUN_COMMAND. Hãy cài Termux từ F-Droid hoặc GitHub.",
+      "message": "Bản Termux đã cài không có quyền chạy lệnh. Hãy cài Termux từ F-Droid hoặc GitHub.",
       "context": "Explains Termux build lacks RUN_COMMAND and to install from F-Droid or GitHub",
       "tone": "calm_editorial",
       "max_chars": 220,
@@ -5191,14 +5366,14 @@
       "placeholders": {}
     },
     "settings.agent.transport_http": {
-      "message": "HTTP truyền dòng",
+      "message": "Máy chủ web (HTTP)",
       "context": "MCP server transport option: Streamable HTTP",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.transport_stdio": {
-      "message": "Stdio",
+      "message": "Lệnh cục bộ",
       "context": "MCP server transport option: standard I/O process",
       "tone": "concise_action",
       "max_chars": 20,
@@ -6553,7 +6728,7 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "Lõi v{version} · Schema v{schema} · {threads} chat · {nodes} tin nhắn · Đang chạy: {runs}",
+      "message": "Lõi v{version} · Định dạng lưu trữ v{schema} · {threads} chat · {nodes} tin nhắn · Đang chạy: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -6581,7 +6756,7 @@
       }
     },
     "settings.engine.telemetry": {
-      "message": "Không thu thập dữ liệu · Khóa API mã hóa cục bộ · SQLite ngoại tuyến",
+      "message": "Không thu thập dữ liệu · Khóa API mã hóa cục bộ · Lưu trữ cục bộ ngoại tuyến",
       "context": "Privacy note in Storage & Engine tab",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -7686,7 +7861,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "Giao thức & xác thực",
+      "message": "Định dạng API & xác thực",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -8392,6 +8567,62 @@
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.mcp_runtime": {
+      "message": "MCP & Vận hành",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory_schedules": {
+      "message": "Bộ nhớ & Lịch trình",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.workspace_tools": {
+      "message": "Không gian & Công cụ",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.profile_language": {
+      "message": "Hồ sơ & Ngôn ngữ",
+      "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.typography_theme": {
+      "message": "Kiểu chữ & Giao diện",
+      "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.storage_backup": {
+      "message": "Lưu trữ & Sao lưu",
+      "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.sync": {
+      "message": "Đồng bộ",
+      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.updates": {
+      "message": "Cập nhật",
+      "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "settings.sync.access_key": {
@@ -11162,7 +11393,7 @@
       "placeholders": {}
     },
     "tool.name.subagent": {
-      "message": "Tác nhân phụ",
+      "message": "Trợ lý phụ",
       "context": "Short display label for a delegated subagent call",
       "tone": "concise_action",
       "max_chars": 32,

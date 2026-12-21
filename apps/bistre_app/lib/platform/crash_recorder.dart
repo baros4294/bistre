@@ -129,32 +129,56 @@ class CrashRecorder {
     }
   }
 
-  static List<int> _readRecentStartupCrashesSync(String dataDir, int nowMs) {
-    if (dataDir.trim().isEmpty || dataDir == 'memory') return const <int>[];
-    final file = _startupCrashesFile(dataDir);
+  static List<int>? _readBoundedSafeSync(
+    String dataDir,
+    File file,
+    int maxBytes,
+  ) {
     try {
       if (FileSystemEntity.isLinkSync(dataDir) ||
           FileSystemEntity.isLinkSync(file.path) ||
           !file.existsSync()) {
-        return const <int>[];
+        return null;
       }
       final raf = file.openSync();
-      final List<int> bytes;
       try {
-        bytes = raf.readSync(1024);
+        return raf.readSync(maxBytes);
       } finally {
         raf.closeSync();
       }
-      final cutoff = nowMs - safeModeWindow.inMilliseconds;
-      final recent = <int>[];
-      for (final line in utf8.decode(bytes, allowMalformed: true).split('\n')) {
-        final ts = int.tryParse(line.trim());
-        if (ts != null && ts >= cutoff && ts <= nowMs + 5000) recent.add(ts);
-      }
-      return recent;
     } on FileSystemException {
-      return const <int>[];
+      return null;
     }
+  }
+
+  static bool _deleteSafeSync(String dataDir, File file) {
+    try {
+      if (FileSystemEntity.isLinkSync(dataDir) ||
+          FileSystemEntity.isLinkSync(file.path)) {
+        return false;
+      }
+      if (file.existsSync()) file.deleteSync();
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  static List<int> _readRecentStartupCrashesSync(String dataDir, int nowMs) {
+    if (dataDir.trim().isEmpty || dataDir == 'memory') return const <int>[];
+    final bytes = _readBoundedSafeSync(
+      dataDir,
+      _startupCrashesFile(dataDir),
+      1024,
+    );
+    if (bytes == null) return const <int>[];
+    final cutoff = nowMs - safeModeWindow.inMilliseconds;
+    final recent = <int>[];
+    for (final line in utf8.decode(bytes, allowMalformed: true).split('\n')) {
+      final ts = int.tryParse(line.trim());
+      if (ts != null && ts >= cutoff && ts <= nowMs + 5000) recent.add(ts);
+    }
+    return recent;
   }
 
   /// Records a startup crash timestamp inside `<dataDir>/.startup_crashes` for crash-loop detection.
@@ -182,20 +206,10 @@ class CrashRecorder {
   }
 
   /// Clears persisted startup crash timestamps so the next launch exits safe mode.
-  static bool clearStartupCrashes(String dataDir) {
-    if (dataDir.trim().isEmpty || dataDir == 'memory') return true;
-    try {
-      final file = _startupCrashesFile(dataDir);
-      if (FileSystemEntity.isLinkSync(dataDir) ||
-          FileSystemEntity.isLinkSync(file.path)) {
-        return false;
-      }
-      if (file.existsSync()) file.deleteSync();
-      return true;
-    } on FileSystemException {
-      return false;
-    }
-  }
+  static bool clearStartupCrashes(String dataDir) =>
+      dataDir.trim().isEmpty ||
+      dataDir == 'memory' ||
+      _deleteSafeSync(dataDir, _startupCrashesFile(dataDir));
 
   static List<int> _encodeBoundedUtf8(String text, int maxBytes) {
     final raw = utf8.encode(text);
@@ -237,44 +251,20 @@ class CrashRecorder {
   /// until after the UI has presented it via [acknowledgeCrashReport].
   static String? peekCrashReport(String dataDir) {
     if (_isEphemeralDir(dataDir)) return null;
-    try {
-      final file = _reportFile(dataDir);
-      if (FileSystemEntity.isLinkSync(dataDir) ||
-          FileSystemEntity.isLinkSync(file.path) ||
-          !file.existsSync()) {
-        return null;
-      }
-      final raf = file.openSync();
-      final List<int> bytes;
-      try {
-        bytes = raf.readSync(maxReportBytes);
-      } finally {
-        raf.closeSync();
-      }
-      final text = utf8.decode(bytes, allowMalformed: true).trim();
-      return text.isEmpty ? null : text;
-    } on FileSystemException {
-      return null;
-    }
+    final bytes = _readBoundedSafeSync(
+      dataDir,
+      _reportFile(dataDir),
+      maxReportBytes,
+    );
+    if (bytes == null) return null;
+    final text = utf8.decode(bytes, allowMalformed: true).trim();
+    return text.isEmpty ? null : text;
   }
 
   /// Deletes the persisted crash report after the UI has presented or dismissed it.
-  static bool acknowledgeCrashReport(String dataDir) {
-    if (_isEphemeralDir(dataDir)) return true;
-    try {
-      final file = _reportFile(dataDir);
-      if (FileSystemEntity.isLinkSync(dataDir) ||
-          FileSystemEntity.isLinkSync(file.path)) {
-        return false;
-      }
-      if (file.existsSync()) {
-        file.deleteSync();
-      }
-      return true;
-    } on FileSystemException {
-      return false;
-    }
-  }
+  static bool acknowledgeCrashReport(String dataDir) =>
+      _isEphemeralDir(dataDir) ||
+      _deleteSafeSync(dataDir, _reportFile(dataDir));
 
   /// Reads any crash report left by the previous session and clears it once successfully
   /// read. Prefer [peekCrashReport] + [acknowledgeCrashReport] when clearing must wait

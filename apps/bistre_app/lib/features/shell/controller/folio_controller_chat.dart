@@ -8,7 +8,6 @@ import '../../../platform/crash_recorder.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 
 mixin FolioChatMixin on FolioControllerBase {
   /// Whether [nodeId] is left out of the chat's context.
@@ -54,14 +53,12 @@ mixin FolioChatMixin on FolioControllerBase {
       updateSettings(prefs.settings.copyWith(persistentMode: enabled));
 
   Future<void> _syncAndroidPower(AndroidPowerState state, String tag) async {
-    try {
+    await runNonFatal<void>(tag, () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-    } catch (e) {
-      noteNonFatal(tag, e);
-    }
+    }, null);
     notify(StoreMask.session);
   }
 
@@ -211,7 +208,7 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<bool> editReplyAsNewVersion(String nodeId, String content) async {
     final active = threadStore.activeThread;
     if (active == null || content.trim().isEmpty) return false;
-    try {
+    return guardBool(() async {
       final node = await gateway.editReply(
         threadId: active.id,
         nodeId: nodeId,
@@ -226,11 +223,7 @@ mixin FolioChatMixin on FolioControllerBase {
       }
       showToast(L10nKey.toastVersionSaved);
       notify(StoreMask.thread);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
+    });
   }
 
   /// `/btw`: answers [question] about the open chat beside it; nothing joins the chat.
@@ -418,7 +411,7 @@ mixin FolioChatMixin on FolioControllerBase {
       return;
     }
     dismissToast();
-    try {
+    await guardVoid(() async {
       if (threadStore.activeThread?.id == threadId) {
         await reloadActiveNodes(threadId);
         if (!session.disposed && threadStore.activeThread?.id == threadId) {
@@ -428,9 +421,7 @@ mixin FolioChatMixin on FolioControllerBase {
         }
       }
       if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
+    }, threadId: threadId);
     if (!session.disposed) notify(StoreMask.thread);
   }
 
@@ -463,12 +454,10 @@ mixin FolioChatMixin on FolioControllerBase {
     } catch (e) {
       fail(e, threadId: tid);
       if (!session.disposed && threadStore.activeThread?.id == tid) {
-        try {
+        await runNonFatal<void>('delete_node_reload', () async {
           await reloadActiveNodes(tid);
           if (!session.disposed) notify(StoreMask.thread);
-        } catch (reloadErr) {
-          noteNonFatal('delete_node_reload', reloadErr);
-        }
+        }, null);
       }
     }
   }

@@ -215,7 +215,6 @@ impl StorageHandle {
             Ok(Some(msg))
         })
     }
-
     /// Lists durable FIFO steering mailbox messages for `sub_run_id` in monotonic sequence order.
     pub fn list_subagent_mailbox(
         &self,

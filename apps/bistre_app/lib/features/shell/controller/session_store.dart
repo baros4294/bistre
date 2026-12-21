@@ -204,6 +204,7 @@ class SessionStore extends ChangeNotifier {
 
   String? pendingCrashReport;
   ThreadDiagnosticState? globalDiagnostic;
+  ThreadDiagnosticState? settingsDiagnostic;
   final Map<String, ThreadDiagnosticState> diagnosticsByThread =
       <String, ThreadDiagnosticState>{};
   final Map<String, ThreadBackoffState> backoffByThread =
@@ -346,12 +347,9 @@ class SessionStore extends ChangeNotifier {
       );
 
   void markThreadApprovalsResolved(String threadId) {
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return;
-    for (final row in rows) {
-      if (row.status == 'awaiting_approval') {
-        markApprovalResolved(row.runId, row.id);
-      }
+    for (final r
+        in toolActivitiesByThread[threadId] ?? const <ToolActivityEntry>[]) {
+      if (r.status == 'awaiting_approval') markApprovalResolved(r.runId, r.id);
     }
   }
 
@@ -372,16 +370,14 @@ class SessionStore extends ChangeNotifier {
     if (threadId == null || threadId.isEmpty) return;
     final raw = rawDetail ?? '';
     final ms = int.tryParse(_reRetryMs.firstMatch(raw)?.group(1) ?? '');
-    final reason = _reReason.firstMatch(raw)?.group(1);
-    final attempt = int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? '');
     if (ms == null) {
       backoffByThread.remove(threadId);
       return;
     }
     backoffByThread[threadId] = ThreadBackoffState(
       retryAt: DateTime.now().add(Duration(milliseconds: ms)),
-      attempt: attempt,
-      reasonDetail: reason,
+      attempt: int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? ''),
+      reasonDetail: _reReason.firstMatch(raw)?.group(1),
     );
   }
 
@@ -419,6 +415,13 @@ class SessionStore extends ChangeNotifier {
     if (threadId != null) diagnosticsByThread.remove(threadId);
     globalDiagnostic = null;
   }
+
+  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) =>
+      settingsDiagnostic = key == null
+      ? null
+      : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
+
+  void clearSettingsDiagnostic() => settingsDiagnostic = null;
 
   String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;
   set lastDiagnosticKey(String? key) {

@@ -332,6 +332,21 @@ fn evo01_warm_readers_batched_kv_meta_backup_gate_and_zero_remnants() -> TestRes
     Ok(())
 }
 
+fn read_staged_chunks(
+    storage: &StorageHandle,
+    run_id: &str,
+) -> Result<Vec<(i64, String)>, Box<dyn std::error::Error>> {
+    let reader = storage.open_reader()?;
+    let mut stmt = reader
+        .prepare("SELECT seq, chunk FROM agent_run_chunks WHERE run_id = ?1 ORDER BY seq ASC")?;
+    let rows = stmt
+        .query_map([run_id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 #[test]
 fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> TestResult {
     let dir = tempdir()?;
@@ -360,19 +375,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
         seq: 0,
         payload: "hop2".to_owned(),
     }])?;
-    let read_chunks = |run_id: &str| -> Result<Vec<(i64, String)>, Box<dyn std::error::Error>> {
-        let reader = storage.open_reader()?;
-        let mut stmt = reader.prepare(
-            "SELECT seq, chunk FROM agent_run_chunks WHERE run_id = ?1 ORDER BY seq ASC",
-        )?;
-        let rows = stmt
-            .query_map([run_id], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    };
-    let chunks = read_chunks(&run.id)?;
+    let chunks = read_staged_chunks(&storage, &run.id)?;
     assert_eq!(chunks.len(), 2);
     let first = chunks.first().ok_or("missing first chunk")?;
     let second = chunks.get(1).ok_or("missing second chunk")?;
@@ -380,7 +383,31 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
     assert_eq!(second.1, "hop2");
     assert!(second.0 > first.0);
 
+    // R2-S7: non-empty partial_text_buffer preserves chunks; empty string clears them.
+    storage.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            partial_text_buffer: Some("still-streaming".to_owned()),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    assert_eq!(read_staged_chunks(&storage, &run.id)?.len(), 2);
+    storage.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            partial_text_buffer: Some(String::new()),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    assert_eq!(read_staged_chunks(&storage, &run.id)?.len(), 0);
+
     // R2-S7: terminal RunStatus transition clears staged agent_run_chunks.
+    storage.append_agent_run_chunks(vec![StagedChunkWrite {
+        run_id: run.id.clone(),
+        kind: ChunkKind::Text,
+        seq: 0,
+        payload: "hop3".to_owned(),
+    }])?;
     storage.update_agent_run(
         run.id.clone(),
         AgentRunUpdate {
@@ -389,7 +416,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
             ..AgentRunUpdate::default()
         },
     )?;
-    assert_eq!(read_chunks(&run.id)?.len(), 0);
+    assert_eq!(read_staged_chunks(&storage, &run.id)?.len(), 0);
 
     // R2-S7: commit_manual_continue_atomic rejects empty parent_id.
     let err = storage.commit_manual_continue_atomic(
@@ -402,6 +429,203 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
         1_700_000_000_000,
     );
     assert!(err.is_err());
+
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn wallet_meta_spend_filters_job_and_model() {
+    use crate::wallet_repo::extract_committed_meta_spend;
+
+    let meta = r#"{"request_id":"req-1","provider_id":"p1","model_id":"test-chat-model","cost_micros":500}"#;
+    let empty_model_meta =
+        r#"{"request_id":"req-1","provider_id":"p1","model_id":"","cost_micros":500}"#;
+
+    assert!(extract_committed_meta_spend(meta, "p1", "test-chat-model", Some("req-1")).is_some());
+    assert!(extract_committed_meta_spend(meta, "p1", "test-chat-model", Some("req-2")).is_none());
+    assert!(extract_committed_meta_spend(meta, "p1", "test-chat-model", Some("   ")).is_some());
+    assert!(
+        extract_committed_meta_spend(meta, "p1", "test-reasoning-model", Some("req-1")).is_none()
+    );
+    assert!(extract_committed_meta_spend(meta, "p1", "", Some("req-1")).is_some());
+    assert!(
+        extract_committed_meta_spend(empty_model_meta, "p1", "test-chat-model", Some("req-1"))
+            .is_some()
+    );
+}
+
+#[test]
+fn search_nodes_word_trigram_and_corrupt_fallbacks() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("search_fallbacks.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Search", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "café au lait alphabet".to_owned(),
+        None,
+    )?;
+
+    // Diacritic-stripped word match succeeds via unicode61 `nodes_fts` (trigram/LIKE cannot).
+    assert_eq!(storage.search_nodes("cafe", Some(&thread.id), 10)?.len(), 1);
+    // Mid-word substring misses `nodes_fts` and falls through to `nodes_fts_tri`.
+    assert_eq!(storage.search_nodes("lpha", Some(&thread.id), 10)?.len(), 1);
+
+    // Corrupt `nodes_fts_tri` shadow data -> trigram path falls back to scan.
+    storage.write_tx(|tx| {
+        tx.execute("DELETE FROM nodes_fts_tri_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert_eq!(storage.search_nodes("lpha", Some(&thread.id), 10)?.len(), 1);
+
+    // Corrupt `nodes_fts` shadow data -> word path falls back to scan.
+    storage.write_tx(|tx| {
+        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert_eq!(
+        storage
+            .search_nodes("alphabet", Some(&thread.id), 10)?
+            .len(),
+        1
+    );
+
+    // ReadPool::rewarm restores idle readers after drain_idle.
+    storage.read_pool.drain_idle();
+    assert_eq!(storage.read_pool.counts().0, 0);
+    storage.read_pool.rewarm();
+    assert!(storage.read_pool.counts().0 > 0);
+
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn scoped_search_and_memory_fts_corrupt_and_filter_paths() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("scoped_fallbacks.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "T2", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "alpha only here".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::User,
+        "beta other thread".to_owned(),
+        None,
+    )?;
+
+    // Single-term miss returns empty; multi-term AND hit stays narrower than OR fallback.
+    let scope_t1 = ScopedHistoryQuery {
+        thread_id: &t1.id,
+        allow_cross_thread: false,
+        workspace_root: None,
+    };
+    assert_eq!(
+        storage
+            .search_nodes_scoped("zzzmissing", &scope_t1, 10)?
+            .len(),
+        0
+    );
+    assert_eq!(
+        storage
+            .search_nodes_scoped("alpha zzzmissing", &scope_t1, 10)?
+            .len(),
+        1
+    );
+
+    // Whitespace-only workspace_root is ignored when cross-thread search is enabled.
+    let blank_ws_scope = ScopedHistoryQuery {
+        thread_id: &t1.id,
+        allow_cross_thread: true,
+        workspace_root: Some("   "),
+    };
+    assert_eq!(
+        storage
+            .search_nodes_scoped("beta", &blank_ws_scope, 10)?
+            .len(),
+        1
+    );
+
+    storage.write_tx(|tx| {
+        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert_eq!(storage.search_nodes_scoped("beta", &scope_t1, 10)?.len(), 0);
+    assert_eq!(
+        storage
+            .search_nodes_scoped("beta", &blank_ws_scope, 10)?
+            .len(),
+        1
+    );
+
+    // Stale FTS flag also respects `allow_cross_thread`.
+    storage.fts_stale.store(true, Ordering::Release);
+    assert_eq!(storage.search_nodes_scoped("beta", &scope_t1, 10)?.len(), 0);
+    assert_eq!(
+        storage
+            .search_nodes_scoped("beta", &blank_ws_scope, 10)?
+            .len(),
+        1
+    );
+
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn memory_fts_pinned_mapping_and_corrupt_fallback() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("memory_fts_fallback.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+
+    storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        String::new(),
+        "k_pin".to_owned(),
+        "quasar pinned".to_owned(),
+        None,
+        true,
+    )?;
+    storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        String::new(),
+        "k_unpin".to_owned(),
+        "quasar regular".to_owned(),
+        None,
+        false,
+    )?;
+    let mem_hits = storage.search_memory_entries("quasar", Some("global"), None, 10)?;
+    assert_eq!(mem_hits.len(), 2);
+    assert!(mem_hits.iter().any(|m| m.key == "k_pin" && m.pinned));
+    assert!(mem_hits.iter().any(|m| m.key == "k_unpin" && !m.pinned));
+
+    storage.write_tx(|tx| {
+        tx.execute("DELETE FROM memory_entries_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert_eq!(
+        storage
+            .search_memory_entries("quasar", Some("global"), None, 10)?
+            .len(),
+        2
+    );
 
     storage.shutdown()?;
     Ok(())

@@ -184,6 +184,7 @@ class FolioController extends FolioControllerBase
   bool get draftSaved => threadStore.draftSavedState.value;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
   String? get lastDiagnosticReason => session.lastDiagnosticReason;
+  ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
   MediaOptions get mediaOptions => prefs.mediaOptions;
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
@@ -352,20 +353,15 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<bool> refreshAgentRuns() async {
-    try {
-      final (active, recent) = await (
-        gateway.listAgentRuns(onlyActive: true),
-        gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
-      ).wait;
-      session.agentRuns = SessionStore.mergeActiveAndRecentRuns(active, recent);
-      session.syncLiveRunsFromAgentRuns(session.agentRuns);
-      return true;
-    } catch (e) {
-      noteNonFatal('list_agent_runs', e);
-      return false;
-    }
-  }
+  Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
+    final (active, recent) = await (
+      gateway.listAgentRuns(onlyActive: true),
+      gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+    ).wait;
+    session.agentRuns = SessionStore.mergeActiveAndRecentRuns(active, recent);
+    session.syncLiveRunsFromAgentRuns(session.agentRuns);
+    return true;
+  }, false);
 
   // --- Quick Entry & Projects ---
 
@@ -388,28 +384,23 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() async {
-    try {
-      catalog.projects = await gateway.listProjects();
-    } catch (e) {
-      noteNonFatal('load_projects', e);
-    }
-  }
+  Future<void> loadProjects() => runNonFatal<void>(
+    'load_projects',
+    () async => catalog.projects = await gateway.listProjects(),
+    null,
+  );
 
-  Future<EngineProject?> saveProject(EngineProject project) async {
-    try {
-      final saved = await gateway.saveProject(project);
-      catalog.projects = await gateway.listProjects();
-      if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
-      syncChatFolder();
-      showToast(L10nKey.toastSettingsSaved);
-      notify(StoreMask.thread | StoreMask.catalog);
-      return saved;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
+  Future<EngineProject?> saveProject(EngineProject project) =>
+      guardNullable(() async {
+        final saved = await gateway.saveProject(project);
+        catalog.projects = await gateway.listProjects();
+        if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
+        syncChatFolder();
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
+        showToast(L10nKey.toastSettingsSaved);
+        notify(StoreMask.thread | StoreMask.catalog);
+        return saved;
+      });
 
   Future<void> deleteProject(String projectId) => guardVoid(() async {
     await gateway.deleteProject(projectId);
@@ -429,15 +420,10 @@ class FolioController extends FolioControllerBase
     _ => null,
   };
 
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async {
-    if (folder.trim().isEmpty) return null;
-    try {
-      return await gateway.workspaceHooksStatus(folder.trim());
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      return null;
-    }
-  }
+  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
+      folder.trim().isEmpty
+      ? null
+      : guardNullable(() => gateway.workspaceHooksStatus(folder.trim()));
 
   Future<void> approveProjectHooks(String folder, String digest) =>
       guardVoid(() async {
@@ -503,7 +489,6 @@ class FolioController extends FolioControllerBase
     threadStore.partialThreadSpendMicros = spend;
   }
 
-  @override
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
     final anchor = threadStore.nodes.firstOrNull?.id;
@@ -541,14 +526,12 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  @override
   Future<void> loadEarlierUntil(bool Function() found) async {
     while (!found() && threadStore.hasEarlierNodes) {
       if (!await loadEarlierNodes()) return;
     }
   }
 
-  @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
   Future<int> _refreshActiveThreadMeta(
@@ -559,15 +542,12 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    try {
+    return runNonFatal(tag, () async {
       final changed = await loader(tid, () => isStillOn(tid, gen));
       if (!changed) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal(tag, e);
-      return 0;
-    }
+    }, 0);
   }
 
   @override

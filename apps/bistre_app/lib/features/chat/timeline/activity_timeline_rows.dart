@@ -94,7 +94,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final e = widget.entry;
+    final w = widget;
+    final e = w.entry;
     final lower = e.toolName.toLowerCase();
     final awaiting = e.status == 'awaiting_approval';
     final failed = e.status == 'failed';
@@ -192,26 +193,38 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           _compactPill(theme, mcpNs),
                           const SizedBox(width: 5),
                         ],
-                        InkText(
-                          label,
-                          role: InkTextRole.captionMeta,
-                          color: failed ? theme.statusErr : theme.inkPrimary,
-                        ),
-                        if (target.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: InkText(
-                              target,
-                              role: InkTextRole.captionMeta,
-                              color: isWebFetch && !failed
-                                  ? theme.accentBrass
-                                  : theme.inkMuted,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: InkText(
+                                  label,
+                                  role: InkTextRole.captionMeta,
+                                  color: failed
+                                      ? theme.statusErr
+                                      : theme.inkPrimary,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (target.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  flex: 3,
+                                  child: InkText(
+                                    target,
+                                    role: InkTextRole.captionMeta,
+                                    color: isWebFetch && !failed
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ] else
-                          const Spacer(),
+                        ),
                         if (matchCount != null) ...[
                           const SizedBox(width: 6),
                           _compactPill(
@@ -296,61 +309,46 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final (key, decision, cb, primary, destructive, boundary)
-                  in [
-                    (
-                      L10nKey.toolApproveOnce,
-                      'approve_once',
-                      widget.onApproveOnce,
-                      true,
-                      false,
-                      false,
-                    ),
-                    (
-                      L10nKey.toolApproveChat,
-                      'approve_for_thread',
-                      widget.onApproveChat,
-                      false,
-                      false,
-                      false,
-                    ),
-                    (
-                      L10nKey.toolDeny,
-                      'deny',
-                      widget.onDeny,
-                      false,
-                      false,
-                      true,
-                    ),
-                    (
-                      L10nKey.toolStop,
-                      'stop',
-                      widget.onStop,
-                      false,
-                      true,
-                      true,
-                    ),
-                  ])
-                if (widget.onApproveScoped != null || cb != null)
+              for (final (k, dec, cb, pri, dest, bnd) in [
+                (
+                  L10nKey.toolApproveOnce,
+                  'approve_once',
+                  w.onApproveOnce,
+                  true,
+                  false,
+                  false,
+                ),
+                (
+                  L10nKey.toolApproveChat,
+                  'approve_for_thread',
+                  w.onApproveChat,
+                  false,
+                  false,
+                  false,
+                ),
+                (L10nKey.toolDeny, 'deny', w.onDeny, false, false, true),
+                (L10nKey.toolStop, 'stop', w.onStop, false, true, true),
+              ])
+                if (w.onApproveScoped != null || cb != null)
                   EngravedButton(
-                    label: l10n.t(key),
-                    primary: primary,
-                    destructive: destructive,
+                    label: l10n.t(k),
+                    primary: pri,
+                    destructive: dest,
                     compact: true,
                     onPressed: _submittingDecision
                         ? null
                         : () => unawaited(
                             _submitDecision(
                               (id) =>
-                                  widget.onApproveScoped?.call(
+                                  w.onApproveScoped?.call(
                                     e.threadId,
                                     e.runId,
                                     id,
-                                    decision,
+                                    dec,
                                   ) ??
                                   cb!(id),
                               e.id,
-                              boundary: boundary,
+                              boundary: bnd,
                             ),
                           ),
                   ),
@@ -524,23 +522,21 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
       ),
     );
-    return DecoratedBox(
+    return Container(
+      padding: padding,
       decoration: BoxDecoration(
         color: theme.bgCanvas,
         borderRadius: BistreRadius.chip,
       ),
-      child: Padding(
-        padding: padding,
-        child: trailing == null
-            ? content
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: content),
-                  trailing,
-                ],
-              ),
-      ),
+      child: trailing == null
+          ? content
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: content),
+                trailing,
+              ],
+            ),
     );
   }
 }

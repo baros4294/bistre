@@ -480,6 +480,26 @@ class BistreLocalizationController extends ChangeNotifier {
     }
   }
 
+  static final RegExp _kStructuredDiagCodeRe = RegExp(
+    r'^(?:diag\.[a-z0-9_.]+|[a-zA-Z0-9]+(?:[_.:/-][a-zA-Z0-9]+)+)$',
+  );
+
+  /// Resolves a diagnostic code to its localized message, or falls back to the
+  /// unknown-code message with LTR-isolated code text.
+  String resolveDiagnosticText(String code) => hasKey(code)
+      ? tRawKey(code)
+      : t(L10nKey.chatDiagUnknownCode, {'detail': isolateLtr(code)});
+
+  /// Formats an optional diagnostic reason, localizing structured codes and
+  /// isolating freeform text per UAX #9.
+  String formatDiagnosticReason(String raw) {
+    final reason = raw.trim();
+    if (hasKey(reason) || _kStructuredDiagCodeRe.hasMatch(reason)) {
+      return resolveDiagnosticText(reason);
+    }
+    return t(L10nKey.chatDiagProviderReason, {'reason': isolate(reason)});
+  }
+
   /// Loads `en` (plus `initialLocale` when different) at startup and defers other bundled
   /// catalogs (`vi`, `ar`) until selected via [setLocale].
   static Future<BistreLocalizationController> loadBundled({
@@ -516,4 +536,8 @@ class BistreLocalizations
     assert(scope != null, 'BistreLocalizations scope missing above context.');
     return scope!.notifier!;
   }
+
+  static BistreLocalizationController? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
+      ?.notifier;
 }

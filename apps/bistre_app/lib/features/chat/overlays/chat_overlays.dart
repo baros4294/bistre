@@ -70,26 +70,14 @@ class PinnedRepliesModal extends StatelessWidget {
             Flexible(
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: pinned.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < pinned.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              _pinnedCard(theme, l10n, pinned[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) =>
-                            _pinnedCard(theme, l10n, pinned[index]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: pinned.length <= 6,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) =>
+                      _pinnedCard(theme, l10n, pinned[index]),
+                ),
               ),
             ),
         ],
@@ -345,8 +333,7 @@ class _RawExchangeRows extends StatefulWidget {
 }
 
 class _RawExchangeRowsState extends State<_RawExchangeRows> {
-  bool _requestOpen = false;
-  bool _responseOpen = false;
+  bool _requestOpen = false, _responseOpen = false;
 
   Widget _fold(
     BistreLocalizationController l10n,
@@ -371,6 +358,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           BistreIconButton(
             icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
             size: 14,
+            expanded: open,
             semanticsLabel: l10n.t(title),
             onPressed: onToggle,
           ),

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -520,6 +521,93 @@ void main() {
 
     c.dispose();
     await gw.shutdown();
+  });
+
+  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    ctrl.openSettings(SettingsTab.providers);
+    final pid = ctrl.providers.first.id;
+    gw
+      ..on<EngineProvider>(
+        'createProvider',
+        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
+      )
+      ..on<EngineProvider>(
+        'importProviderShareCode',
+        (_) => throw StateError('diag.provider.body_invalid'),
+      )
+      ..on<EngineProvider>(
+        'setProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
+      )
+      ..on<EngineProvider>(
+        'clearProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<EngineProvider>(
+        'updateProvider',
+        (_) => throw StateError('diag.storage.disk_full'),
+      );
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.createProvider(
+          name: 'Custom',
+          dialect: 'openai',
+          baseUrl: 'https://example.test/v1',
+          defaultModel: kTestChatModel,
+          iconSlug: 'server',
+        ),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.importProviderShareCode('bistre://bad-code'),
+        'diag.provider.body_invalid',
+      ),
+      (
+        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
+        'diag.storage.io_error',
+      ),
+      (
+        () async {
+          await ctrl.clearProviderApiKey(pid);
+          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
+        },
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
+        'diag.storage.disk_full',
+      ),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
+      expect(
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
+        ),
+        (key, null, false),
+      );
+    }
+
+    ctrl.closeSettings();
+    expect(
+      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
+      (null, false),
+    );
   });
 }
 

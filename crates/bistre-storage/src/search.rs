@@ -81,11 +81,7 @@ impl StorageHandle {
                 &needle,
             ) {
                 Ok(words) if !words.is_empty() => return Ok(words),
-                Ok(_) => {
-                    if trimmed.chars().count() < 3 {
-                        return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
-                    }
-                }
+                Ok(_) => {}
                 Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
                     return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
                 }

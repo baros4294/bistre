@@ -106,6 +106,40 @@ pub(crate) fn dispatch_mcp_schema(
     })
 }
 
+/// Resolves the effective tool name and explicit permission for policy/approval/hook checks,
+/// unwrapping `mcp_call` to its inner exposed MCP wire tool name when resolvable (`R2-E7`).
+pub(crate) fn effective_policy_tool<'a>(
+    catalog: &'a ActiveToolCatalog,
+    raw_name: &'a str,
+    args: &Value,
+) -> (&'a str, Option<ToolPermission>) {
+    let tool_name = if raw_name == "mcp_call" {
+        match resolve_mcp_call_target(catalog, args) {
+            Ok((exposed, _, _)) => exposed,
+            Err(err) => {
+                tracing::debug!(
+                    key = err.key.as_key(),
+                    "failed to resolve mcp_call target for policy check"
+                );
+                raw_name
+            }
+        }
+    } else {
+        raw_name
+    };
+    let is_mcp_call = catalog.mcp_dispatch.contains_key(tool_name);
+    let perm = catalog
+        .permissions
+        .get(crate::agent_tools::permission_key(tool_name))
+        .or_else(|| {
+            is_mcp_call
+                .then(|| catalog.permissions.get("mcp"))
+                .flatten()
+        })
+        .copied();
+    (tool_name, perm)
+}
+
 /// Dispatches `mcp_call` against any enabled direct or deferred MCP tool without altering
 /// `catalog.canonical_schemas` (`3B-P0-1`).
 pub(crate) async fn dispatch_mcp_call(
