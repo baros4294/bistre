@@ -31,8 +31,7 @@ class FolioFadeSlide extends StatefulWidget {
 
   /// Pop-in pills (toasts, Jump to latest) also grow from this scale (DESIGN §6: 0.90).
   final double beginScale;
-  final bool fade;
-  final bool reduceMotionOverride;
+  final bool fade, reduceMotionOverride;
 
   @override
   State<FolioFadeSlide> createState() => _FolioFadeSlideState();
@@ -86,9 +85,8 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  late final Animation<double> _opacity;
+  late final Animation<double> _opacity, _scale;
   late final Animation<Offset> _slide;
-  late final Animation<double> _scale;
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;

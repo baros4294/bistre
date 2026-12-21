@@ -93,13 +93,10 @@ class SettingsToggleRow extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
-  final bool value;
-  final bool enabled;
-  final bool reduceMotionOverride;
+  final String? description, anchorKey;
+  final bool value, enabled, reduceMotionOverride;
   final ValueChanged<bool> onChanged;
   final Widget? bottom;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
@@ -132,13 +129,12 @@ class SettingsDropdownRow<T> extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
+  final String? description, anchorKey;
   final Key? dropdownKey;
   final T selected;
   final List<BistreDropdownOption<T>> options;
   final ValueChanged<T> onSelected;
   final Widget? bottom;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
@@ -166,14 +162,15 @@ class SettingsLabeledInput extends StatelessWidget {
     required this.placeholder,
     required this.onSubmitted,
     this.maxLines = 1,
+    this.errorText,
     this.onChanged,
   });
 
-  final String label;
+  final String label, placeholder;
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
   final int maxLines;
+  final String? errorText;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
 
@@ -190,6 +187,7 @@ class SettingsLabeledInput extends StatelessWidget {
           focusNode: focusNode,
           placeholder: placeholder,
           semanticsLabel: label,
+          errorText: errorText,
           maxLines: maxLines,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
@@ -211,6 +209,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.onAction,
     this.onChanged,
     this.semanticsLabel,
+    this.errorText,
     this.actionLeading,
     this.primaryAction = false,
     this.actionEnabled = true,
@@ -223,18 +222,13 @@ class SettingsInputActionBar extends StatelessWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final String actionLabel;
+  final String placeholder, actionLabel;
   final VoidCallback onSubmit;
   final VoidCallback? onAction;
   final ValueChanged<String>? onChanged;
-  final String? semanticsLabel;
+  final String? semanticsLabel, errorText;
   final Widget? actionLeading;
-  final bool primaryAction;
-  final bool actionEnabled;
-  final bool compact;
-  final bool submitOnEnter;
-  final bool responsive;
+  final bool primaryAction, actionEnabled, compact, submitOnEnter, responsive;
   final int narrowMaxLines;
   final List<Widget> extraActions;
 
@@ -243,6 +237,7 @@ class SettingsInputActionBar extends StatelessWidget {
     focusNode: focusNode,
     placeholder: placeholder,
     semanticsLabel: semanticsLabel ?? placeholder,
+    errorText: errorText,
     maxLines: maxLines,
     compact: compact,
     submitOnEnter: submitOnEnter,
@@ -259,9 +254,13 @@ class SettingsInputActionBar extends StatelessWidget {
       leading: actionLeading,
       onPressed: actionEnabled ? (onAction ?? onSubmit) : null,
     );
+    final hasError = errorText != null && errorText!.isNotEmpty;
     final top = narrow
         ? field
         : Row(
+            crossAxisAlignment: hasError
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
               Expanded(child: field),
               const SizedBox(width: BistreSpacing.s8),
@@ -359,20 +358,15 @@ class SettingsInputRow extends StatelessWidget {
     this.anchorKey,
   });
 
-  final String label;
-  final String? description;
-  final Widget? trailing;
+  final String label, placeholder;
+  final String? description, errorText, anchorKey;
+  final Widget? trailing, bottomExtra;
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final int maxLines;
-  final int minLines;
+  final int maxLines, minLines;
   final bool obscureText;
-  final String? errorText;
-  final Widget? bottomExtra;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {

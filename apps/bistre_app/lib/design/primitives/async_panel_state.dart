@@ -41,10 +41,8 @@ sealed class AsyncPanelState<T> {
 @immutable
 final class AsyncPanelLoading<T> extends AsyncPanelState<T> {
   const AsyncPanelLoading();
-
   @override
   bool operator ==(Object other) => other is AsyncPanelLoading<T>;
-
   @override
   int get hashCode => runtimeType.hashCode;
 }
@@ -53,14 +51,11 @@ final class AsyncPanelLoading<T> extends AsyncPanelState<T> {
 @immutable
 final class AsyncPanelRefreshing<T> extends AsyncPanelState<T> {
   const AsyncPanelRefreshing(this.data);
-
   final T data;
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AsyncPanelRefreshing<T> && other.data == data);
-
   @override
   int get hashCode => Object.hash(runtimeType, data);
 }
@@ -69,14 +64,11 @@ final class AsyncPanelRefreshing<T> extends AsyncPanelState<T> {
 @immutable
 final class AsyncPanelReady<T> extends AsyncPanelState<T> {
   const AsyncPanelReady(this.data);
-
   final T data;
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AsyncPanelReady<T> && other.data == data);
-
   @override
   int get hashCode => Object.hash(runtimeType, data);
 }
@@ -85,10 +77,8 @@ final class AsyncPanelReady<T> extends AsyncPanelState<T> {
 @immutable
 final class AsyncPanelEmpty<T> extends AsyncPanelState<T> {
   const AsyncPanelEmpty();
-
   @override
   bool operator ==(Object other) => other is AsyncPanelEmpty<T>;
-
   @override
   int get hashCode => runtimeType.hashCode;
 }
@@ -97,17 +87,14 @@ final class AsyncPanelEmpty<T> extends AsyncPanelState<T> {
 @immutable
 final class AsyncPanelError<T> extends AsyncPanelState<T> {
   const AsyncPanelError(this.error, {this.message});
-
   final Object error;
   final String? message;
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AsyncPanelError<T> &&
           other.error == error &&
           other.message == message);
-
   @override
   int get hashCode => Object.hash(runtimeType, error, message);
 }

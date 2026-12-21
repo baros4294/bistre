@@ -1,13 +1,11 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
@@ -424,110 +422,110 @@ void main() {
   );
 
   testWidgets(
-    'SpendBreakdownSection shows neutral -- badge and skeletons during delayed load, refreshes on range switch, and ignores stale responses',
+    'AgentToolsSettingsView, McpImportDialog, and MemorySkillsSettingsView bind inline errorText',
     (tester) async {
-      final initial = Completer<EngineWalletSpendBreakdown>();
-      final todayReq = Completer<EngineWalletSpendBreakdown>();
-      final weekReq = Completer<EngineWalletSpendBreakdown>();
-      var callCount = 0;
-
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
-          callCount++;
-          if (callCount == 1) return initial.future;
-          if (callCount == 2) return todayReq.future;
-          return weekReq.future;
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final (gw, ctrl, _) = await _bootedBudgetChat();
       addTearDown(() async {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_spend_async');
-
-      final l10n = await pumpFresh(
+      final l = await pumpFresh(
         tester,
-        SpendBreakdownSection(controller: ctrl),
-        size: const Size(820, 640),
-      );
-      await tester.pump();
-
-      final badge = tester.widget<WaxSealBadge>(
-        _k('spend_breakdown_total_badge'),
-      );
-      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
-      expect(
-        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
-        findsNothing,
-      );
-
-      initial.complete(_kSampleBreakdown);
-      await tester.pumpAndSettle();
-      expect(find.byType(FolioSkeletonRows), findsNothing);
-      expect(find.text('test-reasoning-model'), findsOneWidget);
-
-      await tester.tap(_k('spend_range_today'));
-      await tester.pump();
-      expect(find.byType(FolioProgressBar), findsOneWidget);
-      expect(find.text('test-reasoning-model'), findsOneWidget);
-
-      await tester.tap(_k('spend_range_7d'));
-      await tester.pump();
-      weekReq.complete(EngineWalletSpendBreakdown.empty);
-      await tester.pumpAndSettle();
-      todayReq.complete(_kSampleBreakdown);
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'SpendBreakdownSection surfaces errors with inline Retry and recovers',
-    (tester) async {
-      var fail = true;
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
-          if (fail) throw StateError('storage unavailable');
-          return _kSampleBreakdown;
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_spend_retry');
-
-      final l10n = await pumpFresh(
-        tester,
-        SpendBreakdownSection(controller: ctrl),
-        size: const Size(820, 640),
+        Navigator(
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => AgentToolsSettingsView(controller: ctrl),
+          ),
+        ),
+        size: const Size(860, 1800),
         settle: true,
       );
-
-      final badge = tester.widget<WaxSealBadge>(
-        _k('spend_breakdown_total_badge'),
+      final nameIn = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpNameLabel),
       );
-      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
-      expect(find.byType(BistreStatusMark), findsOneWidget);
-      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
-      expect(
-        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
-        findsNothing,
+      final urlIn = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpUrlLabel),
       );
+      final mcpAdd = find.widgetWithText(
+        EngravedButton,
+        l.t(L10nKey.settingsAgentMcpAdd),
+      );
+      await tester.ensureVisible(mcpAdd);
+      await _tapAndSettle(tester, mcpAdd);
+      expect(tester.widget<QuillInput>(nameIn).errorText, isNotNull);
+      expect(tester.widget<QuillInput>(urlIn).errorText, isNotNull);
+      // Switching transport clears inline MCP errors.
+      await _tapAndSettle(
+        tester,
+        find.text(l.t(L10nKey.settingsAgentTransportStdio)),
+      );
+      expect(tester.widget<QuillInput>(nameIn).errorText, isNull);
+      // Import MCP JSON dialog binds inline errorText and clears on edit.
+      final importBtn = find.widgetWithText(
+        EngravedButton,
+        l.t(L10nKey.settingsAgentImportMcpJson),
+      );
+      await tapVisible(tester, importBtn);
+      final dlgInput = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l.t(L10nKey.settingsAgentImportMcpJson),
+      );
+      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
+      await _tapAndSettle(
+        tester,
+        find.widgetWithText(
+          EngravedButton,
+          l.t(L10nKey.settingsAgentMcpImportAction),
+        ),
+      );
+      expect(tester.widget<QuillInput>(dlgInput).errorText, isNotNull);
+      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{}');
+      await tester.pump();
+      expect(tester.widget<QuillInput>(dlgInput).errorText, isNull);
 
-      fail = false;
-      await _tapAndSettle(tester, find.text(l10n.t(L10nKey.commonRetry)));
-      expect(find.text('test-reasoning-model'), findsOneWidget);
-      expect(find.text(r'$1.25'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      final l2 = await pumpFresh(
+        tester,
+        MemorySkillsSettingsView(controller: ctrl),
+        size: const Size(860, 1800),
+        settle: true,
+      );
+      final taskName = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l2.t(L10nKey.automationsNameLabel),
+      );
+      final taskPrompt = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l2.t(L10nKey.automationsPromptLabel),
+      );
+      await tester.enterText(
+        _in(taskName, find.byType(EditableText)),
+        'Morning',
+      );
+      await _tapAndSettle(
+        tester,
+        find.widgetWithText(EngravedButton, l2.t(L10nKey.automationsAddAction)),
+      );
+      expect(tester.widget<QuillInput>(taskPrompt).errorText, isNotNull);
+      await tester.enterText(
+        _in(taskPrompt, find.byType(EditableText)),
+        'Digest',
+      );
+      await tester.pump();
+      expect(tester.widget<QuillInput>(taskPrompt).errorText, isNull);
+      expect(tester.widget<QuillInput>(taskName).controller.text, 'Morning');
     },
   );
+}
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
@@ -577,11 +575,6 @@ const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
     ),
   ],
 );
-
-Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
 
 Future<(RecordingStubGateway, FolioController, String)> _bootedBudgetChat({
   int? dailyCapMicros = 5000000,

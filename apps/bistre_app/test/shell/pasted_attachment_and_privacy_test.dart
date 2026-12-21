@@ -3,16 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
+import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/font_manager.dart';
 import 'package:bistre_app/platform/pasted_file_staging.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/recording_stub_gateway.dart';
+import '../support/test_helpers.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
 
@@ -556,4 +561,72 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'ChatFilesTab shows skeletons while pending, empty after both settle, and recovers on Retry',
+    (t) async {
+      var filesCompleter = Completer<List<EngineChatFile>>()
+        ..complete(const []);
+      var cpsCompleter = Completer<List<EngineCheckpoint>>()
+        ..complete(const []);
+      var failFiles = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineChatFile>>('listChatFiles', (_) {
+          if (failFiles) return Future<List<EngineChatFile>>.error('io_err');
+          return filesCompleter.future;
+        })
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => cpsCompleter.future,
+        );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_studio_files_async');
+
+      filesCompleter = Completer<List<EngineChatFile>>();
+      cpsCompleter = Completer<List<EngineCheckpoint>>();
+      final l10n = await pumpFresh(
+        t,
+        SizedBox(
+          width: 340,
+          height: 520,
+          child: ListenableBuilder(
+            listenable: ctrl,
+            builder: (_, _) => ChatFilesTab(controller: ctrl),
+          ),
+        ),
+      );
+      await t.pump();
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      cpsCompleter.complete(const <EngineCheckpoint>[]);
+      await t.pump();
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      filesCompleter.complete(const <EngineChatFile>[]);
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+
+      failFiles = true;
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await ctrl.refreshChatFiles();
+      await t.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.commonRetry)), findsOneWidget);
+
+      failFiles = false;
+      filesCompleter = Completer<List<EngineChatFile>>()..complete(const []);
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await t.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 }
