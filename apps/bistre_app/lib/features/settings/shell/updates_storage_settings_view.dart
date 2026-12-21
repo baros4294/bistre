@@ -467,6 +467,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   const SizedBox(height: 6),
                   EngravedButton(
                     label: tr(L10nKey.settingsOtaTechnicalDetails),
+                    expanded: _showOtaDetails,
                     compact: true,
                     icon: _showOtaDetails
                         ? BistreUiIcon.chevronUp

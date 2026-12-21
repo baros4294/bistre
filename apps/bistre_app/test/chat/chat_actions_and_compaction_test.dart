@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -5,6 +7,8 @@ import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
@@ -15,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
@@ -570,4 +575,132 @@ void main() {
       }
     },
   );
+
+  test('export helpers map markdown, html, and json extensions/filters', () {
+    for (final (fmt, ext, key) in <(String, String, L10nKey)>[
+      ('markdown', 'md', L10nKey.fileFilterMarkdown),
+      ('html', 'html', L10nKey.fileFilterHtml),
+      ('json', 'json', L10nKey.fileFilterJson),
+    ]) {
+      expect(exportFileExtension(fmt), ext);
+      expect(exportFileFilterKey(fmt), key);
+      expect(defaultExportFileName('My Chat!', fmt), 'My-Chat.$ext');
+    }
+  });
+
+  testWidgets(
+    'thread export header menu, command palette, inspector, and Settings',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_export_ui_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final saves = <Map<String, Object?>>[];
+      mockHostChannel(tester, (MethodCall call) {
+        if (call.method == 'saveLocalFile') {
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          saves.add(args);
+          return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
+        }
+        return call.method == 'commitSavedFile' ? true : null;
+      });
+
+      final gw = _seedExportGateway();
+
+      await withShell(tester, gw: gw, (s) async {
+        final overflow = find.descendant(
+          of: find.byType(ChatHeaderActions),
+          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+        );
+        await tapSettled(tester, overflow);
+        for (final k in <L10nKey>[
+          L10nKey.chatInspectorExportMd,
+          L10nKey.chatInspectorExportHtml,
+          L10nKey.chatInspectorExportJson,
+        ]) {
+          expect(find.text(s.t(k)), findsOneWidget);
+        }
+        await tapSettled(
+          tester,
+          find.text(s.t(L10nKey.chatInspectorExportHtml)),
+        );
+        expect(gw.callsTo('exportThread').last.named['format'], 'html');
+        expect(saves.last['defaultName'], 'Export-Notes.html');
+        expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterHtml));
+        expect(saves.last['filterSpec'], '*.html');
+
+        final written = await tester.runAsync(() async {
+          await s.controller.exportActiveThreadToFileOrClipboard(
+            'html',
+            saveTitle: s.t(L10nKey.chatInspectorExportHtml),
+            filterLabel: s.t(L10nKey.fileFilterHtml),
+          );
+          return File('${dir.path}/Export-Notes.html').readAsString();
+        });
+        expect(written, contains('<!DOCTYPE html>'));
+
+        s.controller.toggleCommandPalette();
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(CommandPalette),
+            matching: find.byType(EditableText),
+          ),
+          'export',
+        );
+        await tester.pumpAndSettle();
+        for (final k in <L10nKey>[
+          L10nKey.paletteExportMarkdown,
+          L10nKey.paletteExportHtml,
+          L10nKey.paletteExportJson,
+        ]) {
+          expect(find.text(s.t(k)), findsOneWidget);
+        }
+        await tapSettled(tester, find.text(s.t(L10nKey.paletteExportMarkdown)));
+        expect(gw.callsTo('exportThread').last.named['format'], 'markdown');
+        expect(saves.last['defaultName'], 'Export-Notes.md');
+        expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterMarkdown));
+
+        s.controller.toggleInspector();
+        await tester.pumpAndSettle();
+        await _tap(
+          tester,
+          find.text(s.t(L10nKey.chatInspectorConversationActions)),
+        );
+        await _tap(tester, find.text(s.t(L10nKey.chatInspectorExportHtml)));
+        expect(gw.callsTo('exportThread').last.named['format'], 'html');
+        expect(saves.last['filterSpec'], '*.html');
+
+        s.controller.openSettings(SettingsTab.updates);
+        await tester.pumpAndSettle();
+        await _tap(
+          tester,
+          find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
+        );
+        for (final fmt in ChatExportFormat.values) {
+          await _tap(tester, find.text(s.t(fmt.settingsKey)));
+          expect(saves.last['filterLabel'], s.t(fmt.filterKey));
+          expect(saves.last['filterSpec'], '*.${fmt.ext}');
+        }
+      });
+    },
+  );
+}
+
+RecordingStubGateway _seedExportGateway() {
+  final gw = RecordingStubGateway();
+  final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+  final u = gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+  gw.seedNode(
+    threadId: th.id,
+    parentId: u.id,
+    role: 'assistant',
+    content: 'World',
+  );
+  gw.on<String>('exportThread', (c) {
+    return switch (c.named['format']) {
+      'html' => '<!DOCTYPE html><html><body>World</body></html>',
+      'json' => '{"format_version":2,"threads":[]}',
+      _ => '# Export Notes\n\n## You\n\nHello\n',
+    };
+  });
+  return gw;
 }

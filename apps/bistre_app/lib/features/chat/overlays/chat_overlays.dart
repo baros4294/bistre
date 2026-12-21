@@ -345,8 +345,7 @@ class _RawExchangeRows extends StatefulWidget {
 }
 
 class _RawExchangeRowsState extends State<_RawExchangeRows> {
-  bool _requestOpen = false;
-  bool _responseOpen = false;
+  bool _requestOpen = false, _responseOpen = false;
 
   Widget _fold(
     BistreLocalizationController l10n,
@@ -371,6 +370,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           BistreIconButton(
             icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
             size: 14,
+            expanded: open,
             semanticsLabel: l10n.t(title),
             onPressed: onToggle,
           ),
