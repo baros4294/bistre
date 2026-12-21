@@ -1,12 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_selection_frame.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/shell_harness.dart';
+import 'support/test_helpers.dart';
 
 /// A chat of [count] messages in one line (seeded synchronously to avoid async timer overhead).
 (RecordingStubGateway, String) _longChat(int count) {
@@ -161,6 +168,199 @@ void main() {
       expect(button, findsNothing);
       expect(tester.takeException(), isNull);
       await shell.dispose();
+    },
+  );
+
+  Border frameBorder(WidgetTester tester, Finder root) {
+    final box = find.descendant(
+      of: root,
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).border is Border,
+      ),
+    );
+    return (tester.widget<DecoratedBox>(box.first).decoration as BoxDecoration)
+            .border!
+        as Border;
+  }
+
+  Finder checkIconsIn(Finder root) => find.descendant(
+    of: root,
+    matching: find.byWidgetPredicate(
+      (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
+    ),
+  );
+
+  testWidgets(
+    'BistreSelectionFrame and Settings pickers show 2px border, check icon, and 36x36/48dp tile target',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AccentSwatchPill(
+                  label: 'Wax',
+                  swatch: BistreThemeData.warmSepia.accentWax,
+                  selected: true,
+                  onTap: () {},
+                ),
+                AccentSwatchPill(
+                  label: 'Brass',
+                  swatch: BistreThemeData.warmSepia.accentBrass,
+                  selected: false,
+                  onTap: () {},
+                ),
+                ThemePresetChoices(
+                  activePresetId: 'day',
+                  l10n: BistreLocalizations.of(context),
+                  onSelectPreset: (_) {},
+                ),
+                AssistantIconTile(
+                  semanticsLabel: 'Quill',
+                  selected: true,
+                  onTap: () {},
+                  child: const BistreIcon(BistreUiIcon.edit, size: 18),
+                ),
+                AssistantIconTile(
+                  semanticsLabel: 'Code',
+                  selected: false,
+                  onTap: () {},
+                  child: const BistreIcon(BistreUiIcon.code, size: 18),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final selPill = find.widgetWithText(AccentSwatchPill, 'Wax');
+      final unselPill = find.widgetWithText(AccentSwatchPill, 'Brass');
+      expect(
+        find.descendant(
+          of: selPill,
+          matching: find.byType(BistreSelectionFrame),
+        ),
+        findsOneWidget,
+      );
+      expect(frameBorder(tester, selPill).top.width, 2.0);
+      expect(checkIconsIn(selPill), findsOneWidget);
+      expect(frameBorder(tester, unselPill).top.width, 1.0);
+      expect(checkIconsIn(unselPill), findsNothing);
+
+      final presets = find.byType(ThemePresetChoices);
+      expect(
+        find.descendant(
+          of: presets,
+          matching: find.byType(BistreSelectionFrame),
+        ),
+        findsNWidgets(BistreThemePreset.presets.length),
+      );
+      expect(checkIconsIn(presets), findsOneWidget);
+
+      final selTile = find.byWidgetPredicate(
+        (w) => w is AssistantIconTile && w.selected,
+      );
+      final selFrame = find.descendant(
+        of: selTile,
+        matching: find.byType(BistreSelectionFrame),
+      );
+      expect(selFrame, findsOneWidget);
+      expect(tester.getSize(selFrame), const Size.square(36));
+      expect(
+        tester
+            .widget<TapTargetExpander>(
+              find.descendant(
+                of: selTile,
+                matching: find.byType(TapTargetExpander),
+              ),
+            )
+            .minSize,
+        greaterThanOrEqualTo(48),
+      );
+      expect(frameBorder(tester, selFrame).top.width, 2.0);
+      expect(checkIconsIn(selTile), findsOneWidget);
+      expect(
+        checkIconsIn(
+          find.byWidgetPredicate((w) => w is AssistantIconTile && !w.selected),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Settings pickers render overflow-free at 320dp width, 200% text scale, and RTL',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AccentSwatchPill(
+                        label: 'Warm Sepia Accent Label',
+                        swatch: BistreThemeData.warmSepia.accentWax,
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      AccentSwatchPill(
+                        label: 'Brass',
+                        swatch: BistreThemeData.warmSepia.accentBrass,
+                        selected: false,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  ThemePresetChoices(
+                    activePresetId: 'night',
+                    l10n: BistreLocalizations.of(context),
+                    onSelectPreset: (_) {},
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      AssistantIconTile(
+                        semanticsLabel: 'Quill',
+                        selected: true,
+                        onTap: () {},
+                        child: const BistreIcon(BistreUiIcon.edit, size: 18),
+                      ),
+                      AssistantIconTile(
+                        semanticsLabel: 'Code',
+                        selected: false,
+                        onTap: () {},
+                        child: const BistreIcon(BistreUiIcon.code, size: 18),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        locale: 'ar',
+        textScale: 2.0,
+      );
+      expect(tester.takeException(), isNull);
+      expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
+      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
+      expect(
+        checkIconsIn(find.byType(AssistantIconTile).first),
+        findsOneWidget,
+      );
     },
   );
 }
