@@ -19,6 +19,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -609,6 +610,93 @@ void main() {
       await tester.pump();
       expect(bottomStroke, findsOneWidget);
       expect(tester.getSize(find.byType(QuillInput)), sizeBefore);
+    },
+  );
+
+  testWidgets(
+    'BistreIconButton and HeaderPressable forward toggled and expanded flags without polluting action buttons',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        await pumpFresh(
+          tester,
+          Column(
+            children: [
+              BistreIconButton(
+                key: const Key('plain_action'),
+                icon: BistreUiIcon.copy,
+                semanticsLabel: 'Copy',
+                active: true,
+                onPressed: () {},
+              ),
+              BistreIconButton(
+                key: const Key('toggle_off'),
+                icon: BistreUiIcon.search,
+                semanticsLabel: 'Search',
+                toggled: false,
+                onPressed: () {},
+              ),
+              BistreIconButton(
+                key: const Key('toggle_on'),
+                icon: BistreUiIcon.sliders,
+                semanticsLabel: 'Inspector',
+                active: true,
+                toggled: true,
+                onPressed: () {},
+              ),
+              HeaderPressable(
+                key: const Key('header_plain'),
+                semanticsLabel: 'Rename',
+                onPressed: () {},
+                child: const Text('Rename'),
+              ),
+              HeaderPressable(
+                key: const Key('header_expanded'),
+                semanticsLabel: 'Model picker',
+                expanded: true,
+                onPressed: () {},
+                child: const Text('Model picker'),
+              ),
+            ],
+          ),
+        );
+
+        final plainFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('plain_action')),
+        ).flagsCollection;
+        expect(plainFlags.isToggled, Tristate.none);
+        expect(plainFlags.isExpanded, Tristate.none);
+        expect(plainFlags.isSelected, Tristate.none);
+
+        final offFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('toggle_off')),
+        ).flagsCollection;
+        expect(offFlags.isToggled, Tristate.isFalse);
+        expect(offFlags.isExpanded, Tristate.none);
+
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('toggle_on')),
+          ).flagsCollection.isToggled,
+          Tristate.isTrue,
+        );
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_plain')),
+          ).flagsCollection.isExpanded,
+          Tristate.none,
+        );
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_expanded')),
+          ).flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
+      });
     },
   );
 }

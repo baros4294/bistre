@@ -249,6 +249,22 @@ pub(crate) fn finalize_forensic_delete(
     Ok(())
 }
 
+fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i64) -> bool {
+    let sql = format!("SELECT v FROM {config_table} WHERE k = 'secure-delete'");
+    match conn.query_row(&sql, [], |r| r.get::<_, i64>(0)).optional() {
+        Ok(Some(val)) => val == expected,
+        Ok(None) => false,
+        Err(err) => {
+            tracing::debug!(
+                table = config_table,
+                error = %err,
+                "could not read FTS5 secure-delete config"
+            );
+            false
+        }
+    }
+}
+
 /// Enables FTS5 `secure-delete = 1` on `nodes_fts` and `memory_entries_fts` so word postings
 /// are overwritten directly on commit, and explicitly disables `secure-delete` on
 /// `nodes_fts_tri` (`0`) so `nodes_tri_ad` appends tombstones on commit and defers expensive
@@ -256,7 +272,9 @@ pub(crate) fn finalize_forensic_delete(
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool> {
     let mut word_enabled = true;
     for table in ["nodes_fts", "memory_entries_fts"] {
+        let config_table = format!("{table}_config");
         if fts_table_exists(conn, table)?
+            && !fts5_secure_delete_matches(conn, &config_table, 1)
             && let Err(err) = conn.execute(
                 &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', 1)"),
                 [],
@@ -273,6 +291,7 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
         }
     }
     if fts_table_exists(conn, "nodes_fts_tri")?
+        && !fts5_secure_delete_matches(conn, "nodes_fts_tri_config", 0)
         && let Err(err) = conn.execute(
             "INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 0)",
             [],
@@ -316,7 +335,7 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
     read_pool: Option<&ReadPool>,
 ) -> BistreResult<CheckpointStats> {
     let mut backoff = Duration::from_millis(5);
-    let mut drained_idle = false;
+    let mut pending_pool = read_pool;
     for attempt in 0..=max_retries {
         let stats = conn
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
@@ -330,9 +349,8 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
         if stats.busy == 0 {
             return Ok(stats);
         }
-        if !drained_idle && let Some(pool) = read_pool {
+        if let Some(pool) = pending_pool.take() {
             pool.drain_idle();
-            drained_idle = true;
             continue;
         }
         if attempt < max_retries {

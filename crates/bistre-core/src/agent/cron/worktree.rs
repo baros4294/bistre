@@ -264,10 +264,9 @@ pub async fn prune_completed_cron_worktrees(
 
     let mut eligible = Vec::new();
     for entry in entries {
-        let path = Path::new(&entry.path);
         let is_active =
             active_threads.contains(&entry.thread_id) || active_paths.contains(&entry.path);
-        let positive_match = is_positive_cron_worktree_path(path, &cron_root);
+        let positive_match = is_positive_cron_worktree_path(Path::new(&entry.path), &cron_root);
         if !is_active && positive_match {
             eligible.push(entry);
         }

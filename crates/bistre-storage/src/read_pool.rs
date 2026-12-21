@@ -126,7 +126,7 @@ impl ReadPool {
     /// `PRAGMA wal_checkpoint(TRUNCATE)` actually reports `busy != 0`.
     pub(crate) fn quiesce(&self) -> ReadPoolQuiesceGuard {
         let mut state = lock_state(&self.inner);
-        state.quiescing += 1;
+        state.quiescing = state.quiescing.saturating_add(1);
         while state.checked_out > 0 {
             state = self
                 .inner
@@ -177,7 +177,7 @@ impl ReadPool {
         let mut state = lock_state(&self.inner);
         if state.quiescing == 0 {
             let take = MAX_READ_POOL_SIZE
-                .saturating_sub(state.idle.len())
+                .saturating_sub(state.idle.len().saturating_add(state.checked_out))
                 .min(fresh.len());
             state.idle.extend(fresh.drain(..take));
             self.inner.cvar.notify_all();
@@ -210,8 +210,7 @@ impl Drop for PooledReader {
         let conn = self.conn.take();
         let drop_before_notify = {
             let mut state = lock_state(&self.inner);
-            let keep = state.quiescing == 0 && state.idle.len() != MAX_READ_POOL_SIZE;
-            if keep {
+            if state.quiescing == 0 {
                 if let Some(c) = conn {
                     state.idle.push(c);
                 }

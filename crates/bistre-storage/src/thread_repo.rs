@@ -33,21 +33,6 @@ pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
     "thread_persistent:",
 ];
 
-fn delete_thread_kv_meta_batched(
-    tx: &rusqlite::Transaction<'_>,
-    thread_id: &str,
-) -> BistreResult<()> {
-    let keys: [String; 10] = THREAD_KV_PREFIXES.map(|prefix| format!("{prefix}{thread_id}"));
-    tx.prepare_cached("DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
-        .map_err(map_sqlite_err)?
-        .execute(params![
-            &keys[0], &keys[1], &keys[2], &keys[3], &keys[4], &keys[5], &keys[6], &keys[7],
-            &keys[8], &keys[9],
-        ])
-        .map_err(map_sqlite_err)?;
-    Ok(())
-}
-
 fn apply_thread_patch(
     existing: ThreadSummary,
     patch: ThreadPatch,
@@ -339,7 +324,7 @@ impl StorageHandle {
             if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", [&thread_id])? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            delete_thread_kv_meta_batched(&tx, &thread_id)?;
+            crate::boot_snapshot::delete_thread_kv_meta_batched(&tx, &thread_id)?;
             let committed = commit_node_delete_tx(tx, had_nodes)?;
             event_ring.purge_thread(&thread_id);
             Ok(committed)
