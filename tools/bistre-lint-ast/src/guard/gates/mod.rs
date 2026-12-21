@@ -1,5 +1,6 @@
 //! Modular native guard checks grouped under `guard/gates/` to stay cleanly under file & dir caps.
 
+pub(crate) mod cargo_lint_gates;
 pub(crate) mod code_gates;
 pub(crate) mod dart_scanner;
 pub(crate) mod doc_indexes;

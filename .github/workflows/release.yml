@@ -793,6 +793,17 @@ jobs:
         with:
           name: ota-manifest-tool
           path: tool
+      - name: Download and verify checksum-pinned minisign (secret-free)
+        shell: bash
+        run: |
+          set -euo pipefail
+          minisign_dir="${RUNNER_TEMP}/minisign"
+          mkdir -p "$minisign_dir"
+          archive="minisign-0.12-linux.tar.gz"
+          bash .github/scripts/with-download-retry.sh curl -fsSL "https://github.com/jedisct1/minisign/releases/download/0.12/${archive}" -o "${minisign_dir}/${archive}"
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  ${minisign_dir}/${archive}" | sha256sum -c -
+          tar -xzf "${minisign_dir}/${archive}" -C "$minisign_dir" minisign-linux/x86_64/minisign
+          chmod 0755 "${minisign_dir}/minisign-linux/x86_64/minisign"
       - name: Sign OTA manifest v2 with checksum-pinned minisign (isolated secret step)
         shell: bash
         env:
@@ -807,11 +818,8 @@ jobs:
           cp unsigned-manifest/manifest.json dist/manifest.json
           tmp_dir="$(mktemp -d)"
           trap 'shred -u "${tmp_dir}/release.key" 2>/dev/null || rm -f "${tmp_dir}/release.key"; rm -rf "$tmp_dir"' EXIT
-          archive="minisign-0.12-linux.tar.gz"
-          bash .github/scripts/with-download-retry.sh curl -fsSL "https://github.com/jedisct1/minisign/releases/download/0.12/${archive}" -o "${tmp_dir}/${archive}"
-          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  ${tmp_dir}/${archive}" | sha256sum -c -
-          tar -xzf "${tmp_dir}/${archive}" -C "$tmp_dir" minisign-linux/x86_64/minisign
-          minisign_bin="${tmp_dir}/minisign-linux/x86_64/minisign"
+          minisign_bin="${RUNNER_TEMP}/minisign/minisign-linux/x86_64/minisign"
+          test -x "$minisign_bin"
           printf '%s' "${MINISIGN_SECRET_KEY}" > "${tmp_dir}/release.key"
           chmod 600 "${tmp_dir}/release.key"
           printf '%s\n' "${MINISIGN_PASSWORD:-}" | "$minisign_bin" -S -s "${tmp_dir}/release.key" -m dist/manifest.json -x dist/manifest.json.minisig -t "bistre ${RELEASE_TAG}"

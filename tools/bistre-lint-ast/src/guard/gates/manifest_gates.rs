@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::guard::fs_util::{lazy_re, path_is_dir, read_string_opt};
+use crate::guard::gates::cargo_lint_gates::check_workspace_cargo_lints;
 use crate::guard::policy_lock::{MAX_CARGO_LOCK_PACKAGES, MAX_DUPLICATE_CARGO_CRATES};
 
 const CANONICAL_INK_PRIMITIVES: &[&str] = &[
@@ -72,6 +73,7 @@ pub(crate) fn check_renderer_security_and_handoffs(
 }
 
 fn check_crate_lints_and_primitives(repo_root: &Path, findings: &mut Vec<Finding>) {
+    check_workspace_cargo_lints(repo_root, findings);
     if let Ok(entries) = fs::read_dir(repo_root.join("crates")) {
         for entry in entries.flatten() {
             if !entry.file_type().is_ok_and(|t| t.is_dir()) {

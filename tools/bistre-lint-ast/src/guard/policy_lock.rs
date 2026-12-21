@@ -63,6 +63,9 @@ const POLICY_COVERED_PREFIXES: &[&str] = &[
     "tools/bistre-lint-ast/",
     "tools/cli_ui/",
     ".githooks/",
+    ".github/scripts/",
+    ".github/codeql/",
+    "packaging/",
 ];
 
 pub(crate) const RATCHETED_SUBSYSTEMS: &[&str] = &[
