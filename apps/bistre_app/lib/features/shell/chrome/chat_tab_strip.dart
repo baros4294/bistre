@@ -161,7 +161,9 @@ class _ChatTabState extends State<_ChatTab> {
                       ? BoxDecoration(
                           color: theme.bgElevated,
                           borderRadius: BistreRadius.chip,
-                          border: Border.all(color: theme.borderHairline),
+                          border: _focused
+                              ? Border.all(color: theme.accentBrass, width: 2)
+                              : Border.all(color: theme.borderHairline),
                         )
                       : BoxDecoration(
                           borderRadius: BistreRadius.chip,

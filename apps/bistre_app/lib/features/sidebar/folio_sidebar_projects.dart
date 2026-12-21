@@ -251,16 +251,14 @@ class _ProjectHeaderRowState extends State<ProjectHeaderRow> {
                   semanticsLabel: name,
                   expanded: !widget.isCollapsed,
                   pressScale: 1.0,
+                  focusBorderRadius: BistreRadius.r10,
                   onTap: widget.onToggle,
-                  builder: (_, _, btnFocused) => ConstrainedBox(
+                  builder: (_, _, _) => ConstrainedBox(
                     constraints: BoxConstraints(minHeight: minTapTarget),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: _hovered ? theme.hoverTint : null,
                         borderRadius: BistreRadius.card,
-                        border: btnFocused
-                            ? Border.all(color: theme.accentBrass, width: 1.4)
-                            : null,
                       ),
                       child: Padding(
                         padding: const EdgeInsetsDirectional.fromSTEB(

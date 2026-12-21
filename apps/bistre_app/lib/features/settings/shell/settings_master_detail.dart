@@ -32,24 +32,13 @@ class SettingsHoverTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final tile = BistreInteractive(
       semanticsLabel: label,
       selected: selected,
       semanticsValue: semanticsValue,
+      focusBorderRadius: borderRadius.topLeft.x,
       onTap: onTap,
-      builder: (ctx, hovered, focused) {
-        final content = builder(ctx, hovered);
-        return focused
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: borderRadius,
-                  border: Border.all(color: theme.accentBrass, width: 1.5),
-                ),
-                child: content,
-              )
-            : content;
-      },
+      builder: (ctx, hovered, _) => builder(ctx, hovered),
     );
     return repaintBoundary ? RepaintBoundary(child: tile) : tile;
   }

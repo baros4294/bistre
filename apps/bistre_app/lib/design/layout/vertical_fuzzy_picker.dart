@@ -52,16 +52,29 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
   late FuzzySearchIndex<T> _index;
   int _highlightedIndex = 0;
+  bool _searchHasFocus = false;
+  bool _keyboardNavigated = false;
 
   FuzzySearchIndex<T> _buildIndex() => FuzzySearchIndex<T>(
     widget.items,
     fieldsOf: (item) => widget.searchFieldsOf(item).toList(growable: false),
   );
 
+  void _onSearchFocusChanged() {
+    final hasFocus = _searchFocus.hasFocus;
+    if (_searchHasFocus != hasFocus || (!hasFocus && _keyboardNavigated)) {
+      setState(() {
+        _searchHasFocus = hasFocus;
+        if (!hasFocus) _keyboardNavigated = false;
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _index = _buildIndex();
+    _searchFocus.addListener(_onSearchFocusChanged);
     if (widget.autofocus && widget.showSearch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
@@ -79,6 +92,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onSearchFocusChanged);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     _scrollCtrl.dispose();
@@ -90,7 +104,10 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   void _moveHighlight(int delta, int count) {
     if (count <= 0 || _isComposing) return;
     final next = (_highlightedIndex + delta).clamp(0, count - 1);
-    setState(() => _highlightedIndex = next);
+    setState(() {
+      _highlightedIndex = next;
+      _keyboardNavigated = true;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final ctx = _itemKeys[next]?.currentContext;
@@ -229,7 +246,11 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
 
   Widget _buildItemRow(BistreThemeData theme, T item, bool isActive) {
     final selected = widget.isSelected(item);
-    final highlighted = _searchCtrl.text.trim().isNotEmpty && isActive;
+    final highlighted =
+        isActive &&
+        (_searchHasFocus ||
+            _keyboardNavigated ||
+            _searchCtrl.text.trim().isNotEmpty);
     final label = widget.labelOf(item);
     final subtitle = widget.subtitleOf?.call(item) ?? '';
     final leading = widget.leadingOf?.call(item, selected);
@@ -244,7 +265,11 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               ? theme.hoverTint
               : null,
           borderRadius: BorderRadius.circular(7),
-          border: selected ? Border.all(color: theme.accentWax) : null,
+          border: highlighted
+              ? Border.all(color: theme.accentBrass, width: 2)
+              : selected
+              ? Border.all(color: theme.accentWax)
+              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(

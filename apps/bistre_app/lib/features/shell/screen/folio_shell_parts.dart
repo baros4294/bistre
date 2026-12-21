@@ -60,6 +60,7 @@ class CompactTabBadge extends StatelessWidget {
         child: BistreInteractive(
           semanticsLabel: semanticsLabel,
           excludeSemantics: true,
+          showDefaultFocusRing: false,
           onTap: onPressed,
           builder: (_, hovered, focused) => ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -184,29 +185,21 @@ class HeaderPressable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     return HoverHint(
       message: onPressed != null ? semanticsLabel : '',
       child: BistreInteractive(
         semanticsLabel: semanticsLabel,
         enabled: onPressed != null,
         cursor: onPressed != null ? cursor : MouseCursor.defer,
+        focusBorderRadius: BistreRadius.r6,
         onTap: onPressed,
-        builder: (_, _, focused) => DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BistreRadius.chip,
-            border: focused
-                ? Border.all(color: theme.accentBrass, width: 2)
-                : null,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 24),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              widthFactor: 1,
-              heightFactor: 1,
-              child: child,
-            ),
+        builder: (_, _, _) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 24),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: child,
           ),
         ),
       ),

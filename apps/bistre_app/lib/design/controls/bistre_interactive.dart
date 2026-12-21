@@ -28,6 +28,8 @@ class BistreInteractive extends StatefulWidget {
     this.pressScale = kRowPressScale,
     this.hoverScale = 1.0,
     this.cursor = SystemMouseCursors.click,
+    this.showDefaultFocusRing = true,
+    this.focusBorderRadius = 8,
   });
 
   static const Map<ShortcutActivator, Intent> defaultShortcuts =
@@ -56,6 +58,8 @@ class BistreInteractive extends StatefulWidget {
   final double pressScale;
   final double hoverScale;
   final MouseCursor cursor;
+  final bool showDefaultFocusRing;
+  final double focusBorderRadius;
 
   @override
   State<BistreInteractive> createState() => _BistreInteractiveState();
@@ -81,12 +85,25 @@ class _BistreInteractiveState extends State<BistreInteractive> {
   @override
   Widget build(BuildContext context) {
     final active = widget.enabled && widget.onTap != null;
+    final focused = _focused && active;
+    Widget content = widget.builder(context, _hovered && active, focused);
+    if (focused && widget.showDefaultFocusRing) {
+      final theme = BistreTheme.of(context);
+      content = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(widget.focusBorderRadius),
+          border: Border.all(color: theme.accentBrass, width: 2),
+        ),
+        child: content,
+      );
+    }
     Widget child = DefaultSelectionStyle.merge(
       mouseCursor: MouseCursor.defer,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: active ? _activate : null,
-        child: widget.builder(context, _hovered && active, _focused && active),
+        child: content,
       ),
     );
     if (widget.pressScale != 1.0 || widget.hoverScale != 1.0) {

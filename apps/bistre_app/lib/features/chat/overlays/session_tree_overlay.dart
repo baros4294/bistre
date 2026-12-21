@@ -193,6 +193,7 @@ class _TreeNodeRow extends StatelessWidget {
       child: BistreInteractive(
         semanticsLabel: '$roleLabel: $summary',
         selected: onActivePath,
+        showDefaultFocusRing: false,
         onTap: onSelect,
         builder: (_, hovered, focused) => DecoratedBox(
           decoration: BoxDecoration(

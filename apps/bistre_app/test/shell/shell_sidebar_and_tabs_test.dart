@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
@@ -541,6 +543,73 @@ void main() {
         expect(diffRange, 'L42-L48');
         expect(emptyRange, isEmpty);
       });
+    },
+  );
+
+  testWidgets(
+    'selected _ChatTab switches from borderHairline to 2px accentBrass border when focused',
+    (tester) async {
+      const theme = BistreThemeData.warmSepia;
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(() {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic;
+      });
+
+      final gw = RecordingStubGateway();
+      final t1 = gw.seedThread(title: 'First Chat', updatedAtMs: 2000);
+      final t2 = gw.seedThread(title: 'Second Chat', updatedAtMs: 1000);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(t2.id);
+      await ctrl.selectThread(t1.id);
+
+      await pumpFresh(
+        tester,
+        SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
+        settle: true,
+      );
+
+      final firstTabText = find.text('First Chat');
+      final tabBox = find.ancestor(
+        of: firstTabText,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color == theme.bgElevated,
+        ),
+      );
+      final before =
+          (tester.widget<DecoratedBox>(tabBox).decoration as BoxDecoration)
+                  .border!
+              as Border;
+      expect(before.top.color, theme.borderHairline);
+      expect(before.top.width, 1);
+
+      final tabDetector = find.ancestor(
+        of: firstTabText,
+        matching: find.byType(FocusableActionDetector),
+      );
+      final target = find.descendant(
+        of: tabDetector.first,
+        matching: find.byType(GestureDetector),
+      );
+      Focus.of(tester.element(target.first)).requestFocus();
+      await tester.pump();
+      await tester.pump();
+
+      final after =
+          (tester.widget<DecoratedBox>(tabBox).decoration as BoxDecoration)
+                  .border!
+              as Border;
+      expect(after.top.color, theme.accentBrass);
+      expect(after.top.width, 2);
     },
   );
 }

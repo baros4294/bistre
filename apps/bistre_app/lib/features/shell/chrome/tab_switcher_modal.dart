@@ -358,6 +358,7 @@ class _TabCard extends StatelessWidget {
     return BistreInteractive(
       selected: selected,
       semanticsLabel: thread.title,
+      showDefaultFocusRing: false,
       onTap: onSelect,
       builder: (_, hovered, focused) {
         final borderColor = focused || selected || hovered

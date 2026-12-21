@@ -274,6 +274,7 @@ class ContextMenuRow extends StatelessWidget {
       excludeSemantics: true,
       semanticsLabel: label,
       shortcuts: _shortcuts,
+      focusBorderRadius: 6,
       builder: (_, hovered, focused) => EaseDecoration(
         decoration: BoxDecoration(
           color: enabled && (hovered || focused)

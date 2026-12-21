@@ -215,6 +215,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             excludeSemantics: true,
             pressScale: 0.96,
             hoverScale: 1.012,
+            showDefaultFocusRing: false,
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
               SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -346,6 +347,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
       excludeSemantics: true,
       semanticsLabel: option.label,
       onHoverChanged: onHover,
+      showDefaultFocusRing: false,
       builder: (_, _, focused) => ConstrainedBox(
         constraints: BoxConstraints(minHeight: minTapTarget),
         child: DecoratedBox(

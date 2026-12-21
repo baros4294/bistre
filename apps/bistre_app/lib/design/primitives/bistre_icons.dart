@@ -171,6 +171,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
           message: widget.tooltip ?? widget.semanticsLabel,
           child: BistreInteractive(
             enabled: enabled,
+            showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,
             pressScale: 0.96,
