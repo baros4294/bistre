@@ -20,6 +20,7 @@ mod harness_recovery;
 mod node_lookup;
 mod project_repo;
 mod read_pool;
+mod restore;
 mod schema;
 mod schema_v16;
 mod schema_v17;
@@ -61,8 +62,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
     DraftRecord, MoneyMicros, NodeRecord, NodeRole, ProjectRecord, ProviderDialect, ProviderPatch,
-    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, ensure_private_dir,
-    rewrite_relocatable_kv,
+    ProviderProfile, RestoreDatabaseResult, ThreadMode, ThreadPatch, ThreadSummary,
+    ensure_private_dir, rewrite_relocatable_kv,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use uuid::Uuid;
@@ -480,6 +481,21 @@ impl StorageHandle {
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(map_sqlite_err)?;
         vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
+    }
+
+    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
+    /// atomically replaces the live SQLite database from `src_path`.
+    pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+        let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
+        let _quiesce = self.read_pool.quiesce();
+        let db_path = self.db_path.clone();
+        let swapped = self
+            .write(move |writer_conn| restore::swap_live_database(writer_conn, &db_path, staged))?;
+        self.latest_cursor
+            .store(swapped.seed_cursor, Ordering::Release);
+        self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.event_ring.clear();
+        Ok(restore::build_restore_result(&swapped))
     }
 
     /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and

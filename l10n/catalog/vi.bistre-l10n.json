@@ -3330,6 +3330,20 @@
       "max_chars": 96,
       "placeholders": {}
     },
+    "diag.sync.conflict": {
+      "message": "Bản sao lưu từ xa mới hơn thiết bị này. Hãy kéo bản mới nhất về hoặc xác nhận ghi đè.",
+      "context": "Diagnostic message when remote snapshot revision is newer than the local device",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "diag.sync.failed": {
+      "message": "Đồng bộ bản sao lưu mã hóa thất bại. Kiểm tra địa chỉ máy chủ, thông tin đăng nhập và mật khẩu mã hóa.",
+      "context": "Diagnostic message when encrypted snapshot sync transfer, auth, or decryption fails",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
     "diag.tool.approval_required": {
       "message": "Thao tác này cần bạn cho phép lại.",
       "context": "Rust DiagnosticKey::ToolApprovalRequired message",
@@ -7691,6 +7705,32 @@
       "max_chars": 140,
       "placeholders": {}
     },
+    "settings.storage.restore_db": {
+      "message": "Khôi phục cơ sở dữ liệu",
+      "context": "Button label to pick and restore a local SQLite database backup file",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.storage.restore_db_cancel": {
+      "message": "Hủy",
+      "context": "Button label to cancel a pending local database restore confirmation",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.restore_db_confirm": {
+      "message": "Xác nhận khôi phục ({name})",
+      "context": "Second-step confirmation button label to restore the chosen SQLite backup file",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "bistre-backup.sqlite3"
+        }
+      }
+    },
     "settings.storage.section_title": {
       "message": "Lưu trữ cục bộ & Sao lưu",
       "context": "Storage section heading",
@@ -7767,6 +7807,233 @@
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.access_key": {
+      "message": "Access key ID",
+      "context": "Input label for S3 access key ID",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.backend": {
+      "message": "Máy chủ đồng bộ",
+      "context": "Label for selecting the remote snapshot sync backend (Off, WebDAV, S3)",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.sync.backend_off": {
+      "message": "Tắt",
+      "context": "Option label when remote snapshot sync is disabled",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.sync.backend_s3": {
+      "message": "Tương thích S3",
+      "context": "Option label for S3-compatible object storage sync backend",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.backend_webdav": {
+      "message": "WebDAV",
+      "context": "Option label for WebDAV snapshot sync backend",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.sync.bucket": {
+      "message": "Tên bucket",
+      "context": "Input label for S3 bucket name",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.conflict_banner": {
+      "message": "Bản sao lưu từ xa (bản #{rev}) mới hơn thiết bị này. Hãy kéo về trước hoặc buộc ghi đè.",
+      "context": "Warning banner when pushing from a stale device detects a newer remote revision",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "settings.sync.endpoint": {
+      "message": "Địa chỉ máy chủ",
+      "context": "Input label for WebDAV server URL or S3 endpoint URL",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.sync.endpoint_placeholder": {
+      "message": "https://dav.example.com/bistre",
+      "context": "Placeholder URL for WebDAV or S3 endpoint input",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.force_overwrite": {
+      "message": "Buộc ghi đè bản từ xa",
+      "context": "Explicit confirmation button to overwrite a newer remote snapshot",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.sync.include_providers": {
+      "message": "Bao gồm khóa API nhà cung cấp (đã mã hóa)",
+      "context": "Opt-in toggle label to include provider API keys inside encrypted snapshots",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.include_providers_hint": {
+      "message": "Mặc định tắt. Chỉ bật nếu bạn muốn đồng bộ khóa API bên trong gói lưu trữ đã mã hóa.",
+      "context": "Description explaining provider API keys are excluded unless explicitly enabled",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "settings.sync.passphrase": {
+      "message": "Mật khẩu mã hóa",
+      "context": "Input label for client-side snapshot encryption passphrase",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.sync.passphrase_placeholder": {
+      "message": "Nhập mật khẩu để mã hóa hoặc giải mã bản sao lưu",
+      "context": "Placeholder for snapshot encryption passphrase input",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.sync.password": {
+      "message": "Mật khẩu (lưu trong két bảo mật)",
+      "context": "Input label for WebDAV password stored in the OS vault",
+      "tone": "concise_action",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.sync.prefix": {
+      "message": "Thư mục đích từ xa",
+      "context": "Input label for remote folder or key prefix",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.sync.prefix_placeholder": {
+      "message": "bistre-sync",
+      "context": "Placeholder for remote folder prefix",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.sync.pull": {
+      "message": "Kéo & khôi phục",
+      "context": "Button label to download, decrypt, and restore the remote snapshot",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.pull_confirm": {
+      "message": "Xác nhận kéo & thay thế dữ liệu cục bộ",
+      "context": "Second-step confirmation label before pulling and replacing local data",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.push": {
+      "message": "Đẩy bản sao lưu",
+      "context": "Button label to encrypt and upload a workspace snapshot",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.region": {
+      "message": "Khu vực (Region)",
+      "context": "Input label for S3 region",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.remember_passphrase": {
+      "message": "Ghi nhớ mật khẩu trong két bảo mật",
+      "context": "Toggle label to optionally cache the sync passphrase in the OS vault",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.save": {
+      "message": "Lưu cài đặt đồng bộ",
+      "context": "Button label to save snapshot sync configuration",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.secret_key": {
+      "message": "Secret access key (lưu trong két bảo mật)",
+      "context": "Input label for S3 secret access key stored in the OS vault",
+      "tone": "concise_action",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.sync.secret_saved_hint": {
+      "message": "Đã lưu trong két — để trống để giữ nguyên",
+      "context": "Placeholder hint when a secret is already stored in the OS vault",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "settings.sync.status_never": {
+      "message": "Chưa đồng bộ lần nào",
+      "context": "Status line when no snapshot has been synced yet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.sync.status_synced": {
+      "message": "Bản đồng bộ gần nhất #{rev}",
+      "context": "Status line showing the last synced snapshot revision number",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "settings.sync.subtitle": {
+      "message": "Đồng bộ cuộc trò chuyện, tệp đính kèm và cài đặt giữa các thiết bị bằng mã hóa phía máy khách.",
+      "context": "Section subtitle explaining client-side encrypted WebDAV and S3 snapshot sync",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "settings.sync.test": {
+      "message": "Kiểm tra kết nối",
+      "context": "Button label to test connectivity to the configured WebDAV or S3 server",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.title": {
+      "message": "Đồng bộ bản sao lưu mã hóa",
+      "context": "Section title for encrypted WebDAV and S3 snapshot sync in Storage settings",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "settings.sync.username": {
+      "message": "Tên đăng nhập",
+      "context": "Input label for WebDAV username",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.tab.agent": {
@@ -9303,6 +9570,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "toast.database_restored": {
+      "message": "Đã khôi phục cơ sở dữ liệu. Bản sao lưu an toàn đã được tạo tự động.",
+      "context": "Toast confirmation after restoring a local SQLite database backup",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "toast.deleted": {
       "message": "Đã xóa đoạn chat",
       "context": "Toast after deleting chat",
@@ -9515,6 +9789,44 @@
     "toast.summarizing": {
       "message": "Đang tóm tắt cuộc trò chuyện",
       "context": "Toast while the chat is summarized into a new chat",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.sync_pulled": {
+      "message": "Đã khôi phục bản sao lưu mã hóa (bản #{rev})",
+      "context": "Toast confirmation after pulling and restoring an encrypted snapshot",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "toast.sync_pushed": {
+      "message": "Đã tải lên bản sao lưu mã hóa (bản #{rev})",
+      "context": "Toast confirmation after pushing an encrypted snapshot",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "toast.sync_saved": {
+      "message": "Đã lưu cài đặt đồng bộ",
+      "context": "Toast confirmation after saving WebDAV/S3 sync configuration",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.sync_test_ok": {
+      "message": "Kết nối đồng bộ thành công",
+      "context": "Toast confirmation when WebDAV/S3 connection test succeeds",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}

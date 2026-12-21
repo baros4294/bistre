@@ -12,6 +12,7 @@ import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_spend_records.dart';
+import 'engine_sync_records.dart';
 import 'frb_generated.dart';
 
 export 'bistre_engine_gateway.dart';
@@ -19,13 +20,16 @@ export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
 export 'engine_spend_records.dart';
+export 'engine_sync_records.dart';
 export 'engine_usage.dart';
 
 typedef FrbEngineGateway = FrbBistreEngineGateway;
 
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
-class FrbBistreEngineGateway implements BistreEngineGateway {
+class FrbBistreEngineGateway
+    with FrbSyncRpcMixin
+    implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
 
@@ -552,9 +556,6 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     required String threadId,
     required String format,
   }) => _str('export_thread', [threadId, format]);
-  @override
-  Future<void> backupDatabase(String destPath) =>
-      _void('backup_database', [destPath]);
   @override
   Future<bool> cancelActiveRun(String threadId) =>
       _bool('cancel_active_run', [threadId]);

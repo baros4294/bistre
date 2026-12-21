@@ -29,7 +29,7 @@ use crate::{
 /// - `LocalIpcEngine` (Desktop UDS/Named Pipe to `bistre-daemon`)
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
-pub trait EngineClient: Send + Sync {
+pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync {
     fn health(&self) -> EngineFuture<'_, AppHealthSnapshot>;
     fn boot_snapshot(&self, node_window_limit: usize) -> EngineFuture<'_, BootSnapshot>;
     fn list_projects(&self) -> EngineFuture<'_, Vec<ProjectRecord>>;
