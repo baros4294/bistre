@@ -231,7 +231,6 @@ macro_rules! with_engine_rpc_table {
                 output_text: String,
                 image_base64: Option<String>,
             ) -> bool;
-            Work Mutating fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
             Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
             Work Mutating fn compact_thread(
                 thread_id: String,
@@ -330,7 +329,12 @@ macro_rules! engine_client_trait_methods {
     clippy::too_many_arguments,
     reason = "Explicit provider creation fields map directly across EngineClient implementations."
 )]
-pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync {
+pub trait EngineClient:
+    crate::sync::engine_ops::EngineSyncClient
+    + crate::tools::engine_ops::EngineRewindClient
+    + Send
+    + Sync
+{
     with_engine_rpc_table!(engine_client_trait_methods);
 
     fn synthesize_speech(

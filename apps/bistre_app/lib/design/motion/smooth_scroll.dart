@@ -73,13 +73,11 @@ class _GlobalSmoothWheelScope extends StatefulWidget {
 }
 
 class _GlobalSmoothWheelScopeState extends State<_GlobalSmoothWheelScope> {
-  double? _pendingWheelDelta;
-  double? _pendingStartPixels;
+  double? _pendingWheelDelta, _pendingStartPixels;
   ScrollPositionWithSingleContext? _pendingPos;
   _SmoothWheelActivity? _activeWheel;
   double? _carriedTarget;
-  double _carriedVelocity = 0.0;
-  double _carriedDirection = 0.0;
+  double _carriedVelocity = 0.0, _carriedDirection = 0.0;
   int _pendingToken = 0;
 
   @override
@@ -265,13 +263,9 @@ class _SmoothWheelActivity extends ScrollActivity {
   final double _firstTickDtSec;
   final VoidCallback? _onDisposed;
   late final Ticker _ticker;
-  double _segmentStart = 0.0;
-  double _segmentElapsedSec = 0.0;
+  double _segmentStart = 0.0, _segmentElapsedSec = 0.0;
   double _segmentDurationSec = _kMinScrollDurationSec;
-  double _segmentStartVelocity = 0.0;
-  double _target;
-  double _direction;
-  double _velocity;
+  double _segmentStartVelocity = 0.0, _target, _direction, _velocity;
   Duration? _lastElapsed;
   bool _disposed = false;
 
@@ -315,8 +309,7 @@ class _SmoothWheelActivity extends ScrollActivity {
   void addDelta(double delta) {
     final dir = delta.sign;
     final currentPos = _position.pixels;
-    final double nextTarget;
-    final double carryVel;
+    final double nextTarget, carryVel;
     if (_direction != 0 && dir != _direction) {
       // Reversing wheel direction zeros carried velocity and retargets from live position.
       carryVel = 0.0;

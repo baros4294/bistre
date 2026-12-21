@@ -29,7 +29,7 @@ typedef _J = Map<String, Object?>;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin, FrbSubagentRpcMixin
+    with FrbSyncRpcMixin, FrbRewindRpcMixin, FrbSubagentRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;

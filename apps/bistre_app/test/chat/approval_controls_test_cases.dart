@@ -35,7 +35,7 @@ void registerApprovalControlsTests() {
           allowlistPrefix: prefix,
         ),
       );
-    await pumpFrames(s.tester, 10);
+    await pumpFrames(s.tester, 4);
     return tid;
   }
 
@@ -49,7 +49,7 @@ void registerApprovalControlsTests() {
       });
       expect(find.text(lbl), findsOneWidget);
       await t.tap(find.text(lbl));
-      await pumpFrames(t, 10);
+      await pumpFrames(t, 4);
       expect(s.gateway.callsTo('respondToolApproval').single.args, {
         'threadId': tid,
         'runId': 'run-9',
@@ -85,7 +85,7 @@ void registerApprovalControlsTests() {
       await pumpFrames(t, 4);
       expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
       await t.tap(find.text(s.t(L10nKey.toolDeny)));
-      await pumpFrames(t, 10);
+      await pumpFrames(t, 4);
       expect(s.gateway.callsTo('respondToolApproval').single.args, {
         'threadId': tid,
         'runId': 'run-9',
@@ -115,7 +115,7 @@ void registerApprovalControlsTests() {
         } else {
           await t.sendKeyEvent(keys.first);
         }
-        await pumpFrames(t, 8);
+        await pumpFrames(t, 4);
         expect(
           s.gateway.callsTo('respondToolApproval').single.args['decision'],
           want,

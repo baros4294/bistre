@@ -78,12 +78,12 @@ macro_rules! rpc_method_names {
 }
 with_engine_rpc_table!(rpc_method_names);
 
-fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
+pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
     serde_json::from_value(params)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
-fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
+pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
     serde_json::to_value(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
 }
@@ -183,10 +183,9 @@ macro_rules! sync_rpc_dispatch {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
-                _ => Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "unknown_rpc_method",
-                )),
+                _ => {
+                    crate::tools::engine_ops::dispatch_rewind_rpc(engine, method, params).await
+                }
             }
         }
     };
@@ -320,16 +319,12 @@ impl LocalIpcEngine {
         activate_failover(dir, &self.failover, &self.failover_lock, &self.events_tx).await
     }
 
-    async fn call_rpc<P, R>(
+    async fn call_rpc<P: Serialize, R: DeserializeOwned>(
         &self,
         method: &str,
         wait: RpcWaitKind,
         params: &P,
-    ) -> Result<R, RpcCallError>
-    where
-        P: Serialize,
-        R: DeserializeOwned,
-    {
+    ) -> Result<R, RpcCallError> {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let request = DaemonRpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
@@ -428,6 +423,10 @@ macro_rules! rpc_client_methods {
 
 impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
     crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
+}
+
+impl crate::tools::engine_ops::EngineRewindClient for LocalIpcEngine {
+    crate::tools::engine_ops::with_rewind_rpc_table!(rpc_client_methods);
 }
 
 impl EngineClient for LocalIpcEngine {

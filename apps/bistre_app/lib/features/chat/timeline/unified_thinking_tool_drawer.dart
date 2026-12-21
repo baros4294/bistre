@@ -62,9 +62,8 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final List<TurnTimelineStep> steps;
   final String liveThinking;
   final LiveTextRope? liveThinkingRope;
-  final int liveThinkingVersion;
+  final int liveThinkingVersion, totalDurationMs;
   final Object? liveThinkingStreamId;
-  final int totalDurationMs;
   final bool isStreaming,
       hasSignature,
       autoCollapse,

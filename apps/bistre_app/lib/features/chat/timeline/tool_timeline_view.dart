@@ -29,27 +29,13 @@ class ToolActivityEntry {
     this.attachments = const <EngineNodeAttachment>[],
   });
 
-  final String id;
-  final String toolName;
-  final String summary;
-
-  /// One of: `running`, `completed`, `failed`, `awaiting_approval`.
-  final String status;
-  final String argumentsJson;
-  final String riskTier;
-  final String outputText;
-  final String? diffText;
-  final String? checkpointId;
+  final String id, toolName, summary, status, argumentsJson;
+  final String riskTier, outputText, threadId, runId;
+  final String? diffText, checkpointId;
   final int durationMs;
-
-  /// The chat and run that own this call; approvals are answered to exactly this run.
-  final String threadId;
-  final String runId;
 
   /// Verified direct-argv shell command prefix eligible for local workspace allowlisting.
   final String? allowlistPrefix;
-
-  /// Attachments produced by this tool call (e.g. workspace images returned by `read`).
   final List<EngineNodeAttachment> attachments;
 
   /// This row with its output replaced (the timeline keeps a capped copy).
@@ -164,8 +150,7 @@ final RegExp _hunkHeaderRe = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 /// or `null` when no hunk header is present.
 String? diffLineRangeLabel(String? diffText) {
   if (diffText == null || diffText.isEmpty) return null;
-  int? minStart;
-  int? maxEnd;
+  int? minStart, maxEnd;
   for (final line in diffText.split('\n')) {
     final m = _hunkHeaderRe.firstMatch(line);
     if (m == null) continue;
@@ -286,8 +271,7 @@ class ToolDiffViewer extends StatefulWidget {
     this.maxHeight = 260,
   });
 
-  final String diffText;
-  final String callId;
+  final String diffText, callId;
   final double maxHeight;
 
   @override

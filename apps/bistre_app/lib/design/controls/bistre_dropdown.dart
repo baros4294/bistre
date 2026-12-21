@@ -73,9 +73,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     debugLabelPrefix: 'bistre_dropdown_option',
   );
 
-  bool _open = false;
+  bool _open = false, _keyboardFocus = false;
   int _highlightedIndex = 0;
-  bool _keyboardFocus = false;
 
   @override
   void initState() {
@@ -351,11 +350,8 @@ class _DropdownOptionRow<T> extends StatelessWidget {
   });
 
   final FocusNode focusNode;
-  final bool autofocus;
+  final bool autofocus, selected, highlighted, showFocusBorder;
   final BistreDropdownOption<T> option;
-  final bool selected;
-  final bool highlighted;
-  final bool showFocusBorder;
   final ValueChanged<bool> onHover;
   final VoidCallback onTap;
 

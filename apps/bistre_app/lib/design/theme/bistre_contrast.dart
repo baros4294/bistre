@@ -356,10 +356,9 @@ class BistreCustomThemeOverrides {
         .split(','),
   );
 
-  final String? bgCanvas, bgSurface, bgElevated;
-  final String? inkPrimary, inkSecondary, inkMuted;
-  final String? accentWax, accentBrass, borderHairline;
-  final String? statusOk, statusWarn, statusErr;
+  final String? bgCanvas, bgSurface, bgElevated, inkPrimary, inkSecondary;
+  final String? inkMuted, accentWax, accentBrass, borderHairline, statusOk;
+  final String? statusWarn, statusErr;
   final bool autoContrast;
 
   bool get isEmpty => keys.every((k) => token(k) == null);

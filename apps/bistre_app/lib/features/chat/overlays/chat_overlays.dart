@@ -434,12 +434,8 @@ class AttachmentViewerModal extends StatefulWidget {
   final VoidCallback onClose;
 
   /// Each action is shown only when set (the platform and file allow it).
-  final VoidCallback? onOpenFolder;
-  final VoidCallback? onOpenInApp;
-  final VoidCallback? onSaveCopy;
-  final VoidCallback? onCopyPicture;
-  final VoidCallback? onPlay;
-  final VoidCallback? onStop;
+  final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
+  final VoidCallback? onPlay, onStop;
 
   /// After the shown text was copied (the shell shows its notice).
   final VoidCallback? onCopied;

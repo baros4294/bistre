@@ -23,6 +23,10 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
 
+  bool get rewindMenuOpen => prefs.rewindMenuOpen;
+
+  String? get rewindCheckpointId => prefs.rewindCheckpointId;
+
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
 
@@ -53,6 +57,30 @@ mixin FolioStudioMixin on FolioControllerBase {
     if (!prefs.sessionTreeOpen) return;
     prefs.sessionTreeOpen = false;
     notify(StoreMask.prefs);
+  }
+
+  void openRewindMenu({String? checkpointId}) {
+    unawaited(refreshCheckpoints());
+    prefs.rewindMenuOpen = true;
+    prefs.rewindCheckpointId = checkpointId;
+    prefs.commandPaletteOpen = false;
+    notify(StoreMask.prefs);
+  }
+
+  /// Refreshes thread checkpoints and nodes after a confirmed turn or checkpoint rewind.
+  Future<void> applyRewindResult(EngineRewindResult res) async {
+    final active = threadStore.activeThread;
+    if (active == null || session.disposed) return;
+    threadStore.checkpoints = await gateway.listCheckpoints(active.id);
+    if (res.conversationRewound) {
+      threadStore.nodes = await gateway.listNodes(active.id);
+      threadStore.branchSelectionVersion++;
+      threadStore.branchGeneration++;
+    }
+    prefs.rewindMenuOpen = false;
+    prefs.rewindCheckpointId = null;
+    showToast(L10nKey.rewindToastDone);
+    notify(StoreMask.thread | StoreMask.prefs);
   }
 
   /// Selects every ancestor branch index needed so `targetNodeId` appears on the active visible branch.
@@ -450,13 +478,11 @@ mixin FolioStudioMixin on FolioControllerBase {
     String? feedback,
     bool saveAllowlist = false,
   }) async {
-    final rows = toolActivities;
-    final idx = rows.indexWhere((e) => e.id == callId);
+    final idx = toolActivities.indexWhere((e) => e.id == callId);
     if (idx < 0) return;
-    final entry = rows[idx];
+    final entry = toolActivities[idx];
     if (entry.threadId.isEmpty || entry.runId.isEmpty) return;
-    final cleanFeedback = feedback?.trim();
-    final hasFeedback = cleanFeedback != null && cleanFeedback.isNotEmpty;
+    final fb = feedback?.trim() ?? '';
     try {
       await gateway
           .respondToolApproval(
@@ -464,7 +490,7 @@ mixin FolioStudioMixin on FolioControllerBase {
             runId: entry.runId,
             callId: callId,
             decision: decision,
-            feedback: hasFeedback ? cleanFeedback : null,
+            feedback: fb.isEmpty ? null : fb,
             saveAllowlist: saveAllowlist,
           )
           .timeout(_kApprovalTimeout);

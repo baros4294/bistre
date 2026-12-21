@@ -23,8 +23,7 @@ class BistreActionRow extends StatefulWidget {
 }
 
 class _BistreActionRowState extends State<BistreActionRow> {
-  bool _hovered = false;
-  bool _hasFocusWithin = false;
+  bool _hovered = false, _hasFocusWithin = false;
 
   void _setHovered(bool value) {
     if (_hovered != value) setState(() => _hovered = value);
@@ -68,9 +67,8 @@ class RestAccessibleActions extends StatelessWidget {
     this.onFocusWithinChanged,
   });
 
-  final bool visible;
+  final bool visible, collapseWhenHidden;
   final Widget child;
-  final bool collapseWhenHidden;
   final ValueChanged<bool>? onFocusWithinChanged;
 
   @override

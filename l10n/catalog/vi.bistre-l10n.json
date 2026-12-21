@@ -4730,6 +4730,137 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "rewind.action_delete": {
+      "message": "Xóa",
+      "context": "Badge for a file that will be deleted during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.action_recreate": {
+      "message": "Tạo lại",
+      "context": "Badge for a deleted file that will be recreated during rewind",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "rewind.action_restore": {
+      "message": "Khôi phục",
+      "context": "Badge for a file whose previous content will be restored during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.active_run_warning": {
+      "message": "Hãy dừng lượt chạy hiện tại trước khi hoàn tác.",
+      "context": "Warning banner when an agent run is active on the thread during rewind",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.binary_diff_note": {
+      "message": "Thay đổi tệp nhị phân (không có diff văn bản).",
+      "context": "Note shown when a rewound file is binary and cannot render a text diff",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.checkpoint_title": {
+      "message": "Xác nhận hoàn tác tệp",
+      "context": "Modal title when confirming a single file checkpoint rewind",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.conflict_overwrite": {
+      "message": "Ghi đè",
+      "context": "Toggle action to confirm overwriting an externally edited file",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_skip": {
+      "message": "Bỏ qua tệp",
+      "context": "Toggle action to skip an externally edited file during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_warning": {
+      "message": "Đã sửa bên ngoài Bistre",
+      "context": "Conflict warning when a file on disk differs from the latest agent checkpoint",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.empty_turns": {
+      "message": "Chưa có lượt trước đó để hoàn tác.",
+      "context": "Empty state in the turn rewind menu when the thread has no user prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "rewind.files_count": {
+      "message": "{count} tệp",
+      "context": "Changed file count label on a turn row in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "rewind.no_file_changes": {
+      "message": "Không có thay đổi tệp nào trong phạm vi này.",
+      "context": "Message when selecting a turn that did not modify workspace files",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "rewind.restore_both": {
+      "message": "Khôi phục mã và hội thoại",
+      "context": "Primary rewind action that restores workspace files and conversation branch",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "rewind.restore_code": {
+      "message": "Chỉ khôi phục mã",
+      "context": "Rewind action that restores workspace files without changing chat messages",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.restore_conversation": {
+      "message": "Chỉ khôi phục hội thoại",
+      "context": "Rewind action that rewinds the chat branch without touching workspace files",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.title": {
+      "message": "Hoàn tác lượt",
+      "context": "Modal title for the unified turn rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "rewind.toast_done": {
+      "message": "Hoàn tác xong",
+      "context": "Confirmation toast shown after completing a turn or file rewind",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.turns_heading": {
+      "message": "Chọn một lượt",
+      "context": "Section heading above the list of prompt turns in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "Thêm thư mục",
       "context": "Add another workspace folder button",
@@ -11183,13 +11314,6 @@
       "context": "Restore file from pre-edit checkpoint",
       "tone": "concise_action",
       "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.rewind_confirm": {
-      "message": "Xác nhận hoàn tác",
-      "context": "Second-press confirmation label before rewinding a workspace file from a checkpoint",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "tool.rewound_toast": {
