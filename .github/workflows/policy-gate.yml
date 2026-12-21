@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: read # inspect repository context for the policy gate
       pull-requests: read # read PR labels and changed file list via GitHub API
+      statuses: write # record bistre/policy-gate commit status on the exact head SHA
     steps:
       - name: Enforce protected guard, lint, build-hook, and CI surface lock
         shell: bash
@@ -31,6 +32,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           valid_sha='^[0-9a-f]{40}$'
@@ -40,6 +42,11 @@ jobs:
           fi
 
           pr_json="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")"
+          pr_head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+          if [ "$pr_head_sha" != "$HEAD_SHA" ]; then
+            echo "ERROR: PR #${PR_NUMBER} head SHA moved (${HEAD_SHA} -> ${pr_head_sha}); refusing stale policy evaluation." >&2
+            exit 1
+          fi
           has_policy_label="$(jq -r '[.labels[].name] | any(. == "policy-approved")' <<<"$pr_json")"
           files_list="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename')"
 
@@ -90,6 +97,23 @@ jobs:
           PY
 
           if [ "${#protected_hits[@]}" -gt 0 ] && [ "$has_policy_label" != "true" ]; then
+            policy_state="failure"
+            policy_desc="Protected surfaces modified without policy-approved label (${#protected_hits[@]} file(s))"
+          elif [ "${#protected_hits[@]}" -gt 0 ]; then
+            policy_state="success"
+            policy_desc="Protected surfaces approved via policy-approved label (${#protected_hits[@]} file(s))"
+          else
+            policy_state="success"
+            policy_desc="No protected surfaces modified"
+          fi
+
+          gh api "repos/${REPO}/statuses/${HEAD_SHA}" \
+            -f state="$policy_state" \
+            -f context="bistre/policy-gate" \
+            -f description="${policy_desc:0:130}" \
+            -f target_url="$RUN_URL" --silent
+
+          if [ "$policy_state" != "success" ]; then
             echo "ERROR: PR #${PR_NUMBER} modifies protected verification/policy surfaces without owner label 'policy-approved':" >&2
             printf '  - %s\n' "${protected_hits[@]}" >&2
             echo "Fix: revert unauthorized guard/lint/CI/lock edits, or obtain owner review + 'policy-approved' label." >&2

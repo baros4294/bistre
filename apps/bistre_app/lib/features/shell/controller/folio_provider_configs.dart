@@ -275,16 +275,14 @@ class ProviderAdvancedConfig {
 
   static ProviderAdvancedConfig fromJson(Map<String, Object?> m) {
     final rawModels = m['modelOverrides'];
-    final models = <String, ModelConfigOverride>{};
-    if (rawModels is Map<String, Object?>) {
-      for (final e in rawModels.entries) {
-        if (e.value is Map<String, Object?>) {
-          models[e.key] = ModelConfigOverride.fromJson(
-            e.value! as Map<String, Object?>,
-          );
-        }
-      }
-    }
+    final models = <String, ModelConfigOverride>{
+      if (rawModels is Map<String, Object?>)
+        for (final e in rawModels.entries)
+          if (e.value is Map<String, Object?>)
+            e.key: ModelConfigOverride.fromJson(
+              e.value! as Map<String, Object?>,
+            ),
+    };
     return ProviderAdvancedConfig(
       customDialect: m['customDialect'] as String? ?? 'openai_chat',
       endpointPathOverride: m['endpointPathOverride'] as String? ?? '',
@@ -314,10 +312,7 @@ final RegExp _kNonChatModelPattern = RegExp(
 /// Picks the first text-capable model ID from [models], skipping non-chat
 /// models and falling back to the first returned model ID when all match.
 String? pickDefaultTextModel(List<EngineProviderModel> models) {
-  for (final m in models) {
-    final id = m.id.trim();
-    if (id.isNotEmpty && !_kNonChatModelPattern.hasMatch(id)) return id;
-  }
-  final first = models.firstOrNull?.id.trim() ?? '';
-  return first.isEmpty ? null : first;
+  final ids = models.map((m) => m.id.trim()).where((id) => id.isNotEmpty);
+  return ids.where((id) => !_kNonChatModelPattern.hasMatch(id)).firstOrNull ??
+      ids.firstOrNull;
 }
