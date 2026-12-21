@@ -47,14 +47,15 @@ abstract final class BistreListboxScroll {
   }) {
     if (itemKey == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
-      _ensureKeyedVisibleNow(
-        context,
-        itemKey,
-        alignment: alignment,
-        alignmentPolicy: alignmentPolicy,
-        reduceMotionOverride: reduceMotionOverride,
-      );
+      if (context.mounted) {
+        _ensureKeyedVisibleNow(
+          context,
+          itemKey,
+          alignment: alignment,
+          alignmentPolicy: alignmentPolicy,
+          reduceMotionOverride: reduceMotionOverride,
+        );
+      }
     });
   }
 
@@ -65,9 +66,9 @@ abstract final class BistreListboxScroll {
     ScrollPositionAlignmentPolicy? alignmentPolicy,
     bool reduceMotionOverride = false,
   }) {
-    final itemContext = itemKey.currentContext;
-    if (itemContext == null || !itemContext.mounted) return;
-    final policy = alignmentPolicy ?? _policyForItem(itemContext);
+    final itemCtx = itemKey.currentContext;
+    if (itemCtx == null || !itemCtx.mounted) return;
+    final policy = alignmentPolicy ?? _policyForItem(itemCtx);
     if (policy == null) return;
     final reduce = BistreMotion.shouldReduceMotion(
       context,
@@ -75,7 +76,7 @@ abstract final class BistreListboxScroll {
     );
     unawaited(
       Scrollable.ensureVisible(
-        itemContext,
+        itemCtx,
         duration: reduce ? Duration.zero : BistreMotion.leaving,
         curve: BistreMotion.easeOut,
         alignment: alignment,
@@ -87,19 +88,19 @@ abstract final class BistreListboxScroll {
   static ScrollPositionAlignmentPolicy? _policyForItem(BuildContext ctx) {
     final scrollable = Scrollable.maybeOf(ctx);
     final ro = ctx.findRenderObject();
-    if (scrollable == null || ro == null || !ro.attached) {
+    final viewport = ro != null && ro.attached
+        ? RenderAbstractViewport.maybeOf(ro)
+        : null;
+    if (scrollable == null || viewport == null) {
       return ScrollPositionAlignmentPolicy.keepVisibleAtEnd;
     }
-    final viewport = RenderAbstractViewport.maybeOf(ro);
-    if (viewport == null) return ScrollPositionAlignmentPolicy.keepVisibleAtEnd;
     final pixels = scrollable.position.pixels;
-    if (viewport.getOffsetToReveal(ro, 0.0).offset < pixels) {
+    if (viewport.getOffsetToReveal(ro!, 0.0).offset < pixels) {
       return ScrollPositionAlignmentPolicy.keepVisibleAtStart;
     }
-    if (viewport.getOffsetToReveal(ro, 1.0).offset > pixels) {
-      return ScrollPositionAlignmentPolicy.keepVisibleAtEnd;
-    }
-    return null;
+    return viewport.getOffsetToReveal(ro, 1.0).offset > pixels
+        ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+        : null;
   }
 
   static void revealScrollIndex(
@@ -127,18 +128,17 @@ abstract final class BistreListboxScroll {
           ? bottom - pos.viewportDimension
           : null;
       if (next == null) return;
-      final clamped = next.clamp(pos.minScrollExtent, pos.maxScrollExtent);
-      if ((clamped - pos.pixels).abs() < 0.5) return;
-      final reduce = BistreMotion.shouldReduceMotion(
+      final target = next.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      if ((target - pos.pixels).abs() < 0.5) return;
+      if (BistreMotion.shouldReduceMotion(
         context,
         reduceMotionOverride: reduceMotionOverride,
-      );
-      if (reduce) {
-        controller.jumpTo(clamped);
+      )) {
+        controller.jumpTo(target);
       } else {
         unawaited(
           controller.animateTo(
-            clamped,
+            target,
             duration: BistreMotion.leaving,
             curve: BistreMotion.easeOut,
           ),
@@ -211,13 +211,13 @@ class BistreRovingFocusList {
 /// Shared Tab / Shift+Tab / Escape handler for input-driven combobox overlays
 /// paired with an overlay [FocusScopeNode] so actions stay reachable via Tab.
 abstract final class BistreOverlayFocusNav {
-  static List<FocusNode> actionNodes(FocusScopeNode scope) => scope
+  static List<FocusNode> _actionNodes(FocusScopeNode scope) => scope
       .traversalDescendants
       .where((n) => n.canRequestFocus && !n.skipTraversal)
       .toList(growable: false);
 
   static bool focusFirst(FocusScopeNode scope) {
-    final nodes = actionNodes(scope);
+    final nodes = _actionNodes(scope);
     if (nodes.isEmpty) return false;
     nodes.first.requestFocus();
     return true;
@@ -237,16 +237,12 @@ abstract final class BistreOverlayFocusNav {
     if (event.logicalKey != LogicalKeyboardKey.tab) {
       return KeyEventResult.ignored;
     }
-    final nodes = actionNodes(scope);
-    final idx = switch (FocusManager.instance.primaryFocus) {
-      final FocusNode cur => nodes.indexOf(cur),
-      null => -1,
-    };
+    final nodes = _actionNodes(scope);
+    final cur = FocusManager.instance.primaryFocus;
+    final idx = cur == null ? -1 : nodes.indexOf(cur);
     if (HardwareKeyboard.instance.isShiftPressed) {
       (idx <= 0 ? anchorFocus : nodes[idx - 1]).requestFocus();
-      return KeyEventResult.handled;
-    }
-    if (idx >= 0 && idx + 1 < nodes.length) {
+    } else if (idx >= 0 && idx + 1 < nodes.length) {
       nodes[idx + 1].requestFocus();
     } else {
       onDismiss();

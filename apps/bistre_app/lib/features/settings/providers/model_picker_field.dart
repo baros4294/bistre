@@ -251,7 +251,6 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       currentIndex: _highlight,
       itemCount: count,
       allowRepeat: true,
-      composingValue: widget.textController.value,
     );
     if (next == null) return KeyEventResult.ignored;
     setState(() => _highlight = next);
@@ -333,12 +332,6 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       preferBelow: true,
     );
     final dir = Directionality.of(context);
-    final startEdge = v.openBelow
-        ? AlignmentDirectional.bottomStart
-        : AlignmentDirectional.topStart;
-    final followEdge = v.openBelow
-        ? AlignmentDirectional.topStart
-        : AlignmentDirectional.bottomStart;
     final maxListH = (v.maxHeight - 64.0).clamp(56.0, 220.0);
 
     return ListenableBuilder(
@@ -352,14 +345,25 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
           maxListH,
           math.max(estRowH, matches.length * estRowH),
         );
+        final activeId = matches.isEmpty
+            ? ''
+            : matches[_highlight.clamp(0, matches.length - 1)].id;
         return PositionedDirectional(
           start: 0,
           top: 0,
           child: CompositedTransformFollower(
             link: _link,
             showWhenUnlinked: false,
-            targetAnchor: startEdge.resolve(dir),
-            followerAnchor: followEdge.resolve(dir),
+            targetAnchor:
+                (v.openBelow
+                        ? AlignmentDirectional.bottomStart
+                        : AlignmentDirectional.topStart)
+                    .resolve(dir),
+            followerAnchor:
+                (v.openBelow
+                        ? AlignmentDirectional.topStart
+                        : AlignmentDirectional.bottomStart)
+                    .resolve(dir),
             offset: Offset(shift, v.openBelow ? 4 : -4),
             child: FolioFadeSlide(
               beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
@@ -388,15 +392,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          BistreListboxLiveAnnouncement(
-                            announcement: matches.isEmpty
-                                ? ''
-                                : matches[_highlight.clamp(
-                                        0,
-                                        matches.length - 1,
-                                      )]
-                                      .id,
-                          ),
+                          BistreListboxLiveAnnouncement(announcement: activeId),
                           Row(
                             children: [
                               Expanded(

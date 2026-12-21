@@ -18,6 +18,26 @@ import 'code_wrap_scope.dart';
 
 export 'code_wrap_scope.dart' show kCodeChunkLines;
 
+/// Shared card frame (rounded border + header + hairline divider + body) for markdown cards.
+Widget markdownCardChrome(
+  BistreThemeData theme, {
+  required Widget header,
+  required Widget body,
+}) => ClipRRect(
+  borderRadius: BistreRadius.card,
+  child: DecoratedBox(
+    decoration: BoxDecoration(
+      color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
+      borderRadius: BistreRadius.card,
+      border: Border.all(color: theme.borderHairline),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [header, const FolioDivider(), body],
+    ),
+  ),
+);
+
 class FencedCodeCard extends StatefulWidget {
   const FencedCodeCard({
     super.key,

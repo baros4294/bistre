@@ -333,11 +333,15 @@ extension FolioControllerGuardExt on FolioControllerBase {
     }
   }
 
-  Future<T> guardOr<T>(T fallback, Future<T> Function() action) async {
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    String? threadId,
+  }) async {
     try {
       return await action();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: threadId);
       return fallback;
     }
   }

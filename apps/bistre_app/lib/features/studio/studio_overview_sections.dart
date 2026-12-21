@@ -12,6 +12,19 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 
+/// Shared status label key and badge tone for thread goals.
+(L10nKey, WaxSealStatus) studioGoalStatusMeta(String status) =>
+    switch (status) {
+      'checking' => (L10nKey.studioGoalStatusVerifying, WaxSealStatus.warn),
+      'waiting_tasks' => (
+        L10nKey.studioGoalStatusWaitingForTasks,
+        WaxSealStatus.warn,
+      ),
+      'completed' => (L10nKey.studioGoalStatusCompleted, WaxSealStatus.ok),
+      'stopped' => (L10nKey.studioGoalStatusStopped, WaxSealStatus.error),
+      _ => (L10nKey.studioGoalStatusActive, WaxSealStatus.neutral),
+    };
+
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
@@ -83,25 +96,12 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     setState(() => _editing = false);
   }
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final g = widget.goal;
-    final badgeStatus = switch (g.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = studioGoalStatusMeta(g.status);
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
 
@@ -253,10 +253,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  WaxSealBadge(
-                    label: l10n.t(_statusKey(g.status)),
-                    status: badgeStatus,
-                  ),
+                  WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
                     InkText(
                       l10n.t(
@@ -350,13 +347,18 @@ class _StudioBackgroundTasksSectionState
   bool _showAll = false;
   final Set<String> _expandedIds = <String>{};
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioBgTasksStatusRunning,
-    'completed' => L10nKey.studioBgTasksStatusCompleted,
-    'killed' => L10nKey.studioBgTasksStatusKilled,
-    'timed_out' => L10nKey.studioBgTasksStatusTimedOut,
-    _ => L10nKey.studioBgTasksStatusFailed,
-  };
+  static (L10nKey, WaxSealStatus) _taskStatusMeta(String status) =>
+      switch (status) {
+        'running' => (L10nKey.studioBgTasksStatusRunning, WaxSealStatus.warn),
+        'completed' => (L10nKey.studioBgTasksStatusCompleted, WaxSealStatus.ok),
+        'killed' => (L10nKey.studioBgTasksStatusKilled, WaxSealStatus.neutral),
+        'timed_out' => (
+          L10nKey.studioBgTasksStatusTimedOut,
+          WaxSealStatus.error,
+        ),
+        'failed' => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.error),
+        _ => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.neutral),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -406,12 +408,7 @@ class _StudioBackgroundTasksSectionState
     EngineBackgroundTask task,
   ) {
     final expanded = _expandedIds.contains(task.id);
-    final badgeStatus = switch (task.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'timed_out' => WaxSealStatus.error,
-      'running' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = _taskStatusMeta(task.status);
     final title = task.label.trim().isNotEmpty ? task.label : task.command;
 
     return FolioSurface(
@@ -432,7 +429,7 @@ class _StudioBackgroundTasksSectionState
               active: task.isRunning,
               title: title,
               expanded: expanded,
-              badgeLabel: l10n.t(_statusKey(task.status)),
+              badgeLabel: l10n.t(statusKey),
               badgeStatus: badgeStatus,
             ),
           ),
@@ -500,15 +497,26 @@ class StudioSubagentsSection extends StatefulWidget {
 class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
   final Set<String> _expandedIds = <String>{};
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioRunStatusRunning,
-    'waiting_approval' => L10nKey.studioRunStatusWaitingApproval,
-    'waiting_for_tasks' => L10nKey.studioRunStatusWaitingForTasks,
-    'backoff_wait' => L10nKey.studioRunStatusBackoffWait,
-    'sleep_paused' => L10nKey.studioRunStatusSleepPaused,
-    'completed' => L10nKey.studioRunStatusCompleted,
-    'cancelled' => L10nKey.studioRunStatusCancelled,
-    _ => L10nKey.studioRunStatusFailed,
+  static (L10nKey, WaxSealStatus) _runStatusMeta(
+    String status,
+  ) => switch (status) {
+    'running' => (L10nKey.studioRunStatusRunning, WaxSealStatus.neutral),
+    'waiting_approval' => (
+      L10nKey.studioRunStatusWaitingApproval,
+      WaxSealStatus.warn,
+    ),
+    'waiting_for_tasks' => (
+      L10nKey.studioRunStatusWaitingForTasks,
+      WaxSealStatus.warn,
+    ),
+    'backoff_wait' => (L10nKey.studioRunStatusBackoffWait, WaxSealStatus.warn),
+    'sleep_paused' => (
+      L10nKey.studioRunStatusSleepPaused,
+      WaxSealStatus.neutral,
+    ),
+    'completed' => (L10nKey.studioRunStatusCompleted, WaxSealStatus.ok),
+    'cancelled' => (L10nKey.studioRunStatusCancelled, WaxSealStatus.neutral),
+    _ => (L10nKey.studioRunStatusFailed, WaxSealStatus.error),
   };
 
   @override
@@ -547,14 +555,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     final thinking = run.partialThinkingBuffer.trim();
     final preview = run.partialTextBuffer.trim();
     final title = thinking.isNotEmpty ? thinking : modeLabel;
-    final badgeStatus = switch (run.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'indeterminate_halt' => WaxSealStatus.error,
-      'waiting_approval' ||
-      'waiting_for_tasks' ||
-      'backoff_wait' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = _runStatusMeta(run.status);
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
       formatMicrosUsd(
@@ -573,7 +574,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
           active: run.isActive,
           title: title,
           expanded: expanded,
-          badgeLabel: l10n.t(_statusKey(run.status)),
+          badgeLabel: l10n.t(statusKey),
           badgeStatus: badgeStatus,
         ),
         const SizedBox(height: 4),

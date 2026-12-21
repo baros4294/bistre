@@ -26,6 +26,9 @@ class ComposerTriggerItem {
   final String description;
   final BistreUiIcon icon;
   final String? badge;
+
+  String get semanticLabel =>
+      description.isEmpty ? label : '$label $description';
 }
 
 /// Vertical, keyboard-navigable (`↑`/`↓`/`Enter`/`Tab`/`Esc`) menu shown directly above
@@ -54,14 +57,19 @@ class ComposerTriggerMenu extends StatefulWidget {
 
 class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
   final ScrollController _scrollCtrl = ScrollController();
-  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
 
   @override
   void didUpdateWidget(covariant ComposerTriggerMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex ||
         oldWidget.items.length != widget.items.length) {
-      _revealSelected();
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _scrollCtrl,
+        index: widget.selectedIndex,
+        itemCount: widget.items.length,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      );
     }
   }
 
@@ -71,27 +79,6 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     super.dispose();
   }
 
-  void _revealSelected() {
-    final count = widget.items.length;
-    if (count <= 0) return;
-    final safeIdx = widget.selectedIndex.clamp(0, count - 1);
-    if (count <= 6) {
-      BistreListboxScroll.revealKeyedItem(
-        context,
-        _itemKeys[safeIdx],
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
-    } else {
-      BistreListboxScroll.revealScrollIndex(
-        context,
-        _scrollCtrl,
-        index: safeIdx,
-        itemCount: count,
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -99,26 +86,12 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     if (items.isEmpty) return const SizedBox.shrink();
 
     final safeIdx = widget.selectedIndex.clamp(0, items.length - 1);
-    final activeItem = items[safeIdx];
-    final activeAnnouncement = activeItem.description.isEmpty
-        ? activeItem.label
-        : '${activeItem.label} ${activeItem.description}';
     final mq = MediaQuery.of(context);
     final avail = math.max(
       0.0,
       mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
     );
     final maxH = math.min(272.0, avail * 0.38);
-    Widget buildRow(int index, {Key? key}) {
-      final item = items[index];
-      return _TriggerRow(
-        key: key,
-        item: item,
-        selected: index == safeIdx,
-        onHover: () => widget.onHoverIndex(index),
-        onTap: () => widget.onSelect(item),
-      );
-    }
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
@@ -143,38 +116,31 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                 ),
               ),
               const FolioDivider(),
-              BistreListboxLiveAnnouncement(announcement: activeAnnouncement),
+              BistreListboxLiveAnnouncement(
+                announcement: items[safeIdx].semanticLabel,
+              ),
               // A row cut at the bottom fades out: the list scrolls.
               Flexible(
                 child: ScrollEdgeFade(
                   fadeColor: theme.bgElevated,
-                  child: items.length <= 6
-                      ? SingleChildScrollView(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < items.length; i++)
-                                buildRow(
-                                  i,
-                                  key: _itemKeys.putIfAbsent(i, GlobalKey.new),
-                                ),
-                            ],
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _scrollCtrl,
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          itemCount: items.length,
-                          itemBuilder: (_, index) => buildRow(index),
-                        ),
+                  child: ListView.builder(
+                    controller: _scrollCtrl,
+                    shrinkWrap: items.length <= 6,
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    itemCount: items.length,
+                    itemBuilder: (_, index) {
+                      final item = items[index];
+                      return _TriggerRow(
+                        item: item,
+                        selected: index == safeIdx,
+                        onHover: () => widget.onHoverIndex(index),
+                        onTap: () => widget.onSelect(item),
+                      );
+                    },
+                  ),
                 ),
               ),
             ],
@@ -187,7 +153,6 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
 
 class _TriggerRow extends StatelessWidget {
   const _TriggerRow({
-    super.key,
     required this.item,
     required this.selected,
     required this.onHover,
@@ -202,13 +167,10 @@ class _TriggerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final semanticName = item.description.isEmpty
-        ? item.label
-        : '${item.label} ${item.description}';
     return BistreInteractive(
       onTap: onTap,
       selected: selected,
-      semanticsLabel: semanticName,
+      semanticsLabel: item.semanticLabel,
       onHoverChanged: (inside) {
         if (inside) onHover();
       },

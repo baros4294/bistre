@@ -271,7 +271,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    return guardVoid(() async {
       session.clearDiagnosticFor(tid);
       final created = await gateway.translateNode(
         threadId: tid,
@@ -298,16 +298,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
       catalog.walletDailySpendMicros = spend;
       showToast(L10nKey.toastTranslated);
       notify(StoreMask.thread | StoreMask.sessionComposer | StoreMask.catalog);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// Copies the conversation up to [nodeId] into a new chat and opens it.
   Future<void> branchIntoNewChat(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    try {
+    await guardVoid(() async {
       final fork = await gateway.forkThread(threadId: tid, nodeId: nodeId);
       if (session.disposed) return;
       threadStore.upsertThread(fork, reorder: true);
@@ -315,9 +313,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
       notify(StoreMask.threadSwitch);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   Future<void> _finishBranchMutation({
@@ -352,7 +348,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
@@ -363,9 +359,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         toast: toast,
         refreshStorage: refreshStorage,
       );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// `/rewind`: removes the last message the user sent with everything after it.
@@ -407,10 +401,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify(StoreMask.run);
-    try {
+    await _startThreadRun(tid, () async {
       if (guidance.isEmpty) {
         await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
       } else {
@@ -437,10 +428,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
           }
         },
       );
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-    }
+    });
   }
 
   Future<void> _startThreadRun(String tid, Future<void> Function() run) async {

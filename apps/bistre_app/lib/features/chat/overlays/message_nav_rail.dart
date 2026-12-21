@@ -263,11 +263,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
     return raw.isEmpty ? l10n.t(L10nKey.chatEmptyIntro) : raw;
   }
 
-  String _turnLabel(
-    BistreLocalizationController l10n,
-    (int, int, EngineNode) entry,
-  ) => '#${entry.$2} ${_turnPreview(l10n, entry.$3)}';
-
   Widget _buildMapPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
@@ -380,7 +375,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                           BistreListboxLiveAnnouncement(
                             announcement: entries.isEmpty
                                 ? ''
-                                : _turnLabel(l10n, entries[_selectedRow]),
+                                : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
                           ),
                           Flexible(
                             child: entries.isEmpty

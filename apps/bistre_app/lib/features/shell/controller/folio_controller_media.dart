@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/calm_chime.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
@@ -350,14 +351,12 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<void> loadAllAssistantTools() async {
     for (final a in catalog.assistants) {
-      try {
+      await nonFatalVoid('load_assistant_tools', () async {
         final raw = await gateway.getKvMeta(
           '${AssistantToolConfig.kvPrefix}${a.id}',
         );
         _setAssistantToolsEntry(a.id, AssistantToolConfig.fromJsonString(raw));
-      } catch (e) {
-        noteNonFatal('load_assistant_tools', e);
-      }
+      });
     }
   }
 
@@ -431,43 +430,33 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
   /// (logged with its diagnostic key).
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) async {
-    try {
-      return await gateway.getWalletUsageByPurpose(
-        clock().subtract(Duration(days: days)),
+  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
+      nonFatalOr<List<EnginePurposeUsage>?>(
+        'wallet_usage_by_purpose',
+        null,
+        () => gateway.getWalletUsageByPurpose(
+          clock().subtract(Duration(days: days)),
+        ),
       );
-    } catch (e) {
-      noteNonFatal('wallet_usage_by_purpose', e);
-      return null;
-    }
-  }
 
-  Future<void> refreshStorageFiles() async {
-    try {
-      catalog.storageFiles = await gateway.listStorageFiles();
-      catalog.storageStats = await gateway.getStorageStats();
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('list_storage_files', e);
-    }
-  }
+  Future<void> refreshStorageFiles() =>
+      nonFatalVoid('list_storage_files', () async {
+        catalog.storageFiles = await gateway.listStorageFiles();
+        catalog.storageStats = await gateway.getStorageStats();
+        notify(StoreMask.catalog);
+      });
 
   Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
     await gateway.deleteStorageFile(relPath);
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() async {
-    try {
-      final freed = await gateway.cleanUnusedStorageFiles();
-      await refreshStorageFiles();
-      showToast(L10nKey.toastStorageCleaned);
-      return freed;
-    } catch (e) {
-      fail(e);
-      return 0;
-    }
-  }
+  Future<int> cleanUnusedStorageFiles() => guardOr<int>(0, () async {
+    final freed = await gateway.cleanUnusedStorageFiles();
+    await refreshStorageFiles();
+    showToast(L10nKey.toastStorageCleaned);
+    return freed;
+  });
 
   // --- OS Dictation Mic ---
 
@@ -548,26 +537,9 @@ mixin FolioMediaMixin on FolioControllerBase {
   static Uint8List _encodePcm16MonoWav(
     Uint8List pcm, {
     required int sampleRateHz,
-  }) {
-    final dataLen = pcm.length;
-    final out = Uint8List(44 + dataLen);
-    final hdr = ByteData.sublistView(out, 0, 44);
-    out.setRange(0, 4, 'RIFF'.codeUnits);
-    hdr.setUint32(4, 36 + dataLen, Endian.little);
-    out.setRange(8, 12, 'WAVE'.codeUnits);
-    out.setRange(12, 16, 'fmt '.codeUnits);
-    hdr.setUint32(16, 16, Endian.little);
-    hdr.setUint16(20, 1, Endian.little); // PCM
-    hdr.setUint16(22, 1, Endian.little); // mono
-    hdr.setUint32(24, sampleRateHz, Endian.little);
-    hdr.setUint32(28, sampleRateHz * 2, Endian.little);
-    hdr.setUint16(32, 2, Endian.little);
-    hdr.setUint16(34, 16, Endian.little);
-    out.setRange(36, 40, 'data'.codeUnits);
-    hdr.setUint32(40, dataLen, Endian.little);
-    out.setRange(44, 44 + dataLen, pcm);
-    return out;
-  }
+  }) =>
+      CalmChime.allocateMonoPcm16Wav(pcm.length, sampleRateHz: sampleRateHz)
+        ..setRange(44, 44 + pcm.length, pcm);
 
   Future<String?> dictateVoiceOnce() async {
     if (media.dictatingActive) {

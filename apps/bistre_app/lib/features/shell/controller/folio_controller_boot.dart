@@ -317,20 +317,14 @@ mixin FolioBootMixin on FolioControllerBase {
     prefs.settingsSaveTimer?.cancel();
     final unsaved = prefs.pendingQuietSettings;
     prefs.pendingQuietSettings = null;
-    try {
+    await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
       final pendingSave = prefs.settingsSaveChain;
       if (pendingSave != null) await pendingSave;
       if (unsaved != null) await gateway.saveSettings(unsaved);
-    } catch (e) {
-      noteNonFatal('shutdown_flush', e);
-    }
-    try {
-      await gateway.shutdown();
-    } catch (e) {
-      noteNonFatal('engine_shutdown', e);
-    }
+    });
+    await nonFatalVoid('engine_shutdown', gateway.shutdown);
   }
 }
