@@ -41,10 +41,6 @@ class MathFolioView extends StatefulWidget {
     BistreLocalizationController l10n,
   ) => serializeMathAstToSpoken(_parseMathNodes(tex.trim()), l10n);
 
-  /// Returns localized spoken inline TeX when [l10n] is available.
-  static String? inlineSpoken(String tex, BistreLocalizationController? l10n) =>
-      l10n == null ? null : renderInlineSpoken(tex, l10n);
-
   @visibleForTesting
   static int debugCountAstNodes(String latex) =>
       countMathAstNodes(_parseMathNodes(latex.trim()));
@@ -57,17 +53,11 @@ class MathFolioView extends StatefulWidget {
   State<MathFolioView> createState() => _MathFolioViewState();
 }
 
-class _MathFolioViewState extends State<MathFolioView> {
-  bool _copied = false;
-  Timer? _copiedTimer;
-
+class _MathFolioViewState extends State<MathFolioView>
+    with CopiedFeedbackMixin {
   void _copy() {
     widget.onCopyLatex(widget.latex);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
+    markCopied();
   }
 
   @override
@@ -79,7 +69,6 @@ class _MathFolioViewState extends State<MathFolioView> {
 
   @override
   void dispose() {
-    _copiedTimer?.cancel();
     MathFontGate.ready.removeListener(_onFontReady);
     super.dispose();
   }
@@ -141,10 +130,10 @@ class _MathFolioViewState extends State<MathFolioView> {
             ),
             const SizedBox(width: 8),
             BistreIconButton(
-              icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+              icon: isCopied ? BistreUiIcon.check : BistreUiIcon.copy,
               size: 13,
               dimension: 28,
-              color: _copied ? theme.statusOk : theme.inkMuted,
+              color: isCopied ? theme.statusOk : theme.inkMuted,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
               onPressed: _copy,
             ),

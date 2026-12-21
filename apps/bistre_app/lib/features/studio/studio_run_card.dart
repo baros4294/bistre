@@ -10,6 +10,37 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 
+/// Localized label key for an agent run mode (`act` or `plan`).
+L10nKey? runModeKey(String mode) => switch (mode) {
+  'act' || 'chat' || 'code' || 'build' => L10nKey.modeAct,
+  'plan' => L10nKey.modePlan,
+  _ => null,
+};
+
+/// Localized status label and badge tone for an agent run status code.
+(L10nKey, WaxSealStatus) runStatusPresentation(
+  String status,
+) => switch (status) {
+  'running' => (L10nKey.studioRunStatusRunning, WaxSealStatus.neutral),
+  'waiting_approval' => (
+    L10nKey.studioRunStatusWaitingApproval,
+    WaxSealStatus.warn,
+  ),
+  'waiting_for_tasks' => (
+    L10nKey.studioRunStatusWaitingForTasks,
+    WaxSealStatus.warn,
+  ),
+  'backoff_wait' => (L10nKey.studioRunStatusBackoffWait, WaxSealStatus.warn),
+  'sleep_paused' => (L10nKey.studioRunStatusSleepPaused, WaxSealStatus.neutral),
+  'indeterminate_halt' => (
+    L10nKey.studioRunStatusIndeterminateHalt,
+    WaxSealStatus.error,
+  ),
+  'completed' => (L10nKey.studioRunStatusCompleted, WaxSealStatus.ok),
+  'cancelled' => (L10nKey.studioRunStatusCancelled, WaxSealStatus.neutral),
+  _ => (L10nKey.studioRunStatusFailed, WaxSealStatus.error),
+};
+
 /// Card representing one agent run inside the Studio `RunsDockPanel`, with resolve/retry
 /// actions when a run halted indeterminately.
 class StudioRunCard extends StatelessWidget {
@@ -18,37 +49,11 @@ class StudioRunCard extends StatelessWidget {
   final EngineAgentRun run;
   final FolioController controller;
 
-  static L10nKey? _modeKey(String mode) => switch (mode) {
-    'act' || 'chat' || 'code' || 'build' => L10nKey.modeAct,
-    'plan' => L10nKey.modePlan,
-    _ => null,
-  };
-
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioRunStatusRunning,
-    'waiting_approval' => L10nKey.studioRunStatusWaitingApproval,
-    'waiting_for_tasks' => L10nKey.studioRunStatusWaitingForTasks,
-    'backoff_wait' => L10nKey.studioRunStatusBackoffWait,
-    'sleep_paused' => L10nKey.studioRunStatusSleepPaused,
-    'indeterminate_halt' => L10nKey.studioRunStatusIndeterminateHalt,
-    'completed' => L10nKey.studioRunStatusCompleted,
-    'cancelled' => L10nKey.studioRunStatusCancelled,
-    _ => L10nKey.studioRunStatusFailed,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final statusBadge = switch (run.status) {
-      'running' => WaxSealStatus.neutral,
-      'waiting_approval' ||
-      'waiting_for_tasks' ||
-      'backoff_wait' => WaxSealStatus.warn,
-      'completed' => WaxSealStatus.ok,
-      'indeterminate_halt' || 'failed' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, statusBadge) = runStatusPresentation(run.status);
 
     final thread = controller.threads
         .where((t) => t.id == run.threadId)
@@ -56,7 +61,7 @@ class StudioRunCard extends StatelessWidget {
     final runTitle = thread == null || thread.title.trim().isEmpty
         ? l10n.t(L10nKey.shellThreadDefaultTitle)
         : thread.title;
-    final modeKey = _modeKey(run.mode);
+    final modeKey = runModeKey(run.mode);
     final meta = l10n.joinMeta(<String>[
       if (modeKey != null) l10n.t(modeKey),
       l10n.t(L10nKey.studioRunStep, <String, Object?>{
@@ -84,10 +89,7 @@ class StudioRunCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              WaxSealBadge(
-                label: l10n.t(_statusKey(run.status)),
-                status: statusBadge,
-              ),
+              WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
             ],
           ),
           const SizedBox(height: 4),

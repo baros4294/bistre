@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -96,10 +95,9 @@ class MermaidCanvasView extends StatefulWidget {
   State<MermaidCanvasView> createState() => _MermaidCanvasViewState();
 }
 
-class _MermaidCanvasViewState extends State<MermaidCanvasView> {
-  bool _copied = false;
+class _MermaidCanvasViewState extends State<MermaidCanvasView>
+    with CopiedFeedbackMixin {
   bool _showSource = false;
-  Timer? _copiedTimer;
   late ParsedMermaidDiagram _diagram;
   MermaidLayoutMetrics? _layout;
   Object? _layoutKey;
@@ -122,17 +120,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
 
   void _copy() {
     widget.onCopySource(widget.source);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
+    markCopied();
   }
 
   static String _formatDiagramHeader(
@@ -204,10 +192,10 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
                     ),
                     const SizedBox(width: 2),
                     BistreIconButton(
-                      icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+                      icon: isCopied ? BistreUiIcon.check : BistreUiIcon.copy,
                       size: 13,
                       dimension: 26,
-                      color: _copied ? theme.statusOk : theme.inkMuted,
+                      color: isCopied ? theme.statusOk : theme.inkMuted,
                       semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
                       onPressed: _copy,
                     ),

@@ -143,7 +143,7 @@ class PassageItem extends StatefulWidget {
 }
 
 class _PassageItemState extends State<PassageItem>
-    with AutomaticKeepAliveClientMixin<PassageItem> {
+    with AutomaticKeepAliveClientMixin<PassageItem>, CopiedFeedbackMixin {
   bool _hovered = false;
   bool _focused = false;
   bool _actionFocusWithin = false;
@@ -159,14 +159,11 @@ class _PassageItemState extends State<PassageItem>
 
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
-  bool _copiedMessage = false;
-  Timer? _copiedReset;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
 
   @override
   void dispose() {
-    _copiedReset?.cancel();
     _editCtrl.dispose();
     _editFocus.dispose();
     super.dispose();
@@ -174,11 +171,7 @@ class _PassageItemState extends State<PassageItem>
 
   void _copyMessage() {
     widget.onCopy();
-    _copiedReset?.cancel();
-    setState(() => _copiedMessage = true);
-    _copiedReset = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedMessage = false);
-    });
+    markCopied();
   }
 
   /// An open inline edit keeps its card alive, so scrolling it out of view (with the
@@ -896,12 +889,12 @@ class _PassageItemState extends State<PassageItem>
             ),
           ?_actionBtn(
             l10n,
-            _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-            _copiedMessage ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
+            isCopied ? BistreUiIcon.check : BistreUiIcon.copy,
+            isCopied ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
             size: 14,
-            active: _copiedMessage,
-            color: _copiedMessage ? theme.accentBrass : null,
+            active: isCopied,
+            color: isCopied ? theme.accentBrass : null,
           ),
           ?_actionBtn(
             l10n,
@@ -948,7 +941,7 @@ class _PassageItemState extends State<PassageItem>
     );
     return BistreLiveStatus(
       excludeSemantics: false,
-      announcement: _copiedMessage
+      announcement: isCopied
           ? l10n.t(L10nKey.chatActionCopied)
           : _regenerateArmed
           ? l10n.t(L10nKey.chatActionRegenerateConfirm)

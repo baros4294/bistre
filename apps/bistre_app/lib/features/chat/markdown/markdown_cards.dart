@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
@@ -9,6 +9,7 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
@@ -17,7 +18,6 @@ import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
-import 'math_spoken_semantics.dart';
 
 export 'code_wrap_scope.dart' show MdDisplay, typedMath;
 
@@ -41,16 +41,7 @@ class GfmTableCard extends StatefulWidget {
   State<GfmTableCard> createState() => _GfmTableCardState();
 }
 
-class _GfmTableCardState extends State<GfmTableCard> {
-  String _copiedMode = '';
-  Timer? _copiedTimer;
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
-
+class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
   String _buildCsv() {
     String escape(String raw) {
       final cell = markdownToPlainText(raw);
@@ -69,11 +60,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
 
   void _copy(String mode, String text) {
     widget.onCopy(text);
-    setState(() => _copiedMode = mode);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedMode = '');
-    });
+    markCopied(mode);
   }
 
   @override
@@ -145,23 +132,23 @@ class _GfmTableCardState extends State<GfmTableCard> {
                       ),
                       const Spacer(),
                       BistreIconButton(
-                        icon: _copiedMode == 'csv'
+                        icon: copiedTag == 'csv'
                             ? BistreUiIcon.check
                             : BistreUiIcon.exportIcon,
                         size: 13,
                         dimension: 28,
-                        semanticsLabel: _copiedMode == 'csv'
+                        semanticsLabel: copiedTag == 'csv'
                             ? l10n.t(L10nKey.chatActionCopied)
                             : l10n.t(L10nKey.chatTableCopyCsv),
                         onPressed: () => _copy('csv', _buildCsv()),
                       ),
                       BistreIconButton(
-                        icon: _copiedMode == 'md'
+                        icon: copiedTag == 'md'
                             ? BistreUiIcon.check
                             : BistreUiIcon.copy,
                         size: 13,
                         dimension: 28,
-                        semanticsLabel: _copiedMode == 'md'
+                        semanticsLabel: copiedTag == 'md'
                             ? l10n.t(L10nKey.chatActionCopied)
                             : l10n.t(L10nKey.chatTableCopyMd),
                         onPressed: () => _copy('md', widget.rawMarkdown),
@@ -571,17 +558,23 @@ class InlineRichTextState extends State<InlineRichText> {
             spans.add(TextSpan(text: label, style: currentStyle));
           }
         case MdInlineMath(:final latex, :final raw):
-          spans.add(
-            rendersMath
-                ? buildInlineMathSpan(
-                    rendered: MathFolioView.renderInlineUnicode(latex),
-                    spoken: MathFolioView.inlineSpoken(latex, _l10n),
-                    baseStyle: currentStyle,
-                    color: inLink ? theme.accentBrass : theme.inkPrimary,
-                    isRtl: isRtl,
-                  )
-                : TextSpan(text: raw, style: currentStyle),
-          );
+          if (rendersMath) {
+            final rendered = MathFolioView.renderInlineUnicode(latex);
+            spans.add(
+              TextSpan(
+                text: isRtl ? '\u2066$rendered\u2069' : rendered,
+                semanticsLabel: _l10n == null
+                    ? null
+                    : MathFolioView.renderInlineSpoken(latex, _l10n!),
+                style: currentStyle.copyWith(
+                  fontFamily: MathFontGate.family,
+                  color: inLink ? theme.accentBrass : theme.inkPrimary,
+                ),
+              ),
+            );
+          } else {
+            spans.add(TextSpan(text: raw, style: currentStyle));
+          }
         case MdSubscript(:final text) || MdSuperscript(:final text):
           addScript(text);
       }
