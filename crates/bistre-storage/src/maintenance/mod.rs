@@ -8,7 +8,6 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole, RestoreDatabaseResult};
-use rusqlite::{Connection, OpenFlags};
 
 use crate::durability::{self, map_sqlite_err};
 use crate::{CheckpointStats, StorageHandle, now_unix_ms};
@@ -47,19 +46,10 @@ impl StorageHandle {
         Ok(md)
     }
 
-    /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using `VACUUM INTO`.
+    /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
+    /// online Backup API through a quiesce-aware pooled reader (`R2-S4`).
     pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
-        // The snapshot comes from its own read-only connection (a consistent WAL read),
-        // never the single writer, so runs keep saving while a large backup copies.
-        // `query_only` stays off: it would refuse `VACUUM INTO`'s write to the new file.
-        // `SQLITE_OPEN_URI` is omitted so raw paths with `?` or `#` open safely (`A-173`).
-        let conn = Connection::open_with_flags(
-            &self.db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(map_sqlite_err)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(map_sqlite_err)?;
+        let conn = self.open_reader()?;
         vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
     }
 
@@ -68,6 +58,7 @@ impl StorageHandle {
     pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
         let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
         let _quiesce = self.read_pool.quiesce();
+        self.read_pool.drain_idle();
         let db_path = self.db_path.clone();
         let swapped = self
             .write(move |writer_conn| restore::swap_live_database(writer_conn, &db_path, staged))?;
@@ -87,7 +78,7 @@ impl StorageHandle {
             conn.execute_batch("PRAGMA optimize;")
                 .map_err(map_sqlite_err)?;
             let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked(conn, 8)
+            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
         })
     }
 }
