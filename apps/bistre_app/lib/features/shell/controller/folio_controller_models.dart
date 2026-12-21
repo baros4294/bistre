@@ -345,28 +345,4 @@ extension FolioControllerGuardExt on FolioControllerBase {
       return fallback;
     }
   }
-
-  Future<void> nonFatalVoid(
-    String where,
-    Future<void> Function() action,
-  ) async {
-    try {
-      await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
-
-  Future<T> nonFatalOr<T>(
-    String where,
-    T fallback,
-    Future<T> Function() action,
-  ) async {
-    try {
-      return await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-      return fallback;
-    }
-  }
 }

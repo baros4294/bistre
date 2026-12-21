@@ -548,34 +548,31 @@ mixin FolioThreadsMixin on FolioControllerBase {
   static Object? _decodeKv(String? raw) =>
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
-  Future<void> loadAgentWorkspaceConfig() async {
-    try {
-      final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
-        gateway.getKvMeta('agent.workspace_root'),
-        gateway.getKvMeta('agent.web_search'),
-        gateway.getKvMeta('agent.tool_permissions'),
-        gateway.getKvMeta('agent.mcp_servers'),
-      ).wait;
-      if (session.disposed) return;
-      threadStore.workspaceRootPath = rawRoot ?? '';
-      catalog.webSearchEndpoint = rawSearch ?? '';
-      prefs.profileAvatarPath = prefs.settings.userAvatarPath;
-      if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
-        threadStore.toolPermissions = <String, String>{
-          for (final e in perms.entries)
-            if (e.value is String) e.key: e.value! as String,
-        };
-      }
-      if (_decodeKv(rawMcp) case final List<Object?> servers) {
-        catalog.mcpServers = servers
-            .whereType<Map<String, Object?>>()
-            .map(EngineMcpServerConfig.fromJson)
-            .toList(growable: false);
-      }
-    } catch (e) {
-      noteNonFatal('agent_workspace_config_load', e);
-    }
-  }
+  Future<void> loadAgentWorkspaceConfig() =>
+      runNonFatal<void>('agent_workspace_config_load', () async {
+        final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
+          gateway.getKvMeta('agent.workspace_root'),
+          gateway.getKvMeta('agent.web_search'),
+          gateway.getKvMeta('agent.tool_permissions'),
+          gateway.getKvMeta('agent.mcp_servers'),
+        ).wait;
+        if (session.disposed) return;
+        threadStore.workspaceRootPath = rawRoot ?? '';
+        catalog.webSearchEndpoint = rawSearch ?? '';
+        prefs.profileAvatarPath = prefs.settings.userAvatarPath;
+        if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
+          threadStore.toolPermissions = <String, String>{
+            for (final e in perms.entries)
+              if (e.value is String) e.key: e.value! as String,
+          };
+        }
+        if (_decodeKv(rawMcp) case final List<Object?> servers) {
+          catalog.mcpServers = servers
+              .whereType<Map<String, Object?>>()
+              .map(EngineMcpServerConfig.fromJson)
+              .toList(growable: false);
+        }
+      }, null);
 
   @override
   Future<int> loadThreadKvExtras(
@@ -588,7 +585,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         generation != threadStore.threadGeneration ||
         startVersion != threadStore.threadExtrasVersion ||
         session.disposed;
-    try {
+    return runNonFatal('thread_kv_extras_load', () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         gateway.getKvMeta('thread_pinned_nodes:$threadId'),
         gateway.getKvMeta('thread_spend_limit:$threadId'),
@@ -611,10 +608,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ..activeChatSpendLimitMicros = int.tryParse((rawLimit ?? '').trim());
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal('thread_kv_extras_load', e);
-      return 0;
-    }
+    }, 0);
   }
 
   void setReplyPrefill(String text) {
@@ -653,15 +647,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     }
     notify(StoreMask.thread);
-    try {
+    await runNonFatal<void>('toggle_pin_node', () async {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
         jsonEncode(next.toList(growable: false)),
       );
       showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
-    } catch (e) {
-      noteNonFatal('toggle_pin_node', e);
-    }
+    }, null);
   }
 
   void togglePinnedPanel() {

@@ -38,7 +38,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    try {
+    return runNonFatal('chat_files', () async {
       final files = await gateway.listChatFiles(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       catalog.library
@@ -46,23 +46,18 @@ mixin FolioLibraryMixin on FolioControllerBase {
         ..chatFiles = files;
       if (notifyOnComplete) notify(StoreMask.catalog);
       return StoreMask.catalog;
-    } catch (e) {
-      noteNonFatal('chat_files', e);
-      return 0;
-    }
+    }, 0);
   }
 
   Future<void> refreshCheckpoints() async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    try {
+    await runNonFatal<void>('checkpoints_refresh', () async {
       final cps = await gateway.listCheckpoints(threadId);
       if (session.disposed || threadStore.activeThread?.id != threadId) return;
       threadStore.checkpoints = cps;
       notify(StoreMask.thread);
-    } catch (e) {
-      noteNonFatal('checkpoints_refresh', e);
-    }
+    }, null);
   }
 
   @override
@@ -73,20 +68,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> refreshLibrary() async {
-    try {
-      final raw = prefs.settings.promptPresetsJson;
-      catalog.library
-        ..loaded = true
-        ..appSkills = await gateway.listAppSkills()
-        ..wipePending = await gateway.dataWipePending()
-        ..presetsSourceJson = raw
-        ..presets = _parsePresets(raw);
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('library_refresh', e);
-    }
-  }
+  Future<void> refreshLibrary() =>
+      runNonFatal<void>('library_refresh', () async {
+        final raw = prefs.settings.promptPresetsJson;
+        catalog.library
+          ..loaded = true
+          ..appSkills = await gateway.listAppSkills()
+          ..wipePending = await gateway.dataWipePending()
+          ..presetsSourceJson = raw
+          ..presets = _parsePresets(raw);
+        notify(StoreMask.catalog);
+      }, null);
 
   List<PromptPreset> _parsePresets(String? raw) {
     if (raw == null || raw.isEmpty) return const <PromptPreset>[];
@@ -212,11 +204,8 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> cancelDataWipe() => _setDataWipe(gateway.cancelDataWipe);
 
   /// Whether the MCP server [serverId] has a token saved (false when the vault cannot say).
-  Future<bool> hasMcpToken(String serverId) => nonFatalOr<bool>(
-    'mcp_token_load',
-    false,
-    () => gateway.hasMcpToken(serverId),
-  );
+  Future<bool> hasMcpToken(String serverId) =>
+      runNonFatal('mcp_token_load', () => gateway.hasMcpToken(serverId), false);
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
   Future<bool> setMcpToken(String serverId, String token) =>
@@ -226,10 +215,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
       });
 
   /// The opening message of [assistantId]'s new chats ('' for none).
-  Future<String> assistantGreeting(String assistantId) => nonFatalOr<String>(
+  Future<String> assistantGreeting(String assistantId) => runNonFatal(
     'assistant_greeting_load',
-    '',
     () async => await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '',
+    '',
   );
 
   /// Saves [text] as [assistantId]'s opening message; blank (which core skips) removes it.
@@ -321,10 +310,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<EngineMcpRegistryPage?> searchMcpRegistry(
     String query, {
     String? cursor,
-  }) => nonFatalOr<EngineMcpRegistryPage?>(
+  }) => runNonFatal(
     'mcp_registry',
-    null,
     () => gateway.searchMcpRegistry(query, cursor: cursor),
+    null,
   );
 
   Future<EngineMcpDiscoveryReport?> discoverMcpServer(
@@ -342,6 +331,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       for (final t in threadStore.threads) t.id,
       ...threadStore.pendingThreadDeletes.keys,
     };
+    final activeIds = activeThreadIdsIn(ids);
     threadStore.pendingThreadDeletes.drain();
     threadStore.pendingNodeDeletes.drain();
     for (final id in ids) {
@@ -356,30 +346,22 @@ mixin FolioLibraryMixin on FolioControllerBase {
     threadStore.nodes = const <EngineNode>[];
     threadStore.branchGeneration++;
     liveTurn.clear();
-    for (final id in ids) {
-      await gateway
-          .cancelActiveRun(id)
-          .then<void>(
-            (_) {},
-            onError: (Object e) => noteNonFatal('clear_all_cancel', e),
-          );
-    }
+    await cancelActiveRunsBounded(this, activeIds, 'clear_all_cancel');
     if (ids.isNotEmpty) {
-      try {
-        await gateway.deleteThreadsBatch(ids.toList());
-      } catch (e) {
-        noteNonFatal('clear_all_delete', e);
-      }
+      await runNonFatal<void>(
+        'clear_all_delete',
+        () => gateway.deleteThreadsBatch(ids.toList()),
+        null,
+      );
     }
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    try {
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
-    } catch (e) {
-      noteNonFatal('clear_all_stats', e);
-    }
+    await runNonFatal<void>(
+      'clear_all_stats',
+      () => refreshHealthAndStorageStats(this),
+      null,
+    );
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);
