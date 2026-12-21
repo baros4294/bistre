@@ -16,7 +16,7 @@ impl InProcessEngine {
     async_methods! {
         self.list_subagent_transcript(sub_run_id: String, cursor: Option<u32>, mode: SubagentInspectMode, step_range: Option<(u32, u32)>, max_chars: Option<u32>) -> SubagentTranscriptSlice => off_worker(&self.storage, move |s| control::list_subagent_transcript(s, &sub_run_id, cursor, mode, step_range, max_chars)).await;
         self.control_subagent(request: SubagentControlRequest) -> SubagentControlResult => control::control_subagent(&self.storage, &self.events_tx, &self.subagent_registry, &self.bg_tasks, control::ControlActor::User, &request);
-        self.respond_tool_approval_scoped(thread_id: String, run_id: String, call_id: String, decision: ToolApprovalDecision) -> bool => self.respond_tool_approval(thread_id, run_id, call_id, decision).await;
+        self.respond_tool_approval_scoped(thread_id: String, run_id: String, call_id: String, decision: ToolApprovalDecision) -> bool => self.respond_tool_approval(thread_id, run_id, call_id, decision.into()).await;
         self.gc_subagent_worktrees() -> u32 => worktree::gc_expired_subagent_worktrees(&self.storage, &self.data_dir, std::time::Duration::from_hours(24)).await;
         self.list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry> => {
             let data_dir = self.data_dir.clone();

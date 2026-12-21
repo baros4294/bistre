@@ -171,16 +171,12 @@ async fn finish(
 async fn respond(
     ws: &Workspace,
     req: &Request,
-    decision: ToolApprovalDecision,
+    d: ToolApprovalDecision,
 ) -> Result<bool, Box<dyn std::error::Error>> {
+    let (t, r, c) = (req.thread.clone(), req.run.clone(), req.call.clone());
     Ok(ws
         .engine
-        .respond_tool_approval(
-            req.thread.clone(),
-            req.run.clone(),
-            req.call.clone(),
-            decision,
-        )
+        .respond_tool_approval(t, r, c, bistre_protocol::ToolApprovalResponse::from(d))
         .await?)
 }
 
@@ -383,8 +379,9 @@ async fn an_approval_waits_without_a_time_limit_and_ends_on_cancel() {
             .is_err(),
         "still waiting after a day"
     );
-    assert!(tx.send(ToolApprovalDecision::ApproveOnce).is_ok());
-    assert_eq!(wait.await, (ToolApprovalDecision::ApproveOnce, false));
+    let resp = bistre_protocol::ToolApprovalResponse::from;
+    assert!(tx.send(resp(ToolApprovalDecision::ApproveOnce)).is_ok());
+    assert_eq!(wait.await, (resp(ToolApprovalDecision::ApproveOnce), false));
 
     let (_tx, rx) = tokio::sync::oneshot::channel();
     let wait = wait_for_decision(rx, &cancel, &wake);
@@ -396,7 +393,7 @@ async fn an_approval_waits_without_a_time_limit_and_ends_on_cancel() {
     );
     crate::providers::trigger_cancel(&cancel);
     wake.notify_one();
-    assert_eq!(wait.await, (ToolApprovalDecision::Deny, true));
+    assert_eq!(wait.await, (resp(ToolApprovalDecision::Deny), true));
 }
 
 /// While a run waits for the user, its keep-awake lease is given back, then taken again.

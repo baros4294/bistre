@@ -13,6 +13,7 @@ import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
+import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
 import '../timeline/tool_timeline_view.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
@@ -217,10 +218,7 @@ class StreamingPassageCard extends StatelessWidget {
     required this.onCopyCode,
     this.onOpenLink,
     this.onQuoteThinking,
-    this.onApproveToolOnce,
-    this.onApproveToolChat,
-    this.onDenyTool,
-    this.onStopTool,
+    this.onToolApproval,
     this.onRewindCheckpoint,
   });
 
@@ -235,10 +233,7 @@ class StreamingPassageCard extends StatelessWidget {
   final UiDisplayPrefs prefs;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onOpenLink, onQuoteThinking;
-  final FutureOr<void> Function(String)? onApproveToolOnce;
-  final FutureOr<void> Function(String)? onApproveToolChat;
-  final FutureOr<void> Function(String)? onDenyTool;
-  final FutureOr<void> Function(String)? onStopTool;
+  final ToolApprovalResponder? onToolApproval;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -315,10 +310,7 @@ class StreamingPassageCard extends StatelessWidget {
                   : theme.bgCanvas,
               onCopyCode: onCopyCode,
               onQuoteThinking: onQuoteThinking,
-              onApproveOnce: onApproveToolOnce,
-              onApproveChat: onApproveToolChat,
-              onDeny: onDenyTool,
-              onStop: onStopTool,
+              onToolApproval: onToolApproval,
               onRewindCheckpoint: onRewindCheckpoint,
               onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,

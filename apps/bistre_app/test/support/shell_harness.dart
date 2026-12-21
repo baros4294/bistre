@@ -220,7 +220,7 @@ Future<void> scrollSettingsTo(
       );
     }
   }
-  await tester.ensureVisible(finder);
+  await tester.ensureVisible(finder.first);
   await tester.pumpAndSettle(const Duration(milliseconds: 250));
 }
 

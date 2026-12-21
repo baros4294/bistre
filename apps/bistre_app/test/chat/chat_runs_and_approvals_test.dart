@@ -214,6 +214,8 @@ void main() {
           'runId': 'run-7',
           'callId': 'call_0',
           'decision': 'stop',
+          'feedback': null,
+          'saveAllowlist': false,
         });
       });
     }

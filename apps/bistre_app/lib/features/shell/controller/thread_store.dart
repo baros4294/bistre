@@ -257,8 +257,9 @@ class ThreadStore extends ChangeNotifier {
   List<EngineTreeOutlineNode> treeOutline = const [];
   int? activeChatSpendLimitMicros;
   Map<String, String> toolPermissions = <String, String>{};
-  List<EngineCheckpoint> checkpoints = const [];
-  List<EngineGroundingSource> threadGrounding = const [];
+  Map<String, List<String>> shellPrefixAllowlist = <String, List<String>>{};
+  List<EngineCheckpoint> checkpoints = const <EngineCheckpoint>[];
+  List<EngineGroundingSource> threadGrounding = const <EngineGroundingSource>[];
   Map<String, List<EngineGroundingSource>> groundingByNode =
       const <String, List<EngineGroundingSource>>{};
 

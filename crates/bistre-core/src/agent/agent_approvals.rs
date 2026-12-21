@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::{
-    BistreResult, DiagnosticKey, EngineEvent, ToolApprovalDecision, ToolRiskTier, lock_or_recover,
+    BistreResult, DiagnosticKey, EngineEvent, ToolApprovalDecision, ToolApprovalResponse,
+    ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
 use serde_json::Value;
@@ -25,22 +26,23 @@ pub(crate) type PendingApprovalMap = Arc<Mutex<HashMap<ApprovalKey, PendingAppro
 /// it again.
 #[derive(Debug)]
 pub(crate) struct PendingApproval {
-    pub(crate) reply: oneshot::Sender<ToolApprovalDecision>,
+    pub(crate) reply: oneshot::Sender<ToolApprovalResponse>,
     pub(crate) request: EngineEvent,
 }
 
 /// Returns `true` when `key` affects trust preset, tool permissions, workspace roots, or MCP
 /// configuration so cached permits and chat grants must be invalidated (`A-055`).
 pub(crate) fn is_policy_meta_key(key: &str) -> bool {
-    matches!(
-        key,
-        "agent.workspace_root"
-            | "agent.workspace_folders"
-            | "agent.web_search"
-            | "agent.tool_permissions"
-            | "agent.mcp_servers"
-            | "settings.ui_prefs"
-    ) || key.starts_with("assistant.tools:")
+    const KEYS: &[&str] = &[
+        "agent.workspace_root",
+        "agent.workspace_folders",
+        "agent.web_search",
+        "agent.tool_permissions",
+        "agent.shell_prefix_allowlist",
+        "agent.mcp_servers",
+        "settings.ui_prefs",
+    ];
+    KEYS.contains(&key) || key.starts_with("assistant.tools:")
 }
 
 /// Invalidates both active permits and remembered chat grants when policy or workspace roots
@@ -293,20 +295,20 @@ impl ApprovalMemory {
 /// run's `wake` is notified on cancel, so only cancel or a dropped responder ends the wait.
 /// A dropped responder means nobody can answer: deny. Returns `(decision, cancelled)`.
 pub(crate) async fn wait_for_decision(
-    mut rx: oneshot::Receiver<ToolApprovalDecision>,
+    mut rx: oneshot::Receiver<ToolApprovalResponse>,
     cancel_flag: &AtomicBool,
     wake: &tokio::sync::Notify,
-) -> (ToolApprovalDecision, bool) {
+) -> (ToolApprovalResponse, bool) {
     loop {
         if cancel_flag.load(Ordering::SeqCst) {
-            return (ToolApprovalDecision::Deny, true);
+            return (ToolApprovalResponse::from(ToolApprovalDecision::Deny), true);
         }
         tokio::select! {
             biased;
             res = &mut rx => {
                 return match res {
                     Ok(d) => (d, false),
-                    Err(_) => (ToolApprovalDecision::Deny, false),
+                    Err(_) => (ToolApprovalResponse::from(ToolApprovalDecision::Deny), false),
                 };
             }
             // "Retry now" also wakes the run; the loop re-checks the cancel flag.
@@ -491,17 +493,15 @@ pub(crate) struct ApprovalKey {
     pub call_id: String,
 }
 
-/// Delivers a user approval decision to a paused tool call waiter. Returns `true` if a waiter existed.
+/// Delivers a user approval response to a paused tool call waiter. Returns `true` if a waiter existed.
 pub(crate) fn deliver_tool_approval(
     pending: &PendingApprovalMap,
     key: &ApprovalKey,
-    decision: ToolApprovalDecision,
+    response: ToolApprovalResponse,
 ) -> bool {
-    let waiter = lock_or_recover(pending, "pending_approvals").remove(key);
-    match waiter {
-        Some(p) => p.reply.send(decision).is_ok(),
-        None => false,
-    }
+    lock_or_recover(pending, "pending_approvals")
+        .remove(key)
+        .is_some_and(|p| p.reply.send(response).is_ok())
 }
 
 #[cfg(test)]
