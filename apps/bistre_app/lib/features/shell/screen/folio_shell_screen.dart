@@ -592,10 +592,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     onRegisterBackHandler: _registerSettingsBackHandler,
                   ),
                 )
-              : ExcludeSemantics(
-                  excluding: s.$2,
-                  child: ExcludeFocus(excluding: s.$2, child: base!),
-                ),
+              : excludeInertSubtree(excluding: s.$2, child: base!),
         ),
         FolioModalOverlays(
           controller: ctrl,

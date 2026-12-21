@@ -83,15 +83,50 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     super.dispose();
   }
 
+  Offset _keyboardAnchorOffset() {
+    final obj = (FocusManager.instance.primaryFocus?.context ?? context)
+        .findRenderObject();
+    if (obj is RenderBox && obj.hasSize && obj.attached) {
+      return obj.localToGlobal(Offset(obj.size.width / 2, obj.size.height));
+    }
+    return Offset.zero;
+  }
+
+  KeyEventResult _handleRegionKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        _menu.isShowing ||
+        widget.entries.isEmpty ||
+        isPrimaryFocusImeComposing()) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final kb = HardwareKeyboard.instance;
+    final trigger =
+        key == LogicalKeyboardKey.contextMenu ||
+        (key == LogicalKeyboardKey.f10 &&
+            kb.isShiftPressed &&
+            !kb.isControlPressed &&
+            !kb.isAltPressed &&
+            !kb.isMetaPressed);
+    if (!trigger) return KeyEventResult.ignored;
+    _open(_keyboardAnchorOffset());
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FolioOverlay(
       controller: _menu,
       overlayBuilder: _buildMenu,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onSecondaryTapUp: (d) => _open(d.globalPosition),
-        child: widget.child,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleRegionKey,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTapUp: (d) => _open(d.globalPosition),
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -99,8 +134,11 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   void _chooseEntry(ContextMenuEntry entry) {
     if (entry.destructive) BistreHaptics.destructive();
     AnchoredPopoverRegistry.unregister(_dismiss);
+    final prev = _returnFocus;
+    _returnFocus = null;
     _menu.hideNow();
     entry.onSelected();
+    restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
 
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
@@ -114,48 +152,31 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           child: FolioFadeSlide(
             beginOffset: const Offset(0, -0.02),
             fade: false,
-            child: FocusScope(
-              node: _menuScope,
-              autofocus: true,
-              onKeyEvent: (node, e) {
-                if (e is! KeyDownEvent) return KeyEventResult.ignored;
-                final items = node.traversalDescendants;
-                if (items.isEmpty) return KeyEventResult.ignored;
-                if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
-                  items.first.requestFocus();
-                  return KeyEventResult.handled;
-                }
-                if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
-                  items.last.requestFocus();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: CallbackShortcuts(
-                bindings: <ShortcutActivator, VoidCallback>{
-                  const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
-                },
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.all(6),
-                  borderRadius: 10,
-                  boxShadow: theme.floatingShadow,
-                  child: ScrollEdgeFade(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (i, e) in widget.entries.indexed)
-                            ContextMenuRow(
-                              icon: e.icon,
-                              label: e.label,
-                              destructive: e.destructive,
-                              autofocus: i == 0,
-                              onSelected: () => _chooseEntry(e),
-                            ),
-                        ],
-                      ),
+            child: BistreOverlayFocusTrap(
+              focusScopeNode: _menuScope,
+              debugLabel: 'context_menu',
+              onDismiss: _dismiss,
+              restoreFocus: false,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                padding: const EdgeInsetsDirectional.all(6),
+                borderRadius: 10,
+                boxShadow: theme.floatingShadow,
+                child: ScrollEdgeFade(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, e) in widget.entries.indexed)
+                          ContextMenuRow(
+                            icon: e.icon,
+                            label: e.label,
+                            destructive: e.destructive,
+                            autofocus: i == 0,
+                            onSelected: () => _chooseEntry(e),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -172,28 +193,24 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       0.0,
       mq.size.height - mq.padding.vertical - mq.viewInsets.bottom - 16,
     );
-    return BlockSemantics(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: overlayDismissBackdrop(
-                context,
-                onDismiss: _dismiss,
-                behavior: HitTestBehavior.translucent,
-                dismissOnSecondaryTap: true,
-              ),
+    return modalRouteSemantics(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: _dismiss,
+              behavior: HitTestBehavior.translucent,
+              dismissOnSecondaryTap: true,
             ),
-            // Window coordinates are physical by nature: the menu opens where the pointer is,
-            // measured, so rows can grow with the text and it still stays inside the window.
-            CustomSingleChildLayout(
-              delegate: _MenuAt(_at),
-              child: _buildMenuSurface(theme, maxH),
-            ),
-          ],
-        ),
+          ),
+          // Window coordinates are physical by nature: the menu opens where the pointer is,
+          // measured, so rows can grow with the text and it still stays inside the window.
+          CustomSingleChildLayout(
+            delegate: _MenuAt(_at),
+            child: _buildMenuSurface(theme, maxH),
+          ),
+        ],
       ),
     );
   }
