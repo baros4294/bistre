@@ -7,6 +7,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -153,12 +154,12 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final entries = await nonFatalOr<List<EngineUnreadDoneEntry>?>(
+    final entries = await runNonFatal(
       'unread_restore',
-      null,
       gateway.listUnreadDoneSummary,
+      const <EngineUnreadDoneEntry>[],
     );
-    if (entries == null || session.disposed) return;
+    if (session.disposed || entries.isEmpty) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -207,13 +208,10 @@ mixin FolioRunsMixin on FolioControllerBase {
       refreshRunsAndPower(),
       if (activeTid != null) reloadActiveNodes(activeTid),
       if (activeTid != null)
-        gateway
-            .listPendingSteering(activeTid)
-            .then((list) {
-              if (!session.disposed)
-                session.setPendingSteeringFor(activeTid, list);
-            })
-            .catchError((Object e) => noteNonFatal('reconnect_steering', e)),
+        nonFatalVoid('reconnect_steering', () async {
+          final list = await gateway.listPendingSteering(activeTid);
+          if (!session.disposed) session.setPendingSteeringFor(activeTid, list);
+        }),
     ]);
     notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }
@@ -239,12 +237,12 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final waiting = await nonFatalOr<List<BistreEvent>?>(
+    final waiting = await runNonFatal(
       'pending_approvals',
-      null,
       gateway.pendingToolApprovals,
+      const <BistreEvent>[],
     );
-    if (waiting == null || session.disposed) return;
+    if (session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
           session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
@@ -259,12 +257,10 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (session.bootState != BootState.ready) return;
     final isAndroid = BistrePowerGuardHost.isAndroid;
     await Future.wait<void>(<Future<void>>[
-      gateway
-          .notifyPowerEvent('app_resumed')
-          .then<void>(
-            (_) {},
-            onError: (Object e) => noteNonFatal('app_resumed', e),
-          ),
+      nonFatalVoid(
+        'app_resumed',
+        () => gateway.notifyPowerEvent('app_resumed'),
+      ),
       reconcileLiveRuns(),
       restorePendingApprovals(),
       if (isAndroid) refreshAndroidHostStates(),

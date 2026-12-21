@@ -56,7 +56,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return nonFatalOr('thread_grounding', 0, () async {
+    return runNonFatal('thread_grounding', () async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       threadStore.threadGrounding = sources;
@@ -67,7 +67,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.groundingByNode = byNode;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    });
+    }, 0);
   }
 
   /// Reloads the hooks of the current workspace folder.
@@ -231,14 +231,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
       );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
-      nonFatalOr('load_provider_adv', const ProviderAdvancedConfig(), () async {
+      runNonFatal('load_provider_adv', () async {
         final decoded = decodeKvJsonMap(
           await gateway.getKvMeta('provider.adv:$providerId'),
         );
         return decoded != null
             ? ProviderAdvancedConfig.fromJson(decoded)
             : const ProviderAdvancedConfig();
-      });
+      }, const ProviderAdvancedConfig());
 
   Future<bool> saveProviderAdvanced(
     String providerId,
@@ -333,7 +333,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Imports MCP servers from pasted or read `.mcp.json` / `mcpServers` JSON text
   /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
   Future<int> importMcpJsonText(String rawJson) =>
-      nonFatalOr('mcp_import', 0, () async {
+      runNonFatal('mcp_import', () async {
         final entries = parseMcpJsonEntries(rawJson);
         if (entries.isEmpty) return 0;
         for (final entry in entries) {
@@ -347,23 +347,23 @@ mixin FolioExtrasMixin on FolioControllerBase {
         }
         showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
         return entries.length;
-      });
+      }, 0);
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
   Future<int> importMcpJsonFile(String filePath) =>
-      nonFatalOr('mcp_import', 0, () async {
+      runNonFatal('mcp_import', () async {
         final raw = await readFileStringCapped(
           File(filePath),
           kMaxMcpConfigBytes,
         );
         return importMcpJsonText(raw);
-      });
+      }, 0);
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
-      nonFatalOr('split_preview_nodes', const <EngineNode>[], () async {
+      runNonFatal('split_preview_nodes', () async {
         final page = await loadNodes(threadId);
         return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
-      });
+      }, const <EngineNode>[]);
 
   void toggleSplitView({String? secondaryThreadId}) {
     if (prefs.splitViewOpen && secondaryThreadId == null) {
@@ -494,10 +494,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => nonFatalOr(
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => runNonFatal(
     'checkpoint_blob',
-    null,
     () => gateway.getCheckpointBlob(checkpointId),
+    null,
   );
 
   Future<void> toggleContextStartPin(String nodeId) async {

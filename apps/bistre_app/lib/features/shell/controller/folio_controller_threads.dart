@@ -400,19 +400,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify(StoreMask.run);
-    try {
-      if (guidance.isEmpty) {
-        await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
-      } else {
-        await gateway.regenerateReplyGuided(
-          threadId: tid,
-          userNodeId: parentUserId,
-          guidance: guidance,
-        );
-      }
+    await _startThreadRun(tid, () async {
+      await (guidance.isEmpty
+          ? gateway.regenerateReply(threadId: tid, userNodeId: parentUserId)
+          : gateway.regenerateReplyGuided(
+              threadId: tid,
+              userNodeId: parentUserId,
+              guidance: guidance,
+            ));
       if (session.disposed) return;
       showToast(
         L10nKey.toastRegenerated,
@@ -430,10 +425,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
           }
         },
       );
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-    }
+    });
   }
 
   Future<void> _startThreadRun(String tid, Future<void> Function() run) async {
@@ -594,7 +586,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         generation != threadStore.threadGeneration ||
         startVersion != threadStore.threadExtrasVersion ||
         session.disposed;
-    return nonFatalOr('thread_kv_extras_load', 0, () async {
+    return runNonFatal('thread_kv_extras_load', () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         gateway.getKvMeta('thread_pinned_nodes:$threadId'),
         gateway.getKvMeta('thread_spend_limit:$threadId'),
@@ -617,7 +609,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ..activeChatSpendLimitMicros = int.tryParse((rawLimit ?? '').trim());
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    });
+    }, 0);
   }
 
   void setReplyPrefill(String text) {

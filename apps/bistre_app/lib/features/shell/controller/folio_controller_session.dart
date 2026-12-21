@@ -7,6 +7,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
@@ -221,49 +222,45 @@ mixin FolioSessionMixin on FolioControllerBase {
     notify(StoreMask.threadSwitch | StoreMask.catalog);
   }
 
-  Future<void> _refreshAfterRun(String threadId) async {
-    try {
-      final active = threadStore.activeThread?.id == threadId;
-      final (
-        threads,
-        dailySpend,
-        health,
-        stats,
-        runs,
-        power,
-        steering,
-        _,
-      ) = await (
-        gateway.listThreads(),
-        gateway.getWalletDailySpendMicros(),
-        gateway.getHealth(),
-        gateway.getStorageStats(),
-        gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
-        gateway.powerGuardStatus(),
-        active
-            ? gateway.listPendingSteering(threadId)
-            : Future<List<EngineSteeringMessage>?>.value(),
-        active ? reloadActiveNodes(threadId) : Future<void>.value(),
-      ).wait;
-      threadStore
-        ..threads = withoutPendingDeletes(threads)
-        ..syncActiveThreadFromList();
-      catalog.walletDailySpendMicros = dailySpend;
-      session.health = health;
-      catalog.storageStats = stats;
-      session.agentRuns = runs;
-      session.powerStatus = power;
-      if (steering != null) {
-        session.setPendingSteeringFor(threadId, steering);
-      }
-      final mask = steering != null
-          ? StoreMask.sessionComposer
-          : StoreMask.session;
-      notify(StoreMask.thread | StoreMask.catalog | mask);
-    } catch (e) {
-      fail(e, threadId: threadId);
+  Future<void> _refreshAfterRun(String threadId) => guardVoid(() async {
+    final active = threadStore.activeThread?.id == threadId;
+    final (
+      threads,
+      dailySpend,
+      health,
+      stats,
+      runs,
+      power,
+      steering,
+      _,
+    ) = await (
+      gateway.listThreads(),
+      gateway.getWalletDailySpendMicros(),
+      gateway.getHealth(),
+      gateway.getStorageStats(),
+      gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+      gateway.powerGuardStatus(),
+      active
+          ? gateway.listPendingSteering(threadId)
+          : Future<List<EngineSteeringMessage>?>.value(),
+      active ? reloadActiveNodes(threadId) : Future<void>.value(),
+    ).wait;
+    threadStore
+      ..threads = withoutPendingDeletes(threads)
+      ..syncActiveThreadFromList();
+    catalog.walletDailySpendMicros = dailySpend;
+    session.health = health;
+    catalog.storageStats = stats;
+    session.agentRuns = runs;
+    session.powerStatus = power;
+    if (steering != null) {
+      session.setPendingSteeringFor(threadId, steering);
     }
-  }
+    final mask = steering != null
+        ? StoreMask.sessionComposer
+        : StoreMask.session;
+    notify(StoreMask.thread | StoreMask.catalog | mask);
+  }, threadId: threadId);
 
   Future<void> refreshRunsAndPower() =>
       nonFatalVoid('runs_power_refresh', () async {
