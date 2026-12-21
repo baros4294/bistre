@@ -152,6 +152,7 @@ void main() {
                   controller: ctrl,
                   focusNode: inputFocus,
                   placeholder: 'Compose',
+                  semanticsLabel: 'Compose',
                   onSubmitted: () {},
                 ),
               ),

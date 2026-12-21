@@ -9,6 +9,7 @@ import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_color_picker_painters.dart';
 import 'press_feedback.dart';
 
 /// Anchored compact color picker popover button (`268 px` wide, zero layout shift).
@@ -441,7 +442,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                             RepaintBoundary(
                               child: CustomPaint(
                                 size: padSize,
-                                painter: _SvGradientPainter(
+                                painter: SvGradientPainter(
                                   hue: _hsv.hue,
                                   textDirection: dir,
                                 ),
@@ -449,7 +450,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                             ),
                             CustomPaint(
                               size: padSize,
-                              painter: _SvThumbPainter(
+                              painter: SvThumbPainter(
                                 saturation: _hsv.saturation,
                                 value: _hsv.value,
                                 thumbStroke: thumbStroke,
@@ -563,14 +564,14 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                                 RepaintBoundary(
                                   child: CustomPaint(
                                     size: barSize,
-                                    painter: _HueSpectrumPainter(
+                                    painter: HueSpectrumPainter(
                                       textDirection: dir,
                                     ),
                                   ),
                                 ),
                                 CustomPaint(
                                   size: barSize,
-                                  painter: _HueThumbPainter(
+                                  painter: HueThumbPainter(
                                     hue: _hsv.hue,
                                     thumbStroke: theme.bgElevated,
                                     thumbOuter: theme.inkPrimary,
@@ -651,129 +652,4 @@ class _PickerStepIntent extends Intent {
   const _PickerStepIntent(this.dx, this.dy);
   final double dx;
   final double dy;
-}
-
-class _SvGradientPainter extends CustomPainter {
-  const _SvGradientPainter({required this.hue, required this.textDirection});
-
-  final double hue;
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final hsv = BistreHsv(hue: hue, saturation: 1, value: 1);
-    final horiz = LinearGradient(
-      begin: AlignmentDirectional.centerStart,
-      end: AlignmentDirectional.centerEnd,
-      colors: hsv.svHorizontalColors(),
-    );
-    canvas.drawRect(
-      rect,
-      Paint()..shader = horiz.createShader(rect, textDirection: textDirection),
-    );
-    final vert = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: BistreHsv.svVerticalOverlayColors(),
-    );
-    canvas.drawRect(rect, Paint()..shader = vert.createShader(rect));
-  }
-
-  @override
-  bool shouldRepaint(_SvGradientPainter oldDelegate) =>
-      oldDelegate.hue != hue || oldDelegate.textDirection != textDirection;
-}
-
-class _SvThumbPainter extends CustomPainter {
-  const _SvThumbPainter({
-    required this.saturation,
-    required this.value,
-    required this.thumbStroke,
-    required this.textDirection,
-  });
-
-  final double saturation;
-  final double value;
-  final Color thumbStroke;
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final isRtl = textDirection == TextDirection.rtl;
-    final xFrac = isRtl ? 1.0 - saturation : saturation;
-    final yFrac = 1.0 - value;
-    final center = Offset(xFrac * size.width, yFrac * size.height);
-    canvas.drawCircle(
-      center,
-      7,
-      Paint()
-        ..color = thumbStroke
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SvThumbPainter oldDelegate) =>
-      oldDelegate.saturation != saturation ||
-      oldDelegate.value != value ||
-      oldDelegate.thumbStroke != thumbStroke ||
-      oldDelegate.textDirection != textDirection;
-}
-
-class _HueSpectrumPainter extends CustomPainter {
-  const _HueSpectrumPainter({required this.textDirection});
-
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final spectrum = LinearGradient(
-      begin: AlignmentDirectional.centerStart,
-      end: AlignmentDirectional.centerEnd,
-      colors: BistreHsv.hueSpectrumColors(),
-    );
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = spectrum.createShader(rect, textDirection: textDirection),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_HueSpectrumPainter oldDelegate) =>
-      oldDelegate.textDirection != textDirection;
-}
-
-class _HueThumbPainter extends CustomPainter {
-  const _HueThumbPainter({
-    required this.hue,
-    required this.thumbStroke,
-    required this.thumbOuter,
-    required this.textDirection,
-  });
-
-  final double hue;
-  final Color thumbStroke;
-  final Color thumbOuter;
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final isRtl = textDirection == TextDirection.rtl;
-    final t = (hue / 360.0).clamp(0.0, 1.0);
-    final x = (isRtl ? 1.0 - t : t) * size.width;
-    final center = Offset(x.clamp(8.0, size.width - 8.0), size.height / 2.0);
-    canvas.drawCircle(center, 7.5, Paint()..color = thumbOuter);
-    canvas.drawCircle(center, 5.5, Paint()..color = thumbStroke);
-  }
-
-  @override
-  bool shouldRepaint(_HueThumbPainter oldDelegate) =>
-      oldDelegate.hue != hue ||
-      oldDelegate.thumbStroke != thumbStroke ||
-      oldDelegate.thumbOuter != thumbOuter ||
-      oldDelegate.textDirection != textDirection;
 }

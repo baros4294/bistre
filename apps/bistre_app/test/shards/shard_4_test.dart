@@ -8,6 +8,7 @@ import '../settings/settings_display_and_prefs_test.dart' as s04;
 import '../settings/settings_projects_and_library_test.dart' as s06;
 import '../settings/settings_shortcuts_and_models_test.dart' as s10;
 import '../shell/shell_sidebar_and_tabs_test.dart' as s07;
+import '../shell/shell_store_and_mutations_test.dart' as s12;
 import '../shell/split_secondary_pane_test.dart' as s11;
 import 'shard_harness.dart';
 
@@ -24,6 +25,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('perf/widget_perf_and_defects_test.dart', s09.main),
   ShardSuite('settings/settings_shortcuts_and_models_test.dart', s10.main),
   ShardSuite('shell/split_secondary_pane_test.dart', s11.main),
+  ShardSuite('shell/shell_store_and_mutations_test.dart', s12.main),
 ];
 
 void main() => runShard(shard4Suites);

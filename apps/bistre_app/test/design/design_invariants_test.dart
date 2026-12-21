@@ -2,12 +2,9 @@ import 'dart:math' as math;
 
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/controls/bistre_dropdown.dart';
-import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
-import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
@@ -26,7 +23,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 
 void main() {
@@ -494,201 +490,6 @@ void main() {
       expect(desktop200, 360 * kMaxTextScaledWidthFactor);
       expect(phone200, 360 - 2 * PopoverPlacement.margin);
     });
-  });
-
-  group('WCAG 2.2 control contrast and dual-color focus rings', () {
-    bool hasDualRing(List<BoxShadow>? shadows, BistreThemeData theme) {
-      if (shadows == null || shadows.length < 2) return false;
-      final outer = shadows[shadows.length - 2];
-      final inner = shadows[shadows.length - 1];
-      return outer.color == theme.accentBrass &&
-          outer.spreadRadius == kDualFocusInnerWidth + kDualFocusOuterWidth &&
-          inner.color == dualFocusHaloColor(theme) &&
-          inner.spreadRadius == kDualFocusInnerWidth;
-    }
-
-    Widget tabHost(Widget child) => Shortcuts(
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
-      },
-      child: Actions(
-        actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
-        child: FocusScope(
-          autofocus: true,
-          child: FocusTraversalGroup(child: Center(child: child)),
-        ),
-      ),
-    );
-
-    BoxDecoration firstBox(WidgetTester t, Finder of) =>
-        t
-                .widget<DecoratedBox>(
-                  find
-                      .descendant(of: of, matching: find.byType(DecoratedBox))
-                      .first,
-                )
-                .decoration
-            as BoxDecoration;
-
-    testWidgets(
-      'EngravedButton primary and BistreSwitch render opaque states, OFF thumb, and keyboard-only dual rings',
-      (tester) async {
-        final theme = BistreThemeData.resolve(isDark: true);
-        await pumpThemed(
-          tester,
-          tabHost(
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                EngravedButton(label: 'Save', primary: true, onPressed: () {}),
-                const SizedBox(width: 12),
-                BistreSwitch(
-                  key: const ValueKey<String>('sw_off'),
-                  value: false,
-                  semanticsLabel: 'Off',
-                  onChanged: (_) {},
-                ),
-                const SizedBox(width: 12),
-                BistreSwitch(
-                  key: const ValueKey<String>('sw_on'),
-                  value: true,
-                  semanticsLabel: 'On',
-                  onChanged: (_) {},
-                ),
-              ],
-            ),
-          ),
-          theme: theme,
-          settle: true,
-        );
-
-        final btn = find.byType(EngravedButton);
-        final g = await tester.startGesture(tester.getCenter(btn));
-        await tester.pumpAndSettle();
-        final pressed = firstBox(tester, btn);
-        expect(pressed.color!.a, 1.0);
-        expect(pressed.color, isNot(theme.accentWax));
-        expect(
-          tester.widget<Text>(find.text('Save')).style!.color,
-          theme.onAccentWax,
-        );
-        expect(
-          contrastOf(theme.onAccentWax, pressed.color!),
-          greaterThanOrEqualTo(4.5),
-        );
-        await g.up();
-        await tester.pumpAndSettle();
-        expect(hasDualRing(firstBox(tester, btn).boxShadow, theme), isFalse);
-
-        final offThumb = tester
-            .widgetList<DecoratedBox>(
-              find.descendant(
-                of: find.byKey(const ValueKey<String>('sw_off')),
-                matching: find.byType(DecoratedBox),
-              ),
-            )
-            .map((b) => b.decoration as BoxDecoration)
-            .firstWhere((d) => d.shape == BoxShape.circle);
-        expect(offThumb.color, theme.inkMuted);
-
-        final swOn = find.byKey(const ValueKey<String>('sw_on'));
-        await tester.tap(swOn);
-        await tester.pumpAndSettle();
-        expect(hasDualRing(firstBox(tester, swOn).boxShadow, theme), isFalse);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pumpAndSettle();
-        expect(hasDualRing(firstBox(tester, btn).boxShadow, theme), isTrue);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pumpAndSettle();
-        expect(hasDualRing(firstBox(tester, swOn).boxShadow, theme), isTrue);
-      },
-    );
-
-    testWidgets(
-      'ContextMenuRegion and BistreDropdown show 2px accentBrass border only on keyboard focus',
-      (tester) async {
-        final theme = BistreThemeData.resolve(isDark: false);
-        await pumpThemed(
-          tester,
-          Center(
-            child: ContextMenuRegion(
-              entries: [
-                ContextMenuEntry(
-                  label: 'Copy',
-                  icon: BistreUiIcon.copy,
-                  onSelected: () {},
-                ),
-                ContextMenuEntry(
-                  label: 'Delete',
-                  icon: BistreUiIcon.trash,
-                  onSelected: () {},
-                ),
-              ],
-              child: const SizedBox(width: 120, height: 48),
-            ),
-          ),
-          theme: theme,
-          settle: true,
-        );
-
-        await secondaryClickCenter(tester, find.byType(ContextMenuRegion));
-        await tester.pumpAndSettle();
-        final copyRow = find.ancestor(
-          of: find.text('Copy'),
-          matching: find.byType(EaseDecoration),
-        );
-        expect((firstBox(tester, copyRow).border! as Border).top.color.a, 0.0);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pumpAndSettle();
-        final copyBox = firstBox(tester, copyRow);
-        expect((copyBox.border! as Border).top.color, theme.accentBrass);
-        expect((copyBox.border! as Border).top.width, 2.0);
-        expect(copyBox.color, theme.hoverTint);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        await pumpThemed(
-          tester,
-          Center(
-            child: BistreDropdown<String>(
-              selected: 'a',
-              onSelected: (_) {},
-              options: const [
-                BistreDropdownOption(value: 'a', label: 'Alpha'),
-                BistreDropdownOption(value: 'b', label: 'Beta'),
-              ],
-            ),
-          ),
-          theme: theme,
-          settle: true,
-        );
-        await tester.tap(find.byType(BistreDropdown<String>));
-        await tester.pumpAndSettle();
-        BoxDecoration optBox(String label) =>
-            tester
-                    .widget<DecoratedBox>(
-                      find
-                          .ancestor(
-                            of: find.text(label).last,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration;
-        expect((optBox('Alpha').border! as Border).top.color.a, 0.0);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pumpAndSettle();
-        final beta = optBox('Beta');
-        expect((beta.border! as Border).top.color, theme.accentBrass);
-        expect((beta.border! as Border).top.width, 2.0);
-        expect(beta.color, theme.hoverTint);
-      },
-    );
   });
 
   group('automatic syntax theme preset matching', () {

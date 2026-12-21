@@ -7,25 +7,20 @@
 //! - Expand-Contract additive migrations inside `BEGIN IMMEDIATE` + `PRAGMA foreign_key_check` + `PRAGMA quick_check`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
-mod backup;
 mod batch_import;
 mod bg_tasks;
 mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
-mod forensic_scrub;
 mod fork_plan;
 pub mod harness;
 mod harness_recovery;
+mod maintenance;
+mod migrations;
 mod node_lookup;
 mod project_repo;
 mod read_pool;
-mod restore;
 mod schema;
-mod schema_v16;
-mod schema_v17;
-mod schema_v18;
-mod schema_v19;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -38,7 +33,6 @@ pub mod wal_maintenance;
 mod wallet_breakdown_repo;
 mod wallet_repo;
 
-use backup::{cleanup_orphaned_logs, vacuum_into_atomic};
 use bistre_protocol::lock_or_recover;
 use boot_snapshot::{get_kv_meta_on, health_on, load_draft_on, load_settings_on};
 use catalog_repo::normalize_topic;
@@ -47,6 +41,11 @@ use durability::{
     harden_sqlite_sidecars, map_sqlite_err, open_writer_connection, reopen_writer,
     verify_db_integrity,
 };
+use maintenance::backup::cleanup_orphaned_logs;
+#[cfg(test)]
+use maintenance::restore;
+use maintenance::{backup, forensic_scrub};
+use migrations::{schema_v16, schema_v17, schema_v18, schema_v19};
 use read_pool::{PooledReader, ReadPool};
 use schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -62,10 +61,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
     DraftRecord, MoneyMicros, NodeRecord, NodeRole, ProjectRecord, ProviderDialect, ProviderPatch,
-    ProviderProfile, RestoreDatabaseResult, ThreadMode, ThreadPatch, ThreadSummary,
-    ensure_private_dir, rewrite_relocatable_kv,
+    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, ensure_private_dir,
+    rewrite_relocatable_kv,
 };
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 pub use batch_import::{ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput};
@@ -433,82 +432,6 @@ impl StorageHandle {
     /// Deletes a key from `kv_meta`.
     pub fn delete_kv_meta(&self, key: String) -> BistreResult<()> {
         self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
-    }
-
-    /// Exports a conversation thread cleanly as Markdown or JSON, stripping volatile
-    /// provider-opaque keys (`A-070`).
-    pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
-        let thread = self
-            .get_thread(thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let nodes = self.list_nodes(thread_id)?;
-        if format.eq_ignore_ascii_case("json") {
-            return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
-        }
-
-        let mut md = format!("# {}\n\n", thread.title);
-        for node in &nodes {
-            // Empty assistant stubs (cancelled before any output) are not part of the transcript.
-            if node.role == NodeRole::Assistant && node.content.trim().is_empty() {
-                continue;
-            }
-            let heading = match node.role {
-                NodeRole::User => "## You",
-                NodeRole::Assistant => "## Assistant",
-                NodeRole::System => "## System",
-                NodeRole::Tool => "## Tool",
-                NodeRole::CompactionSummary => "## Summary",
-            };
-            md.push_str(heading);
-            md.push_str("\n\n");
-            md.push_str(node.content.trim());
-            md.push_str("\n\n---\n\n");
-        }
-        Ok(md)
-    }
-
-    /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using `VACUUM INTO`.
-    pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
-        // The snapshot comes from its own read-only connection (a consistent WAL read),
-        // never the single writer, so runs keep saving while a large backup copies.
-        // `query_only` stays off: it would refuse `VACUUM INTO`'s write to the new file.
-        // `SQLITE_OPEN_URI` is omitted so raw paths with `?` or `#` open safely (`A-173`).
-        let conn = Connection::open_with_flags(
-            &self.db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(map_sqlite_err)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(map_sqlite_err)?;
-        vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
-    }
-
-    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
-    /// atomically replaces the live SQLite database from `src_path`.
-    pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
-        let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
-        let _quiesce = self.read_pool.quiesce();
-        let db_path = self.db_path.clone();
-        let swapped = self
-            .write(move |writer_conn| restore::swap_live_database(writer_conn, &db_path, staged))?;
-        self.latest_cursor
-            .store(swapped.seed_cursor, Ordering::Release);
-        self.fts_stale.store(swapped.fts_stale, Ordering::Release);
-        self.event_ring.clear();
-        Ok(restore::build_restore_result(&swapped))
-    }
-
-    /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and
-    /// `wal_checkpoint(TRUNCATE)` (acquiring `ReadPool::quiesce` only around WAL truncation).
-    pub fn reclaim_storage(&self) -> BistreResult<CheckpointStats> {
-        self.flush_forensic_scrub()?;
-        let read_pool = self.read_pool.clone();
-        self.write(move |conn| {
-            conn.execute_batch("PRAGMA optimize;")
-                .map_err(map_sqlite_err)?;
-            let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked(conn, 8)
-        })
     }
 
     /// Cleanly flushes any pending forensic scrub, drains pooled readers and the single-writer

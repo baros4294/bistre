@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -256,6 +258,79 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ),
             ),
       ],
+    );
+  }
+}
+
+/// Today's Wallet Shield spend readout card with limit progress bar.
+class BudgetTodaySpendCard extends StatelessWidget {
+  const BudgetTodaySpendCard({
+    super.key,
+    required this.spendBadgeLabel,
+    required this.isUnlimited,
+    required this.ratio,
+    required this.reduceMotionOverride,
+  });
+
+  final String spendBadgeLabel;
+  final bool isUnlimited;
+  final double ratio;
+  final bool reduceMotionOverride;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return FolioSurface(
+      tone: FolioTone.elevated,
+      padding: const EdgeInsetsDirectional.all(20),
+      borderRadius: 14,
+      boxShadow: theme.cardShadow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BistreIcon(
+                    BistreUiIcon.shield,
+                    size: 16,
+                    color: theme.accentBrass,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: InkText(
+                      l10n.t(L10nKey.settingsBudgetTodaySpend),
+                      role: InkTextRole.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+              WaxSealBadge(
+                label: spendBadgeLabel,
+                status: isUnlimited
+                    ? WaxSealStatus.ok
+                    : (ratio >= 0.9 ? WaxSealStatus.error : WaxSealStatus.ok),
+              ),
+            ],
+          ),
+          if (!isUnlimited) ...[
+            const SizedBox(height: 12),
+            FolioProgressBar(
+              progress: ratio,
+              height: 6,
+              color: ratio >= 0.9 ? theme.statusErr : theme.accentBrass,
+              reduceMotionOverride: reduceMotionOverride,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

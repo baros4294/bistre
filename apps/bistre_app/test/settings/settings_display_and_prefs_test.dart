@@ -1,7 +1,6 @@
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
-import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -9,12 +8,8 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
-import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
-import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -46,9 +41,6 @@ bool _hasLiveRegion(Finder textFinder) => find
     )
     .evaluate()
     .isNotEmpty;
-
-bool _isHeaderNode(WidgetTester tester, Finder finder) =>
-    tester.getSemantics(finder).getSemanticsData().flagsCollection.isHeader;
 
 void main() {
   testWidgets(
@@ -561,148 +553,6 @@ void main() {
     },
   );
 
-  testWidgets('SettingsPageHeader exposes header semantics and focus node', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final focus = FocusNode(debugLabel: 'test_settings_header');
-    addTearDown(focus.dispose);
-    try {
-      await pumpFresh(
-        tester,
-        SettingsPageHeader(title: 'Appearance', focusNode: focus),
-        settle: true,
-      );
-      expect(_isHeaderNode(tester, find.byType(SettingsPageHeader)), isTrue);
-      expect(find.text('Appearance'), findsOneWidget);
-      expect(focus.skipTraversal, isTrue);
-
-      focus.requestFocus();
-      await tester.pump();
-      expect(focus.hasPrimaryFocus, isTrue);
-    } finally {
-      handle.dispose();
-    }
-  });
-
-  testWidgets('All Settings page headings expose SemanticsFlag.isHeader', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    try {
-      await pumpFresh(
-        tester,
-        SettingsSubpageHeader(title: 'Advanced', onBack: () {}),
-        settle: true,
-      );
-      expect(_isHeaderNode(tester, find.byType(SettingsPageHeader)), isTrue);
-
-      final gw = wireShareCodeGateway();
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_a11y_headers');
-
-      for (final page in <Widget>[
-        AssistantsSettingsView(controller: ctrl),
-        ProjectsSettingsView(controller: ctrl),
-        SingleChildScrollView(
-          child: ProviderCreatePanel(
-            controller: ctrl,
-            initialPreset: null,
-            onCancel: () {},
-            onCreated: (_) {},
-          ),
-        ),
-      ]) {
-        await pumpFresh(
-          tester,
-          page,
-          size: const Size(1280, 900),
-          settle: true,
-        );
-        expect(
-          _isHeaderNode(tester, find.byType(SettingsPageHeader).first),
-          isTrue,
-        );
-      }
-    } finally {
-      handle.dispose();
-    }
-  });
-
-  testWidgets('Desktop Settings category switch moves focus to active pane', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    try {
-      await withShell(tester, gw: wireShareCodeGateway(), (s) async {
-        s.controller.openSettings(SettingsTab.providers);
-        await tester.pumpAndSettle();
-        expect(
-          _isHeaderNode(tester, find.byType(SettingsPageHeader).first),
-          isTrue,
-        );
-
-        await tester.tap(find.text(s.t(L10nKey.settingsTabAppearance)).first);
-        await tester.pumpAndSettle();
-        expect(s.controller.settingsTab, SettingsTab.appearance);
-        expect(
-          FocusManager.instance.primaryFocus?.debugLabel,
-          'settings_active_pane',
-        );
-      });
-    } finally {
-      handle.dispose();
-    }
-  });
-
-  testWidgets(
-    'Mobile Settings moves focus to page header and restores on Back',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await withShell(
-          tester,
-          gw: wireShareCodeGateway(),
-          layout: ShellLayout.phone,
-          (s) async {
-            s.controller.openSettings();
-            await tester.pumpAndSettle();
-            expect(
-              _isHeaderNode(tester, find.byType(SettingsPageHeader).first),
-              isTrue,
-            );
-
-            await tester.tap(find.text(s.t(L10nKey.settingsTabAppearance)));
-            await tester.pumpAndSettle();
-            expect(
-              _isHeaderNode(tester, find.byType(SettingsPageHeader).first),
-              isTrue,
-            );
-            expect(
-              FocusManager.instance.primaryFocus?.debugLabel,
-              'settings_mobile_page_header',
-            );
-
-            await tester.tap(
-              find.widgetWithText(EngravedButton, s.t(L10nKey.settingsTitle)),
-            );
-            await tester.pumpAndSettle();
-            expect(
-              FocusManager.instance.primaryFocus?.debugLabel,
-              'settings_mobile_card_appearance',
-            );
-          },
-        );
-      } finally {
-        handle.dispose();
-      }
-    },
-  );
-
   testWidgets(
     'AppearanceSettingsView and BistreColorPicker expose semantics labels and live-region hex errors',
     (t) async {
@@ -792,53 +642,4 @@ void main() {
       expect(pickedHex, equals('#224466'));
     },
   );
-
-  testWidgets('Narrow SettingsMasterDetailPane transfers and restores focus', (
-    tester,
-  ) async {
-    final rowFocus = FocusNode(debugLabel: 'master_item_row');
-    addTearDown(rowFocus.dispose);
-    var showingDetail = false;
-    late StateSetter setHostState;
-
-    await pumpFresh(
-      tester,
-      StatefulBuilder(
-        builder: (context, setState) {
-          setHostState = setState;
-          return SettingsMasterDetailPane(
-            showingDetail: showingDetail,
-            masterChildrenBuilder: (_, _) => <Widget>[
-              PressableArea(
-                label: 'Open item',
-                focusNode: rowFocus,
-                onPressed: () => setState(() => showingDetail = true),
-                child: const InkText('Item 1'),
-              ),
-            ],
-            detailChildrenBuilder: (_, _) => const <Widget>[
-              SettingsPageHeader(title: 'Item detail'),
-            ],
-          );
-        },
-      ),
-      size: const Size(480, 720),
-      settle: true,
-    );
-
-    rowFocus.requestFocus();
-    await tester.pump();
-    expect(rowFocus.hasPrimaryFocus, isTrue);
-
-    setHostState(() => showingDetail = true);
-    await tester.pumpAndSettle();
-    expect(
-      FocusManager.instance.primaryFocus?.debugLabel,
-      'settings_detail_pane',
-    );
-
-    setHostState(() => showingDetail = false);
-    await tester.pumpAndSettle();
-    expect(rowFocus.hasPrimaryFocus, isTrue);
-  });
 }

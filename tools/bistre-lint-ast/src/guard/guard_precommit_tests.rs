@@ -605,7 +605,8 @@ fn sloc_counter_and_balanced_cfg_test_strip_handle_imports_comments_and_dummy_mo
 }
 
 #[test]
-fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() -> Result<(), String> {
+fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() -> Result<(), String>
+{
     let tmp = make_tmp_dir("pre_commit_staged_deletions")?;
     init_git_repo(&tmp)?;
     atomic_write_bytes(&tmp.join("clippy.toml"), b"msrv = \"1.100.0\"\n")?;
@@ -629,14 +630,20 @@ fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() 
     git_ok(&tmp, &["rm", "-q", "docs/note.txt"])?;
     let del_non = list_staged_deleted_files(&tmp)?;
     assert_eq!(del_non, vec!["docs/note.txt".to_owned()]);
-    assert!(run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_non)?.is_empty());
+    assert_eq!(
+        run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_non)?,
+        Vec::new()
+    );
 
     // Policy-covered file deletion fails closed.
     git_ok(&tmp, &["rm", "-q", "clippy.toml"])?;
     let del_pol = list_staged_deleted_files(&tmp)?;
     assert!(del_pol.contains(&"clippy.toml".to_owned()));
     let findings = run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_pol)?;
-    assert!(findings.iter().any(|f| f.rule == "policy-lock"), "{findings:?}");
+    assert!(
+        findings.iter().any(|f| f.rule == "policy-lock"),
+        "{findings:?}"
+    );
 
     // Moving a policy-covered file away fails closed.
     git_ok(&tmp, &["reset", "-q", "--hard", "HEAD"])?;
@@ -648,7 +655,10 @@ fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() 
         &["docs/moved_clippy.toml".to_owned()],
         &del_mv,
     )?;
-    assert!(mv_findings.iter().any(|f| f.rule == "policy-lock"), "{mv_findings:?}");
+    assert!(
+        mv_findings.iter().any(|f| f.rule == "policy-lock"),
+        "{mv_findings:?}"
+    );
 
     // Deleting .guard/policy.lock.json fails closed.
     git_ok(&tmp, &["reset", "-q", "--hard", "HEAD"])?;
@@ -656,7 +666,10 @@ fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() 
     let del_lock = list_staged_deleted_files(&tmp)?;
     assert_eq!(del_lock, vec![POLICY_LOCK_REL_PATH.to_owned()]);
     let lock_findings = run_pre_commit_on_staged_with_deletions(&tmp, &[], &del_lock)?;
-    assert!(lock_findings.iter().any(|f| f.rule == "policy-lock"), "{lock_findings:?}");
+    assert!(
+        lock_findings.iter().any(|f| f.rule == "policy-lock"),
+        "{lock_findings:?}"
+    );
 
     rm_dir(&tmp);
     Ok(())

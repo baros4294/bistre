@@ -116,22 +116,11 @@ mixin FolioSessionMixin on FolioControllerBase {
         // so it must not rebuild the shell.
         break;
       case DiagnosticRaisedEvent():
-        final targetTid = (event.threadId != null && event.threadId!.isNotEmpty)
-            ? event.threadId
-            : threadStore.activeThread?.id;
-        if (event.key == 'diag.run.backoff_waiting') {
-          session.recordBackoffFromDetail(targetTid, event.detailCode);
-        } else {
-          session.setDiagnosticFor(
-            targetTid,
-            event.key,
-            detail: event.detailCode,
-            reason: FolioControllerBase.extractDiagReason(event.detailCode),
-          );
-          if (targetTid == threadStore.activeThread?.id) {
-            session.chatState.lastDiagnosticDetail = event.detailCode;
-          }
-        }
+        session.applyDiagnosticEvent(
+          event,
+          threadStore.activeThread?.id,
+          FolioControllerBase.extractDiagReason,
+        );
         recordUiLog(
           'warn',
           'event_diag',

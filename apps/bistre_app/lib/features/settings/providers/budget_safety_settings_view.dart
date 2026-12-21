@@ -6,9 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -231,58 +229,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FolioSurface(
-              tone: FolioTone.elevated,
-              padding: const EdgeInsetsDirectional.all(20),
-              borderRadius: 14,
-              boxShadow: theme.cardShadow,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          BistreIcon(
-                            BistreUiIcon.shield,
-                            size: 16,
-                            color: theme.accentBrass,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: InkText(
-                              l10n.t(L10nKey.settingsBudgetTodaySpend),
-                              role: InkTextRole.titleMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                      WaxSealBadge(
-                        label: spendBadgeLabel,
-                        status: isUnlimited
-                            ? WaxSealStatus.ok
-                            : (ratio >= 0.9
-                                  ? WaxSealStatus.error
-                                  : WaxSealStatus.ok),
-                      ),
-                    ],
-                  ),
-                  if (!isUnlimited) ...[
-                    const SizedBox(height: 12),
-                    FolioProgressBar(
-                      progress: ratio,
-                      height: 6,
-                      color: ratio >= 0.9 ? theme.statusErr : theme.accentBrass,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                    ),
-                  ],
-                ],
-              ),
+            BudgetTodaySpendCard(
+              spendBadgeLabel: spendBadgeLabel,
+              isUnlimited: isUnlimited,
+              ratio: ratio,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
             ),
             const SizedBox(height: BistreSpacing.s24),
             SpendBreakdownSection(controller: ctrl),

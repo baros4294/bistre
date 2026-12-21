@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/focusable_horizontal_scroller.dart';
-import '../../../design/layout/line_selection.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/context_menu.dart';

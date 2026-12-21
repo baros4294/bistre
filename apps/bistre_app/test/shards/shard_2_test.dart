@@ -8,6 +8,7 @@ import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../search/search_and_fuzzy_test.dart' as s06;
 import '../settings/settings_mcp_registry_and_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
+import '../settings/settings_providers_and_status_test.dart' as s12;
 import '../shell/shell_lifecycle_and_threads_test.dart' as s07;
 import 'shard_harness.dart';
 
@@ -24,6 +25,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('settings/settings_mcp_registry_and_dirty_test.dart', s09.main),
   ShardSuite('design/primitive_semantics_test.dart', s10.main),
   ShardSuite('design/sibling_action_row_semantics_test.dart', s11.main),
+  ShardSuite('settings/settings_providers_and_status_test.dart', s12.main),
 ];
 
 void main() => runShard(shard2Suites);

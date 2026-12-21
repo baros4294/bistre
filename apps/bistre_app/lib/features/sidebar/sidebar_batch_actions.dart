@@ -82,7 +82,8 @@ extension SidebarBatchActions on FolioControllerBase {
     final idSet = ids.toSet();
     threadStore.pendingThreadDeletes.scheduleBatch(
       ids,
-      (token) => unawaited(_commitThreadDeleteBatch(ids, token, single: single)),
+      (token) =>
+          unawaited(_commitThreadDeleteBatch(ids, token, single: single)),
     );
     for (final id in ids) {
       unawaited(

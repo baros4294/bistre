@@ -43,9 +43,16 @@ pub(crate) fn run_pre_commit_mode(opts: &GuardOptions) -> Result<usize, String> 
         return Ok(0);
     }
 
-    let findings = run_pre_commit_on_staged_with_deletions(&opts.repo_root, &staged, &staged_deleted)?;
+    let findings =
+        run_pre_commit_on_staged_with_deletions(&opts.repo_root, &staged, &staged_deleted)?;
     let elapsed_ms = start.elapsed().as_millis();
-    emit_pre_commit_result(opts, staged.len(), staged_deleted.len(), &findings, elapsed_ms)?;
+    emit_pre_commit_result(
+        opts,
+        staged.len(),
+        staged_deleted.len(),
+        &findings,
+        elapsed_ms,
+    )?;
     Ok(usize::from(!findings.is_empty()))
 }
 

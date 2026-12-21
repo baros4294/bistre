@@ -897,9 +897,7 @@ class _PassageItemState extends State<PassageItem>
           ?_actionBtn(
             l10n,
             _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-            _copiedMessage
-                ? L10nKey.chatActionCopied
-                : L10nKey.chatActionCopy,
+            _copiedMessage ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
             size: 14,
             active: _copiedMessage,

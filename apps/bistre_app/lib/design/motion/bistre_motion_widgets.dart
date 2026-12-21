@@ -358,27 +358,6 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
   }
 }
 
-class _StreamingCursorPainter extends CustomPainter {
-  _StreamingCursorPainter({required this.animation, required this.color})
-    : super(repaint: animation);
-
-  final Animation<double> animation;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final alpha = animation.value.clamp(0.0, 1.0);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2)),
-      Paint()..color = color.withValues(alpha: color.a * alpha),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_StreamingCursorPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.animation != animation;
-}
-
 /// Vsync-driven determinate or indeterminate hairline progress bar.
 /// Pass [progress] in `0.0..1.0` for determinate progress, or `null` / `< 0` for indeterminate.
 /// Snaps cleanly without animation when system or user Reduce motion is active.

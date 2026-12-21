@@ -55,16 +55,22 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   final FolioOverlayController _menu = FolioOverlayController();
   final FocusScopeNode _menuScope = FocusScopeNode();
   Offset _at = Offset.zero;
+  bool _openedByKeyboard = false;
   FocusNode? _returnFocus;
 
-  void _open(Offset global) {
+  void _open(Offset global, {bool byKeyboard = false}) {
     if (widget.entries.isEmpty) return;
     _returnFocus = FocusManager.instance.primaryFocus;
     AnchoredPopoverRegistry.register(_dismiss);
-    setState(() => _at = global);
+    setState(() {
+      _at = global;
+      _openedByKeyboard = byKeyboard;
+    });
     _menu.show();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _menu.isShowing) _menuScope.requestFocus();
+      if (mounted && _menu.isShowing && !_menuScope.hasFocus) {
+        _menuScope.requestFocus();
+      }
     });
   }
 
@@ -109,7 +115,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             !kb.isAltPressed &&
             !kb.isMetaPressed);
     if (!trigger) return KeyEventResult.ignored;
-    _open(_keyboardAnchorOffset());
+    _open(_keyboardAnchorOffset(), byKeyboard: true);
     return KeyEventResult.handled;
   }
 
@@ -141,6 +147,23 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
 
+  KeyEventResult _handleMenuArrowKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
+      return KeyEventResult.ignored;
+    }
+    final items = _menuScope.traversalDescendants;
+    if (items.isEmpty) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      items.first.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      items.last.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
       ConstrainedBox(
         constraints: BoxConstraints(
@@ -152,31 +175,36 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           child: FolioFadeSlide(
             beginOffset: const Offset(0, -0.02),
             fade: false,
-            child: BistreOverlayFocusTrap(
-              focusScopeNode: _menuScope,
-              debugLabel: 'context_menu',
-              onDismiss: _dismiss,
-              restoreFocus: false,
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.all(6),
-                borderRadius: 10,
-                boxShadow: theme.floatingShadow,
-                child: ScrollEdgeFade(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final (i, e) in widget.entries.indexed)
-                          ContextMenuRow(
-                            icon: e.icon,
-                            label: e.label,
-                            destructive: e.destructive,
-                            autofocus: i == 0,
-                            onSelected: () => _chooseEntry(e),
-                          ),
-                      ],
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _handleMenuArrowKey,
+              child: BistreOverlayFocusTrap(
+                focusScopeNode: _menuScope,
+                debugLabel: 'context_menu',
+                onDismiss: _dismiss,
+                restoreFocus: false,
+                child: FolioSurface(
+                  tone: FolioTone.elevated,
+                  padding: const EdgeInsetsDirectional.all(6),
+                  borderRadius: 10,
+                  boxShadow: theme.floatingShadow,
+                  child: ScrollEdgeFade(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (i, e) in widget.entries.indexed)
+                            ContextMenuRow(
+                              icon: e.icon,
+                              label: e.label,
+                              destructive: e.destructive,
+                              autofocus: _openedByKeyboard && i == 0,
+                              onSelected: () => _chooseEntry(e),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

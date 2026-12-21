@@ -12,10 +12,10 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
+import '../../settings/agent/mcp_json_import.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
-import 'mcp_json_import.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 

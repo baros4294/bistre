@@ -281,10 +281,7 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
     /// Settled spend since `since_unix_ms`, one entry per purpose with any use.
     fn wallet_usage_by_purpose(&self, since_unix_ms: i64) -> EngineFuture<'_, Vec<PurposeUsage>>;
     /// Unified settled spend breakdown since `since_unix_ms` by model, provider, and purpose.
-    fn wallet_spend_breakdown(
-        &self,
-        since_unix_ms: i64,
-    ) -> EngineFuture<'_, WalletSpendBreakdown>;
+    fn wallet_spend_breakdown(&self, since_unix_ms: i64) -> EngineFuture<'_, WalletSpendBreakdown>;
     fn check_for_updates(
         &self,
         feed_url_override: Option<String>,

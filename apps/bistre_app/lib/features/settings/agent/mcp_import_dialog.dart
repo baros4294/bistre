@@ -109,6 +109,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
           controller: _jsonCtrl,
           focusNode: _jsonFocus,
           placeholder: l10n.t(L10nKey.settingsAgentMcpImportPlaceholder),
+          semanticsLabel: l10n.t(L10nKey.settingsAgentImportMcpJson),
           minLines: 6,
           maxLines: 12,
           submitOnEnter: false,

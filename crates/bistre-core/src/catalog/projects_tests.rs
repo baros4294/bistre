@@ -200,3 +200,81 @@ async fn batch_thread_operations_move_pin_delete_and_revoke_approvals() -> TestR
     assert!(chat.engine.storage.get_thread(&second.id)?.is_none());
     Ok(())
 }
+
+/// Deleting a missing thread fails with `StorageNotFound` and skips forensic purges;
+/// deleting an existing thread removes its spilled `tool_blobs/` artifacts.
+#[tokio::test]
+async fn delete_thread_and_batch_enforce_existence_and_forensic_purge() -> TestResult {
+    let server = MockServer::start(Vec::new()).await?;
+    let chat = local_chat(&server).await?;
+    let blobs_dir = chat.engine.data_dir.join("tool_blobs");
+    std::fs::create_dir_all(&blobs_dir)?;
+
+    let missing_id = "missing-thread-id";
+    let ghost_blob = blobs_dir.join(format!(
+        "{}ghost.txt",
+        crate::tool_spill::thread_blob_prefix(missing_id)
+    ));
+    std::io::Write::write_all(&mut std::fs::File::create(&ghost_blob)?, b"keep-zero")?;
+
+    let Err(missing_err) = chat.engine.delete_thread(missing_id.to_owned()).await else {
+        return Err("deleting a missing thread must return StorageNotFound".into());
+    };
+    assert_eq!(
+        missing_err.key,
+        bistre_protocol::DiagnosticKey::StorageNotFound
+    );
+    assert!(
+        std::fs::metadata(&ghost_blob).is_ok(),
+        "zero deleted rows must not purge disk artifacts"
+    );
+
+    let batch_zero = chat
+        .engine
+        .delete_threads_batch(vec![missing_id.to_owned()])
+        .await?;
+    assert_eq!(batch_zero, 0);
+    assert!(
+        std::fs::metadata(&ghost_blob).is_ok(),
+        "batch delete of missing threads must not purge disk artifacts"
+    );
+
+    let real_blob = blobs_dir.join(format!(
+        "{}real.txt",
+        crate::tool_spill::thread_blob_prefix(&chat.thread_id)
+    ));
+    std::io::Write::write_all(&mut std::fs::File::create(&real_blob)?, b"purge-one")?;
+    chat.engine.delete_thread(chat.thread_id.clone()).await?;
+    assert!(chat.engine.storage.get_thread(&chat.thread_id)?.is_none());
+    assert!(
+        matches!(
+            std::fs::metadata(&real_blob),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ),
+        "deleting an existing thread must purge its tool_blobs artifact"
+    );
+
+    let second = chat
+        .engine
+        .create_thread(None, "Second batch".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let second_blob = blobs_dir.join(format!(
+        "{}batch.txt",
+        crate::tool_spill::thread_blob_prefix(&second.id)
+    ));
+    std::io::Write::write_all(&mut std::fs::File::create(&second_blob)?, b"purge-batch")?;
+    let deleted = chat
+        .engine
+        .delete_threads_batch(vec![second.id.clone()])
+        .await?;
+    assert_eq!(deleted, 1);
+    assert!(chat.engine.storage.get_thread(&second.id)?.is_none());
+    assert!(
+        matches!(
+            std::fs::metadata(&second_blob),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ),
+        "batch delete of existing thread must purge its tool_blobs artifact"
+    );
+    Ok(())
+}

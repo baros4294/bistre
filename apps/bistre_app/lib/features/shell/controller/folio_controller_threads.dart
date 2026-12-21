@@ -1,15 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/thread_workspace_helpers.dart';
 import 'thread_store.dart';
 
 /// Draft, message, branch, agent-workspace, MCP, and tool actions of [FolioController].
@@ -501,10 +500,12 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> cancelStreamingFor(String threadId) async {
     if (session.disposed) return;
     session.startingRuns.remove(threadId);
+    if (session.eventStreamDisconnected) session.endLiveRun(threadId);
     notify(StoreMask.run);
     try {
       await gateway.cancelActiveRun(threadId);
     } catch (e) {
+      session.endLiveRun(threadId);
       fail(e, threadId: threadId);
     }
   }
@@ -729,41 +730,16 @@ mixin FolioThreadsMixin on FolioControllerBase {
         _ => 'ask',
       };
 
-  Future<void> setToolPermission(String toolId, String mode) async {
-    final next = Map<String, String>.from(threadStore.toolPermissions)
-      ..[toolId] = mode;
-    await persistOptimistic<Map<String, String>>(
-      this,
-      next,
-      () => threadStore.toolPermissions,
-      (v) => threadStore.toolPermissions = v,
-      () =>
-          persistControllerKv(this, 'agent.tool_permissions', jsonEncode(next)),
-      notifyMask: StoreMask.thread,
-    );
-  }
+  Future<void> setToolPermission(String toolId, String mode) =>
+      persistToolPermission(this, toolId, mode);
 
   /// Where a file sent with a message lives on disk, in the data directory.
-  String sentAttachmentPath(EngineNodeAttachment attachment) {
-    final dir = catalog.storageStats?.dataDir ?? session.bootDataDir ?? '';
-    final sep = Platform.pathSeparator;
-    final rel = attachment.blobRelPath.replaceAll('/', sep);
-    return dir.isEmpty ? rel : '$dir$sep$rel';
-  }
+  String sentAttachmentPath(EngineNodeAttachment attachment) =>
+      resolveSentAttachmentPath(this, attachment);
 
   /// Opens a file that was sent with a message, from the data directory.
-  void openSentAttachment(EngineNodeAttachment attachment) {
-    openAttachmentPreview(
-      ComposerAttachment(
-        id: attachment.blobRelPath,
-        name: attachment.name,
-        mimeType: attachment.mimeType,
-        path: sentAttachmentPath(attachment),
-        sizeBytes: attachment.sizeBytes,
-        isImage: attachment.mimeType.startsWith('image/'),
-      ),
-    );
-  }
+  void openSentAttachment(EngineNodeAttachment attachment) =>
+      openAttachmentPreview(buildSentAttachmentPreview(this, attachment));
 
   void openAttachmentPreview(ComposerAttachment attachment) {
     media.previewingAttachment = attachment;
@@ -805,35 +781,11 @@ mixin FolioThreadsMixin on FolioControllerBase {
   /// Reads the workspace's top-level entries once per root, asynchronously (the old
   /// `listSync` per keystroke froze the window on Windows, where the UI and platform
   /// threads are one).
-  Future<void> loadWorkspaceEntries() {
-    final root = workspaceRootPath.trim();
-    if (root.isEmpty || !BistreDesktopHost.isSafeLocalFolder(root)) {
-      return Future<void>.value();
-    }
-    if (threadStore.workspaceEntriesRoot == root) return Future<void>.value();
-    return threadStore.workspaceEntriesLoading ??= () async {
-      threadStore.workspaceEntryLoads++;
-      final found = <(String, bool)>[];
-      try {
-        await for (final ent in Directory(root).list(followLinks: false)) {
-          final name = ent.path
-              .replaceAll(r'\', '/')
-              .split('/')
-              .where((p) => p.isNotEmpty)
-              .lastOrNull;
-          if (name == null || name.startsWith('.')) continue;
-          found.add((name, ent is Directory));
-          if (found.length >= kMaxWorkspaceEntries) break;
-        }
-      } on FileSystemException catch (e) {
-        noteNonFatal('workspace_entries', e);
-      }
-      threadStore.workspaceEntries = found;
-      threadStore.workspaceEntriesRoot = root;
-      threadStore.workspaceEntriesLoading = null;
-      notify(StoreMask.thread);
-    }();
-  }
+  Future<void> loadWorkspaceEntries() => loadWorkspaceEntriesIntoStore(
+    this,
+    root: workspaceRootPath,
+    maxEntries: kMaxWorkspaceEntries,
+  );
 
   Future<void> setWorkspaceRootPath(String path) async {
     final clean = path.trim();
@@ -846,18 +798,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }
   }
 
-  Future<void> setWebSearchEndpoint(String url) async {
-    final clean = url.trim();
-    catalog.webSearchEndpoint = clean;
-    if (await persistControllerKv(
-      this,
-      'agent.web_search',
-      clean,
-      savedToastKey: L10nKey.toastSettingsSaved,
-    )) {
-      notify(StoreMask.catalog);
-    }
-  }
+  Future<void> setWebSearchEndpoint(String url) =>
+      persistWebSearchEndpoint(this, url);
 
   /// The Thinking chip shows the level, so saving it needs no toast.
   Future<void> setReasoningEffort(String effort) => updateSettings(
@@ -899,28 +841,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     Future<void> Function(String threadId) action, {
     L10nKey? toast,
     bool clearDiagnostic = false,
-  }) async {
-    final active = threadStore.activeThread;
-    if (active == null) return false;
-    final gen = threadStore.threadGeneration;
-    try {
-      await flushPendingNodeDeletes(threadId: active.id);
-      if (!isStillOn(active.id, gen)) return false;
-      await action(active.id);
-      await reloadActiveNodes(active.id);
-      if (clearDiagnostic) session.lastDiagnosticKey = null;
-      if (toast != null) showToast(toast);
-      notify(
-        clearDiagnostic
-            ? StoreMask.thread | StoreMask.sessionComposer
-            : StoreMask.thread,
-      );
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
+  }) => runThreadCompactionMutation(
+    this,
+    flushPendingNodeDeletes: (id) => flushPendingNodeDeletes(threadId: id),
+    action: action,
+    toast: toast,
+    clearDiagnostic: clearDiagnostic,
+  );
 
   /// Condenses the open chat into a summary; [instructions] say what it should keep.
   Future<void> compactActiveThread({

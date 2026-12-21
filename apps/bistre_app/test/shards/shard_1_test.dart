@@ -8,6 +8,7 @@ import '../design/overlay_focus_trap_test.dart' as s11;
 import '../markdown/markdown_math_and_rich_test.dart' as s08;
 import '../markdown/markdown_streaming_test.dart' as s07;
 import '../settings/settings_agent_and_ota_test.dart' as s03;
+import '../shell/shell_batch_and_undo_test.dart' as s12;
 import '../shell/shell_threads_and_titles_test.dart' as s04;
 import 'shard_harness.dart';
 
@@ -24,6 +25,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('chat/ime_bidi_and_l10n_test.dart', s09.main),
   ShardSuite('chat/chat_inline_edit_and_context_menu_test.dart', s10.main),
   ShardSuite('design/overlay_focus_trap_test.dart', s11.main),
+  ShardSuite('shell/shell_batch_and_undo_test.dart', s12.main),
 ];
 
 void main() => runShard(shard1Suites);

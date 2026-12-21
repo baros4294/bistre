@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `buffer_deltas`, `delta`, `flush_pending`, `json`, `lagged`, `project_agent_run_json`, `project_array`, `project_node_json`, `project_provider_json`, `project_ui_response`, `send_event`, `thinking`
+// These functions are ignored because they are not marked as `pub`: `buffer_deltas_with`, `buffer_deltas`, `delta`, `flush_pending_with`, `flush_pending`, `json`, `lagged`, `send_event`, `thinking`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.

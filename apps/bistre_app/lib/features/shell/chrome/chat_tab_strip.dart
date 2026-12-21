@@ -164,22 +164,22 @@ class _ChatTab extends StatelessWidget {
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellCloseTab),
             icon: BistreUiIcon.close,
-            onSelected: widget.onClose,
+            onSelected: onClose,
           ),
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellTabsCloseOthers),
             icon: BistreUiIcon.close,
-            onSelected: widget.onCloseOthers,
+            onSelected: onCloseOthers,
           ),
         ],
         child: GestureDetector(
           excludeFromSemantics: true,
-          onTertiaryTapUp: (_) => widget.onClose(),
+          onTertiaryTapUp: (_) => onClose(),
           child: BistreActionRow(
-            selected: widget.selected,
+            selected: selected,
             builder: (_, hovered, hasFocusWithin) => DecoratedBox(
               // The open tab is a raised sheet; the one accent bar stays in the sidebar.
-              decoration: widget.selected
+              decoration: selected
                   ? BoxDecoration(
                       color: theme.bgElevated,
                       borderRadius: BistreRadius.chip,
@@ -203,29 +203,29 @@ class _ChatTab extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     BistreInteractive(
-                      focusNode: widget.focusNode,
-                      selected: widget.selected,
+                      focusNode: focusNode,
+                      selected: selected,
                       showDefaultFocusRing: false,
-                      semanticsLabel: widget.thread.title,
-                      onTap: widget.onSelect,
+                      semanticsLabel: thread.title,
+                      onTap: onSelect,
                       builder: (_, _, _) => Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.streaming) ...[
+                          if (streaming) ...[
                             StreamingPulseDot(
                               color: theme.accentBrass,
-                              reduceMotionOverride: widget.reduceMotionOverride,
+                              reduceMotionOverride: reduceMotionOverride,
                             ),
                             const SizedBox(width: 6),
                           ],
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 200),
                             child: OwnDirection(
-                              text: widget.thread.title,
+                              text: thread.title,
                               child: InkText(
-                                widget.thread.title,
+                                thread.title,
                                 role: InkTextRole.captionMeta,
-                                color: widget.selected
+                                color: selected
                                     ? theme.inkPrimary
                                     : theme.inkSecondary,
                                 maxLines: 1,

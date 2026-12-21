@@ -253,20 +253,11 @@ class FolioController extends FolioControllerBase
     notify(StoreMask.sessionComposer);
   }
 
-  List<EngineThread> get filteredThreads {
-    final q = prefs.sidebarFilterQuery.value.trim().toLowerCase();
-    return threadStore.threads
-        .where(
-          (t) =>
-              q.isEmpty ||
-              t.title.toLowerCase().contains(q) ||
-              t.topic.toLowerCase().contains(q),
-        )
-        .toList(growable: false);
-  }
+  List<EngineThread> get filteredThreads =>
+      threadStore.filteredThreadsFor(prefs.sidebarFilterQuery.value);
 
   List<EngineThread> get pinnedThreads =>
-      filteredThreads.where((t) => t.isPinned).toList(growable: false);
+      threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
     final parentKey = threadStore.parentKeyOf(node);

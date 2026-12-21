@@ -7,8 +7,6 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
 
 /// Shared hover + press-feedback + keyboard-accessible row wrapper for Settings items.
 class SettingsHoverTile extends StatelessWidget {
@@ -118,55 +116,6 @@ class SettingsOptionTile extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Back button + title header shared by Settings sub-pages.
-class SettingsSubpageHeader extends StatelessWidget {
-  const SettingsSubpageHeader({
-    super.key,
-    required this.onBack,
-    this.title,
-    this.trailing,
-    this.headingFocusNode,
-  });
-
-  final VoidCallback onBack;
-  final String? title;
-  final Widget? trailing;
-  final FocusNode? headingFocusNode;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return Row(
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsBack),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.arrowBack,
-            size: 13,
-            color: theme.inkPrimary,
-          ),
-          onPressed: onBack,
-        ),
-        if (title case final heading?) ...[
-          const SizedBox(width: 12),
-          Expanded(
-            child: SettingsPageHeader(
-              title: heading,
-              role: InkTextRole.titleMedium,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              focusNode: headingFocusNode,
-            ),
-          ),
-        ],
-        if (trailing case final extra?) extra,
-      ],
     );
   }
 }

@@ -716,7 +716,11 @@ impl StorageHandle {
     }
 }
 
-pub(crate) fn exec_cached<P: rusqlite::Params>(conn: &Connection, sql: &str, p: P) -> BistreResult<usize> {
+pub(crate) fn exec_cached<P: rusqlite::Params>(
+    conn: &Connection,
+    sql: &str,
+    p: P,
+) -> BistreResult<usize> {
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .execute(p)

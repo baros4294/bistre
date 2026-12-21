@@ -170,7 +170,9 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                         controller: _searchCtrl,
                         focusNode: _searchFocus,
                         placeholder: widget.searchPlaceholder,
-                        semanticsLabel: widget.searchPlaceholder,
+                        semanticsLabel: widget.searchPlaceholder.isNotEmpty
+                            ? widget.searchPlaceholder
+                            : l10n.t(L10nKey.settingsSearchPlaceholder),
                         maxLines: 1,
                         compact: true,
                         submitOnEnter: false,

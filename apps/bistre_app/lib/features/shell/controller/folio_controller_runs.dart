@@ -184,22 +184,13 @@ mixin FolioRunsMixin on FolioControllerBase {
   }) {
     final live = session.liveRuns[threadId];
     if (live == null || (nodeId.isNotEmpty && live != nodeId)) return false;
-    _endLiveRun(threadId);
+    session.endLiveRun(threadId);
     if (threadId == threadStore.activeThread?.id) {
       unawaited(markThreadViewed(threadId));
     } else if (!cancelled) {
       session.unreadDone.add(threadId);
     }
     return true;
-  }
-
-  void _endLiveRun(String threadId) {
-    session.startingRuns.remove(threadId);
-    session.liveRuns.remove(threadId);
-    session.backgroundTurns.remove(threadId);
-    session.clearBackoffFor(threadId);
-    session.markThreadApprovalsResolved(threadId);
-    if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
 
   @override
@@ -243,7 +234,7 @@ mixin FolioRunsMixin on FolioControllerBase {
           threadId,
     ];
     for (final threadId in stale) {
-      _endLiveRun(threadId);
+      session.endLiveRun(threadId);
     }
     if (stale.isNotEmpty) {
       notify(StoreMask.run);

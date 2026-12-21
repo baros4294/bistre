@@ -37,7 +37,11 @@ fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> 
             "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
             [thread_id],
         )?;
-        exec_cached(tx, "DELETE FROM agent_runs WHERE thread_id = ?1", [thread_id])?;
+        exec_cached(
+            tx,
+            "DELETE FROM agent_runs WHERE thread_id = ?1",
+            [thread_id],
+        )?;
     }
     exec_cached(
         tx,

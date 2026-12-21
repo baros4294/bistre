@@ -134,6 +134,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
                 controller: _amountCtrl,
                 focusNode: _amountFocus,
                 placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+                semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
                 maxLines: 1,
                 compact: true,
                 submitOnEnter: false,

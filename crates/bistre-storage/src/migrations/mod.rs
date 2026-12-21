@@ -1,0 +1,6 @@
+//! Versioned additive SQLite schema migrations (`v16`–`v19`).
+
+pub(crate) mod schema_v16;
+pub(crate) mod schema_v17;
+pub(crate) mod schema_v18;
+pub(crate) mod schema_v19;

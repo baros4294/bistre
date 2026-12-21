@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_settings_anchor.dart';
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';

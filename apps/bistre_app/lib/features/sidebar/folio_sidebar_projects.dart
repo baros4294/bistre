@@ -101,13 +101,19 @@ final class SidebarChatEntriesCache {
   Object? _sig;
   List<ChatListEntry> _entries = const <ChatListEntry>[];
 
-  static int _computeThreadsSig(List<EngineThread> threads) {
-    var h = threads.length;
-    for (final t in threads) {
-      h = Object.hash(h, t.id, t.workspaceId, t.isPinned, t.updatedAtMs);
-    }
-    return h;
-  }
+  static Object _threadsHead(List<EngineThread> threads) => threads.isEmpty
+      ? 0
+      : (
+          threads.length,
+          threads.first.id,
+          threads.first.workspaceId,
+          threads.first.isPinned,
+          threads.first.updatedAtMs,
+          threads.last.id,
+          threads.last.workspaceId,
+          threads.last.isPinned,
+          threads.last.updatedAtMs,
+        );
 
   List<ChatListEntry> resolve({
     required FolioController ctrl,
@@ -119,7 +125,7 @@ final class SidebarChatEntriesCache {
     final now = ctrl.now();
     final showDates = ctrl.uiPrefs.showChatListDates;
     final sig = (
-      _computeThreadsSig(threads),
+      _threadsHead(threads),
       ctrl.projects.length,
       collapsedProjects.isEmpty
           ? ''
