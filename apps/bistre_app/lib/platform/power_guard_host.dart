@@ -229,16 +229,6 @@ class BistrePowerGuardHost {
     }
   }
 
-  static Future<bool> runTermuxCommand({
-    required String executablePath,
-    required List<String> args,
-    String? workDir,
-  }) => _invokeBool(_termuxChannel, 'runCommand', <String, Object?>{
-    'path': executablePath,
-    'args': args,
-    'workDir': workDir,
-  });
-
   static AndroidPowerState _decodePowerState(Map<Object?, Object?>? raw) {
     if (raw == null) return const AndroidPowerState();
     return AndroidPowerState(

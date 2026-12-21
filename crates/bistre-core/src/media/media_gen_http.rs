@@ -40,7 +40,7 @@ impl MediaHttpConfig {
     }
 }
 
-fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+pub(super) fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(key, detail)
 }
 
@@ -118,6 +118,60 @@ async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
     })
 }
 
+enum MediaReqBody<'a> {
+    Get,
+    Json(&'a Value),
+    Multipart(HeaderValue, &'a [u8]),
+}
+
+async fn send_media_response(
+    turn: &MediaTurn<'_>,
+    cfg: &MediaHttpConfig,
+    url: &str,
+    body: MediaReqBody<'_>,
+    timeout: Duration,
+    err_tag: &'static str,
+) -> BistreResult<reqwest::Response> {
+    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
+    for (idx, key) in slots.iter().enumerate() {
+        let mut headers = HeaderMap::new();
+        let target = build_media_url_and_headers(url, cfg, *key, &mut headers)?;
+        let builder = match &body {
+            MediaReqBody::Get => turn.services.http.get(target),
+            MediaReqBody::Json(b) => turn.services.http.post(target).json(b),
+            MediaReqBody::Multipart(ct, bytes) => {
+                headers.insert(CONTENT_TYPE, ct.clone());
+                turn.services.http.post(target).body(bytes.to_vec())
+            }
+        };
+        let resp = builder
+            .headers(headers)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|err| {
+                tracing::debug!(%err, "media request failed to send");
+                fail(DiagnosticKey::ProviderRequestFailed, err_tag)
+            })?;
+        if is_key_failover_status(resp.status().as_u16()) && idx + 1 < slots.len() {
+            continue;
+        }
+        return Ok(resp);
+    }
+    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
+}
+
+async fn send_media_request(
+    turn: &MediaTurn<'_>,
+    url: &str,
+    body: MediaReqBody<'_>,
+    timeout: Duration,
+) -> BistreResult<Value> {
+    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
+    let resp = send_media_response(turn, &cfg, url, body, timeout, "connect").await?;
+    parse_json_response(resp).await
+}
+
 /// One multipart/form-data POST to the provider with `KeyRing` failover and `ProviderAdvancedPrefs`.
 pub(super) async fn send_multipart(
     turn: &MediaTurn<'_>,
@@ -126,33 +180,9 @@ pub(super) async fn send_multipart(
     body: Vec<u8>,
     timeout: Duration,
 ) -> BistreResult<Value> {
-    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
-    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
     let ct = HeaderValue::from_str(content_type)
         .map_err(|_| fail(DiagnosticKey::InvalidInput, "media_content_type_invalid"))?;
-    for (idx, key) in slots.iter().enumerate() {
-        let mut headers = HeaderMap::new();
-        headers.insert(CONTENT_TYPE, ct.clone());
-        let target = build_media_url_and_headers(url, &cfg, *key, &mut headers)?;
-        let resp = turn
-            .services
-            .http
-            .post(target)
-            .headers(headers)
-            .body(body.clone())
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|err| {
-                tracing::debug!(%err, "media multipart request failed to send");
-                fail(DiagnosticKey::ProviderRequestFailed, "connect")
-            })?;
-        if is_key_failover_status(resp.status().as_u16()) && idx + 1 < slots.len() {
-            continue;
-        }
-        return parse_json_response(resp).await;
-    }
-    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
+    send_media_request(turn, url, MediaReqBody::Multipart(ct, &body), timeout).await
 }
 
 /// One JSON request to the provider (POST with a body, else GET) with `KeyRing` rotation.
@@ -162,30 +192,8 @@ pub(super) async fn send_json(
     body: Option<&Value>,
     timeout: Duration,
 ) -> BistreResult<Value> {
-    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
-    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
-    for (idx, key) in slots.iter().enumerate() {
-        let mut headers = HeaderMap::new();
-        let target = build_media_url_and_headers(url, &cfg, *key, &mut headers)?;
-        let builder = match body {
-            Some(b) => turn.services.http.post(target).json(b),
-            None => turn.services.http.get(target),
-        };
-        let resp = builder
-            .headers(headers)
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|err| {
-                tracing::debug!(%err, "media request failed to send");
-                fail(DiagnosticKey::ProviderRequestFailed, "connect")
-            })?;
-        if is_key_failover_status(resp.status().as_u16()) && idx + 1 < slots.len() {
-            continue;
-        }
-        return parse_json_response(resp).await;
-    }
-    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
+    let req = body.map_or(MediaReqBody::Get, MediaReqBody::Json);
+    send_media_request(turn, url, req, timeout).await
 }
 
 async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
@@ -215,36 +223,27 @@ async fn fetch_same_origin_media(
     cfg: &MediaHttpConfig,
     url: &str,
 ) -> BistreResult<(Vec<u8>, Option<String>)> {
-    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
-    for (idx, key) in slots.iter().enumerate() {
-        let mut headers = HeaderMap::new();
-        let target = build_media_url_and_headers(url, cfg, *key, &mut headers)?;
-        let resp = turn
-            .services
-            .http
-            .get(target)
-            .headers(headers)
-            .timeout(MEDIA_REQUEST_TIMEOUT)
-            .send()
-            .await
-            .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "media_download"))?;
-        let status = resp.status().as_u16();
-        if is_key_failover_status(status) && idx + 1 < slots.len() {
-            continue;
-        }
-        if !resp.status().is_success() {
-            return Err(fail(
-                DiagnosticKey::ProviderRequestFailed,
-                format!("media_download_http_{status}"),
-            ));
-        }
-        let served = resp
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
-        return Ok((read_bounded(resp).await?, served));
+    let resp = send_media_response(
+        turn,
+        cfg,
+        url,
+        MediaReqBody::Get,
+        MEDIA_REQUEST_TIMEOUT,
+        "media_download",
+    )
+    .await?;
+    let status = resp.status().as_u16();
+    if !resp.status().is_success() {
+        return Err(fail(
+            DiagnosticKey::ProviderRequestFailed,
+            format!("media_download_http_{status}"),
+        ));
     }
-    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
+    let served = resp
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
+    Ok((read_bounded(resp).await?, served))
 }
 
 /// Downloads generated media references (same-origin authenticated, third-party via SSRF guard).

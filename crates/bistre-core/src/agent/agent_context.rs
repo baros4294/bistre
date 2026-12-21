@@ -175,6 +175,8 @@ pub(crate) fn append_agent_prompt_context(
     mode: ThreadMode,
     prompt: &mut String,
 ) {
+    #[cfg(test)]
+    crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
     let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
 
     if tools_on {

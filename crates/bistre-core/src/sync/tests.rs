@@ -6,15 +6,21 @@ use std::sync::{Arc, Mutex};
 
 use bistre_crypto::VaultKey;
 use bistre_protocol::{
-    NodeRole, ProviderDialect, SyncBackendKind, SyncConfigInput, ThreadMode,
-    atomic_write_bytes_private, ensure_private_dir, lock_or_recover,
+    BistreError, DiagnosticKey, NodeRole, ProviderDialect, SyncBackendKind, SyncConfigInput,
+    ThreadMode, atomic_write_bytes_private, ensure_private_dir, lock_or_recover,
 };
+use reqwest::StatusCode;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
 use crate::InProcessEngine;
+use crate::http_clients::sync_client;
 use crate::sync::archive::sanitize_attachment_rel_path;
+use crate::sync::backend::{
+    append_path_segments, check_sync_put_response, map_sync_http_status, read_sync_get_response,
+};
 use crate::sync::s3_sigv4::{format_amz_timestamps, sign_s3_headers_at};
+use crate::test_support::{MockServer, Scripted};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -372,5 +378,148 @@ fn archive_path_confinement_and_sigv4_timestamps_are_valid() -> TestResult {
     )?;
     assert!(headers.contains_key("authorization"));
     assert!(headers.contains_key("x-amz-content-sha256"));
+    Ok(())
+}
+
+#[test]
+fn map_sync_http_status_maps_auth_and_http_errors() {
+    assert_eq!(
+        map_sync_http_status(StatusCode::UNAUTHORIZED, "s3_get"),
+        BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, "s3_get_auth")
+    );
+    assert_eq!(
+        map_sync_http_status(StatusCode::FORBIDDEN, "webdav_put"),
+        BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, "webdav_put_auth")
+    );
+    assert_eq!(
+        map_sync_http_status(StatusCode::INTERNAL_SERVER_ERROR, "s3_put"),
+        BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_put_http_500")
+    );
+    assert_eq!(
+        map_sync_http_status(StatusCode::SERVICE_UNAVAILABLE, "webdav_test"),
+        BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_test_http_503")
+    );
+}
+
+#[test]
+fn append_path_segments_handles_trailing_slashes_and_empty_segments() -> TestResult {
+    let without_slash = reqwest::Url::parse("https://storage.example.com/dav")?;
+    assert_eq!(
+        append_path_segments(&without_slash, "bistre/manifest.json")?.as_str(),
+        "https://storage.example.com/dav/bistre/manifest.json"
+    );
+
+    let with_slash = reqwest::Url::parse("https://storage.example.com/dav/")?;
+    assert_eq!(
+        append_path_segments(&with_slash, "/bistre//snapshots/snap-1.bin/")?.as_str(),
+        "https://storage.example.com/dav/bistre/snapshots/snap-1.bin"
+    );
+
+    let root = reqwest::Url::parse("https://s3.example.com/")?;
+    assert_eq!(
+        append_path_segments(&root, "my-bucket")?.as_str(),
+        "https://s3.example.com/my-bucket"
+    );
+
+    assert_eq!(
+        append_path_segments(&with_slash, "///")?.as_str(),
+        "https://storage.example.com/dav"
+    );
+
+    let cannot_be_base = reqwest::Url::parse("data:text/plain,hello")?;
+    assert_eq!(
+        append_path_segments(&cannot_be_base, "a/b"),
+        Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "sync_endpoint_invalid"
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn check_sync_put_response_accepts_success_and_maps_failures() {
+    assert_eq!(check_sync_put_response(StatusCode::OK, "s3_put"), Ok(()));
+    assert_eq!(
+        check_sync_put_response(StatusCode::CREATED, "webdav_put"),
+        Ok(())
+    );
+    assert_eq!(
+        check_sync_put_response(StatusCode::NO_CONTENT, "webdav_put"),
+        Ok(())
+    );
+    assert_eq!(
+        check_sync_put_response(StatusCode::UNAUTHORIZED, "s3_put"),
+        Err(BistreError::with_detail(
+            DiagnosticKey::ProviderAuthFailed,
+            "s3_put_auth"
+        ))
+    );
+    assert_eq!(
+        check_sync_put_response(StatusCode::FORBIDDEN, "webdav_put"),
+        Err(BistreError::with_detail(
+            DiagnosticKey::ProviderAuthFailed,
+            "webdav_put_auth"
+        ))
+    );
+    assert_eq!(
+        check_sync_put_response(StatusCode::BAD_GATEWAY, "s3_put"),
+        Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "s3_put_http_502"
+        ))
+    );
+}
+
+#[tokio::test]
+async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestResult {
+    let server = MockServer::start(vec![
+        Scripted::status(404),
+        Scripted::status(401),
+        Scripted::status(500),
+        Scripted::bytes(b"payload-ok"),
+        Scripted::bytes(b"payload-exceeding-limit"),
+    ])
+    .await?;
+    let client = sync_client()?;
+
+    let resp_404 = client.get(server.base()).send().await?;
+    assert_eq!(
+        read_sync_get_response(resp_404, 64, "s3_get", "s3_get_read").await?,
+        None
+    );
+
+    let resp_401 = client.get(server.base()).send().await?;
+    assert_eq!(
+        read_sync_get_response(resp_401, 64, "s3_get", "s3_get_read").await,
+        Err(BistreError::with_detail(
+            DiagnosticKey::ProviderAuthFailed,
+            "s3_get_auth"
+        ))
+    );
+
+    let resp_500 = client.get(server.base()).send().await?;
+    assert_eq!(
+        read_sync_get_response(resp_500, 64, "webdav_get", "webdav_get_read").await,
+        Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "webdav_get_http_500"
+        ))
+    );
+
+    let resp_ok = client.get(server.base()).send().await?;
+    assert_eq!(
+        read_sync_get_response(resp_ok, 64, "s3_get", "s3_get_read").await?,
+        Some(b"payload-ok".to_vec())
+    );
+
+    let resp_too_large = client.get(server.base()).send().await?;
+    assert_eq!(
+        read_sync_get_response(resp_too_large, 8, "webdav_get", "webdav_get_read").await,
+        Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "sync_snapshot_too_large"
+        ))
+    );
     Ok(())
 }
