@@ -52,6 +52,72 @@ pub(crate) fn list(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec
     Ok(out)
 }
 
+pub(crate) fn build_remote_delete_request(
+    target: &super::remote_cleanup::RemoteDeleteTarget<'_>,
+    auth_mode: crate::providers::AuthMode,
+    custom_headers: &[crate::custom_headers::CustomHeader],
+) -> BistreResult<(String, reqwest::header::HeaderMap)> {
+    crate::privacy_policy::require_secure_provider_url(
+        target.base_url,
+        target.allow_insecure_http,
+    )?;
+    let mut url = if target.dialect == bistre_protocol::ProviderDialect::GoogleGemini {
+        let clean_base = target.dialect.api_root(target.base_url);
+        let clean_name = target.file_id.trim_start_matches('/');
+        format!("{clean_base}/v1beta/{clean_name}")
+    } else {
+        format!(
+            "{}/files/{}",
+            target.base_url.trim_end_matches('/'),
+            target.file_id
+        )
+    };
+    let mut headers = reqwest::header::HeaderMap::new();
+    for h in custom_headers {
+        headers.insert(h.name().clone(), h.value().clone());
+    }
+    if target.dialect == bistre_protocol::ProviderDialect::Anthropic {
+        headers.insert(
+            "anthropic-version",
+            reqwest::header::HeaderValue::from_static(
+                bistre_protocol::dialect::ANTHROPIC_API_VERSION,
+            ),
+        );
+        headers.insert(
+            "anthropic-beta",
+            reqwest::header::HeaderValue::from_static(
+                bistre_protocol::dialect::ANTHROPIC_BETA_FILES,
+            ),
+        );
+    }
+    match auth_mode {
+        crate::providers::AuthMode::Query => {
+            let trimmed_key = target.api_key.trim();
+            if trimmed_key.is_empty() {
+                return Err(bistre_protocol::BistreError::new(
+                    bistre_protocol::DiagnosticKey::ProviderAuthFailed,
+                ));
+            }
+            let mut parsed = reqwest::Url::parse(&url).map_err(|_| {
+                bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::InvalidInput)
+            })?;
+            parsed.query_pairs_mut().append_pair("key", trimmed_key);
+            url = parsed.to_string();
+        }
+        crate::providers::AuthMode::Bearer => {
+            crate::credentials::apply_auth_header(
+                bistre_protocol::ProviderDialect::CustomOpenAi,
+                target.api_key,
+                &mut headers,
+            )?;
+        }
+        crate::providers::AuthMode::Native => {
+            crate::credentials::apply_auth_header(target.dialect, target.api_key, &mut headers)?;
+        }
+    }
+    Ok((url, headers))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

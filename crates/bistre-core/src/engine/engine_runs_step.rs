@@ -265,7 +265,7 @@ impl DurableRun<'_> {
                     &self.provider.base_url,
                 ),
                 store_enabled,
-                background_long_decode: false,
+                background_long_decode: prov_adv.background_long_decode,
                 acc,
                 reason: self
                     .incomplete_reason

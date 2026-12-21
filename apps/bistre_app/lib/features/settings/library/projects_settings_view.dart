@@ -101,24 +101,23 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
 
+  EngineProject _draftProject(FolioController ctrl) => EngineProject(
+    id: _selectedId,
+    name: _nameCtrl.text,
+    folderPath: _folderPath,
+    instructions: _instructionsCtrl.text,
+    createdAtMs: _selectedProject(ctrl)?.createdAtMs ?? 0,
+  );
+
   void _flushDirtyExisting() {
-    if (_selectedId.isEmpty || !_isDirty) return;
-    final name = _nameCtrl.text;
-    if (name.trim().isEmpty) return;
-    _syncedName = name;
+    if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
+      return;
+    }
+    final ctrl = widget.controller;
+    _syncedName = _nameCtrl.text;
     _syncedInstructions = _instructionsCtrl.text;
     _syncedFolder = _folderPath;
-    unawaited(
-      widget.controller.saveProject(
-        EngineProject(
-          id: _selectedId,
-          name: name,
-          folderPath: _syncedFolder,
-          instructions: _syncedInstructions,
-          createdAtMs: _selectedProject(widget.controller)?.createdAtMs ?? 0,
-        ),
-      ),
-    );
+    unawaited(ctrl.saveProject(_draftProject(ctrl)));
   }
 
   void _discardDirty() {
@@ -258,16 +257,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return;
     }
     final ctrl = widget.controller;
-    final existing = _selectedProject(ctrl);
-    final saved = await ctrl.saveProject(
-      EngineProject(
-        id: _selectedId,
-        name: _nameCtrl.text,
-        folderPath: _folderPath,
-        instructions: _instructionsCtrl.text,
-        createdAtMs: existing?.createdAtMs ?? 0,
-      ),
-    );
+    final saved = await ctrl.saveProject(_draftProject(ctrl));
     if (saved == null || !mounted) return;
     if (widget.inlineModal) {
       ctrl.closeInlineEditor(project: true);
