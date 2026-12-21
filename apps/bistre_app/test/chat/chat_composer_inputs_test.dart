@@ -43,7 +43,9 @@ Future<void> _waitAttachments(
   FolioController ctrl,
   int count,
 ) async {
-  for (var i = 0; i < 200 && ctrl.attachments.length < count; i++) {
+  final deadline = Stopwatch()..start();
+  while (ctrl.attachments.length < count &&
+      deadline.elapsed < const Duration(seconds: 5)) {
     await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pump();
   }
