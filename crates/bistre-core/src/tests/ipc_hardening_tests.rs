@@ -475,3 +475,81 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
     tokio::time::timeout(Duration::from_secs(2), n2).await?;
     Ok(())
 }
+
+/// While an app event stream is attached (`apps.any() == true`), bursts of non-health unary RPCs
+/// advance `last_activity_ms()` without waking `apps.changed()` waiters.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> TestResult {
+    let dir = tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let apps = Arc::new(AttachedApps::default());
+
+    let (mut ev_client, ev_server) = tokio::io::duplex(4096);
+    let eng_ev = Arc::clone(&engine);
+    let apps_ev = Arc::clone(&apps);
+    let ev_task = tokio::spawn(async move {
+        serve_ipc_connection(eng_ev.as_ref(), ev_server, &apps_ev).await;
+    });
+    let sub_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 1,
+        method: crate::engine_rpc::SUBSCRIBE_EVENTS.to_owned(),
+        params: serde_json::json!([0]),
+    };
+    write_ipc_frame(&mut ev_client, &sub_req).await?;
+    let ready: bistre_protocol::DaemonEventFrame = read_ipc_frame(&mut ev_client).await?;
+    assert!(ready.event.is_none());
+    assert!(apps.any());
+
+    let initial_activity = apps.last_activity_ms();
+    assert!(initial_activity > 0);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+
+    let notified = apps.changed().notified();
+    tokio::pin!(notified);
+    assert!(!notified.as_mut().enable());
+
+    let (mut mux_client, mux_server) = tokio::io::duplex(64 * 1024);
+    let eng_mux = Arc::clone(&engine);
+    let apps_mux = Arc::clone(&apps);
+    let mux_task = tokio::spawn(async move {
+        serve_ipc_connection(eng_mux.as_ref(), mux_server, &apps_mux).await;
+    });
+    let open_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 2,
+        method: crate::ipc_client::IPC_MUX_OPEN.to_owned(),
+        params: serde_json::Value::Null,
+    };
+    write_ipc_frame(&mut mux_client, &open_req).await?;
+    let ack: DaemonRpcResponse = read_ipc_frame(&mut mux_client).await?;
+    assert!(ack.error.is_none());
+
+    for i in 0_u64..100 {
+        let req = DaemonRpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 100 + i,
+            method: "list_threads".to_owned(),
+            params: serde_json::json!([null]),
+        };
+        write_ipc_frame(&mut mux_client, &req).await?;
+        let resp: DaemonRpcResponse = read_ipc_frame(&mut mux_client).await?;
+        assert!(resp.error.is_none());
+    }
+    drop(mux_client);
+    mux_task.await?;
+
+    assert!(apps.last_activity_ms() > initial_activity);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut notified)
+            .await
+            .is_err(),
+        "attached unary RPC burst must not wake apps.changed() waiters"
+    );
+
+    drop(ev_client);
+    ev_task.await?;
+    assert!(!apps.any());
+    tokio::time::timeout(Duration::from_secs(1), notified).await?;
+    Ok(())
+}

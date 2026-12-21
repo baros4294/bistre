@@ -1530,6 +1530,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "chat.inspector.conversation_actions": {
+      "message": "Thao tác cuộc trò chuyện",
+      "context": "Collapsible section header in Chat parameters for maintenance and export actions",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "chat.inspector.export_json": {
       "message": "Xuất JSON",
       "context": "Export thread as JSON button",
@@ -1547,6 +1554,25 @@
     "chat.inspector.export_section": {
       "message": "Xuất cuộc trò chuyện",
       "context": "Section header for Markdown and JSON chat export",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.generation_custom_count": {
+      "message": "{count} tùy chỉnh",
+      "context": "Compact badge on the Generation parameters disclosure showing how many numeric overrides are active",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.inspector.generation_params": {
+      "message": "Tham số tạo văn bản",
+      "context": "Collapsible section header in Chat parameters for temperature, max output tokens, and top P",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
@@ -1596,6 +1622,13 @@
     "chat.inspector.title": {
       "message": "Tham số cuộc trò chuyện",
       "context": "Title of right-side collapsible chat inspector drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.usage_spend_limit": {
+      "message": "Mức dùng và giới hạn chi tiêu",
+      "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
@@ -5943,16 +5976,9 @@
     },
     "settings.budget.chat_limit": {
       "message": "Giới hạn cuộc trò chuyện (USD)",
-      "context": "Optional per-chat spending cap label in Safety & Budget settings",
+      "context": "Optional per-chat spending cap label in Chat parameters",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.budget.chat_limit_hint": {
-      "message": "Giới hạn tùy chọn cho cuộc trò chuyện này. Để trống để dùng giới hạn ngày.",
-      "context": "Helper caption under per-chat spending limit input",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "settings.budget.custom_amount": {

@@ -35,12 +35,11 @@ pub use queries::{
     UI_HIDDEN_META_KEYS, UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
-    AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, AttachmentRecord,
-    CronJobRecord, DraftRecord, MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus,
-    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord,
-    SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
-    SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
-    WorkspaceCheckpointRecord,
+    AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
+    MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
+    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SteeringMessage,
+    StorageFileEntry, StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch,
+    ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use search_filter::{SearchHit, SearchNodesFilter};
