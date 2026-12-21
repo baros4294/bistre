@@ -139,12 +139,12 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<String?> takeComposerPaste({
     required String textFileName,
     required String imageFileName,
-  }) async {
+  }) {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardNullable(() async {
+    return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied = await runNonFatal(
+      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
         'clipboard_attachments',
         BistreDesktopHost.clipboardAttachments,
         null,

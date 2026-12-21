@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
-import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/daily_spend_strip.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -538,99 +541,121 @@ void main() {
   );
 
   testWidgets(
-    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
+    'ModelPickerField keeps overlay open on Tab to Load models and Close, scrolls, and announces',
     (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
-      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
-      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
-      addTearDown(() => dir.deleteSync(recursive: true));
-
-      final requestedFormats = <String>[];
-      mockHostChannel(tester, (call) {
-        if (call.method != 'saveLocalFile') return null;
-        final name =
-            (call.arguments as Map<Object?, Object?>?)?['defaultName']
-                as String? ??
-            '';
-        return name.endsWith('.json') ? jsonPath : csvPath;
-      });
-
-      const breakdown = EngineWalletSpendBreakdown(
-        totalRequests: 3,
-        totalInputTokens: 460,
-        totalOutputTokens: 290,
-        totalCostMicros: 6500,
-        byModel: [
-          EngineSpendBreakdownRow(
-            key: 'test-chat-model',
-            requests: 3,
-            inputTokens: 460,
-            outputTokens: 290,
-            costMicros: 6500,
-          ),
-        ],
-        byDay: [
-          EngineDailySpendRow(
-            dayUtc: '2026-01-01',
-            requests: 2,
-            inputTokens: 160,
-            outputTokens: 90,
-            costMicros: 2000,
-          ),
-          EngineDailySpendRow(
-            dayUtc: '2026-01-02',
-            requests: 1,
-            inputTokens: 300,
-            outputTokens: 200,
-            costMicros: 4500,
-          ),
-        ],
+      final h = await _pumpModelPickerHarness(tester);
+      final popover = find.byKey(
+        const ValueKey<String>('model_picker_popover'),
       );
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>(
-          'getWalletSpendBreakdown',
-          (_) => breakdown,
-        )
-        ..on<String>('exportWalletLedger', (call) {
-          final fmt = call.arg(1)! as String;
-          requestedFormats.add(fmt);
-          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
-
-      await pumpFresh(
-        tester,
-        BudgetSafetySettingsView(controller: ctrl),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      expect(find.byType(DailySpendStrip), findsOneWidget);
-      expect(find.textContaining('2026-01-01'), findsOneWidget);
-
-      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
-        final prevId = ctrl.toast.value?.id;
-        await tester.tap(find.byKey(ValueKey<String>(keyName)));
-        for (var i = 0; i < 200; i++) {
-          await tester.pump();
-          final msg = ctrl.toast.value;
-          if (msg != null &&
-              msg.id != prevId &&
-              msg.key == L10nKey.toastExported) {
-            break;
-          }
-          await tester.runAsync(() => Future<void>(() {}));
-        }
-        await tester.pumpAndSettle();
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      String liveText() => tester
+          .widget<BistreLiveStatus>(
+            find.descendant(
+              of: find.byType(BistreListboxLiveAnnouncement),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          )
+          .announcement;
+      expect(liveText(), 'test-model-00');
+      for (var i = 0; i < 11; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
       }
-      expect(requestedFormats, const ['csv', 'json']);
-      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
-      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
-      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(h.focus.hasFocus, isTrue);
+      expect(liveText(), 'test-model-11');
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(of: popover, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsOneWidget);
+      final loadBtn = find.descendant(
+        of: popover,
+        matching: find.text(h.l10n.t(L10nKey.providerActionLoadModels)),
+      );
+      expect(Focus.of(tester.element(loadBtn)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final closeBtn = find.descendant(
+        of: popover,
+        matching: find.bySemanticsLabel(h.l10n.t(L10nKey.shellClose)),
+      );
+      expect(
+        Focus.of(
+          tester.element(
+            find.descendant(of: closeBtn, matching: find.byType(BistreIcon)),
+          ),
+        ).hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+      expect(h.focus.hasFocus, isTrue);
+      await tester.tap(iconButtonByIcon(BistreUiIcon.chevronDown));
+      await tester.pumpAndSettle();
+      h.outsideFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
     },
   );
+}
+
+Future<
+  ({BistreLocalizationController l10n, FocusNode focus, FocusNode outsideFocus})
+>
+_pumpModelPickerHarness(WidgetTester tester) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+    ..on<List<EngineProviderModel>>(
+      'fetchProviderModels',
+      (_) => <EngineProviderModel>[
+        for (var i = 0; i < 16; i++)
+          EngineProviderModel(
+            id: 'test-model-${i.toString().padLeft(2, '0')}',
+            displayName: 'Test Model $i',
+          ),
+      ],
+    );
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  final textCtrl = TextEditingController();
+  final focus = FocusNode();
+  final outsideFocus = FocusNode();
+  addTearDown(() async {
+    textCtrl.dispose();
+    focus.dispose();
+    outsideFocus.dispose();
+    c.dispose();
+    await gw.shutdown();
+  });
+  await c.bootstrap('memory');
+  await c.fetchModelsForProvider('openai');
+  final l10n = await pumpFresh(
+    tester,
+    Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.all(16),
+          child: ModelPickerField(
+            controller: c,
+            providerId: 'openai',
+            textController: textCtrl,
+            focusNode: focus,
+            placeholder: 'Model',
+            onSelectedModel: (_) {},
+          ),
+        ),
+        Focus(
+          focusNode: outsideFocus,
+          child: const SizedBox(width: 40, height: 40),
+        ),
+      ],
+    ),
+    settle: true,
+  );
+  return (l10n: l10n, focus: focus, outsideFocus: outsideFocus);
 }

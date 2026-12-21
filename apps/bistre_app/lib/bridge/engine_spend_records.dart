@@ -21,13 +21,13 @@ class EngineSpendBreakdownRow {
       outputTokens = jsonInt(m, 'output_tokens'),
       costMicros = jsonInt(m, 'cost');
 
+  EngineSpendBreakdownRow.fromJson(Map<String, Object?> m)
+    : this._fromJsonMap(m, 'key');
+
   final String key;
   final int requests, inputTokens, outputTokens, costMicros;
 
   int get totalTokens => inputTokens + outputTokens;
-
-  static EngineSpendBreakdownRow fromJson(Map<String, Object?> m) =>
-      EngineSpendBreakdownRow._fromJsonMap(m, 'key');
 }
 
 /// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
@@ -40,13 +40,10 @@ class EngineDailySpendRow extends EngineSpendBreakdownRow {
     required super.costMicros,
   }) : super(key: dayUtc);
 
-  EngineDailySpendRow._fromJson(Map<String, Object?> m)
+  EngineDailySpendRow.fromJson(Map<String, Object?> m)
     : super._fromJsonMap(m, 'day_utc');
 
   String get dayUtc => key;
-
-  static EngineDailySpendRow fromJson(Map<String, Object?> m) =>
-      EngineDailySpendRow._fromJson(m);
 }
 
 /// Unified settled spend breakdown across models, providers, purposes, and UTC days.

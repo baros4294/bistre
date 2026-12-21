@@ -52,6 +52,29 @@ Future<void> cancelActiveRunsBounded(
       .then<void>((_) {}, onError: (Object e) => ctrl.noteNonFatal(logKey, e)),
 );
 
+/// Shared error-toast async guard extension on [FolioControllerBase].
+extension FolioControllerNonFatalExt on FolioControllerBase {
+  /// Runs [action], failing with an error toast and returning [fallback] on error.
+  Future<T> guardToastOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    VoidCallback? onError,
+    bool clearDiag = false,
+  }) async {
+    try {
+      final res = await action();
+      if (clearDiag && !session.disposed && prefs.settingsOpen) {
+        clearSettingsDiagnostic();
+      }
+      return res;
+    } catch (e) {
+      if (!session.disposed) onError?.call();
+      failControllerWithToast(this, e);
+      return fallback;
+    }
+  }
+}
+
 /// Refreshes engine health and storage stats concurrently unless disposed.
 Future<void> refreshHealthAndStorageStats(FolioControllerBase ctrl) async {
   final (health, stats) = await (
@@ -113,33 +136,14 @@ void failControllerWithToast(
   }
 }
 
-Future<T> guardControllerToastOr<T>(
-  FolioControllerBase ctrl,
-  Future<T> Function() run,
-  T fallback, {
-  VoidCallback? onError,
-}) async {
-  try {
-    final result = await run();
-    if (!ctrl.session.disposed && ctrl.prefs.settingsOpen) {
-      ctrl.clearSettingsDiagnostic();
-    }
-    return result;
-  } catch (e) {
-    if (!ctrl.session.disposed) onError?.call();
-    failControllerWithToast(ctrl, e);
-    return fallback;
-  }
-}
-
 Future<bool> guardControllerBoolToast(
   FolioControllerBase ctrl,
   Future<void> Function() run, [
   L10nKey? toast,
   ToastTone toastTone = ToastTone.info,
   VoidCallback? onError,
-]) => guardControllerToastOr<bool>(
-  ctrl,
+]) => ctrl.guardToastOr<bool>(
+  false,
   () async {
     await run();
     if (!ctrl.session.disposed && toast != null) {
@@ -147,8 +151,8 @@ Future<bool> guardControllerBoolToast(
     }
     return true;
   },
-  false,
   onError: onError,
+  clearDiag: true,
 );
 
 void showExtendableUndoToast(

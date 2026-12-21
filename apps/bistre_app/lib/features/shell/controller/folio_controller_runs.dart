@@ -382,25 +382,21 @@ mixin FolioRunsMixin on FolioControllerBase {
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    return guardOr(
-      () async {
-        session.clearDiagnosticFor(tid);
-        final committed = await gateway.steerActiveRunNow(
-          threadId: tid,
-          content: clean,
-        );
-        threadStore.bumpThreadRevision(tid);
-        if (session.disposed) return false;
-        if (isStillOn(tid, gen) &&
-            !threadStore.nodes.any((n) => n.id == committed.id)) {
-          threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
-        }
-        notify(StoreMask.thread | StoreMask.sessionComposer);
-        return true;
-      },
-      false,
-      threadId: tid,
-    );
+    return guardOr<bool>(false, () async {
+      session.clearDiagnosticFor(tid);
+      final committed = await gateway.steerActiveRunNow(
+        threadId: tid,
+        content: clean,
+      );
+      threadStore.bumpThreadRevision(tid);
+      if (session.disposed) return false;
+      if (isStillOn(tid, gen) &&
+          !threadStore.nodes.any((n) => n.id == committed.id)) {
+        threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
+      }
+      notify(StoreMask.thread | StoreMask.sessionComposer);
+      return true;
+    }, threadId: tid);
   }
 
   Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {

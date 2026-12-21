@@ -35,17 +35,15 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
   /// The slider's spot while it is dragged; null shows the saved value.
   int? _dragging;
 
-  int _saved() => widget.controller.settings.autoCompactAtPercent.clamp(
-    kAutoCompactMinPercent,
-    kAutoCompactMaxPercent,
-  );
+  int _clamp(int v) => v.clamp(kAutoCompactMinPercent, kAutoCompactMaxPercent);
+
+  int _saved() => _clamp(widget.controller.settings.autoCompactAtPercent);
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (!mounted) return;
-      if (!_focus.hasFocus) _applyBox();
+      if (mounted && !_focus.hasFocus) _applyBox();
     });
   }
 
@@ -58,7 +56,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
 
   void _save(int percent) {
     if (!mounted) return;
-    final value = percent.clamp(kAutoCompactMinPercent, kAutoCompactMaxPercent);
+    final value = _clamp(percent);
     setState(() => _dragging = null);
     if (!_focus.hasFocus) _box.text = '$value';
     final s = widget.controller.settings;
@@ -74,10 +72,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
   /// Out-of-range or unreadable numbers snap back to the nearest allowed value.
   void _applyBox() {
     final typed = int.tryParse(_box.text.trim().replaceAll('%', ''));
-    final value = (typed ?? _saved()).clamp(
-      kAutoCompactMinPercent,
-      kAutoCompactMaxPercent,
-    );
+    final value = _clamp(typed ?? _saved());
     _box.text = '$value';
     _save(value);
   }

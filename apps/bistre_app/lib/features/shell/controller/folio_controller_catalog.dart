@@ -169,7 +169,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String providerId,
     String modelId, {
     bool forOpenChat = false,
-  }) => guardOr(() async {
+  }) => guardOr<bool>(false, () async {
     final cleanModel = modelId.trim();
     final active = threadStore.activeThread;
     Future<EngineThread> updateModel(String id) => gateway.updateThread(
@@ -212,7 +212,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     showToast(L10nKey.toastSettingsSaved);
     notify(StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0));
     return true;
-  }, false);
+  });
 
   Future<void> deleteProvider(String providerId) => guardVoid(() async {
     await gateway.deleteProvider(providerId);
@@ -227,11 +227,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
   });
 
   Future<void> _maybeAutoFetchModels(String providerId) =>
-      runNonFatal<void>('auto_fetch_models', () async {
+      tryNonFatalVoid('auto_fetch_models', () async {
         final adv = await loadProviderAdvanced(providerId);
         if (!adv.autoFetchModels || session.disposed) return;
         await fetchModelsForProvider(providerId);
-      }, null);
+      });
 
   Future<int?> fetchModelsForProvider(
     String providerId, {

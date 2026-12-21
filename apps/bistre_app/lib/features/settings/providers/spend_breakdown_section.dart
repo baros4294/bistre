@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -14,7 +15,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'daily_spend_strip.dart';
 import 'usage_by_purpose_section.dart';
 
 enum SpendBreakdownRange {
@@ -65,15 +65,11 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   }
 
   DateTime? _sinceFor(SpendBreakdownRange range) {
-    final nowUtc = widget.controller.now().toUtc();
+    final now = widget.controller.now().toUtc();
     return switch (range) {
-      SpendBreakdownRange.today => DateTime.utc(
-        nowUtc.year,
-        nowUtc.month,
-        nowUtc.day,
-      ),
-      SpendBreakdownRange.week => nowUtc.subtract(const Duration(days: 7)),
-      SpendBreakdownRange.month => nowUtc.subtract(const Duration(days: 30)),
+      SpendBreakdownRange.today => DateTime.utc(now.year, now.month, now.day),
+      SpendBreakdownRange.week => now.subtract(const Duration(days: 7)),
+      SpendBreakdownRange.month => now.subtract(const Duration(days: 30)),
       SpendBreakdownRange.allTime => null,
     };
   }
@@ -129,38 +125,32 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     EngineWalletSpendBreakdown data,
     BistreLocalizationController l10n,
     bool rtl,
-  ) {
-    if (_group == SpendBreakdownGrouping.purpose) {
-      return [
-        for (final u in data.byPurpose)
-          (
-            label: l10n.t(spendPurposeLabel(u.purpose)),
-            requests: u.requests,
-            tokens: u.totalTokens,
-            costMicros: u.costMicros,
-          ),
-      ];
-    }
-    final isModel = _group == SpendBreakdownGrouping.model;
-    final src = isModel ? data.byModel : data.byProvider;
-    return [
-      for (final r in src)
+  ) => switch (_group) {
+    SpendBreakdownGrouping.purpose => [
+      for (final u in data.byPurpose)
         (
-          label: isModel
+          label: l10n.t(spendPurposeLabel(u.purpose)),
+          requests: u.requests,
+          tokens: u.totalTokens,
+          costMicros: u.costMicros,
+        ),
+    ],
+    final g => [
+      for (final r
+          in g == SpendBreakdownGrouping.model ? data.byModel : data.byProvider)
+        (
+          label: g == SpendBreakdownGrouping.model
               ? (rtl ? l10n.isolateLtr(r.key) : r.key)
               : _providerName(r.key),
           requests: r.requests,
           tokens: r.totalTokens,
           costMicros: r.costMicros,
         ),
-    ];
-  }
+    ],
+  };
 
-  Widget _buildFilters(
-    BistreLocalizationController l10n,
-    String totalCostLabel,
-  ) {
-    Widget chipRow(List<Widget> children, {bool spread = false}) => Wrap(
+  Widget _buildFilters(BistreLocalizationController l10n, String totalLabel) {
+    Widget wrap(List<Widget> children, {bool spread = false}) => Wrap(
       spacing: 6,
       runSpacing: 6,
       crossAxisAlignment: spread
@@ -169,21 +159,21 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       alignment: spread ? WrapAlignment.spaceBetween : WrapAlignment.start,
       children: children,
     );
-    Widget chip(
+    InkChip chip(
       String key,
-      L10nKey labelKey,
-      L10nKey hintKey,
+      L10nKey lbl,
+      L10nKey hint,
       String param,
-      bool selected,
-      VoidCallback onSelected,
+      bool sel,
+      VoidCallback onTap,
     ) {
-      final label = l10n.t(labelKey);
+      final text = l10n.t(lbl);
       return InkChip(
         key: ValueKey<String>(key),
-        label: label,
-        tooltip: l10n.t(hintKey, {param: label}),
-        selected: selected,
-        onSelected: onSelected,
+        label: text,
+        tooltip: l10n.t(hint, {param: text}),
+        selected: sel,
+        onSelected: onTap,
       );
     }
 
@@ -192,8 +182,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          chipRow(spread: true, [
-            chipRow([
+          wrap(spread: true, [
+            wrap([
               for (final r in SpendBreakdownRange.values)
                 chip(
                   r.keyName,
@@ -206,12 +196,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             ]),
             WaxSealBadge(
               key: const ValueKey<String>('spend_breakdown_total_badge'),
-              label: totalCostLabel,
+              label: totalLabel,
             ),
           ]),
           const SizedBox(height: 8),
-          chipRow(spread: true, [
-            chipRow([
+          wrap(spread: true, [
+            wrap([
               for (final g in SpendBreakdownGrouping.values)
                 chip(
                   g.keyName,
@@ -222,14 +212,14 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                   () => setState(() => _group = g),
                 ),
             ]),
-            chipRow([
-              for (final (fmt, label) in const [
+            wrap([
+              for (final (fmt, lbl) in const [
                 ('csv', L10nKey.settingsBudgetExportCsv),
                 ('json', L10nKey.settingsBudgetExportJson),
               ])
                 EngravedButton(
                   key: ValueKey<String>('spend_export_$fmt'),
-                  label: l10n.t(label),
+                  label: l10n.t(lbl),
                   compact: true,
                   onPressed: () => unawaited(_exportLedger(fmt)),
                 ),
@@ -254,7 +244,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       title: l10n.t(L10nKey.settingsBudgetBreakdownHeading),
       children: [
         _buildFilters(l10n, usd(data.totalCostMicros)),
-        if (data.byDay.isNotEmpty) DailySpendStrip(days: data.byDay),
+        if (data.byDay.isNotEmpty) _DailySpendStrip(days: data.byDay),
         if (rows.isEmpty)
           BistreLiveStatus.text(
             l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
@@ -280,6 +270,103 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ),
             ),
       ],
+    );
+  }
+}
+
+/// Compact daily settled spend bar strip rendered inside Wallet Shield settings.
+class _DailySpendStrip extends StatelessWidget {
+  const _DailySpendStrip({required this.days});
+
+  final List<EngineDailySpendRow> days;
+
+  @override
+  Widget build(BuildContext context) {
+    if (days.isEmpty) return const SizedBox.shrink();
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final rtl = l10n.textDirection == TextDirection.rtl;
+    final maxCost = days.fold<int>(
+      0,
+      (m, d) => d.costMicros > m ? d.costMicros : m,
+    );
+    String iso(String s) => rtl ? l10n.isolateLtr(s) : s;
+    final first = days.first.dayUtc, last = days.last.dayUtc;
+    return Padding(
+      key: const ValueKey<String>('spend_daily_strip'),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              InkText(
+                l10n.t(L10nKey.settingsBudgetBreakdownDailyHeading),
+                role: InkTextRole.captionMeta,
+                color: theme.inkSecondary,
+              ),
+              InkText(
+                first == last
+                    ? iso(first)
+                    : l10n.joinMeta([iso(first), iso(last)]),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 44,
+            child: Row(
+              spacing: 4,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final r in days)
+                  Expanded(child: _bar(theme, l10n, r, maxCost, rtl)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineDailySpendRow r,
+    int maxCost,
+    bool rtl,
+  ) {
+    final h = l10n.t(L10nKey.settingsBudgetBreakdownDailyBarSemantics, {
+      'day': rtl ? l10n.isolateLtr(r.dayUtc) : r.dayUtc,
+      'cost': formatMicrosUsd(r.costMicros, showSubCent: true, isolateLtr: rtl),
+      'requests': r.requests,
+    });
+    final frac = maxCost <= 0 ? 0.0 : (r.costMicros / maxCost).clamp(0.0, 1.0);
+    return Semantics(
+      label: h,
+      child: HoverHint(
+        message: h,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            height: 4.0 + frac * 36.0,
+            decoration: BoxDecoration(
+              color: r.costMicros > 0
+                  ? theme.accentBrass
+                  : theme.borderHairline,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

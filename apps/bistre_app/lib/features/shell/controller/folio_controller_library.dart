@@ -117,14 +117,11 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
     try {
-      await gateway.installSkill(clean);
-      catalog.library.appSkills = await gateway.listAppSkills();
-      if (prefs.settingsOpen) clearSettingsDiagnostic();
-      showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
+      return await guardBool(() async {
+        await gateway.installSkill(clean);
+        catalog.library.appSkills = await gateway.listAppSkills();
+        showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
+      });
     } finally {
       catalog.library.installingSkill = false;
       notify(StoreMask.catalog);
@@ -163,14 +160,14 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardOr(() async {
+    return guardOr<String?>(null, () async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
       );
       notify(StoreMask.thread);
       return text;
-    }, null);
+    });
   }
 
   /// `/guide`: regenerates the chat's last reply following [direction].

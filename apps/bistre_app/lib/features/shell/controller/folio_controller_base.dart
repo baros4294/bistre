@@ -226,8 +226,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<T?> guardNullable<T>(Future<T?> Function() run, {String? threadId}) =>
-      guardOr<T?>(run, null, threadId: threadId);
+  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) =>
+      guardOr<T?>(null, run, threadId: tid);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();

@@ -19,25 +19,20 @@ class DraftBreakdownDebouncer {
     final threadId = _controller.activeThread?.id;
     _timer = Timer(
       const Duration(milliseconds: 250),
-      () => unawaited(_refresh(text, seq, threadId, isMounted)),
+      () => unawaited(
+        _controller.tryNonFatalVoid('draft_context_breakdown', () async {
+          final breakdown = await _controller.contextBreakdownWithDraft(text);
+          if (_disposed ||
+              !isMounted() ||
+              seq != _seq ||
+              _controller.activeThread?.id != threadId) {
+            return;
+          }
+          _controller.contextBreakdown.value = breakdown;
+        }),
+      ),
     );
   }
-
-  Future<void> _refresh(
-    String text,
-    int seq,
-    String? threadId,
-    bool Function() isMounted,
-  ) => _controller.tryNonFatalVoid('draft_context_breakdown', () async {
-    final breakdown = await _controller.contextBreakdownWithDraft(text);
-    if (_disposed ||
-        !isMounted() ||
-        seq != _seq ||
-        _controller.activeThread?.id != threadId) {
-      return;
-    }
-    _controller.contextBreakdown.value = breakdown;
-  });
 
   void dispose() {
     _disposed = true;

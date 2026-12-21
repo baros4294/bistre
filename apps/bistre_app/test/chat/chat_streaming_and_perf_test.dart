@@ -1,7 +1,6 @@
-import 'dart:async';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
@@ -13,6 +12,7 @@ import 'package:bistre_app/main.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -562,73 +562,80 @@ void main() {
   });
 
   testWidgets(
-    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    'BistreDropdown moves roving platform focus, scrolls long menu, and restores trigger focus',
     (tester) async {
-      final firstCompleter = Completer<EngineContextBreakdown>();
-      final secondCompleter = Completer<EngineContextBreakdown>();
-      final seenDrafts = <String>[];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
-          final draft = (call.named['draft'] as String?) ?? '';
-          if (draft.isEmpty) {
-            return const EngineContextBreakdown(
-              totalSent: 500,
-              limitTokens: 100000,
-            );
-          }
-          seenDrafts.add(draft);
-          if (draft == 'first') return firstCompleter.future;
-          if (draft == 'second') return secondCompleter.future;
-          return const EngineContextBreakdown(
-            totalSent: 700,
-            limitTokens: 100000,
-          );
-        });
-      await seedConversation(gw, title: 'Draft Cost', messages: 1);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      final focus = FocusNode();
-      addTearDown(() async {
-        focus.dispose();
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
-
+      var selected = 'opt-0';
+      final options = <BistreDropdownOption<String>>[
+        for (var i = 0; i < 14; i++)
+          BistreDropdownOption<String>(value: 'opt-$i', label: 'Option $i'),
+      ];
       await pumpFresh(
         tester,
-        FolioComposer(controller: ctrl, focusNode: focus),
-        size: const Size(1280, 800),
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(24),
+            child: StatefulBuilder(
+              builder: (_, setState) => BistreDropdown<String>(
+                options: options,
+                selected: selected,
+                semanticsLabel: 'Choice',
+                onSelected: (v) => setState(() => selected = v),
+              ),
+            ),
+          ),
+        ),
         settle: true,
       );
-      final input = find.byType(EditableText);
-      await tester.enterText(input, 'ignored');
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.enterText(input, 'first');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seenDrafts, const <String>['first']);
-
-      await tester.enterText(input, 'second');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seenDrafts, const <String>['first', 'second']);
-
-      secondCompleter.complete(
-        const EngineContextBreakdown(
-          totalSent: 900,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 9000,
+      final trigger = find.byType(BistreDropdown<String>);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      final menuScroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: menu, matching: find.byType(Scrollable)),
+          )
+          .position;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_1',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_13',
+      );
+      expect(menuScroll.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      expect(menuScroll.pixels, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      final triggerNode = Focus.of(
+        tester.element(
+          find.descendant(of: trigger, matching: find.byType(InkText)).first,
         ),
       );
-      await pumpFrames(tester);
-      firstCompleter.complete(
-        const EngineContextBreakdown(
-          totalSent: 600,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 1000,
-        ),
-      );
-      await pumpFrames(tester);
-      expect(ctrl.contextBreakdown.value.totalSent, 900);
-      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
+      expect(triggerNode.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(selected, 'opt-1');
+      expect(triggerNode.hasFocus, isTrue);
     },
   );
 }

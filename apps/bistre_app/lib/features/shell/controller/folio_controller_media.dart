@@ -201,7 +201,7 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<int> importThreadsFromFile(
     String filePath,
-  ) => guardControllerToastOr<int>(this, () async {
+  ) => guardToastOr<int>(0, () async {
     final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
     final count = await gateway.importThreadsJson(raw);
     threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -209,7 +209,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     showToast(L10nKey.toastImported);
     notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
     return count;
-  }, 0);
+  });
 
   Future<bool> exportSettingsToFile(
     String filePath, {
@@ -218,14 +218,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) =>
-      guardControllerToastOr<bool>(
-        this,
-        () async => importSettingsJson(
-          await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
-        ),
-        false,
-      );
+  Future<bool> importSettingsFromFile(String filePath) => guardToastOr<bool>(
+    false,
+    () async => importSettingsJson(
+      await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+    ),
+  );
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
   /// immediately without restarting Bistre.
@@ -429,13 +427,13 @@ mixin FolioMediaMixin on FolioControllerBase {
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() => guardOr(() async {
+  Future<int> cleanUnusedStorageFiles() => guardOr<int>(0, () async {
     final freed = await gateway.cleanUnusedStorageFiles();
     await refreshStorageFiles();
     if (prefs.settingsOpen) clearSettingsDiagnostic();
     showToast(L10nKey.toastStorageCleaned);
     return freed;
-  }, 0);
+  });
 
   // --- OS Dictation Mic ---
 

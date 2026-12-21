@@ -288,19 +288,15 @@ mixin FolioSessionMixin on FolioControllerBase {
     final clean = rawText.trim();
     final targetThreadId = threadStore.activeThread?.id;
     if (clean.isEmpty || targetThreadId == null) return false;
-    return guardOr(
-      () async {
-        await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
-        final list = await gateway.listPendingSteering(targetThreadId);
-        if (session.disposed) return false;
-        session.setPendingSteeringFor(targetThreadId, list);
-        showToast(L10nKey.toastSteeringQueued);
-        notify(StoreMask.sessionComposer);
-        return true;
-      },
-      false,
-      threadId: targetThreadId,
-    );
+    return guardOr<bool>(false, () async {
+      await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
+      final list = await gateway.listPendingSteering(targetThreadId);
+      if (session.disposed) return false;
+      session.setPendingSteeringFor(targetThreadId, list);
+      showToast(L10nKey.toastSteeringQueued);
+      notify(StoreMask.sessionComposer);
+      return true;
+    }, threadId: targetThreadId);
   }
 
   Future<void> removeSteeringMessage(String steeringId) async {

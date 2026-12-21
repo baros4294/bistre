@@ -381,10 +381,9 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() => runNonFatal<void>(
+  Future<void> loadProjects() => tryNonFatalVoid(
     'load_projects',
     () async => catalog.projects = await gateway.listProjects(),
-    null,
   );
 
   Future<EngineProject?> saveProject(EngineProject project) =>
@@ -495,7 +494,7 @@ class FolioController extends FolioControllerBase
     if (threadStore.loadingEarlierNodes) return false;
     threadStore.loadingEarlierNodes = true;
     try {
-      return await guardOr(() async {
+      return await guardOr<bool>(false, () async {
         final page = await gateway.listNodesWindow(
           threadId: thread,
           beforeNodeId: anchor,
@@ -516,7 +515,7 @@ class FolioController extends FolioControllerBase
         if (!more) threadStore.partialThreadSpendMicros = null;
         notify(StoreMask.thread);
         return page.isNotEmpty;
-      }, false);
+      });
     } finally {
       threadStore.loadingEarlierNodes = false;
     }
