@@ -193,11 +193,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                       : hovered
                       ? theme.inkPrimary
                       : theme.inkSecondary);
-              final alphaFactor = !enabled
-                  ? 0.40
-                  : _pressed
-                  ? 0.72
-                  : 1.0;
+              final alphaFactor = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
               final fg = alphaFactor == 1.0
                   ? baseFg
                   : baseFg.withValues(alpha: baseFg.a * alphaFactor);

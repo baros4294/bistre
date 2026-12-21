@@ -55,12 +55,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   bool _nameRequiredError = false;
   bool _maxTokensError = false;
 
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(
-        _AssistantField.values.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
+  final _ctrls = List.generate(
+    _AssistantField.values.length,
+    (_) => TextEditingController(),
+    growable: false,
+  );
   final List<FocusNode> _focus = List<FocusNode>.generate(
     _AssistantField.values.length,
     (_) => FocusNode(),

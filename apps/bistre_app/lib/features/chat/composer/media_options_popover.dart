@@ -325,7 +325,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
               emit(img.copyWith(outputFormat: c, clearOutputFormat: c == null)),
         ),
         _moreDisclosure(
-          theme,
           l10n,
           Column(
             mainAxisSize: MainAxisSize.min,
@@ -468,7 +467,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           ),
         ),
         _moreDisclosure(
-          theme,
           l10n,
           Column(
             mainAxisSize: MainAxisSize.min,
@@ -574,7 +572,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           ),
         ),
         _moreDisclosure(
-          theme,
           l10n,
           Column(
             mainAxisSize: MainAxisSize.min,
@@ -617,29 +614,26 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         _ => key,
       };
 
-  Widget _moreDisclosure(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    Widget child,
-  ) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      EngravedButton(
-        label: l10n.t(L10nKey.chatMediaMoreOptions),
-        expanded: _moreOpen,
-        compact: true,
-        onPressed: () => setState(() => _moreOpen = !_moreOpen),
-      ),
-      DisclosureReveal(
-        open: _moreOpen,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
-          child: child,
-        ),
-      ),
-    ],
-  );
+  Widget _moreDisclosure(BistreLocalizationController l10n, Widget child) =>
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.chatMediaMoreOptions),
+            expanded: _moreOpen,
+            compact: true,
+            onPressed: () => setState(() => _moreOpen = !_moreOpen),
+          ),
+          DisclosureReveal(
+            open: _moreOpen,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
+              child: child,
+            ),
+          ),
+        ],
+      );
 
   Widget _triBoolGroup(
     BistreLocalizationController l10n,
