@@ -399,4 +399,99 @@ mixin FolioChatMixin on FolioControllerBase {
     );
     notify(StoreMask.session);
   }
+
+  /// Deletes a single message after an 8 s Undo window (`docs/DESIGN.md` §1.1).
+  Future<void> deleteMessageNode(String nodeId) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    threadStore.schedulePendingNodeDelete(
+      tid,
+      nodeId,
+      (token) => unawaited(_commitNodeDelete(tid, nodeId, token)),
+    );
+    showToast(
+      L10nKey.toastNodeDeleted,
+      actionKey: L10nKey.toastUndo,
+      onAction: () => unawaited(undoDeleteMessageNode(tid, nodeId)),
+      duration: const Duration(seconds: 8),
+    );
+    notify(StoreMask.thread);
+  }
+
+  /// Restores a message deleted less than 8 s ago.
+  Future<void> undoDeleteMessageNode(String threadId, String nodeId) async {
+    if (!threadStore.pendingNodeDeletes.cancel((threadId, nodeId)) ||
+        session.disposed) {
+      return;
+    }
+    dismissToast();
+    try {
+      if (threadStore.activeThread?.id == threadId) {
+        await reloadActiveNodes(threadId);
+        if (!session.disposed && threadStore.activeThread?.id == threadId) {
+          threadStore.branchSelectionVersion++;
+          threadStore.branchGeneration++;
+          threadStore.bumpThreadRevision(threadId);
+        }
+      }
+      if (!session.disposed) showToast(L10nKey.toastRestored);
+    } catch (e) {
+      fail(e, threadId: threadId);
+    }
+    if (!session.disposed) notify(StoreMask.thread);
+  }
+
+  Future<void> _commitNodeDelete(
+    String tid,
+    String nodeId,
+    int deleteToken,
+  ) async {
+    if (session.disposed ||
+        !threadStore.pendingNodeDeletes.claim((tid, nodeId), deleteToken)) {
+      return;
+    }
+    final gen = threadStore.threadGeneration;
+    final bGen = threadStore.branchGeneration;
+    try {
+      await gateway.deleteNode(threadId: tid, nodeId: nodeId);
+      threadStore.bumpThreadRevision(tid);
+      if (isSameBranchState(tid, gen, bGen)) {
+        await reloadActiveNodes(tid);
+        if (isSameBranchState(tid, gen, bGen)) {
+          threadStore.selectedChildIndex.clear();
+          threadStore.branchSelectionVersion++;
+          threadStore.branchGeneration++;
+        }
+      }
+      if (!session.disposed) {
+        catalog.storageStats = await gateway.getStorageStats();
+        notify(StoreMask.thread | StoreMask.catalog);
+      }
+    } catch (e) {
+      fail(e, threadId: tid);
+      if (!session.disposed && threadStore.activeThread?.id == tid) {
+        try {
+          await reloadActiveNodes(tid);
+          if (!session.disposed) notify(StoreMask.thread);
+        } catch (reloadErr) {
+          noteNonFatal('delete_node_reload', reloadErr);
+        }
+      }
+    }
+  }
+
+  /// Commits pending message deletes (for [threadId], or all threads when null).
+  @override
+  Future<void> flushPendingNodeDeletes({String? threadId}) async {
+    final flushed = await threadStore.flushPendingNodeDeletesWith(
+      gateway,
+      noteNonFatal,
+      threadId: threadId,
+    );
+    if (flushed &&
+        !session.disposed &&
+        toast.value?.key == L10nKey.toastNodeDeleted) {
+      dismissToast();
+    }
+  }
 }

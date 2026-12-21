@@ -822,14 +822,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   /// Deletes a chat after an 8 s Undo window (`docs/DESIGN.md` §1.1: Undo instead of asking).
   Future<void> deleteThread(String threadId) async {
-    threadStore.pendingThreadDeletes.remove(threadId)?.cancel();
-    final deleteToken = ++threadStore.deleteTokenSeq;
-    threadStore.pendingDeleteTokens[threadId] = deleteToken;
     // Register pending delete and close its tab BEFORE awaiting `createNewFolio()` so
     // `listThreads()` never resurrects the deleted thread into `threadStore.threads` or `openTabs`.
-    threadStore.pendingThreadDeletes[threadId] = Timer(
-      const Duration(seconds: 8),
-      () => unawaited(_commitThreadDelete(threadId, deleteToken)),
+    threadStore.pendingThreadDeletes.schedule(
+      threadId,
+      (token) => unawaited(_commitThreadDelete(threadId, token)),
     );
     // A deleted chat stops spending now, not when the Undo window ends; Undo restores the
     // chat and its messages, not the stopped reply.
@@ -875,11 +872,9 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   Future<void> _commitThreadDelete(String threadId, int deleteToken) async {
     if (session.disposed ||
-        threadStore.pendingDeleteTokens[threadId] != deleteToken) {
+        !threadStore.pendingThreadDeletes.claim(threadId, deleteToken)) {
       return;
     }
-    threadStore.pendingThreadDeletes.remove(threadId);
-    threadStore.pendingDeleteTokens.remove(threadId);
     cleanupThreadState(threadId);
     await guardVoid(() async {
       await gateway.deleteThread(threadId);

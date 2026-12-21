@@ -85,9 +85,10 @@ class ThreadStore extends ChangeNotifier {
   String? newestBranchTopId;
 
   final List<String> openTabIds = <String>[];
-  final Map<String, Timer> pendingThreadDeletes = <String, Timer>{};
-  final Map<String, int> pendingDeleteTokens = <String, int>{};
-  int deleteTokenSeq = 0;
+  final PendingDeleteQueue<String> pendingThreadDeletes =
+      PendingDeleteQueue<String>();
+  final PendingDeleteQueue<(String, String)> pendingNodeDeletes =
+      PendingDeleteQueue<(String, String)>();
   final Set<String> manuallyRenamedThreads = <String>{};
 
   int threadGeneration = 0;
@@ -168,35 +169,6 @@ class ThreadStore extends ChangeNotifier {
     if (openTabIds.length > kMaxOpenTabs) openTabIds.removeAt(0);
   }
 
-  List<EngineNode> get visibleBranchNodes {
-    if (nodes.isEmpty) return const <EngineNode>[];
-    if (identical(visibleBranchForNodes, nodes) &&
-        visibleBranchForVersion == branchSelectionVersion) {
-      return visibleBranchCache;
-    }
-    final byParent = childrenByParent;
-    final result = <EngineNode>[];
-    String? currentParent;
-    final visited = <String>{};
-    while (true) {
-      final parentKey = currentParent ?? '__root__';
-      final siblings = byParent[parentKey];
-      if (siblings == null || siblings.isEmpty) break;
-      final selected =
-          (selectedChildIndex[parentKey] ?? defaultChildIndex(parentKey)).clamp(
-            0,
-            siblings.length - 1,
-          );
-      final chosen = siblings[selected];
-      if (!visited.add(chosen.id)) break;
-      result.add(chosen);
-      currentParent = chosen.id;
-    }
-    visibleBranchForNodes = nodes;
-    visibleBranchForVersion = branchSelectionVersion;
-    return visibleBranchCache = List<EngineNode>.unmodifiable(result);
-  }
-
   /// Canonical sidebar ordering matching SQLite `ORDER BY is_pinned DESC, updated_at_ms DESC`.
   static int compareThreads(EngineThread a, EngineThread b) =>
       a.isPinned != b.isPinned
@@ -242,7 +214,7 @@ class ThreadStore extends ChangeNotifier {
     branchSelectionVersion++;
     branchGeneration++;
     quotedExcerpt = null;
-    this.nodes = nodes;
+    this.nodes = visibleNodesFor(thread.id, nodes);
     this.hasEarlierNodes = hasEarlierNodes;
     partialThreadSpendMicros = partialSpendMicros;
     this.pinnedContextNodeId = pinnedContextNodeId;
@@ -332,6 +304,98 @@ class ThreadStore extends ChangeNotifier {
     final at = siblings.indexWhere((n) => n.id == newestBranchTopId);
     return at < 0 ? siblings.length - 1 : at;
   }
+
+  /// Schedules a deferred node delete, hiding [nodeId] and reparenting its children immediately.
+  void schedulePendingNodeDelete(
+    String threadId,
+    String nodeId,
+    void Function(int token) onFire,
+  ) {
+    pendingNodeDeletes.schedule((threadId, nodeId), onFire);
+    nodes = visibleNodesFor(threadId, nodes);
+    selectedChildIndex.remove(nodeId);
+    branchSelectionVersion++;
+    branchGeneration++;
+    bumpThreadRevision(threadId);
+  }
+
+  /// Drains and commits pending node deletes via [gateway]; returns true if any were drained.
+  Future<bool> flushPendingNodeDeletesWith(
+    EngineThreadGateway gateway,
+    void Function(String where, Object error) onError, {
+    String? threadId,
+  }) async {
+    final keys = pendingNodeDeletes.drain(
+      threadId == null ? null : (key) => key.$1 == threadId,
+    );
+    if (keys.isEmpty) return false;
+    for (final (tid, nid) in keys) {
+      try {
+        await gateway.deleteNode(threadId: tid, nodeId: nid);
+      } catch (e) {
+        onError('flush_pending_node_delete', e);
+      }
+    }
+    return true;
+  }
+
+  /// Hides pending-deleted nodes for [threadId] and reparents direct children to the nearest kept ancestor.
+  List<EngineNode> visibleNodesFor(String threadId, List<EngineNode> allNodes) {
+    if (pendingNodeDeletes.isEmpty || allNodes.isEmpty) return allNodes;
+    return withoutPendingDeletedNodes(allNodes, <String>{
+      for (final (tid, nid) in pendingNodeDeletes.keys)
+        if (tid == threadId) nid,
+    });
+  }
+
+  /// Removes [hiddenIds] from [allNodes] while reparenting direct children to the nearest kept ancestor.
+  static List<EngineNode> withoutPendingDeletedNodes(
+    List<EngineNode> allNodes,
+    Set<String> hiddenIds,
+  ) {
+    if (hiddenIds.isEmpty || allNodes.isEmpty) return allNodes;
+    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
+    var changed = false;
+    final out = <EngineNode>[];
+    for (final node in allNodes) {
+      if (hiddenIds.contains(node.id)) {
+        changed = true;
+        continue;
+      }
+      var parent = node.parentId;
+      for (
+        var hops = 0;
+        hops <= hiddenIds.length &&
+            parent != null &&
+            hiddenIds.contains(parent);
+        hops++
+      ) {
+        parent = byId[parent]?.parentId;
+      }
+      if (parent != null && hiddenIds.contains(parent)) parent = null;
+      if (parent != node.parentId) {
+        changed = true;
+        out.add(_reparentNode(node, parent));
+      } else {
+        out.add(node);
+      }
+    }
+    return changed ? out : allNodes;
+  }
+
+  static EngineNode _reparentNode(EngineNode node, String? parentId) =>
+      EngineNode(
+        id: node.id,
+        threadId: node.threadId,
+        parentId: parentId,
+        role: node.role,
+        content: node.content,
+        providerMetaJson: node.providerMetaJson,
+        createdAtMs: node.createdAtMs,
+        attachments: node.attachments,
+        interrupted: node.interrupted,
+        truncated: node.truncated,
+      );
 
   static Map<String, List<EngineNode>> groupNodesByParent(
     List<EngineNode> allNodes,
@@ -427,5 +491,48 @@ class ThreadStore extends ChangeNotifier {
     contextBreakdown.dispose();
     draftSavedState.dispose();
     super.dispose();
+  }
+}
+
+/// Manages 8-second Undo-window delete timers with monotonic tokens per key.
+class PendingDeleteQueue<K> {
+  final Map<K, (Timer, int)> _entries = <K, (Timer, int)>{};
+  int _seq = 0;
+
+  bool get isEmpty => _entries.isEmpty;
+  Iterable<K> get keys => _entries.keys;
+  bool containsKey(K key) => _entries.containsKey(key);
+
+  void schedule(K key, void Function(int token) onFire) {
+    _entries.remove(key)?.$1.cancel();
+    final token = ++_seq;
+    _entries[key] = (
+      Timer(const Duration(seconds: 8), () => onFire(token)),
+      token,
+    );
+  }
+
+  bool cancel(K key) {
+    final entry = _entries.remove(key);
+    if (entry == null) return false;
+    entry.$1.cancel();
+    return true;
+  }
+
+  bool claim(K key, int token) {
+    if (_entries[key]?.$2 != token) return false;
+    _entries.remove(key);
+    return true;
+  }
+
+  List<K> drain([bool Function(K key)? where]) {
+    if (_entries.isEmpty) return <K>[];
+    final matched = where == null
+        ? _entries.keys.toList()
+        : _entries.keys.where(where).toList();
+    for (final key in matched) {
+      _entries.remove(key)?.$1.cancel();
+    }
+    return matched;
   }
 }

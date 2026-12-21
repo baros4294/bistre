@@ -75,6 +75,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (body.isEmpty) return false;
       return enqueueSteeringMessage(body);
     }
+    await flushPendingNodeDeletes(threadId: active.id);
+    if (!isStillOn(active.id, generation)) return false;
 
     final inlineRefs = threadAttachments
         .where((a) => a.inlineReference.isNotEmpty)
@@ -189,6 +191,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final tid = active.id;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
+    await flushPendingNodeDeletes(threadId: tid);
+    if (!isSameBranchState(tid, gen, bGen)) return false;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify(StoreMask.run);
@@ -350,6 +354,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
     try {
+      await flushPendingNodeDeletes(threadId: tid);
+      if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
       await _finishBranchMutation(
         tid: tid,
@@ -389,17 +395,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     );
   }
 
-  Future<void> deleteMessageNode(String nodeId) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    await _mutateBranch(
-      tid,
-      () => gateway.deleteNode(threadId: tid, nodeId: nodeId),
-      toast: L10nKey.toastNodeDeleted,
-      refreshStorage: true,
-    );
-  }
-
   /// Regenerates [assistantNode]; a non-empty [guidance] is the direction the new reply
   /// follows (`/guide`).
   Future<void> regenerateFromAssistantNode(
@@ -411,6 +406,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null || parentUserId == null) return;
     final previousNodeId = assistantNode.id;
     final gen = threadStore.threadGeneration;
+    await flushPendingNodeDeletes(threadId: tid);
+    if (!isStillOn(tid, gen)) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify(StoreMask.run);
@@ -463,6 +460,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> continueTurn(EngineNode assistantNode) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null || isThreadStreaming(tid)) return;
+    final gen = threadStore.threadGeneration;
+    await flushPendingNodeDeletes(threadId: tid);
+    if (!isStillOn(tid, gen) || isThreadStreaming(tid)) return;
     await _startThreadRun(
       tid,
       () => gateway.continueTurn(
@@ -902,7 +902,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return false;
+    final gen = threadStore.threadGeneration;
     try {
+      await flushPendingNodeDeletes(threadId: active.id);
+      if (!isStillOn(active.id, gen)) return false;
       await action(active.id);
       await reloadActiveNodes(active.id);
       if (clearDiagnostic) session.lastDiagnosticKey = null;
