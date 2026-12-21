@@ -435,17 +435,10 @@ class ShellChatColumn extends StatelessWidget {
         children: [
           Expanded(flex: centerEmpty ? 2 : 1, child: feed),
           if (!hideComposer)
-            constraints.maxHeight < 220
-                ? ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight,
-                    ),
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      child: composer,
-                    ),
-                  )
-                : composer,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+              child: SingleChildScrollView(reverse: true, child: composer),
+            ),
           if (centerEmpty) const Spacer(flex: 3),
         ],
       ),
