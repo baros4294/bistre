@@ -42,13 +42,7 @@ class ProviderListRow extends StatelessWidget {
       selected: selected,
       cardRow: cardRow,
       onTap: onTap,
-      leading: LabIcon(
-        iconSlug: provider.iconSlug,
-        customIconPath: provider.customIconPath,
-        dialect: provider.dialect,
-        providerName: provider.name,
-        size: 18,
-      ),
+      leading: providerLabIcon(provider, size: 18),
       trailing: BistreStatusMark.providerStatus(
         context,
         isActiveGlobal: isActiveGlobal,
@@ -115,11 +109,7 @@ class SelectableModelRow extends StatelessWidget {
                         ),
                       ),
                       if (selected) ...[
-                        BistreIcon(
-                          BistreUiIcon.check,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
+                        const BistreIcon.accent(BistreUiIcon.check, size: 13),
                         const SizedBox(width: 4),
                       ],
                     ],
@@ -276,20 +266,13 @@ Widget buildProviderEmptyState(
           EngravedButton(
             label: l10n.t(L10nKey.providerAddButton),
             primary: true,
-            leading: BistreIcon(
-              BistreUiIcon.plus,
-              size: 14,
-              color: theme.onAccentWax,
-            ),
+            icon: BistreUiIcon.plus,
             onPressed: () => onOpenCreate(null),
           ),
           EngravedButton(
             label: l10n.t(L10nKey.providerImportShareCode),
-            leading: BistreIcon(
-              BistreUiIcon.download,
-              size: 13,
-              color: theme.inkSecondary,
-            ),
+            icon: BistreUiIcon.download,
+            iconSize: 13,
             onPressed: onOpenImport,
           ),
         ],
@@ -522,11 +505,8 @@ List<Widget> buildProviderFooterActions({
       secondary: [
         EngravedButton(
           label: l10n.t(L10nKey.providerShareConfig),
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.copy,
+          iconSize: 13,
           onPressed: () => unawaited(
             ctrl.copyProviderShareCode(
               provider,
@@ -538,11 +518,9 @@ List<Widget> buildProviderFooterActions({
           label: confirmDelete
               ? l10n.t(L10nKey.providerDeleteConfirm)
               : l10n.t(L10nKey.providerDeleteButton),
-          leading: BistreIcon(
-            BistreUiIcon.trash,
-            size: 13,
-            color: theme.statusErr,
-          ),
+          icon: BistreUiIcon.trash,
+          iconSize: 13,
+          iconColor: theme.statusErr,
           onPressed: onDeletePressed,
         ),
       ],

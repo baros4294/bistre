@@ -13,6 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/thinking_control.dart';
 import '../settings/providers/model_picker_field.dart';
+import '../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../shell/controller/folio_controller.dart';
 import 'chat_inspector_parts.dart';
 
@@ -161,11 +162,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                 padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 10, 10),
                 child: Row(
                   children: [
-                    BistreIcon(
-                      BistreUiIcon.sliders,
-                      size: 15,
-                      color: theme.accentBrass,
-                    ),
+                    const BistreIcon.accent(BistreUiIcon.sliders, size: 15),
                     const SizedBox(width: 8),
                     Expanded(
                       child: InkText(
@@ -203,11 +200,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                                 <String, Object?>{'count': pinnedCount},
                               ),
                               compact: true,
-                              leading: BistreIcon(
-                                BistreUiIcon.pin,
-                                size: 12,
-                                color: theme.accentBrass,
-                              ),
+                              icon: BistreUiIcon.pin,
+                              iconSize: 12,
+                              iconColor: theme.accentBrass,
                               onPressed: ctrl.togglePinnedPanel,
                             ),
                           ],
@@ -255,13 +250,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           L10nKey.settingsAssistantsUseGlobalDefault,
                         ),
                         noneIcon: BistreUiIcon.assistant,
-                        leadingOf: (p, _) => LabIcon(
-                          iconSlug: p.iconSlug,
-                          customIconPath: p.customIconPath,
-                          dialect: p.dialect,
-                          providerName: p.name,
-                          size: 14,
-                        ),
+                        leadingOf: (p, _) => providerLabIcon(p, size: 14),
                         onSelect: (pid) {
                           if (pid == null) {
                             unawaited(
@@ -495,11 +484,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       EngravedButton(
                         label: l10n.t(L10nKey.chatCompactAction),
                         compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.document,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
+                        icon: BistreUiIcon.document,
                         onPressed:
                             !ctrl.isStreaming &&
                                 ctrl.visibleBranchNodes.length > 4
@@ -510,11 +495,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       EngravedButton(
                         label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
                         compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.newChat,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
+                        icon: BistreUiIcon.newChat,
                         onPressed:
                             !ctrl.isStreaming &&
                                 ctrl.visibleBranchNodes.isNotEmpty
@@ -530,13 +511,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                               : L10nKey.chatInspectorClearMessages,
                         ),
                         compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.trash,
-                          size: 13,
-                          color: _confirmClear
-                              ? theme.statusErr
-                              : theme.inkSecondary,
-                        ),
+                        icon: BistreUiIcon.trash,
+                        iconColor: _confirmClear
+                            ? theme.statusErr
+                            : theme.inkSecondary,
                         onPressed:
                             !ctrl.isStreaming &&
                                 ctrl.visibleBranchNodes.isNotEmpty
@@ -634,7 +612,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   ) => EngravedButton(
     label: l10n.t(key),
     compact: true,
-    leading: BistreIcon(icon, size: 13),
+    icon: icon,
     onPressed: () => unawaited(
       ctrl.exportActiveThreadToFileOrClipboard(format, saveTitle: l10n.t(key)),
     ),

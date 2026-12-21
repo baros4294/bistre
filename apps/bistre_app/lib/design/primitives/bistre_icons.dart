@@ -96,11 +96,28 @@ class BistreIcon extends StatelessWidget {
     this.size = 16,
     this.color,
     this.semanticsLabel = '',
-  });
+  }) : accent = false;
+
+  /// Renders [icon] tinted with `theme.accentBrass` so call sites stay `const`.
+  const BistreIcon.accent(
+    this.icon, {
+    super.key,
+    this.size = 16,
+    this.semanticsLabel = '',
+  }) : color = null,
+       accent = true;
+
+  /// Returns a [BistreIcon] when [icon] is non-null, else null.
+  static Widget? optional(
+    BistreUiIcon? icon, {
+    double size = 16,
+    Color? color,
+  }) => icon == null ? null : BistreIcon(icon, size: size, color: color);
 
   final BistreUiIcon icon;
   final double size;
   final Color? color;
+  final bool accent;
   final String semanticsLabel;
 
   @override
@@ -111,7 +128,7 @@ class BistreIcon extends StatelessWidget {
       semanticsLabel: semanticsLabel,
       // Grows with the text size (capped), so icons keep pace with the words beside them.
       size: size * iconScaleOf(context),
-      color: color ?? theme.inkSecondary,
+      color: color ?? (accent ? theme.accentBrass : theme.inkSecondary),
     );
     if (icon.mirrorsInRtl && Directionality.of(context) == TextDirection.rtl) {
       return Transform.flip(flipX: true, child: glyph);

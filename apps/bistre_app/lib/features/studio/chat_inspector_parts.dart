@@ -174,11 +174,7 @@ class _InspectorOverrideTile extends StatelessWidget {
                 ),
               ),
               if (selected)
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                const BistreIcon.accent(BistreUiIcon.check, size: 13),
             ],
           ),
         ),

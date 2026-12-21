@@ -384,6 +384,22 @@ class FolioController extends FolioControllerBase
     return folder.isNotEmpty ? folder : threadStore.workspaceRootPath;
   }
 
+  void openProjectEditor(String projectId) {
+    catalog.editingProjectId = projectId;
+    prefs.openInlineEditor(project: true);
+    notify(StoreMask.catalog | StoreMask.prefs);
+  }
+
+  void openProjectSettings([String? projectId]) {
+    if (projectId != null) catalog.editingProjectId = projectId;
+    openSettings(SettingsTab.projects);
+  }
+
+  void openAssistantSettings([String? assistantId]) {
+    if (assistantId != null) catalog.editingAssistantId = assistantId;
+    openSettings(SettingsTab.assistants);
+  }
+
   @override
   Future<void> loadProjects() async {
     try {

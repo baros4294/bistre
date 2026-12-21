@@ -13,6 +13,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
 
@@ -478,14 +479,7 @@ class _ModelOptionRow extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-                child: LabIcon(
-                  iconSlug: p.iconSlug,
-                  customIconPath: p.customIconPath,
-                  dialect: p.dialect,
-                  providerName: p.name,
-                  modelId: option.modelId,
-                  size: 15,
-                ),
+                child: providerLabIcon(p, modelId: option.modelId, size: 15),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -532,11 +526,7 @@ class _ModelOptionRow extends StatelessWidget {
                 const SizedBox(width: 6),
                 Padding(
                   padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  child: const BistreIcon.accent(BistreUiIcon.check, size: 13),
                 ),
               ],
             ],

@@ -352,61 +352,10 @@ mixin FolioNavigationMixin on FolioControllerBase {
     setSettingsTab(tab);
   }
 
-  bool Function()? _projectEditorCloseGuard;
-  bool Function()? _assistantEditorCloseGuard;
-
-  void registerProjectEditorCloseGuard(bool Function()? guard) =>
-      _projectEditorCloseGuard = guard;
-
-  void registerAssistantEditorCloseGuard(bool Function()? guard) =>
-      _assistantEditorCloseGuard = guard;
-
-  void openProjectEditor(String projectId) {
-    catalog.editingProjectId = projectId;
-    prefs.assistantEditorOpen = false;
-    prefs.projectEditorOpen = true;
-    notify(StoreMask.catalog | StoreMask.prefs);
-  }
-
-  void closeProjectEditor() => _setBoolFlag(
-    prefs.projectEditorOpen,
-    () => prefs.projectEditorOpen = false,
-  );
-
-  void requestCloseProjectEditor() {
-    if (!prefs.projectEditorOpen) return;
-    if (_projectEditorCloseGuard?.call() == true) return;
-    closeProjectEditor();
-  }
-
-  void openProjectSettings([String? projectId]) {
-    if (projectId != null) catalog.editingProjectId = projectId;
-    prefs.projectEditorOpen = false;
-    openSettings(SettingsTab.projects);
-  }
-
   void openAssistantEditor([String? assistantId]) {
     catalog.editingAssistantId = assistantId;
-    prefs.projectEditorOpen = false;
-    prefs.assistantEditorOpen = true;
+    prefs.openInlineEditor(project: false);
     notify(StoreMask.catalog | StoreMask.prefs);
-  }
-
-  void closeAssistantEditor() => _setBoolFlag(
-    prefs.assistantEditorOpen,
-    () => prefs.assistantEditorOpen = false,
-  );
-
-  void requestCloseAssistantEditor() {
-    if (!prefs.assistantEditorOpen) return;
-    if (_assistantEditorCloseGuard?.call() == true) return;
-    closeAssistantEditor();
-  }
-
-  void openAssistantSettings([String? assistantId]) {
-    if (assistantId != null) catalog.editingAssistantId = assistantId;
-    prefs.assistantEditorOpen = false;
-    openSettings(SettingsTab.assistants);
   }
 
   void closeSettings() =>
@@ -433,8 +382,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final actions = <(bool, VoidCallback)>[
       (media.previewingAttachment != null, closeAttachmentPreview),
       (media.inspectingTurnNode != null, closeTurnDetails),
-      (prefs.projectEditorOpen, requestCloseProjectEditor),
-      (prefs.assistantEditorOpen, requestCloseAssistantEditor),
+      (prefs.projectEditorOpen, dismissProjectEditor),
+      (prefs.assistantEditorOpen, dismissAssistantEditor),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
       (prefs.sessionTreeOpen, closeSessionTree),

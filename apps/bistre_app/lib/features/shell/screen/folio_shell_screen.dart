@@ -208,8 +208,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final dismissals = <(bool, VoidCallback)>[
       (ctrl.previewingAttachment != null, ctrl.closeAttachmentPreview),
       (ctrl.inspectingTurnNode != null, ctrl.closeTurnDetails),
-      (ctrl.projectEditorOpen, ctrl.requestCloseProjectEditor),
-      (ctrl.assistantEditorOpen, ctrl.requestCloseAssistantEditor),
+      (ctrl.projectEditorOpen, ctrl.dismissProjectEditor),
+      (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
       (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
       (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
       (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),

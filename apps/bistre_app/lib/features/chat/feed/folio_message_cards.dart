@@ -9,6 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/markdown_folio_view.dart';
@@ -35,11 +36,7 @@ class PinnedContextBanner extends StatelessWidget {
         children: [
           const Expanded(child: FolioDivider()),
           const SizedBox(width: 10),
-          BistreIcon(
-            BistreUiIcon.pinFilled,
-            size: 12,
-            color: theme.accentBrass,
-          ),
+          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
           const SizedBox(width: 5),
           InkText(
             l10n.t(L10nKey.chatPinnedContextBanner),
@@ -176,11 +173,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
           children: [
             Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.document,
-                  size: 14,
-                  color: theme.accentBrass,
-                ),
+                const BistreIcon.accent(BistreUiIcon.document, size: 14),
                 const SizedBox(width: 8),
                 Expanded(
                   child: InkText(
@@ -282,14 +275,7 @@ class StreamingPassageCard extends StatelessWidget {
     final staticHeaderPrefix = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        LabIcon(
-          iconSlug: provider?.iconSlug,
-          customIconPath: provider?.customIconPath,
-          dialect: provider?.dialect,
-          providerName: provider?.name,
-          modelId: modelId,
-          size: 15,
-        ),
+        providerLabIcon(provider, modelId: modelId, size: 15),
         const SizedBox(width: BistreSpacing.s8),
         Flexible(
           child: InkText(

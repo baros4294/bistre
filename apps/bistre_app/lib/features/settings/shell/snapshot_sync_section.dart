@@ -367,11 +367,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           key: const Key('sync.push'),
           label: l10n.t(L10nKey.settingsSyncPush),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.exportIcon,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.exportIcon,
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
         EngravedButton(
@@ -380,11 +376,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               ? l10n.t(L10nKey.settingsSyncPullConfirm)
               : l10n.t(L10nKey.settingsSyncPull),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.download,
-            size: 13,
-            color: _confirmingPull ? theme.statusErr : theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.download,
+          iconColor: _confirmingPull ? theme.statusErr : theme.inkSecondary,
           onPressed: _sync.busy || ctrl.hasAnyActiveRun
               ? null
               : () => _confirmingPull

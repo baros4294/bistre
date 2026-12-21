@@ -73,10 +73,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   @override
   void didUpdateWidget(covariant AgentToolsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
+    rebindListenable(
+      oldWidget.controller,
+      widget.controller,
+      _onControllerChanged,
+    );
     _maybeExpandDisclosure();
   }
 
@@ -291,10 +292,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       for (final folder in ctrl.workspaceFolders) ...[
                         Row(
                           children: [
-                            BistreIcon(
+                            const BistreIcon.accent(
                               BistreUiIcon.folder,
                               size: 13,
-                              color: theme.accentBrass,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -332,11 +332,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                               ? l10n.t(L10nKey.settingsAgentChooseFolder)
                               : l10n.t(L10nKey.settingsAgentAddFolder),
                           compact: true,
-                          leading: BistreIcon(
-                            BistreUiIcon.folder,
-                            size: 13,
-                            color: theme.inkSecondary,
-                          ),
+                          icon: BistreUiIcon.folder,
                           onPressed: () async {
                             final picked =
                                 await BistreDesktopHost.pickLocalFolder(
@@ -506,11 +502,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     children: [
                       Row(
                         children: [
-                          BistreIcon(
-                            BistreUiIcon.server,
-                            size: 16,
-                            color: theme.accentBrass,
-                          ),
+                          const BistreIcon.accent(BistreUiIcon.server),
                           const SizedBox(width: 8),
                           Expanded(
                             child: InkText(

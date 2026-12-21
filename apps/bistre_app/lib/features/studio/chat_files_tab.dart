@@ -214,11 +214,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                     EngravedButton(
                       label: l10n.t(L10nKey.toolRewind),
                       compact: true,
-                      leading: BistreIcon(
-                        BistreUiIcon.rewind,
-                        size: 12,
-                        color: theme.inkSecondary,
-                      ),
+                      icon: BistreUiIcon.rewind,
+                      iconSize: 12,
                       onPressed: () => unawaited(ctrl.rewindCheckpoint(cp.id)),
                     ),
                   ],

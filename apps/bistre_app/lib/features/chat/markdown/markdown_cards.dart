@@ -16,6 +16,7 @@ import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
+import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 
@@ -128,108 +129,92 @@ class _GfmTableCardState extends State<GfmTableCard> {
       ),
     );
 
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SelectionContainer.disabled(
-              child: ColoredBox(
-                color: theme.bgSurface,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.tableGrid,
-                        size: 13,
-                        color: theme.accentBrass,
-                      ),
-                      const Spacer(),
-                      BistreIconButton(
-                        icon: _copiedMode == 'csv'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.exportIcon,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: _copiedMode == 'csv'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyCsv),
-                        onPressed: () => _copy('csv', _buildCsv()),
-                      ),
-                      BistreIconButton(
-                        icon: _copiedMode == 'md'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.copy,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: _copiedMode == 'md'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyMd),
-                        onPressed: () => _copy('md', widget.rawMarkdown),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const FolioDivider(),
-            FocusableHorizontalScroller(
-              borderRadius: BistreRadius.card,
-              child: Table(
-                defaultColumnWidth: const IntrinsicColumnWidth(),
-                border: TableBorder.symmetric(
-                  inside: BorderSide(
-                    color: theme.borderHairline.withValues(alpha: 0.65),
-                  ),
-                ),
+    return buildMarkdownCardFrame(
+      theme,
+      children: [
+        SelectionContainer.disabled(
+          child: ColoredBox(
+            color: theme.bgSurface,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+              child: Row(
                 children: [
-                  TableRow(
-                    decoration: BoxDecoration(
-                      color: theme.bgSurface.withValues(alpha: 0.60),
-                    ),
-                    children: [
-                      for (var c = 0; c < colCount; c++)
-                        Semantics(
-                          header: true,
-                          child: cell(widget.headers[c], headerStyle, c),
-                        ),
-                    ],
+                  const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
+                  const Spacer(),
+                  BistreIconButton(
+                    icon: _copiedMode == 'csv'
+                        ? BistreUiIcon.check
+                        : BistreUiIcon.exportIcon,
+                    size: 13,
+                    dimension: 28,
+                    semanticsLabel: _copiedMode == 'csv'
+                        ? l10n.t(L10nKey.chatActionCopied)
+                        : l10n.t(L10nKey.chatTableCopyCsv),
+                    onPressed: () => _copy('csv', _buildCsv()),
                   ),
-                  for (var r = 0; r < widget.rows.length; r++)
-                    TableRow(
-                      decoration: r.isOdd
-                          ? BoxDecoration(
-                              color: theme.bgSurface.withValues(alpha: 0.25),
-                            )
-                          : null,
-                      children: [
-                        for (var c = 0; c < colCount; c++)
-                          Semantics(
-                            container: true,
-                            label: headerLabels[c],
-                            child: cell(
-                              c < widget.rows[r].length
-                                  ? widget.rows[r][c]
-                                  : '',
-                              cellStyle,
-                              c,
-                            ),
-                          ),
-                      ],
-                    ),
+                  BistreIconButton(
+                    icon: _copiedMode == 'md'
+                        ? BistreUiIcon.check
+                        : BistreUiIcon.copy,
+                    size: 13,
+                    dimension: 28,
+                    semanticsLabel: _copiedMode == 'md'
+                        ? l10n.t(L10nKey.chatActionCopied)
+                        : l10n.t(L10nKey.chatTableCopyMd),
+                    onPressed: () => _copy('md', widget.rawMarkdown),
+                  ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        const FolioDivider(),
+        FocusableHorizontalScroller(
+          borderRadius: BistreRadius.card,
+          child: Table(
+            defaultColumnWidth: const IntrinsicColumnWidth(),
+            border: TableBorder.symmetric(
+              inside: BorderSide(
+                color: theme.borderHairline.withValues(alpha: 0.65),
+              ),
+            ),
+            children: [
+              TableRow(
+                decoration: BoxDecoration(
+                  color: theme.bgSurface.withValues(alpha: 0.60),
+                ),
+                children: [
+                  for (var c = 0; c < colCount; c++)
+                    Semantics(
+                      header: true,
+                      child: cell(widget.headers[c], headerStyle, c),
+                    ),
+                ],
+              ),
+              for (var r = 0; r < widget.rows.length; r++)
+                TableRow(
+                  decoration: r.isOdd
+                      ? BoxDecoration(
+                          color: theme.bgSurface.withValues(alpha: 0.25),
+                        )
+                      : null,
+                  children: [
+                    for (var c = 0; c < colCount; c++)
+                      Semantics(
+                        container: true,
+                        label: headerLabels[c],
+                        child: cell(
+                          c < widget.rows[r].length ? widget.rows[r][c] : '',
+                          cellStyle,
+                          c,
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

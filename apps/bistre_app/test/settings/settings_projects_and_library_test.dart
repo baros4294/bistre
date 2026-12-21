@@ -1,7 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
-import 'package:bistre_app/features/shell/chrome/inline_project_editor_modal.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -96,7 +96,7 @@ void main() {
         expect((hc.arg(0), hc.arg(1)), ('/books/novel', 'd1'));
         expect(_in(v, f(L10nKey.settingsAgentHooksAllowed)), findsOneWidget);
 
-        c.closeProjectEditor();
+        c.closeInlineEditor(project: true);
         await t.pumpAndSettle();
         final appFolder = c.appWorkspaceRootPath;
         const desktopHostChannel = MethodChannel('bistre/desktop_host');

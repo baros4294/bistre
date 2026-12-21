@@ -7,7 +7,7 @@ import '../overlays/bistre_selection_controls.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
-import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
+import 'bistre_icons.dart';
 import 'ink_primitive_painters.dart';
 import 'quill_input_helpers.dart';
 
@@ -155,8 +155,7 @@ class InkText extends StatelessWidget {
           InkTextRole.labelStrong => theme.inkSecondary,
           _ => theme.inkPrimary,
         };
-    final cfg = theme.typography;
-    final styleBuilder = switch (role) {
+    final style = (switch (role) {
       InkTextRole.titleLarge => BistreTypography.titleLarge,
       InkTextRole.titleMedium => BistreTypography.titleMedium,
       InkTextRole.bodyProse => BistreTypography.bodyProse,
@@ -164,8 +163,7 @@ class InkText extends StatelessWidget {
       InkTextRole.labelStrong => BistreTypography.labelStrong,
       InkTextRole.captionMeta => BistreTypography.captionMeta,
       InkTextRole.codeBlock => BistreTypography.codeBlock,
-    };
-    final style = styleBuilder(baseColor, config: cfg);
+    })(baseColor, config: theme.typography);
 
     final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
     final effectiveStyle = !boldText
@@ -198,6 +196,9 @@ class EngravedButton extends StatefulWidget {
     this.primary = false,
     this.destructive = false,
     this.leading,
+    this.icon,
+    this.iconSize,
+    this.iconColor,
     this.trailing,
     this.compact = false,
     this.semanticsLabel,
@@ -216,6 +217,9 @@ class EngravedButton extends StatefulWidget {
   final bool primary;
   final bool destructive;
   final Widget? leading;
+  final BistreUiIcon? icon;
+  final double? iconSize;
+  final Color? iconColor;
   final bool compact;
   final bool? expanded;
 
@@ -285,6 +289,15 @@ class _EngravedButtonState extends State<EngravedButton> {
                 ? theme.statusErr
                 : theme.borderControl;
             final secondaryFocus = focused && !widget.primary;
+            final leadingWidget =
+                widget.leading ??
+                BistreIcon.optional(
+                  widget.icon,
+                  size: widget.iconSize ?? (widget.compact ? 13 : 14),
+                  color:
+                      widget.iconColor ??
+                      (widget.primary ? fg : theme.inkSecondary),
+                );
             Widget tint(Widget w) =>
                 enabled ? w : BistreIconTintScope(color: fg, child: w);
             return Listener(
@@ -321,8 +334,8 @@ class _EngravedButtonState extends State<EngravedButton> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.leading != null) ...[
-                            tint(widget.leading!),
+                          if (leadingWidget != null) ...[
+                            tint(leadingWidget),
                             if (widget.label.isNotEmpty)
                               const SizedBox(width: 7),
                           ],

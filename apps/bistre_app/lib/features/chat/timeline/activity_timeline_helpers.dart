@@ -207,29 +207,30 @@ String _prettyUrl(String raw) {
   return clipText('${uri.host}$path', 84);
 }
 
+/// Formats a read tool call's line range (`L10-25`, `L10`, `L10+`) from its JSON args.
+String? readLineRangeLabel(Map<String, Object?> args) {
+  final start =
+      (args['start_line'] as num?)?.toInt() ??
+      (args['offset'] as num?)?.toInt();
+  final end = (args['end_line'] as num?)?.toInt();
+  final limit = (args['limit'] as num?)?.toInt();
+  if (start != null && end != null && end >= start) {
+    return start == end ? 'L$start' : 'L$start-$end';
+  }
+  if (start != null && limit != null && limit > 0) {
+    final computedEnd = start + limit - 1;
+    return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
+  }
+  return start != null ? 'L$start+' : null;
+}
+
 String? _rangeForEntry(
   String lower,
   Map<String, Object?> args,
   String? diffText,
 ) {
-  if (isReadTool(lower)) {
-    final start =
-        (args['start_line'] as num?)?.toInt() ??
-        (args['offset'] as num?)?.toInt();
-    final end = (args['end_line'] as num?)?.toInt();
-    final limit = (args['limit'] as num?)?.toInt();
-    if (start != null && end != null && end >= start) {
-      return start == end ? 'L$start' : 'L$start-$end';
-    }
-    if (start != null && limit != null && limit > 0) {
-      final computedEnd = start + limit - 1;
-      return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
-    }
-    if (start != null) return 'L$start+';
-  }
-  if (isEditTool(lower)) {
-    return diffLineRangeLabel(diffText);
-  }
+  if (isReadTool(lower)) return readLineRangeLabel(args);
+  if (isEditTool(lower)) return diffLineRangeLabel(diffText);
   return null;
 }
 

@@ -46,6 +46,27 @@ class UiPrefsStore extends ChangeNotifier {
   SettingsTab settingsTab = SettingsTab.providers;
   bool projectEditorOpen = false;
   bool assistantEditorOpen = false;
+  bool Function()? projectEditorCloseGuard;
+  bool Function()? assistantEditorCloseGuard;
+
+  void openInlineEditor({required bool project}) {
+    projectEditorOpen = project;
+    assistantEditorOpen = !project;
+  }
+
+  bool dismissInlineEditor({required bool project, bool respectGuard = false}) {
+    final open = project ? projectEditorOpen : assistantEditorOpen;
+    if (!open) return false;
+    final guard = project ? projectEditorCloseGuard : assistantEditorCloseGuard;
+    if (respectGuard && guard?.call() == true) return false;
+    if (project) {
+      projectEditorOpen = false;
+    } else {
+      assistantEditorOpen = false;
+    }
+    return true;
+  }
+
   bool commandPaletteOpen = false;
   bool tabSwitcherOpen = false;
   bool pinnedPanelOpen = false;

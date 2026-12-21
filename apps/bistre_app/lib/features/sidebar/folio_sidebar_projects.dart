@@ -283,10 +283,9 @@ class _ProjectHeaderRowState extends State<ProjectHeaderRow> {
                               color: theme.inkMuted,
                             ),
                             const SizedBox(width: 6),
-                            BistreIcon(
+                            const BistreIcon.accent(
                               BistreUiIcon.folder,
                               size: 14,
-                              color: theme.accentBrass,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
