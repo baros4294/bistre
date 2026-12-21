@@ -159,6 +159,24 @@ class ThreadStore extends ChangeNotifier {
     return visibleBranchCache = List<EngineNode>.unmodifiable(result);
   }
 
+  /// Canonical sidebar ordering matching SQLite `ORDER BY is_pinned DESC, updated_at_ms DESC`.
+  static int compareThreads(EngineThread a, EngineThread b) =>
+      a.isPinned != b.isPinned
+      ? (a.isPinned ? -1 : 1)
+      : b.updatedAtMs.compareTo(a.updatedAtMs);
+
+  /// Inserts or replaces [updated] in [threads] and [activeThread], skipping pending deletes.
+  void upsertThread(EngineThread updated, {bool reorder = false}) {
+    if (pendingThreadDeletes.containsKey(updated.id)) return;
+    if (activeThread?.id == updated.id) activeThread = updated;
+    final idx = threads.indexWhere((t) => t.id == updated.id);
+    final next = idx >= 0
+        ? (List<EngineThread>.of(threads)..[idx] = updated)
+        : <EngineThread>[...threads, updated];
+    if (reorder) next.sort(compareThreads);
+    threads = next.toList(growable: false);
+  }
+
   void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) =>
       commitActiveThread(
         thread: thread,

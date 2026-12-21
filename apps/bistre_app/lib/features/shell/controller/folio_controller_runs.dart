@@ -273,17 +273,19 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {
     if (session.bootState != BootState.ready) return;
-    try {
-      await gateway.notifyPowerEvent('app_resumed');
-    } catch (e) {
-      noteNonFatal('app_resumed', e);
-    }
-    await reconcileLiveRuns();
-    await restorePendingApprovals();
-    if (BistrePowerGuardHost.isAndroid) {
-      await refreshAndroidHostStates();
-      await syncAndroidService();
-    }
+    final isAndroid = BistrePowerGuardHost.isAndroid;
+    await Future.wait<void>(<Future<void>>[
+      gateway
+          .notifyPowerEvent('app_resumed')
+          .then<void>(
+            (_) {},
+            onError: (Object e) => noteNonFatal('app_resumed', e),
+          ),
+      reconcileLiveRuns(),
+      restorePendingApprovals(),
+      if (isAndroid) refreshAndroidHostStates(),
+    ]);
+    if (!session.disposed && isAndroid) await syncAndroidService();
   }
 
   /// Moves the live text between the leaf notifier and the background buffers when the open

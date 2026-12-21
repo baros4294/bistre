@@ -506,10 +506,16 @@ mixin FolioSessionMixin on FolioControllerBase {
       assistantId: resolvedAssistantId,
       projectId: projectId,
     );
-    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-    await activateThread(created);
-    session.health = await gateway.getHealth();
-    catalog.storageStats = await gateway.getStorageStats();
+    if (session.disposed) return;
+    threadStore.upsertThread(created, reorder: true);
+    final (_, health, stats) = await (
+      activateThread(created),
+      gateway.getHealth(),
+      gateway.getStorageStats(),
+    ).wait;
+    if (session.disposed) return;
+    session.health = health;
+    catalog.storageStats = stats;
     notify(StoreMask.threadSwitch | StoreMask.catalog);
   });
 
@@ -524,9 +530,8 @@ mixin FolioSessionMixin on FolioControllerBase {
         threadId: threadId,
         isPinned: nextPinned,
       );
-      threadStore
-        ..threads = withoutPendingDeletes(await gateway.listThreads())
-        ..replaceActiveIfMatch(updated);
+      if (session.disposed) return;
+      threadStore.upsertThread(updated, reorder: true);
       showToast(nextPinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify(StoreMask.thread);
     });
@@ -567,9 +572,8 @@ mixin FolioSessionMixin on FolioControllerBase {
           topPMilli: topPMilli,
           clearTopP: clearTopP,
         );
-        threadStore
-          ..threads = withoutPendingDeletes(await gateway.listThreads())
-          ..replaceActiveIfMatch(updated);
+        if (session.disposed) return;
+        threadStore.upsertThread(updated);
         notify(StoreMask.thread);
       });
     });

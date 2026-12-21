@@ -119,6 +119,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
               userContent: fullPrompt,
             );
 
+      EngineThread? renamed;
       if (willAutoTitle) {
         final rawTitleSource = body.isNotEmpty
             ? body
@@ -126,7 +127,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         final derived = rawTitleSource.replaceAll(RegExp(r'\s+'), ' ').trim();
         final shortTitle = clipText(derived, 44).trim();
         if (shortTitle.isNotEmpty) {
-          final renamed = await gateway.updateThread(
+          renamed = await gateway.updateThread(
             threadId: active.id,
             title: shortTitle,
           );
@@ -156,10 +157,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.quotedExcerpt = null;
         draftSavedState.value = false;
       }
-      final updatedThreads = withoutPendingDeletes(await gateway.listThreads());
       final health = await gateway.getHealth();
       if (session.disposed) return false;
-      threadStore.threads = updatedThreads;
+      final base =
+          renamed ??
+          threadStore.threads.where((t) => t.id == active.id).firstOrNull ??
+          active;
+      final ts = committed.createdAtMs > 0
+          ? committed.createdAtMs
+          : now().millisecondsSinceEpoch;
+      threadStore.upsertThread(
+        ts > base.updatedAtMs ? base.copyWith(updatedAtMs: ts) : base,
+        reorder: true,
+      );
       session.health = health;
       notify(StoreMask.thread | StoreMask.session | StoreMask.media);
       return true;
@@ -230,11 +240,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
         }
         return;
       }
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == updated.id)
-        threadStore.activeThread = updated;
-      catalog.walletDailySpendMicros = await gateway
-          .getWalletDailySpendMicros();
+      threadStore.upsertThread(updated);
+      final spend = await gateway.getWalletDailySpendMicros();
+      if (session.disposed) return;
+      catalog.walletDailySpendMicros = spend;
     } catch (e) {
       if (!quiet) {
         fail(e);
@@ -297,8 +306,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     try {
       final fork = await gateway.forkThread(threadId: tid, nodeId: nodeId);
       if (session.disposed) return;
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (session.disposed) return;
+      threadStore.upsertThread(fork, reorder: true);
       await activateThread(fork);
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
@@ -553,32 +561,32 @@ mixin FolioThreadsMixin on FolioControllerBase {
 
   String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
 
+  static Object? _decodeKv(String? raw) =>
+      raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
+
   Future<void> loadAgentWorkspaceConfig() async {
     try {
-      threadStore.workspaceRootPath =
-          (await gateway.getKvMeta('agent.workspace_root')) ?? '';
-      catalog.webSearchEndpoint =
-          (await gateway.getKvMeta('agent.web_search')) ?? '';
+      final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
+        gateway.getKvMeta('agent.workspace_root'),
+        gateway.getKvMeta('agent.web_search'),
+        gateway.getKvMeta('agent.tool_permissions'),
+        gateway.getKvMeta('agent.mcp_servers'),
+      ).wait;
+      if (session.disposed) return;
+      threadStore.workspaceRootPath = rawRoot ?? '';
+      catalog.webSearchEndpoint = rawSearch ?? '';
       prefs.profileAvatarPath = prefs.settings.userAvatarPath;
-      final rawPerms = await gateway.getKvMeta('agent.tool_permissions');
-      if (rawPerms != null && rawPerms.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawPerms);
-        if (decoded is Map<String, Object?>) {
-          threadStore.toolPermissions = <String, String>{
-            for (final entry in decoded.entries)
-              if (entry.value is String) entry.key: entry.value! as String,
-          };
-        }
+      if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
+        threadStore.toolPermissions = <String, String>{
+          for (final e in perms.entries)
+            if (e.value is String) e.key: e.value! as String,
+        };
       }
-      final rawMcp = await gateway.getKvMeta('agent.mcp_servers');
-      if (rawMcp != null && rawMcp.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawMcp);
-        if (decoded is List<Object?>) {
-          catalog.mcpServers = decoded
-              .whereType<Map<String, Object?>>()
-              .map(EngineMcpServerConfig.fromJson)
-              .toList(growable: false);
-        }
+      if (_decodeKv(rawMcp) case final List<Object?> servers) {
+        catalog.mcpServers = servers
+            .whereType<Map<String, Object?>>()
+            .map(EngineMcpServerConfig.fromJson)
+            .toList(growable: false);
       }
     } catch (e) {
       noteNonFatal('agent_workspace_config_load', e);
@@ -592,38 +600,31 @@ mixin FolioThreadsMixin on FolioControllerBase {
     bool notifyOnComplete = true,
   }) async {
     final startVersion = ++threadStore.threadExtrasVersion;
+    bool isStale() =>
+        generation != threadStore.threadGeneration ||
+        startVersion != threadStore.threadExtrasVersion ||
+        session.disposed;
     try {
-      final rawPins = await gateway.getKvMeta('thread_pinned_nodes:$threadId');
-      final rawLimit = await gateway.getKvMeta('thread_spend_limit:$threadId');
-      final rawPrefill = await gateway.getKvMeta(
-        'thread_reply_prefill:$threadId',
-      );
-      if (!isStillOn(threadId, generation) ||
-          startVersion != threadStore.threadExtrasVersion) {
-        return 0;
-      }
-      final pins = <String>{};
-      if (rawPins != null && rawPins.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawPins);
-        if (decoded is List<Object?>) {
-          for (final item in decoded) {
-            if (item is String && item.isNotEmpty) pins.add(item);
-          }
-        }
-      }
-      threadStore.pinnedNodeIds = pins;
-      threadStore.pinnedNodesCache = pins.isEmpty
+      final (rawPins, rawLimit, rawPrefill) = await (
+        gateway.getKvMeta('thread_pinned_nodes:$threadId'),
+        gateway.getKvMeta('thread_spend_limit:$threadId'),
+        gateway.getKvMeta('thread_reply_prefill:$threadId'),
+      ).wait;
+      if (isStale()) return 0;
+      final pins = switch (_decodeKv(rawPins)) {
+        final List<Object?> items =>
+          items.whereType<String>().where((s) => s.isNotEmpty).toSet(),
+        _ => <String>{},
+      };
+      final pinnedNodes = pins.isEmpty
           ? const <EngineNode>[]
           : await gateway.listPinnedNodes(threadId);
-      if (!isStillOn(threadId, generation) ||
-          startVersion != threadStore.threadExtrasVersion) {
-        return 0;
-      }
-      threadStore.replyPrefill = rawPrefill ?? '';
-      threadStore.activeChatSpendLimitMicros =
-          rawLimit != null && rawLimit.trim().isNotEmpty
-          ? int.tryParse(rawLimit.trim())
-          : null;
+      if (isStale()) return 0;
+      threadStore
+        ..pinnedNodeIds = pins
+        ..pinnedNodesCache = pinnedNodes
+        ..replyPrefill = rawPrefill ?? ''
+        ..activeChatSpendLimitMicros = int.tryParse((rawLimit ?? '').trim());
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
     } catch (e) {

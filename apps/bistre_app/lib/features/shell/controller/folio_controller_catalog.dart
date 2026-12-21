@@ -172,13 +172,6 @@ mixin FolioCatalogMixin on FolioControllerBase {
     notify(StoreMask.providerSettings);
   });
 
-  void _replaceThread(EngineThread updated) {
-    threadStore.replaceActiveIfMatch(updated);
-    threadStore.threads = threadStore.threads
-        .map((t) => t.id == updated.id ? updated : t)
-        .toList(growable: false);
-  }
-
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
   /// without mutating the global default model (Settings > Default models).
   Future<bool> setActiveProviderAndModel(
@@ -198,7 +191,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         if (active == null) return false;
         final updated = await updateModel(active.id);
         if (session.disposed) return false;
-        _replaceThread(updated);
+        threadStore.upsertThread(updated);
         session.clearDiagnosticFor(active.id);
         showToast(L10nKey.toastSettingsSaved);
         notify(StoreMask.thread | StoreMask.sessionComposer);
@@ -224,7 +217,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
               (active.modelIdOverride?.trim().isNotEmpty ?? false) ||
               (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
               (assistant?.defaultModelId.trim().isNotEmpty ?? false));
-      if (hasOverride) _replaceThread(await updateModel(active.id));
+      if (hasOverride) threadStore.upsertThread(await updateModel(active.id));
       session.lastDiagnosticKey = null;
       showToast(L10nKey.toastSettingsSaved);
       notify(StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0));
@@ -714,10 +707,8 @@ mixin FolioCatalogMixin on FolioControllerBase {
           threadId: active.id,
           assistantId: assistant.id,
         );
-        threadStore.threads = withoutPendingDeletes(
-          await gateway.listThreads(),
-        );
-        threadStore.replaceActiveIfMatch(updated);
+        if (session.disposed) return;
+        threadStore.upsertThread(updated);
       } catch (e) {
         session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
       }

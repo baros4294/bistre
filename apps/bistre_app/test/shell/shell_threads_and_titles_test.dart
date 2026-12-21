@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
@@ -24,6 +27,43 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
 import '../support/test_helpers.dart';
+
+Future<void> _drainMicrotasks() async {
+  for (var i = 0; i < 8; i++) {
+    await Future<void>.microtask(() {});
+  }
+}
+
+void _wireTitleAndForkStubs(RecordingStubGateway gw) {
+  gw.on<EngineThread>('generateThreadTitle', (c) {
+    final tid = c.arg(0)! as String;
+    final i = gw.threads.indexWhere((t) => t.id == tid);
+    final o = gw.threads[i];
+    return gw.threads[i] = EngineThread(
+      id: o.id,
+      workspaceId: o.workspaceId,
+      title: 'Generated title',
+      mode: o.mode,
+      assistantId: o.assistantId,
+      isPinned: o.isPinned,
+      createdAtMs: o.createdAtMs,
+      updatedAtMs: ++gw.clock,
+    );
+  });
+  gw.on<EngineThread>('forkThread', (c) {
+    final ts = ++gw.clock;
+    final fork = EngineThread(
+      id: 'thread-fork-${gw.threads.length + 1}',
+      workspaceId: 'ws-default',
+      title: 'Branched chat',
+      mode: 'act',
+      createdAtMs: ts,
+      updatedAtMs: ts,
+    );
+    gw.threads.add(fork);
+    return fork;
+  });
+}
 
 void main() {
   testWidgets(
@@ -637,6 +677,298 @@ void main() {
       expect(ctrl.contextUsageSyncCount, 1);
     },
   );
+
+  test('loadAgentWorkspaceConfig and loadThreadKvExtras batch KV reads concurrently', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'First', updatedAtMs: 100);
+    final n1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'Pinned');
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    await c.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    final wsPending = <String, Completer<String?>>{};
+    gw.on<String?>('getKvMeta', (call) {
+      final key = call.arg(0)! as String;
+      return wsPending.putIfAbsent(key, Completer<String?>.new).future;
+    });
+    final wsFuture = c.loadAgentWorkspaceConfig();
+    await _drainMicrotasks();
+    expect(wsPending.keys.toSet(), <String>{
+      'agent.workspace_root',
+      'agent.web_search',
+      'agent.tool_permissions',
+      'agent.mcp_servers',
+    });
+    wsPending['agent.workspace_root']!.complete('/tmp/ws');
+    wsPending['agent.web_search']!.complete('https://search.example.invalid');
+    wsPending['agent.tool_permissions']!.complete('{"bash":"allow"}');
+    wsPending['agent.mcp_servers']!.complete(
+      jsonEncode(<Map<String, Object?>>[
+        <String, Object?>{
+          'id': 'mcp-1',
+          'name': 'Docs',
+          'endpoint': 'https://mcp.example.invalid',
+          'enabled': true,
+        },
+      ]),
+    );
+    await wsFuture;
+    expect(
+      (c.appWorkspaceRootPath, c.webSearchEndpoint, c.mcpServers.single.id),
+      ('/tmp/ws', 'https://search.example.invalid', 'mcp-1'),
+    );
+
+    wsPending.clear();
+    gw.calls.clear();
+    final gen = c.threadStore.threadGeneration;
+    final emptyExtras = c.loadThreadKvExtras(t1.id, gen);
+    await _drainMicrotasks();
+    expect(wsPending.keys.toSet(), <String>{
+      'thread_pinned_nodes:${t1.id}',
+      'thread_spend_limit:${t1.id}',
+      'thread_reply_prefill:${t1.id}',
+    });
+    wsPending['thread_pinned_nodes:${t1.id}']!.complete('[]');
+    wsPending['thread_spend_limit:${t1.id}']!.complete('250000');
+    wsPending['thread_reply_prefill:${t1.id}']!.complete('draft prefill');
+    await emptyExtras;
+    expect(gw.callsTo('listPinnedNodes'), isEmpty);
+    expect(
+      (c.threadStore.replyPrefill, c.threadStore.activeChatSpendLimitMicros),
+      ('draft prefill', 250000),
+    );
+
+    wsPending.clear();
+    gw.calls.clear();
+    final pinnedExtras = c.loadThreadKvExtras(t1.id, gen);
+    await _drainMicrotasks();
+    wsPending['thread_pinned_nodes:${t1.id}']!.complete(
+      jsonEncode(<String>[n1.id]),
+    );
+    wsPending['thread_spend_limit:${t1.id}']!.complete('');
+    wsPending['thread_reply_prefill:${t1.id}']!.complete('with pin');
+    await pinnedExtras;
+    expect(gw.callsTo('listPinnedNodes').length, 1);
+    expect(c.threadStore.pinnedNodeIds, <String>{n1.id});
+
+    wsPending.clear();
+    final staleExtras = c.loadThreadKvExtras(t1.id, gen);
+    await _drainMicrotasks();
+    c.threadStore.threadGeneration++;
+    wsPending['thread_pinned_nodes:${t1.id}']!.complete('[]');
+    wsPending['thread_spend_limit:${t1.id}']!.complete('999');
+    wsPending['thread_reply_prefill:${t1.id}']!.complete('stale');
+    await staleExtras;
+    expect(c.threadStore.replyPrefill, 'with pin');
+
+    c.dispose();
+    await gw.shutdown();
+  });
+
+  test(
+    'createNewFolio and onAppResumed dispatch independent reads concurrently',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..seedThread(title: 'Older', updatedAtMs: 5);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/test');
+      await _drainMicrotasks();
+      gw.calls.clear();
+
+      gw
+        ..gate('listNodesWindow')
+        ..gate('getHealth')
+        ..gate('getStorageStats');
+      final createFuture = c.createNewFolio(title: 'Fresh folio');
+      await _drainMicrotasks();
+      expect(gw.callsTo('listThreads'), isEmpty);
+      expect(
+        (
+          gw.callsTo('listNodesWindow').length,
+          gw.callsTo('getHealth').length,
+          gw.callsTo('getStorageStats').length,
+        ),
+        (1, 1, 1),
+      );
+      gw
+        ..release('listNodesWindow')
+        ..release('getHealth')
+        ..release('getStorageStats');
+      await createFuture;
+      expect(c.activeThread?.title, 'Fresh folio');
+
+      final tid = c.activeThread!.id;
+      c.session.liveRuns[tid] = 'live-node-1';
+      gw.calls.clear();
+      gw
+        ..gate('notifyPowerEvent')
+        ..gate('listAgentRuns')
+        ..gate('pendingToolApprovals');
+      final resumeFuture = c.onAppResumed();
+      await _drainMicrotasks();
+      expect(
+        (
+          gw.callsTo('notifyPowerEvent').length,
+          gw.callsTo('listAgentRuns').length,
+          gw.callsTo('pendingToolApprovals').length,
+        ),
+        (1, 1, 1),
+      );
+      gw
+        ..release('notifyPowerEvent')
+        ..release('listAgentRuns')
+        ..release('pendingToolApprovals');
+      await resumeFuture;
+      expect(c.session.liveRuns, isEmpty);
+
+      c.session.liveRuns[tid] = 'live-node-2';
+      gw.calls.clear();
+      gw.on<int>(
+        'notifyPowerEvent',
+        (_) => throw StateError('diag.power.unavailable'),
+      );
+      await c.onAppResumed();
+      expect(
+        (
+          gw.callsTo('listAgentRuns').length,
+          gw.callsTo('pendingToolApprovals').length,
+        ),
+        (1, 1),
+      );
+      expect(c.session.liveRuns, isEmpty);
+
+      c.dispose();
+      await gw.shutdown();
+    },
+  );
+
+  test('all eight single-thread mutations update in place with zero listThreads calls', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    gw.assistants.add(
+      const EngineAssistant(
+        id: 'assistant-2',
+        name: 'Reviewer',
+        roleSubtitle: 'Code review',
+        systemPrompt: 'Be concise.',
+        defaultMode: 'act',
+        badgeCode: 'RV',
+        isBuiltin: false,
+        createdAtMs: 1,
+      ),
+    );
+    _wireTitleAndForkStubs(gw);
+    gw.on<EngineNode>(
+      'sendAndStreamReply',
+      (call) => gw.seedNode(
+        threadId: call.named['threadId']! as String,
+        parentId: call.named['parentId'] as String?,
+        role: 'user',
+        content: call.named['userContent']! as String,
+      ),
+    );
+    gw
+      ..seedThread(title: 'First', updatedAtMs: 20)
+      ..seedThread(title: 'Second', updatedAtMs: 10)
+      ..clock = 100;
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    await c.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+    gw.calls.clear();
+
+    await c.createNewFolio(title: 'Third');
+    final createdId = c.activeThread!.id;
+    expect(c.threads.first.id, createdId);
+
+    await c.renameThread(createdId, 'Renamed third');
+    expect(c.activeThread?.title, 'Renamed third');
+
+    await c.togglePinThread(createdId);
+    expect(c.activeThread?.isPinned, isTrue);
+
+    await c.updateActiveThreadOverrides(
+      providerIdOverride: 'openai',
+      modelIdOverride: kTestChatModel,
+    );
+    expect(c.activeThread?.modelIdOverride, kTestChatModel);
+
+    await c.selectAssistant('assistant-2');
+    expect(c.activeThread?.assistantId, 'assistant-2');
+
+    expect(await c.submitPassage('Hello world'), isTrue);
+    final userNodeId = c.nodes.firstWhere((n) => n.role == 'user').id;
+
+    await c.regenerateThreadTitle(createdId);
+    expect(c.activeThread?.title, 'Generated title');
+
+    await c.branchIntoNewChat(userNodeId);
+    expect(c.activeThread?.title, 'Branched chat');
+    expect(gw.callsTo('listThreads'), isEmpty);
+
+    c.dispose();
+    await gw.shutdown();
+  });
+
+  test('upsertThread enforces SQLite ordering, skips pending deletes, and scales to 500 threads', () async {
+    final store = ThreadStore(defaultThreadTitle: 'New chat');
+    EngineThread make(String id, int ts, {bool pinned = false}) => EngineThread(
+      id: id,
+      workspaceId: 'ws-default',
+      title: id,
+      mode: 'act',
+      isPinned: pinned,
+      createdAtMs: ts,
+      updatedAtMs: ts,
+    );
+    store
+      ..threads = <EngineThread>[
+        make('t3', 150, pinned: true),
+        make('t2', 200),
+        make('t1', 100),
+      ]
+      ..activeThread = make('t1', 100);
+    store.upsertThread(make('t1', 300), reorder: true);
+    expect(store.threads.map((t) => t.id).toList(), <String>['t3', 't1', 't2']);
+    store.upsertThread(make('t2', 400, pinned: true), reorder: true);
+    expect(store.threads.map((t) => t.id).toList(), <String>['t2', 't3', 't1']);
+    store.upsertThread(make('t2', 400), reorder: true);
+    expect(store.threads.map((t) => t.id).toList(), <String>['t3', 't2', 't1']);
+    final timer = Timer(const Duration(seconds: 30), () {});
+    addTearDown(timer.cancel);
+    store.pendingThreadDeletes['t4'] = timer;
+    store.upsertThread(make('t4', 500), reorder: true);
+    expect(store.threads.any((t) => t.id == 't4'), isFalse);
+    store.dispose();
+
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    for (var i = 1; i <= 500; i++) {
+      gw.seedThread(title: 'Thread $i', updatedAtMs: i * 10);
+    }
+    gw.clock = 6000;
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    await c.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+    gw.calls.clear();
+
+    final targetId = c.threads.last.id;
+    await c.renameThread(targetId, 'Updated 1');
+    await c.togglePinThread(targetId);
+    await c.updateActiveThreadOverrides(
+      threadId: targetId,
+      modelIdOverride: kTestChatModel,
+    );
+    await c.createNewFolio(title: 'Thread 501');
+    await c.submitPassage('Scale check');
+
+    expect(gw.callsTo('listThreads'), isEmpty);
+    expect((c.threads.length, c.threads.first.id), (501, targetId));
+    expect(
+      (c.threads.first.isPinned, c.threads[1].title),
+      (true, 'Thread 501'),
+    );
+
+    c.dispose();
+    await gw.shutdown();
+  });
 }
 
 Finder _sidebarText(String s) =>
