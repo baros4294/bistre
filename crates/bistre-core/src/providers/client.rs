@@ -11,8 +11,8 @@
 //! and typed failure classification with server retry hints (`error_policy`).
 
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use bistre_protocol::{
@@ -865,20 +865,14 @@ where
 
 /// Watch channel bumped each time the app comes back to the foreground or the system wakes
 /// (zero periodic timer wakeups while silent).
-static RESUME_WATCH: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+static RESUME_WATCH: LazyLock<tokio::sync::watch::Sender<u64>> =
+    LazyLock::new(|| tokio::sync::watch::channel(0_u64).0);
 /// Watch channel bumped whenever any active run's cancel flag is triggered (zero busy polling).
-static CANCEL_WATCH: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
-
-fn resume_tx() -> &'static tokio::sync::watch::Sender<u64> {
-    RESUME_WATCH.get_or_init(|| tokio::sync::watch::channel(0_u64).0)
-}
-
-fn cancel_tx() -> &'static tokio::sync::watch::Sender<u64> {
-    CANCEL_WATCH.get_or_init(|| tokio::sync::watch::channel(0_u64).0)
-}
+static CANCEL_WATCH: LazyLock<tokio::sync::watch::Sender<u64>> =
+    LazyLock::new(|| tokio::sync::watch::channel(0_u64).0);
 
 fn resume_epoch() -> u64 {
-    *resume_tx().borrow()
+    *RESUME_WATCH.borrow()
 }
 
 /// How long a stream may have been silent before a resume ends it. A live stream sends
@@ -891,19 +885,19 @@ const RESUME_STALL_AFTER: Duration = Duration::from_millis(500);
 /// The app came back (or the system woke); streams silent for longer than
 /// [`RESUME_STALL_AFTER`] end now instead of waiting out their idle timeout.
 pub(crate) fn note_app_resumed() {
-    resume_tx().send_modify(|v| *v = v.wrapping_add(1));
+    RESUME_WATCH.send_modify(|v| *v = v.wrapping_add(1));
 }
 
 /// Sets `flag` and immediately wakes every [`until_cancelled`] waiter via `tokio::sync::watch`.
 pub(crate) fn trigger_cancel(flag: &AtomicBool) {
     flag.store(true, Ordering::SeqCst);
-    cancel_tx().send_modify(|v| *v = v.wrapping_add(1));
+    CANCEL_WATCH.send_modify(|v| *v = v.wrapping_add(1));
 }
 
 /// Resolves once a resume happened after `seen_epoch` while the stream had been silent for
 /// [`RESUME_STALL_AFTER`] since `last_byte` (event-driven; zero busy polling).
 async fn stalled_across_resume(seen_epoch: u64, last_byte: std::time::Instant) {
-    let mut rx = resume_tx().subscribe();
+    let mut rx = RESUME_WATCH.subscribe();
     loop {
         if *rx.borrow_and_update() != seen_epoch {
             if let Some(rem) = RESUME_STALL_AFTER.checked_sub(last_byte.elapsed()) {
@@ -919,7 +913,7 @@ async fn stalled_across_resume(seen_epoch: u64, last_byte: std::time::Instant) {
 
 /// Resolves once `flag` is set without periodic timer polling.
 pub(crate) async fn until_cancelled(flag: &AtomicBool) {
-    let mut rx = cancel_tx().subscribe();
+    let mut rx = CANCEL_WATCH.subscribe();
     loop {
         if flag.load(Ordering::SeqCst) {
             return;

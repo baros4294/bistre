@@ -168,12 +168,8 @@ class _CommandPaletteState extends State<CommandPalette> {
         shortcutId: 'shortcuts',
       ),
       if (ctrl.activeThread != null)
-        for (final fmt in ChatExportFormat.values)
-          action(
-            fmt.icon,
-            fmt.paletteKey,
-            () => fmt.run(l10n, ctrl, palette: true),
-          ),
+        for (final f in ChatExportFormat.values)
+          action(f.icon, f.paletteKey, () => f.run(l10n, ctrl, palette: true)),
       for (final thread in ctrl.threads)
         _PaletteEntry(
           section: chatsSection,
@@ -193,13 +189,9 @@ class _CommandPaletteState extends State<CommandPalette> {
 
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return all;
+    bool hit(String s) => s.toLowerCase().contains(q);
     return all
-        .where(
-          (e) =>
-              e.label.toLowerCase().contains(q) ||
-              e.section.toLowerCase().contains(q) ||
-              e.shortcut.toLowerCase().contains(q),
-        )
+        .where((e) => hit(e.label) || hit(e.section) || hit(e.shortcut))
         .toList(growable: false);
   }
 

@@ -185,9 +185,7 @@ fn mutate_dir_remote_cache(
 }
 
 fn now_epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
+    u64::try_from(crate::turn_context::utc_now_unix_ms()).unwrap_or(0)
 }
 
 fn store_remote_cache_key_prefix(dialect: ProviderDialect, base: &str, api_key: &str) -> String {
