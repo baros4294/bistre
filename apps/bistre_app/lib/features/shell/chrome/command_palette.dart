@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
+import 'chat_header_actions.dart' show ChatExportFormat;
 import 'global_search_hit_card.dart';
 
 /// Instant keyboard-driven Command Menu across Actions, Chats, and Assistants.
@@ -132,6 +133,9 @@ class _CommandPaletteState extends State<CommandPalette>
         ),
         'shortcuts',
       ),
+      if (ctrl.activeThread != null)
+        for (final f in ChatExportFormat.values)
+          act(f.icon, f.paletteKey, () => f.run(l10n, ctrl, palette: true)),
       for (final thread in ctrl.threads)
         (
           section: chatsSection,
@@ -154,13 +158,9 @@ class _CommandPaletteState extends State<CommandPalette>
 
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return all;
+    bool hit(String s) => s.toLowerCase().contains(q);
     return all
-        .where(
-          (e) =>
-              e.label.toLowerCase().contains(q) ||
-              e.section.toLowerCase().contains(q) ||
-              e.shortcut.toLowerCase().contains(q),
-        )
+        .where((e) => hit(e.label) || hit(e.section) || hit(e.shortcut))
         .toList(growable: false);
   }
 

@@ -13,6 +13,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../shell/controller/folio_controller.dart';
 
 /// Slider row inside [ChatInspectorDrawer] supporting local preview (`onChanged`)
@@ -80,10 +81,10 @@ class InspectorDisclosureSection extends StatelessWidget {
   });
 
   final String label;
+  final String? badge;
   final bool open, reduceMotionOverride;
   final VoidCallback onToggle;
   final Widget child;
-  final String? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -283,59 +284,40 @@ class InspectorActionsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final hasNodes = controller.visibleBranchNodes.isNotEmpty;
-    final canMutate = !controller.isStreaming && hasNodes;
-    Widget actionBtn(
-      L10nKey key,
+    final canMutate =
+        !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
+    Widget act(
+      L10nKey k,
       BistreUiIcon icon,
-      VoidCallback? onPressed, {
-      Color? iconColor,
-    }) => EngravedButton(
-      label: l10n.t(key),
+      VoidCallback? fn, [
+      Color? color,
+    ]) => EngravedButton(
+      label: l10n.t(k),
       compact: true,
-      leading: BistreIcon(icon, size: 13, color: iconColor),
-      onPressed: onPressed,
+      leading: BistreIcon(icon, size: 13, color: color),
+      onPressed: fn,
     );
-    Widget exportBtn(String format, L10nKey key, BistreUiIcon icon) =>
-        actionBtn(
-          key,
-          icon,
-          () => unawaited(
-            controller.exportActiveThreadToFileOrClipboard(
-              format,
-              saveTitle: l10n.t(key),
-            ),
-          ),
-        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
-        actionBtn(
+        act(
           L10nKey.chatCompactAction,
           BistreUiIcon.document,
           !controller.isStreaming && controller.visibleBranchNodes.length > 4
               ? () => unawaited(controller.compactActiveThread())
               : null,
-          iconColor: theme.inkSecondary,
+          theme.inkSecondary,
         ),
-        const SizedBox(height: 8),
-        actionBtn(
+        act(
           L10nKey.chatInspectorSummarizeNewChat,
           BistreUiIcon.newChat,
           canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
-          iconColor: theme.inkSecondary,
+          theme.inkSecondary,
         ),
-        const SizedBox(height: 12),
         InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
-        const SizedBox(height: 8),
-        exportBtn(
-          'markdown',
-          L10nKey.chatInspectorExportMd,
-          BistreUiIcon.exportIcon,
-        ),
-        const SizedBox(height: 8),
-        exportBtn('json', L10nKey.chatInspectorExportJson, BistreUiIcon.code),
-        const SizedBox(height: 12),
+        for (final fmt in ChatExportFormat.values)
+          act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
         // Clearing cannot be undone: the first press asks, the second clears.
         BistreTwoPressConfirmButton.labeled(
           key: ValueKey<String?>(controller.activeThread?.id),
