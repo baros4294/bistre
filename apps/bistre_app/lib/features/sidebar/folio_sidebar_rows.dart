@@ -184,7 +184,7 @@ class AssistantListTile extends StatelessWidget {
             ),
         ],
         restBadge: isSelected
-            ? BistreIcon(BistreUiIcon.check, size: 13, color: theme.accentBrass)
+            ? const BistreIcon.accent(BistreUiIcon.check, size: 13)
             : null,
       ),
     );

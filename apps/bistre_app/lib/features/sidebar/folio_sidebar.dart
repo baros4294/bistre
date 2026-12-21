@@ -476,11 +476,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
         EngravedButton(
           label: l10n.t(L10nKey.sidebarAssistantNew),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 13,
-            color: theme.accentBrass,
-          ),
+          icon: BistreUiIcon.plus,
+          iconColor: theme.accentBrass,
           onPressed: () => _closeThen(ctrl.openAssistantEditor),
         ),
       ],

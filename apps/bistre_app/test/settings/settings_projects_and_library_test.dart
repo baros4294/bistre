@@ -1,13 +1,13 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -88,25 +88,43 @@ void main() {
         final gear = iconButtonByLabel(
           s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
         );
-        await tapSettled(t, _in(find.byType(FolioComposer), gear));
+        await tapSettled(t, _in(find.byType(FolioSidebar), gear));
         expect(c.editingProjectId, 'p1');
-        final v = find.byType(ProjectsSettingsView);
+        expect(c.settingsOpen, isFalse);
+        final v = find.byType(InlineProjectEditorModal);
+        expect(v, findsOneWidget);
         expect(_in(v, find.text('lint.sh')), findsOneWidget);
-        await tapSettled(t, _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))));
+        await tapScrolled(
+          t,
+          _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))),
+        );
         final hc = hGw.callsTo('approveWorkspaceHooks').single;
         expect((hc.arg(0), hc.arg(1)), ('/books/novel', 'd1'));
         expect(_in(v, f(L10nKey.settingsAgentHooksAllowed)), findsOneWidget);
 
-        c.closeSettings();
+        c.closeInlineEditor(project: true);
         await t.pumpAndSettle();
         final appFolder = c.appWorkspaceRootPath;
+        const desktopHostChannel = MethodChannel('bistre/desktop_host');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              desktopHostChannel,
+              (call) async =>
+                  call.method == 'pickLocalFolder' ? '/books/novel-v2' : null,
+            );
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(desktopHostChannel, null),
+        );
         await t.enterText(find.byType(EditableText).last, '@mount');
         await t.pumpAndSettle();
         await t.sendKeyEvent(LogicalKeyboardKey.enter);
         await t.pumpAndSettle();
-        expect(v, findsOneWidget);
+        expect(c.settingsOpen, isFalse);
+        expect(c.workspaceRootPath, '/books/novel-v2');
         expect(c.appWorkspaceRootPath, appFolder);
-        c.closeSettings();
         await c.selectThread(loose.id);
         await t.pumpAndSettle();
         expect(c.workspaceRootPath, c.appWorkspaceRootPath);
@@ -154,7 +172,7 @@ void main() {
         c.openProjectEditor('');
         await t.pumpAndSettle();
         final ed = _in(
-          find.byType(ProjectsSettingsView),
+          find.byType(InlineProjectEditorModal),
           find.byType(EditableText),
         );
         await t.enterText(ed.first, 'Thesis');
@@ -631,6 +649,43 @@ void main() {
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
       await t.pump();
       expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
+    },
+  );
+
+  testWidgets(
+    'Sidebar project buttons open inline modal over chat, save, and link to Settings',
+    (t) async {
+      final (gw, projects) = seedProjectGateway(folderPath: '/books/novel');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final sb = find.byType(FolioSidebar);
+        final newBtn = iconButtonByLabel(s.t(L10nKey.settingsProjectsNew));
+        await tapSettled(t, _in(sb, newBtn));
+        expect(c.settingsOpen, isFalse);
+        expect(c.projectEditorOpen, isTrue);
+        final modal = find.byType(InlineProjectEditorModal);
+        expect(modal, findsOneWidget);
+
+        await t.enterText(_in(modal, find.byType(EditableText)).first, 'Atlas');
+        final createBtn = _btn(s.t(L10nKey.settingsProjectsCreate));
+        await tapSettled(t, _in(modal, createBtn));
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.settingsOpen, isFalse);
+        expect(projects.map((p) => p.name), contains('Atlas'));
+        expect(c.toastKey, L10nKey.toastSettingsSaved);
+
+        final editLabel = s.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        await tapSettled(t, _in(sb, iconButtonByLabel(editLabel)));
+        expect(modal, findsOneWidget);
+        expect(_in(modal, find.text('/books/novel')), findsOneWidget);
+        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.settingsOpen, isTrue);
+        expect(c.settingsTab, SettingsTab.projects);
+        expect(find.byType(ProjectsSettingsView), findsOneWidget);
+      });
     },
   );
 }
