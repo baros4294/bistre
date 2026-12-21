@@ -49,6 +49,8 @@ abstract interface class EngineSessionGateway {
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   });
   Future<bool> respondHostAction({
     required String requestId,

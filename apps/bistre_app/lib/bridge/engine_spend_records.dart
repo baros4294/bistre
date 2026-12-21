@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_harness_records.dart';
 import 'engine_settings_record.dart';
 
@@ -78,31 +75,4 @@ class EngineWalletSpendBreakdown {
       byDay: jsonMapList(m['by_day'], EngineDailySpendRow.fromJson),
     );
   }
-}
-
-/// Wallet spend breakdown & ledger export RPCs mixed into [FrbBistreEngineGateway].
-mixin FrbWalletRpcMixin {
-  Future<Object?> _walletRaw(
-    String method,
-    DateTime? since, [
-    String? format,
-  ]) async => jsonDecode(
-    await frb.rpcCall(
-      method: method,
-      paramsJson: jsonEncode([
-        since?.toUtc().millisecondsSinceEpoch ?? 0,
-        ?format,
-      ]),
-    ),
-  );
-
-  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(
-    DateTime? since,
-  ) async => EngineWalletSpendBreakdown.fromJson(
-    (await _walletRaw('wallet_spend_breakdown', since))!
-        as Map<String, Object?>,
-  );
-
-  Future<String> exportWalletLedger(DateTime? since, String format) async =>
-      (await _walletRaw('export_wallet_ledger', since, format))! as String;
 }

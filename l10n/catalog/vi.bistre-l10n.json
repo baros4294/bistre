@@ -5872,6 +5872,34 @@
         }
       }
     },
+    "settings.agent.shell_allowlist_clear": {
+      "message": "Xóa tất cả",
+      "context": "Button to remove every saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_empty": {
+      "message": "Chưa có tiền tố lệnh nào được lưu.",
+      "context": "Empty state for local shell command-prefix allowlist in Agent & Tools settings",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_remove": {
+      "message": "Xóa tiền tố đã cho phép",
+      "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_title": {
+      "message": "Tiền tố lệnh shell đã cho phép",
+      "context": "Section title in Agent & Tools settings for locally saved shell command prefixes",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.agent.termux_copy_cmd": {
       "message": "Sao chép lệnh thiết lập",
       "context": "Button copying Termux allow-external-apps command",
@@ -11557,6 +11585,18 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "tool.always_allow_prefix": {
+      "message": "Luôn cho phép {prefix}",
+      "context": "Approve this shell command and save its verified command prefix for this workspace",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "cargo test"
+        }
+      }
+    },
     "tool.approve_chat": {
       "message": "Duyệt cho hội thoại",
       "context": "Approve this exact tool call and allow the identical call again in the current chat (read-only tools: any arguments)",
@@ -11569,6 +11609,13 @@
       "context": "Approve single tool invocation",
       "tone": "concise_action",
       "max_chars": 22,
+      "placeholders": {}
+    },
+    "tool.comment": {
+      "message": "Ghi chú",
+      "context": "Toggle inline feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "tool.deny": {
@@ -11612,6 +11659,20 @@
       "context": "Button that shows a code diff as one combined column",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.feedback_label": {
+      "message": "Phản hồi duyệt công cụ",
+      "context": "Accessible label for the inline steering feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "tool.feedback_placeholder": {
+      "message": "Hướng dẫn tác nhân làm cách khác...",
+      "context": "Placeholder inside the inline feedback box on a pending tool approval card",
+      "tone": "calm_editorial",
+      "max_chars": 60,
       "placeholders": {}
     },
     "tool.name.edit": {

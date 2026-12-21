@@ -16,7 +16,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/settings_helpers.dart';
@@ -28,6 +27,7 @@ import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
 import 'memory_skills_settings_view.dart';
+import 'shell_prefix_allowlist_card.dart';
 import 'web_search_settings_card.dart';
 import 'workspace_hooks_card.dart';
 
@@ -51,9 +51,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   bool _registryOpen = false, _discoveringIdBusy = false;
   final _mcpErrors = <L10nKey?>[null, null];
 
-  void _setMcpErrors([L10nKey? name, L10nKey? target]) => setState(() {
-    _mcpErrors[0] = name;
-    _mcpErrors[1] = target;
+  void _setMcpErrors([L10nKey? a, L10nKey? b]) => setState(() {
+    _mcpErrors[0] = a;
+    _mcpErrors[1] = b;
   });
 
   final _mcpOutcomes = <String, McpDiscoveryOutcome>{};
@@ -81,6 +81,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(widget.controller.refreshWorkspaceHooks());
+      unawaited(widget.controller.refreshShellPrefixAllowlist());
       if (BistrePowerGuardHost.isAndroid) {
         unawaited(widget.controller.refreshAndroidHostStates());
       }
@@ -108,30 +109,31 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     super.dispose();
   }
 
+  void _openTermuxSetup({bool reinstall = false}) => unawaited(
+    showAndroidTermuxSetupModal(
+      context,
+      controller: widget.controller,
+      showReinstallHint: reinstall,
+    ),
+  );
+
   Future<void> _requestTermuxGrant() async {
     final res = await widget.controller.requestAndroidTermuxPermission();
-    if (!mounted || res.granted) return;
-    unawaited(
-      showAndroidTermuxSetupModal(
-        context,
-        controller: widget.controller,
-        showReinstallHint: res.status == 'settings_or_reinstall',
-      ),
-    );
+    if (mounted && !res.granted)
+      _openTermuxSetup(reinstall: res.status == 'settings_or_reinstall');
   }
 
   Future<void> _toggleTermuxBridge(bool enabled) async {
-    await widget.controller.setTermuxBridgeEnabled(enabled);
+    final c = widget.controller;
+    await c.setTermuxBridgeEnabled(enabled);
     if (!enabled || !mounted) return;
-    await widget.controller.refreshAndroidHostStates();
+    await c.refreshAndroidHostStates();
     if (!mounted) return;
-    final st = widget.controller.androidTermuxStatus;
-    if (st.installed && st.permissionDeclared && !st.permissionGranted) {
+    final st = c.androidTermuxStatus;
+    if (!st.installed || !st.permissionDeclared) {
+      _openTermuxSetup();
+    } else if (!st.permissionGranted) {
       await _requestTermuxGrant();
-    } else if (!st.installed || !st.permissionDeclared) {
-      unawaited(
-        showAndroidTermuxSetupModal(context, controller: widget.controller),
-      );
     }
   }
 
@@ -149,40 +151,36 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   Future<void> _addMcpServer() async {
-    final name = _mcpFields.ctrls[0].text.trim();
-    final endpoint = _mcpFields.ctrls[1].text.trim();
-    final isHttp = _mcpTransport == 'http';
+    final name = _mcpFields.ctrls[0].text.trim(),
+        ep = _mcpFields.ctrls[1].text.trim(),
+        isHttp = _mcpTransport == 'http';
     final tokens = isHttp
         ? const <String>[]
-        : (tokenizeCommandArgs(endpoint) ?? const <String>[]);
-    final nameErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
-    final targetErr = isHttp
-        ? (isValidSettingsHttpUrl(endpoint)
-              ? null
-              : L10nKey.settingsAgentInvalidUrl)
+        : (tokenizeCommandArgs(ep) ?? const <String>[]);
+    final nErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
+    final tErr = isHttp
+        ? (isValidSettingsHttpUrl(ep) ? null : L10nKey.settingsAgentInvalidUrl)
         : (tokens.isEmpty ? L10nKey.settingsAgentMcpInvalidCmd : null);
-    if (nameErr != null || targetErr != null) {
-      _setMcpErrors(nameErr, targetErr);
-      _mcpFields.focus[nameErr != null ? 0 : 1].requestFocus();
+    if (nErr != null || tErr != null) {
+      _setMcpErrors(nErr, tErr);
+      _mcpFields.focus[nErr != null ? 0 : 1].requestFocus();
       return;
     }
     if (_mcpErrors[0] != null || _mcpErrors[1] != null) _setMcpErrors();
-    await widget.controller.addMcpServer(
+    final c = widget.controller;
+    await c.addMcpServer(
       EngineMcpServerConfig(
-        id: uniqueSettingsId(
-          'mcp',
-          widget.controller.mcpServers.map((s) => s.id),
-        ),
+        id: uniqueSettingsId('mcp', c.mcpServers.map((s) => s.id)),
         name: name,
         transport: _mcpTransport,
-        command: tokens.isNotEmpty ? tokens.first : '',
-        args: tokens.length > 1 ? tokens.sublist(1) : const <String>[],
-        url: isHttp ? endpoint : '',
+        command: tokens.firstOrNull ?? '',
+        args: tokens.length > 1 ? tokens.sublist(1) : const [],
+        url: isHttp ? ep : '',
       ),
     );
     if (mounted) {
-      for (final c in _mcpFields.ctrls) {
-        c.clear();
+      for (final f in _mcpFields.ctrls) {
+        f.clear();
       }
     }
   }
@@ -304,30 +302,17 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     color: theme.inkMuted,
                   )
                 else
-                  for (final folder in ctrl.workspaceFolders) ...[
-                    Row(
-                      children: [
-                        const BistreIcon.accent(BistreUiIcon.folder, size: 13),
-                        const SizedBox(width: 8),
-                        OwnDirection(
-                          text: folder,
-                          child: InkText(
-                            folder,
-                            role: InkTextRole.codeBlock,
-                            singleLine: true,
-                          ),
-                        ).exp,
-                        bistreCloseButton(
-                          tr(L10nKey.settingsAgentRemoveFolder, {
-                            'folder': folder,
-                          }),
-                          () => unawaited(ctrl.removeWorkspaceFolder(folder)),
-                          size: 12,
-                        ),
-                      ],
+                  for (final folder in ctrl.workspaceFolders)
+                    buildAgentRemovableListRow(
+                      theme,
+                      BistreUiIcon.folder,
+                      folder,
+                      removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
+                        'folder': folder,
+                      }),
+                      onRemove: () =>
+                          unawaited(ctrl.removeWorkspaceFolder(folder)),
                     ),
-                    const SizedBox(height: 6),
-                  ],
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -365,43 +350,39 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       const SizedBox(height: 16),
       LayoutBuilder(
         builder: (context, constraints) {
-          final textDirection = Directionality.of(context);
+          final dir = Directionality.of(context);
           final scaler = MediaQuery.textScalerOf(context);
           const permPairs = [
             ('ask', L10nKey.settingsAgentPermAsk),
             ('allow', L10nKey.settingsAgentPermAllow),
             ('off', L10nKey.settingsAgentPermOff),
           ];
-          final measureKey = Object.hash(
+          final mk = Object.hash(
             ctrl.settings.locale,
-            textDirection,
+            dir,
             scaler.scale(14),
             theme.typography,
           );
-          if (_permMeasureKey != measureKey) {
-            double measureText(String text, TextStyle style) =>
-                measureSingleLineWidth(
-                  text,
-                  style,
-                  textDirection: textDirection,
-                  textScaler: scaler,
-                );
-            final tp = theme.typography, ink = theme.inkPrimary;
-            final labelStyle = BistreTypography.bodyCompact(ink, config: tp);
-            final segStyle = BistreTypography.captionMeta(ink, config: tp);
-            _cachedSegWidth = permPairs.fold<double>(
-              72.0,
-              (sum, p) => sum + measureText(tr(p.$2), segStyle),
+          if (_permMeasureKey != mk) {
+            double mw(L10nKey k, TextStyle s) => measureSingleLineWidth(
+              tr(k),
+              s,
+              textDirection: dir,
+              textScaler: scaler,
             );
-            var widest = 0.0;
-            for (final (_, name) in _kPermissionTools) {
-              final w = measureText(tr(name), labelStyle);
-              if (w > widest) widest = w;
-            }
-            _cachedWidestLabel = widest;
-            _permMeasureKey = measureKey;
+            final tp = theme.typography, ink = theme.inkPrimary;
+            _cachedSegWidth = permPairs.fold(
+              72.0,
+              (a, p) =>
+                  a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
+            );
+            final ls = BistreTypography.bodyCompact(ink, config: tp);
+            _cachedWidestLabel = _kPermissionTools
+                .map((p) => mw(p.$2, ls))
+                .reduce((a, b) => a > b ? a : b);
+            _permMeasureKey = mk;
           }
-          final useCompactDropdown =
+          final compact =
               _cachedWidestLabel + 16 + _cachedSegWidth >
               constraints.maxWidth - 34;
           return BistreSettingsSection(
@@ -412,8 +393,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 BistreSettingRow(
                   key: ValueKey('tool_perm_row_$tool'),
                   label: tr(name),
-                  forceStacked: useCompactDropdown ? null : false,
-                  trailing: useCompactDropdown
+                  forceStacked: compact ? null : false,
+                  trailing: compact
                       ? BistreDropdown<String>(
                           key: ValueKey('tool_perm_dropdown_$tool'),
                           semanticsLabel: tr(name),
@@ -435,6 +416,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         },
       ),
       const SizedBox(height: 16),
+      ShellPrefixAllowlistCard(controller: ctrl),
+      const SizedBox(height: 16),
       if (ctrl.workspaceHooks case final hooks?) ...[
         WorkspaceHooksCard(
           hooks: hooks,
@@ -451,13 +434,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t;
-    final s = ctrl.settings;
-    void patch(EngineSettings next) => unawaited(ctrl.updateSettings(next));
+    final tr = l10n.t, s = ctrl.settings, servers = ctrl.mcpServers;
     final isAndroid = BistrePowerGuardHost.isAndroid;
-    final servers = ctrl.mcpServers;
+    void patch(EngineSettings next) => unawaited(ctrl.updateSettings(next));
     EngravedButton compactBtn(L10nKey label, VoidCallback onTap) =>
         EngravedButton(label: tr(label), compact: true, onPressed: onTap);
+    Widget noteOrBtn(bool ok, L10nKey okK, L10nKey btnK, VoidCallback tap) =>
+        ok ? BistreStatusNote(label: tr(okK)) : compactBtn(btnK, tap);
     return [
       BistreSettingAnchor(
         anchorKey: 'agent.mcp',
@@ -468,8 +451,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           boxShadow: theme.cardShadow,
           child: LayoutBuilder(
             builder: (context, mcpBox) {
-              final narrowMcp = mcpBox.maxWidth < BistreBreakpoints.compactPane;
-              final secondaryActions = <Widget>[
+              final narrow = mcpBox.maxWidth < BistreBreakpoints.compactPane;
+              final secondary = [
                 EngravedButton(
                   label: tr(L10nKey.settingsAgentMcpRegistryOpen),
                   compact: true,
@@ -493,13 +476,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 ),
               ];
               final isHttp = _mcpTransport == 'http';
-              final nameField = _mcpField(
+              final nameF = _mcpField(
                 tr,
                 0,
                 L10nKey.settingsAgentMcpNameLabel,
                 L10nKey.settingsAgentMcpServerPlaceholder,
               );
-              final targetField = _mcpField(
+              final targetF = _mcpField(
                 tr,
                 1,
                 isHttp
@@ -520,13 +503,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         title: tr(L10nKey.settingsAgentMcpTitle),
                         role: InkTextRole.titleMedium,
                       ).exp,
-                      if (!narrowMcp) ...[
+                      if (!narrow) ...[
                         const SizedBox(width: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: secondaryActions,
-                        ),
+                        Wrap(spacing: 6, runSpacing: 6, children: secondary),
                       ],
                     ],
                   ),
@@ -558,22 +537,22 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ('stdio', L10nKey.settingsAgentTransportStdio),
                     ]),
                   ).align(AlignmentDirectional.centerStart),
-                  if (narrowMcp) ...[
+                  if (narrow) ...[
                     const SizedBox(height: 8),
-                    BistreActionBar(secondary: secondaryActions),
+                    BistreActionBar(secondary: secondary),
                   ],
                   const SizedBox(height: 12),
-                  if (narrowMcp) ...[
-                    nameField,
+                  if (narrow) ...[
+                    nameF,
                     const SizedBox(height: 8),
-                    targetField,
+                    targetF,
                   ] else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 2, child: nameField),
+                        Expanded(flex: 2, child: nameF),
                         const SizedBox(width: 8),
-                        Expanded(flex: 3, child: targetField),
+                        Expanded(flex: 3, child: targetF),
                       ],
                     ),
                   const SizedBox(height: 10),
@@ -668,22 +647,19 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               value: ctrl.uiPrefs.computerUseEnabled,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               onChanged: (v) => unawaited(_togglePhoneUse(v)),
-              bottom: isAndroid
-                  ? (ctrl.androidAccessibilityStatus.enabled
-                            ? BistreStatusNote(
-                                label: tr(L10nKey.settingsAgentPhoneUseEnabled),
-                              )
-                            : compactBtn(
-                                L10nKey.settingsAgentPhoneUseSetup,
-                                () => unawaited(
-                                  showAndroidPhoneUseSetupModal(
-                                    context,
-                                    controller: ctrl,
-                                  ),
-                                ),
-                              ))
-                        .align(AlignmentDirectional.centerStart)
-                  : null,
+              bottom: !isAndroid
+                  ? null
+                  : noteOrBtn(
+                      ctrl.androidAccessibilityStatus.enabled,
+                      L10nKey.settingsAgentPhoneUseEnabled,
+                      L10nKey.settingsAgentPhoneUseSetup,
+                      () => unawaited(
+                        showAndroidPhoneUseSetupModal(
+                          context,
+                          controller: ctrl,
+                        ),
+                      ),
+                    ).align(AlignmentDirectional.centerStart),
             ),
           if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, l10n),
         ],

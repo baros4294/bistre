@@ -228,7 +228,7 @@ void main() {
           lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
-          await scrollSettingsTo(t, btn.first);
+          await scrollSettingsTo(t, btn);
           expect(btn, findsWidgets);
         }
         for (final (sec, k, p, v) in const [

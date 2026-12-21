@@ -444,14 +444,10 @@ void main() {
     'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
     () {
       expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(UiDisplayPrefs.fromJson(const {}).desktopNotifySound, isTrue);
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
-        isTrue,
-      );
-      expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{
-          'desktopNotifySound': false,
-        }).desktopNotifySound,
+        UiDisplayPrefs.fromJson(const {'desktopNotifySound': false})
+            .desktopNotifySound,
         isFalse,
       );
     },
@@ -534,7 +530,6 @@ void main() {
       sem.dispose();
     }
   });
-
   testWidgets(
     'MCP server add form and import dialog bind per-field errors, focus first invalid, and clear on edit',
     (t) async {

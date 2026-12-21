@@ -480,7 +480,7 @@ pub mod events;
 pub use events::{
     BackgroundTaskRecord, BackgroundTaskStatus, CursorEventRecord, DaemonEventFrame,
     DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, IPC_PROTOCOL_VERSION,
-    ToolApprovalDecision,
+    ToolApprovalDecision, ToolApprovalResponse,
 };
 
 /// Locks `mutex`, recovering the inner value if a previous holder panicked (`clippy.toml` bans raw `Mutex::lock`).

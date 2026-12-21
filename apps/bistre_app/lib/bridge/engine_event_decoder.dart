@@ -128,6 +128,7 @@ final Map<String, _EvtDecoder> _eventDecoders = {
     toolName: jsonStr(m, 'tool_name'),
     argumentsJson: jsonStr(m, 'arguments_json', '{}'),
     riskTier: jsonStr(m, 'risk_tier', 'tier2_external_side_effect'),
+    allowlistPrefix: m['allowlist_prefix'] as String?,
     eventSeq: seq,
     daemonEpoch: epoch,
   ),
