@@ -68,13 +68,20 @@ class AndroidMicCapture(
         pendingStartResult = null
         val rec = audioRecord
         audioRecord = null
-        if (rec != null) {
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
-        }
         val thread = captureThread
         captureThread = null
-        thread?.interrupt()
+        if (rec != null) {
+            runCatching { rec.stop() }
+        }
+        if (thread != null) {
+            thread.interrupt()
+            if (Thread.currentThread() !== thread) {
+                runCatching { thread.join(STOP_JOIN_TIMEOUT_MS) }
+            }
+        }
+        if (rec != null) {
+            runCatching { rec.release() }
+        }
     }
 
     fun destroy() {
@@ -152,11 +159,18 @@ class AndroidMicCapture(
         return true
     }
 
+    internal fun attachActiveForTest(rec: AudioRecord, thread: Thread) {
+        audioRecord = rec
+        captureThread = thread
+        active.set(true)
+    }
+
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
 
         /** 100 ms of 16 kHz 16-bit mono PCM (`16000 * 2 * 0.1 = 3200` bytes). */
         const val CHUNK_BYTES = 3_200
         const val MAX_BUFFER_BYTES = 32_768
+        const val STOP_JOIN_TIMEOUT_MS = 500L
     }
 }
