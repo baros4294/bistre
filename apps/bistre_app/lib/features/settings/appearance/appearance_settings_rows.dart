@@ -47,10 +47,7 @@ class AccentSwatchPill extends StatelessWidget {
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 6,
-          ),
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -115,10 +112,7 @@ class AppearancePreviewCard extends StatelessWidget {
               border: Border.all(color: theme.borderHairline),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 12,
-                vertical: 9,
-              ),
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 12, 9),
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: InkText(
@@ -153,11 +147,9 @@ class AppearanceFontPickerList extends StatelessWidget {
   final List<LocalFontEntry> fonts;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
-  final String filter;
-  final String selectedFamily;
+  final String filter, selectedFamily;
   final ValueChanged<String> onFilterChanged;
-  final VoidCallback onReset;
-  final VoidCallback onBrowse;
+  final VoidCallback onReset, onBrowse;
   final ValueChanged<LocalFontEntry> onPickFont;
 
   Widget _sectionLabel(String text, Color color, {double top = 2}) => Padding(
@@ -277,12 +269,12 @@ class ThemePresetChoices extends StatelessWidget {
           for (final preset in BistreThemePreset.presets)
             _themePreviewCard(
               theme,
-              preset: preset,
-              label: _presetLabel(l10n, preset.id),
-              sampleAa: sampleAa,
-              width: math.min(constraints.maxWidth, desired),
-              selected: activePresetId == preset.id,
-              onTap: () => onSelectPreset(preset.id),
+              preset,
+              _presetLabel(l10n, preset.id),
+              sampleAa,
+              math.min(constraints.maxWidth, desired),
+              activePresetId == preset.id,
+              () => onSelectPreset(preset.id),
             ),
         ],
       ),
@@ -292,14 +284,14 @@ class ThemePresetChoices extends StatelessWidget {
 
 /// Miniature preview of the app in [preset]: sidebar strip, page, sample letters, and accent rule.
 Widget _themePreviewCard(
-  BistreThemeData theme, {
-  required BistreThemePreset preset,
-  required String label,
-  required String sampleAa,
-  required double width,
-  required bool selected,
-  required VoidCallback onTap,
-}) {
+  BistreThemeData theme,
+  BistreThemePreset preset,
+  String label,
+  String sampleAa,
+  double width,
+  bool selected,
+  VoidCallback onTap,
+) {
   final preview = preset.theme;
   return PressFeedback(
     pressScale: 0.97,
@@ -319,7 +311,6 @@ Widget _themePreviewCard(
               borderRadius: BistreRadius.card,
               backgroundColor: theme.bgElevated,
               selectedBorderColor: theme.accentWax,
-              badgeColor: theme.accentWax,
               checkColor: theme.onAccentWax,
               badgeInset: 10,
               checkSize: 10,

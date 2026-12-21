@@ -167,12 +167,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                   ),
                 ),
                 for (final token in tokens)
-                  _buildTokenRow(
-                    theme: theme,
-                    l10n: l10n,
-                    overrides: overrides,
-                    token: token,
-                  ),
+                  _buildTokenRow(theme, l10n, overrides, token),
               ],
             ],
           ),
@@ -181,12 +176,12 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     );
   }
 
-  Widget _buildTokenRow({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required BistreCustomThemeOverrides overrides,
-    required _TokenSpec token,
-  }) {
+  Widget _buildTokenRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    BistreCustomThemeOverrides overrides,
+    _TokenSpec token,
+  ) {
     final (tokenKey, labelKey, checkContrast) = token;
     final liveColor = _readTokenColor(theme, tokenKey);
     final customHex = overrides.token(tokenKey);

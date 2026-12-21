@@ -26,20 +26,15 @@ class FolioTopBanner extends StatelessWidget {
     this.reduceMotionOverride = false,
   });
 
-  final bool visible;
+  final bool visible, actionEnabled, actionPrimary, reduceMotionOverride;
   final BistreUiIcon icon;
   final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final bool actionEnabled;
-  final bool actionPrimary;
-  final String? dismissLabel;
-  final VoidCallback? onDismiss;
+  final String? actionLabel, dismissLabel;
+  final VoidCallback? onAction, onDismiss;
   final Color? accentColor;
 
   /// Optional bottom progress bar: `0.0..1.0` determinate, `< 0` indeterminate, `null` hidden.
   final double? progress;
-  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {

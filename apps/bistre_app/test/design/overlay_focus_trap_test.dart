@@ -1,11 +1,14 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -13,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -631,57 +635,92 @@ void main() {
   );
 
   testWidgets(
-    'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
+    'BistreSlider paints unclipped keyboard-only dual-color focus ring in LTR and RTL',
     (tester) async {
-      final sem = tester.ensureSemantics();
-      try {
-        await pumpFresh(
-          tester,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                container: true,
-                child: const StreamingPulseDot(
-                  key: ValueKey<String>('labeled-dot'),
-                  reduceMotionOverride: true,
-                  semanticsLabel: 'Replying',
-                ),
-              ),
-              Semantics(
-                container: true,
-                child: const StreamingPulseDot(
-                  key: ValueKey<String>('decorative-dot'),
-                  reduceMotionOverride: true,
-                ),
-              ),
-            ],
-          ),
-        );
-        final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
-        final decorative = find.byKey(const ValueKey<String>('decorative-dot'));
+      for (final preset in BistreThemePreset.presets) {
+        final t = preset.theme;
         expect(
-          find.descendant(of: labeled, matching: find.byType(Semantics)),
-          findsOneWidget,
+          contrastOf(dualFocusHaloColor(t), t.accentBrass),
+          greaterThanOrEqualTo(3.0),
         );
-        expect(
-          tester.getSemantics(labeled).getSemanticsData().label,
-          'Replying',
-        );
-        expect(
-          find.descendant(
-            of: decorative,
-            matching: find.byType(ExcludeSemantics),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          tester.getSemantics(decorative).getSemanticsData().label,
-          isEmpty,
-        );
-      } finally {
-        sem.dispose();
+        for (final bg in [t.bgCanvas, t.bgSurface, t.bgElevated]) {
+          expect(contrastOf(t.borderControl, bg), greaterThanOrEqualTo(3.0));
+        }
       }
+      final theme = BistreThemeData.resolve(isDark: true);
+      final sliderPaint = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is BistreSliderPainter,
+      );
+      BistreSliderPainter painterOf() =>
+          tester.widget<CustomPaint>(sliderPaint).painter!
+              as BistreSliderPainter;
+      for (final (locale, val) in const [
+        ('en', 0.0),
+        ('en', 100.0),
+        ('ar', 0.0),
+        ('ar', 100.0),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpThemed(
+          tester,
+          _withTabTraversal(
+            FocusScope(
+              autofocus: true,
+              child: SizedBox(
+                width: 220,
+                child: BistreSlider(
+                  value: val,
+                  min: 0,
+                  max: 100,
+                  semanticsLabel: 'Limit',
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+          theme: theme,
+          locale: locale,
+          settle: true,
+        );
+        expect(painterOf().focusHaloColor, isNull);
+        await _sendTab(tester);
+        await tester.pumpAndSettle();
+        final p = painterOf();
+        expect(p.focusHaloColor, dualFocusHaloColor(theme));
+        expect(p.fillColor, theme.accentBrass);
+        final outerR =
+            8.0 * p.thumbScale + kDualFocusInnerWidth + kDualFocusOuterWidth;
+        final cx = p.thumbCenterXForWidth(220);
+        expect(cx - outerR, greaterThanOrEqualTo(0.0));
+        expect(cx + outerR, lessThanOrEqualTo(220.0));
+        expect(15.0 - outerR, greaterThanOrEqualTo(0.0));
+        expect(15.0 + outerR, lessThanOrEqualTo(30.0));
+      }
+
+      await pumpThemed(
+        tester,
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 200, child: FolioProgressBar(progress: 0.4)),
+            TaskCheckbox(checked: false),
+          ],
+        ),
+        theme: theme,
+        withOverlay: false,
+        settle: true,
+      );
+      Color borderOf(Type t) {
+        final f = find.descendant(
+          of: find.byType(t),
+          matching: find.byType(DecoratedBox),
+        );
+        final dec = tester.widget<DecoratedBox>(f.first).decoration;
+        return ((dec as BoxDecoration).border! as Border).top.color;
+      }
+
+      expect(borderOf(FolioProgressBar), theme.borderControl);
+      expect(borderOf(TaskCheckbox), theme.borderControl);
     },
   );
 }

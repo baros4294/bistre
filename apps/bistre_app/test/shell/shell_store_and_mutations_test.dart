@@ -3,16 +3,12 @@ import 'dart:convert';
 
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_interactive.dart';
-import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
-import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -527,80 +523,91 @@ void main() {
     await gw.shutdown();
   });
 
-  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
-    tester,
-  ) async {
-    final sem = tester.ensureSemantics();
-    try {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
-      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('memory');
-      await ctrl.selectThread(t2.id);
-      await ctrl.selectThread(t1.id);
+  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
 
-      final l10n = await pumpFresh(
-        tester,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
-              ChatHeaderActions(
-                controller: ctrl,
-                isWide: false,
-                canDockInspector: false,
-                sidebarOpen: false,
-                stacked: false,
-                onToggleSearch: () {},
-              ),
-            ],
-          ),
+    ctrl.openSettings(SettingsTab.providers);
+    final pid = ctrl.providers.first.id;
+    gw
+      ..on<EngineProvider>(
+        'createProvider',
+        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
+      )
+      ..on<EngineProvider>(
+        'importProviderShareCode',
+        (_) => throw StateError('diag.provider.body_invalid'),
+      )
+      ..on<EngineProvider>(
+        'setProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
+      )
+      ..on<EngineProvider>(
+        'clearProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<EngineProvider>(
+        'updateProvider',
+        (_) => throw StateError('diag.storage.disk_full'),
+      );
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.createProvider(
+          name: 'Custom',
+          dialect: 'openai',
+          baseUrl: 'https://example.test/v1',
+          defaultModel: kTestChatModel,
+          iconSlug: 'server',
         ),
-        settle: true,
-      );
-
-      final tabBtn = find.descendant(
-        of: find.byKey(ValueKey<String>(t2.id)),
-        matching: find.byType(BistreInteractive),
-      );
-      final badge = find.byType(CompactTabBadge);
-      final badgeBtn = find.descendant(
-        of: badge,
-        matching: find.byType(BistreInteractive),
-      );
-      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
-      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.importProviderShareCode('bistre://bad-code'),
+        'diag.provider.body_invalid',
+      ),
+      (
+        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
+        'diag.storage.io_error',
+      ),
+      (
+        () async {
+          await ctrl.clearProviderApiKey(pid);
+          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
+        },
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
+        'diag.storage.disk_full',
+      ),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
       expect(
-        tester.getSemantics(tabBtn.first).getSemanticsData().label,
-        'Beta Draft',
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
+        ),
+        (key, null, false),
       );
-      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
-
-      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
-      await tester.pump();
-      await tester.pump();
-
-      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
-      expect(tabSem, contains('Beta Draft'));
-      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
-
-      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
-      expect(badgeSem, contains(countText));
-      expect(badgeSem, contains(replyingBg));
-      final hint = tester.widget<HoverHint>(
-        find.descendant(of: badge, matching: find.byType(HoverHint)),
-      );
-      expect(hint.message, contains(replyingBg));
-    } finally {
-      sem.dispose();
     }
+
+    ctrl.closeSettings();
+    expect(
+      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
+      (null, false),
+    );
   });
 }
 

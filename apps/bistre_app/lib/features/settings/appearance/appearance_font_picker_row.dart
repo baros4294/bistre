@@ -27,14 +27,12 @@ class AppearanceFontPickerRow extends StatelessWidget {
   });
 
   final FolioController controller;
-  final bool isMono;
-  final bool open;
+  final bool isMono, open;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
   final String filter;
-  final VoidCallback onToggleOpen;
+  final VoidCallback onToggleOpen, onBrowse;
   final ValueChanged<String> onFilterChanged;
-  final VoidCallback onBrowse;
 
   @override
   Widget build(BuildContext context) {
@@ -47,14 +45,13 @@ class AppearanceFontPickerRow extends StatelessWidget {
           : L10nKey.settingsAppearanceProseFont,
     );
     final selectedFamily = isMono ? s.monoFontFamily : s.proseFontFamily;
-    final defaultFamily = isMono
-        ? BistreTypography.fontMono
-        : BistreTypography.fontProse;
     return BistreSettingRow(
       anchorKey: isMono ? 'appearance.mono_font' : 'appearance.prose_font',
       label: label,
       trailing: EngravedButton(
-        label: selectedFamily.isNotEmpty ? selectedFamily : defaultFamily,
+        label: selectedFamily.isNotEmpty
+            ? selectedFamily
+            : (isMono ? BistreTypography.fontMono : BistreTypography.fontProse),
         semanticsLabel: label,
         expanded: open,
         compact: true,

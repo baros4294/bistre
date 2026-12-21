@@ -23,7 +23,6 @@ class BistreSelectionFrame extends StatelessWidget {
     this.backgroundColor,
     this.selectedBorderColor,
     this.checkColor,
-    this.badgeColor,
     this.padding,
     this.checkSize = 11,
     this.badgeInset = 6,
@@ -33,13 +32,9 @@ class BistreSelectionFrame extends StatelessWidget {
   final Widget child;
   final BistreSelectionCheckPlacement placement;
   final BorderRadiusGeometry borderRadius;
-  final Color? backgroundColor;
-  final Color? selectedBorderColor;
-  final Color? checkColor;
-  final Color? badgeColor;
+  final Color? backgroundColor, selectedBorderColor, checkColor;
   final EdgeInsetsGeometry? padding;
-  final double checkSize;
-  final double badgeInset;
+  final double checkSize, badgeInset;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +71,6 @@ class BistreSelectionFrame extends StatelessWidget {
       child: padding == null ? body : Padding(padding: padding!, child: body),
     );
     if (!selected || inline) return frame;
-    final fill = badgeColor ?? accent;
     return Stack(
       clipBehavior: Clip.none,
       fit: StackFit.passthrough,
@@ -88,7 +82,7 @@ class BistreSelectionFrame extends StatelessWidget {
           child: ExcludeSemantics(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: fill,
+                color: accent,
                 shape: BoxShape.circle,
                 border: Border.all(color: backgroundColor ?? theme.bgElevated),
               ),
@@ -98,7 +92,8 @@ class BistreSelectionFrame extends StatelessWidget {
                   BistreUiIcon.check,
                   size: checkSize,
                   color:
-                      checkColor ?? BistreAccentOption.highContrastInkOn(fill),
+                      checkColor ??
+                      BistreAccentOption.highContrastInkOn(accent),
                 ),
               ),
             ),

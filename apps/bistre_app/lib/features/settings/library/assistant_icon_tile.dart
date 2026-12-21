@@ -75,7 +75,6 @@ class AssistantIconPickerRow extends StatelessWidget {
               ? theme.bgSurface
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: theme.accentBrass,
-          badgeColor: theme.accentBrass,
           badgeInset: -4,
           checkSize: 8,
           child: Center(child: child),
