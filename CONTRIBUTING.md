@@ -69,3 +69,21 @@ The app version lives in `Cargo.toml` (`[workspace.package] version`, reported a
 
 ## CI at a Glance
 Every pull request runs `.github/workflows/ci.yml`: `Plan Affected Jobs` (`ci_planner.py`), `Guard & Static Analysis` (`actionlint`, `zizmor`, native multi-threaded Rust `bistre-guard` + formatting, Dart analysis `--fatal-infos --fatal-warnings`, `dead-code --strict`, `test-tools`), `Packaging Validation` (`appstreamcli validate` + Inno Setup check), `Rust Core & FFI` (workspace + FFI Clippy, `ffi-isolation`, `cargo-deny`, `nextest`, Callgrind `Ir`, and Linux cgroup v2 stress), `Flutter Tests & Goldens (Linux)` (4 parallel shards enforcing `<= 10.0 s` per suite plus 40-PNG `BISTRE_GOLDENS=compare`), and path-filtered platform builds (`Desktop Release & Perf` with `--release` cold-start/RSS and `--profile` app-owned memory + streaming probes, plus `Android arm64 & 16 KiB Check`). Pushes to `main` additionally run Windows Rust/desktop and Android gates plus `Cache Hygiene`. Local Windows recipes use PowerShell 7 (`pwsh`); `just check-fast` and `just check-all` run the deterministic verification gates locally.
+
+### Local Mutation Testing
+Pull requests touching `crates/bistre-storage`, `crates/bistre-crypto`, `crates/bistre-core/src/platform`, `crates/bistre-core/src/agent/agent_approvals.rs`, or `crates/bistre-core/src/ota` also run `.github/workflows/mutants.yml`. To reproduce the same diff-scoped mutation run locally (pass only the `-p <crate>` flags touched by your branch):
+
+```bash
+git diff origin/main...HEAD -- \
+  crates/bistre-storage \
+  crates/bistre-crypto \
+  crates/bistre-core/src/platform \
+  crates/bistre-core/src/agent/agent_approvals.rs \
+  crates/bistre-core/src/ota > /tmp/mutants.diff
+
+PROPTEST_CASES=32 cargo mutants --in-diff /tmp/mutants.diff \
+  --copy-target=true -j 2 --cargo-arg=--locked \
+  --test-tool nextest --timeout 90 \
+  -p bistre-storage \
+  -- --profile ci --fail-fast
+```
