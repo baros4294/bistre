@@ -654,15 +654,122 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
         self.assertNotIn("actions/checkout", policy_wf)
         self.assertNotIn("actions/checkout", automerge_wf)
+        self.assertNotIn("pull_request_target", policy_wf)
+        self.assertNotIn("pull_request_target", automerge_wf)
+
+        self.assertIn("workflow_run:", policy_wf)
+        self.assertIn('workflows: ["CI"]', policy_wf)
+        self.assertIn("types: [requested, completed]", policy_wf)
+        self.assertIn("workflow_dispatch:", policy_wf)
+        self.assertIn("pr_number:", policy_wf)
         self.assertIn("statuses: write", policy_wf)
-        self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", policy_wf)
+        for prefix in (".githooks/*", "tools/bistre_i18n/*", "tools/cli_ui/*"):
+            self.assertIn(prefix, policy_wf)
         self.assertIn('gh api "repos/${REPO}/statuses/${HEAD_SHA}"', policy_wf)
         self.assertIn('context="bistre/policy-gate"', policy_wf)
 
+        self.assertIn('workflows: ["CI", "CodeQL", "Policy Gate (Lane 2)"]', automerge_wf)
+        self.assertIn("needs: [validate-metadata]", automerge_wf)
+        self.assertIn('context="bistre/dependabot-metadata"', automerge_wf)
         self.assertIn('select(.context == "bistre/dependabot-metadata")', automerge_wf)
         self.assertIn('select(.context == "bistre/policy-gate")', automerge_wf)
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
+
+    def test_dependabot_metadata_validator_enforces_fail_closed_semver_policy(self) -> None:
+        automerge_wf = (REPO_ROOT / ".github" / "workflows" / "dependabot-automerge.yml").read_text(encoding="utf-8")
+        marker = "verdict=\"$(python3 - <<'PY'\n"
+        start = automerge_wf.index(marker) + len(marker)
+        end = automerge_wf.index("\n          PY\n", start)
+        raw_lines = automerge_wf[start:end].splitlines()
+        validator_src = "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+        def run_validator(pr: dict, commits: list[dict]) -> str:
+            env = {
+                **os.environ,
+                "REPO": "baros4294/bistre",
+                "PR_JSON": json.dumps(pr),
+                "COMMITS_JSON": json.dumps(commits),
+            }
+            proc = subprocess.run(
+                [sys.executable, "-c", validator_src],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return proc.stdout.strip()
+
+        def make_pr(body: str, *, draft: bool = False, head_repo: str = "baros4294/bistre") -> dict:
+            return {
+                "state": "open",
+                "draft": draft,
+                "user": {"login": "dependabot[bot]"},
+                "base": {"ref": "main"},
+                "head": {"repo": {"full_name": head_repo}},
+                "body": body,
+            }
+
+        def make_commit(message: str, *, author: str = "dependabot[bot]") -> dict:
+            return {"author": {"login": author}, "commit": {"message": message}}
+
+        safe_table_body = (
+            "| Package | From | To |\n"
+            "| --- | --- | --- |\n"
+            "| [globset](https://example.com) | `0.4.21` | `0.4.22` |\n"
+            "| [tiktoken](https://example.com) | `5.1.1` | `5.3.0` |\n"
+        )
+        safe_table_msg = (
+            "build(deps): bump group\n\n---\nupdated-dependencies:\n"
+            "- dependency-name: globset\n  dependency-version: 0.4.22\n  update-type: version-update:semver-patch\n"
+            "- dependency-name: tiktoken\n  dependency-version: 5.3.0\n  update-type: version-update:semver-minor\n...\n"
+        )
+        self.assertTrue(
+            run_validator(make_pr(safe_table_body), [make_commit(safe_table_msg)]).startswith("ALLOW:")
+        )
+
+        safe_actions_msg = (
+            "build(deps): bump actions\n\n"
+            "Updates `taiki-e/install-action` from 2.90.7 to 2.90.8\n\n"
+            "---\nupdated-dependencies:\n"
+            "- dependency-name: taiki-e/install-action\n  dependency-version: 2.90.8\n"
+            "  update-type: version-update:semver-patch\n...\n"
+        )
+        self.assertTrue(
+            run_validator(make_pr(""), [make_commit(safe_actions_msg)]).startswith("ALLOW:")
+        )
+
+        major_msg = (
+            "Updates `foo` from 1.2.3 to 2.0.0\n---\nupdated-dependencies:\n"
+            "- dependency-name: foo\n  dependency-version: 2.0.0\n  update-type: version-update:semver-major\n...\n"
+        )
+        self.assertTrue(run_validator(make_pr(""), [make_commit(major_msg)]).startswith("REJECT:"))
+
+        zero_minor_msg = (
+            "Updates `globset` from 0.4.21 to 0.5.0\n---\nupdated-dependencies:\n"
+            "- dependency-name: globset\n  dependency-version: 0.5.0\n  update-type: version-update:semver-minor\n...\n"
+        )
+        self.assertTrue(run_validator(make_pr(""), [make_commit(zero_minor_msg)]).startswith("REJECT:"))
+
+        unparseable_msg = (
+            "Updates `globset` from 0.4.21 to latest\n---\nupdated-dependencies:\n"
+            "- dependency-name: globset\n  dependency-version: latest\n  update-type: version-update:semver-patch\n...\n"
+        )
+        self.assertTrue(run_validator(make_pr(""), [make_commit(unparseable_msg)]).startswith("REJECT:"))
+
+        self.assertTrue(
+            run_validator(make_pr(safe_table_body, draft=True), [make_commit(safe_table_msg)]).startswith("REJECT:")
+        )
+        self.assertTrue(
+            run_validator(make_pr(safe_table_body, head_repo="evil/bistre"), [make_commit(safe_table_msg)]).startswith(
+                "REJECT:"
+            )
+        )
+        self.assertTrue(
+            run_validator(make_pr(safe_table_body), [make_commit(safe_table_msg, author="someone")]).startswith(
+                "REJECT:"
+            )
+        )
 
     def test_windows_flutter_sdk_jobs_always_install_unzip_shim(self) -> None:
         workflows_dir = REPO_ROOT / ".github" / "workflows"

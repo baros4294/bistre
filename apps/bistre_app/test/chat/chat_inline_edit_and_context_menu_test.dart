@@ -5,6 +5,7 @@ import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
@@ -15,6 +16,7 @@ import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +33,43 @@ Finder _ed(String x) =>
 Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
 const _tap = tapVisible;
 const _open = openChatShell;
+
+const MediaQueryData _overlayBaseMedia = MediaQueryData(
+  size: Size(1000, 800),
+  padding: EdgeInsets.only(top: 24, bottom: 16),
+);
+
+MediaQueryData _unrelatedMediaUpdate(MediaQueryData base) => base.copyWith(
+  platformBrightness: Brightness.dark,
+  highContrast: true,
+  invertColors: true,
+);
+
+Widget _mqHost(
+  MediaQueryData data,
+  BistreLocalizationController l10n,
+  Widget child,
+) => MediaQuery(
+  data: data,
+  child: Directionality(
+    textDirection: TextDirection.ltr,
+    child: BistreLocalizations(
+      controller: l10n,
+      child: BistreTheme(data: BistreThemeData.warmSepia, child: child),
+    ),
+  ),
+);
+
+List<Widget> _captureRebuilds() {
+  final rebuilt = <Widget>[];
+  final prev = debugOnRebuildDirtyWidget;
+  debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+    rebuilt.add(e.widget);
+    prev?.call(e, builtOnce);
+  };
+  addTearDown(() => debugOnRebuildDirtyWidget = prev);
+  return rebuilt;
+}
 
 void main() {
   testWidgets('inline edit keepalive and single-pass branch index', (t) async {
@@ -256,6 +295,194 @@ void main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'PopoverPlacement verticalPlacementFor and sidePlacementFor ignore unrelated MediaQuery changes',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      var verticalBuilds = 0;
+      var sideBuilds = 0;
+      late ({bool openBelow, double maxHeight}) lastVertical;
+      late ({double width, double maxHeight, Offset offset}) lastSide;
+
+      final child = Column(
+        children: [
+          Builder(
+            builder: (context) {
+              verticalBuilds++;
+              lastVertical = PopoverPlacement.verticalPlacementFor(context);
+              return const SizedBox(width: 40, height: 40);
+            },
+          ),
+          Builder(
+            builder: (context) {
+              sideBuilds++;
+              lastSide = PopoverPlacement.sidePlacementFor(
+                context,
+                anchorContext: null,
+                dir: TextDirection.ltr,
+                preferredWidth: 280,
+                minBesideWidth: 200,
+                preferredMaxHeight: 400,
+                gap: 8,
+              );
+              return const SizedBox(width: 40, height: 40);
+            },
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(_mqHost(_overlayBaseMedia, l10n, child));
+      expect(verticalBuilds, 1);
+      expect(sideBuilds, 1);
+
+      await tester.pumpWidget(
+        _mqHost(_unrelatedMediaUpdate(_overlayBaseMedia), l10n, child),
+      );
+      expect(verticalBuilds, 1);
+      expect(sideBuilds, 1);
+
+      await tester.pumpWidget(
+        _mqHost(
+          _overlayBaseMedia.copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 240),
+          ),
+          l10n,
+          child,
+        ),
+      );
+      expect(verticalBuilds, 2);
+      expect(sideBuilds, 2);
+      expect(lastVertical.maxHeight, greaterThan(0));
+      expect(lastSide.maxHeight, greaterThan(0));
+    },
+  );
+
+  testWidgets(
+    'buildBistreEditableContextMenu ignores unrelated MediaQuery changes',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final editCtrl = TextEditingController(text: 'hello world');
+      final focus = FocusNode();
+      addTearDown(() {
+        editCtrl.dispose();
+        focus.dispose();
+      });
+
+      final child = Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => Center(
+              child: SizedBox(
+                width: 300,
+                child: QuillInput(
+                  controller: editCtrl,
+                  focusNode: focus,
+                  placeholder: '',
+                  semanticsLabel: 'input',
+                  onSubmitted: () {},
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(_mqHost(_overlayBaseMedia, l10n, child));
+      await tester.tap(find.byType(QuillInput));
+      await tester.pump();
+      editCtrl.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+      final editState = tester.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      expect(editState.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(EngravedButton), findsWidgets);
+
+      final rebuilt = _captureRebuilds();
+      await tester.pumpWidget(
+        _mqHost(_unrelatedMediaUpdate(_overlayBaseMedia), l10n, child),
+      );
+      expect(rebuilt.whereType<EngravedButton>(), isEmpty);
+
+      rebuilt.clear();
+      await tester.pumpWidget(
+        _mqHost(
+          _overlayBaseMedia.copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 160),
+          ),
+          l10n,
+          child,
+        ),
+      );
+      expect(rebuilt.whereType<EngravedButton>(), isNotEmpty);
+    },
+  );
+
+  testWidgets(
+    'ContextMenuRegion open menu preserves maxHeight across unrelated MediaQuery changes and updates on viewInsets',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final child = Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => Center(
+              child: ContextMenuRegion(
+                entries: [
+                  ContextMenuEntry(
+                    label: 'Copy',
+                    icon: BistreUiIcon.copy,
+                    onSelected: () {},
+                  ),
+                ],
+                child: const SizedBox(width: 120, height: 48),
+              ),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(_mqHost(_overlayBaseMedia, l10n, child));
+      await tester.tapAt(
+        tester.getCenter(find.byType(ContextMenuRegion)),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+
+      double menuMaxHeight() {
+        final boxes = tester.widgetList<ConstrainedBox>(
+          find.ancestor(
+            of: find.byType(ContextMenuRow),
+            matching: find.byType(ConstrainedBox),
+          ),
+        );
+        return boxes
+            .firstWhere((b) => b.constraints.minWidth == 220)
+            .constraints
+            .maxHeight;
+      }
+
+      expect(menuMaxHeight(), 744.0);
+
+      await tester.pumpWidget(
+        _mqHost(_unrelatedMediaUpdate(_overlayBaseMedia), l10n, child),
+      );
+      expect(menuMaxHeight(), 744.0);
+
+      await tester.pumpWidget(
+        _mqHost(
+          _overlayBaseMedia.copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 180),
+          ),
+          l10n,
+          child,
+        ),
+      );
+      expect(menuMaxHeight(), 564.0);
     },
   );
 
