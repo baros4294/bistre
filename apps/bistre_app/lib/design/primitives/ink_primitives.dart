@@ -42,7 +42,6 @@ class BistreScaffold extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final bottomAvoidance = insets.bottom > pad.bottom
         ? insets.bottom
         : pad.bottom;
@@ -50,12 +49,7 @@ class BistreScaffold extends StatelessWidget {
     return ColoredBox(
       color: theme.bgCanvas,
       child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: pad.top,
-          start: isRtl ? pad.right : pad.left,
-          end: isRtl ? pad.left : pad.right,
-          bottom: bottomAvoidance,
-        ),
+        padding: pad.copyWith(bottom: bottomAvoidance),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -157,8 +151,7 @@ class InkText extends StatelessWidget {
           InkTextRole.labelStrong => theme.inkSecondary,
           _ => theme.inkPrimary,
         };
-    final cfg = theme.typography;
-    final styleBuilder = switch (role) {
+    final style = switch (role) {
       InkTextRole.titleLarge => BistreTypography.titleLarge,
       InkTextRole.titleMedium => BistreTypography.titleMedium,
       InkTextRole.bodyProse => BistreTypography.bodyProse,
@@ -166,22 +159,18 @@ class InkText extends StatelessWidget {
       InkTextRole.labelStrong => BistreTypography.labelStrong,
       InkTextRole.captionMeta => BistreTypography.captionMeta,
       InkTextRole.codeBlock => BistreTypography.codeBlock,
-    };
-    final rawStyle = styleBuilder(baseColor, config: cfg);
-    final style = fontWeight == null
-        ? rawStyle
-        : rawStyle.copyWith(fontWeight: fontWeight);
-
-    final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
-    final effectiveStyle = !boldText
+    }(baseColor, config: theme.typography);
+    final baseWeight = fontWeight ?? style.fontWeight;
+    final effectiveWeight = (MediaQuery.maybeBoldTextOf(context) ?? false)
+        ? switch (baseWeight) {
+            FontWeight.w400 || null => FontWeight.w600,
+            FontWeight.w500 || FontWeight.w600 => FontWeight.w700,
+            final other => other,
+          }
+        : baseWeight;
+    final effectiveStyle = effectiveWeight == style.fontWeight
         ? style
-        : style.copyWith(
-            fontWeight: switch (style.fontWeight) {
-              FontWeight.w400 || null => FontWeight.w600,
-              FontWeight.w500 || FontWeight.w600 => FontWeight.w700,
-              final other => other,
-            },
-          );
+        : style.copyWith(fontWeight: effectiveWeight);
 
     return Text(
       data,
