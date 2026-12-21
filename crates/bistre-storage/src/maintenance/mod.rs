@@ -2,6 +2,7 @@
 
 pub(crate) mod backup;
 pub(crate) mod forensic_scrub;
+pub(crate) mod post_boot;
 pub(crate) mod restore;
 
 use std::path::Path;
