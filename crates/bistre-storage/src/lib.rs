@@ -208,32 +208,18 @@ impl StorageHandle {
         harden_sqlite_sidecars(&db_path);
         let read_pool = ReadPool::new(db_path.clone())?;
 
-        let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
-        let (writer_db_path, writer_read_pool, writer_scrub_deadline) = (
-            db_path.clone(),
-            read_pool.clone(),
-            Arc::clone(&forensic_scrub_deadline),
-        );
         let loop_flags = forensic_scrub::WriterLoopFlags {
             fts_secure_delete,
             clean_shutdown_active: startup.clean_shutdown_active,
         };
-        let handle = thread::Builder::new()
-            .name("bistre-sqlite-writer".to_owned())
-            .spawn(move || {
-                forensic_scrub::run_writer_loop(
-                    writer_conn,
-                    &writer_rx,
-                    &writer_db_path,
-                    &writer_read_pool,
-                    &writer_scrub_deadline,
-                    loop_flags,
-                );
-            })
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
-            })?;
+        let (writer_tx, handle) = Self::spawn_writer_thread(
+            writer_conn,
+            db_path.clone(),
+            read_pool.clone(),
+            Arc::clone(&forensic_scrub_deadline),
+            loop_flags,
+        )?;
 
         let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
@@ -258,6 +244,32 @@ impl StorageHandle {
             write_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
         }))
+    }
+
+    fn spawn_writer_thread(
+        writer_conn: Connection,
+        db_path: PathBuf,
+        read_pool: ReadPool,
+        scrub_deadline: Arc<Mutex<Option<Instant>>>,
+        loop_flags: forensic_scrub::WriterLoopFlags,
+    ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
+        let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
+        let handle = thread::Builder::new()
+            .name("bistre-sqlite-writer".to_owned())
+            .spawn(move || {
+                forensic_scrub::run_writer_loop(
+                    writer_conn,
+                    &writer_rx,
+                    &db_path,
+                    &read_pool,
+                    &scrub_deadline,
+                    loop_flags,
+                );
+            })
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
+            })?;
+        Ok((writer_tx, handle))
     }
 
     /// Total synchronous write transactions executed on the single-writer thread since `open`.
