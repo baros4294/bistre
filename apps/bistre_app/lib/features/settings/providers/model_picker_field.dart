@@ -120,9 +120,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   }
 
   void _onOverlayFocusChanged() {
-    if (!_overlayScope.hasFocus) {
-      _scheduleCloseIfBlurred();
-    }
+    if (!_overlayScope.hasFocus) _scheduleCloseIfBlurred();
   }
 
   KeyEventResult _onOverlayKey(FocusNode _, KeyEvent event) =>
@@ -134,8 +132,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       );
 
   void _dismissFromRegistry() {
-    if (!mounted) return;
-    _close(restoreFocus: true);
+    if (mounted) _close(restoreFocus: true);
   }
 
   void _open() {
@@ -221,26 +218,24 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        isImeComposing(widget.textController.value)) {
       return KeyEventResult.ignored;
     }
-    if (isImeComposing(widget.textController.value)) {
-      return KeyEventResult.ignored;
-    }
+    final key = event.logicalKey;
     if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.tab &&
+        key == LogicalKeyboardKey.tab &&
         _portal.isShowing &&
         !HardwareKeyboard.instance.isShiftPressed &&
         BistreOverlayFocusNav.focusFirst(_overlayScope)) {
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
+    if (key == LogicalKeyboardKey.escape) {
       if (!_portal.isShowing) return KeyEventResult.ignored;
       _close(restoreFocus: true);
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-        !_portal.isShowing) {
+    if (key == LogicalKeyboardKey.arrowDown && !_portal.isShowing) {
       _open();
       return KeyEventResult.handled;
     }

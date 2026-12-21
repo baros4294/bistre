@@ -48,17 +48,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await _persistDraftNow(pending.threadId, pending.text);
   }
 
-  Future<void> _persistDraftNow(String threadId, String text) async {
-    try {
-      await gateway.saveDraft(threadId, text);
-      if (session.disposed) return;
-      if (threadStore.activeThread?.id == threadId) {
-        draftSavedState.value = text.isNotEmpty;
-      }
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _persistDraftNow(String threadId, String text) =>
+      guardVoid(() async {
+        await gateway.saveDraft(threadId, text);
+        if (!session.disposed && threadStore.activeThread?.id == threadId) {
+          draftSavedState.value = text.isNotEmpty;
+        }
+      });
 
   Future<bool> submitPassage(String rawText) async {
     final body = rawText.trim();
@@ -192,19 +188,23 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isSameBranchState(tid, gen, bGen)) return false;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify(StoreMask.run);
-    try {
+    var ok = false;
+    await _startThreadRun(tid, () async {
       final committed = await gateway.editUserNodeAndStream(
         threadId: tid,
         nodeId: nodeId,
         newContent: clean,
       );
       threadStore.bumpThreadRevision(tid);
-      if (!isSameBranchState(tid, gen, bGen)) return !session.disposed;
+      if (!isSameBranchState(tid, gen, bGen)) {
+        ok = !session.disposed;
+        return;
+      }
       await reloadActiveNodes(tid);
-      if (!isSameBranchState(tid, gen, bGen)) return !session.disposed;
+      if (!isSameBranchState(tid, gen, bGen)) {
+        ok = !session.disposed;
+        return;
+      }
       final parentKey = threadStore.parentKeyOf(committed);
       final siblings = threadStore.childrenByParent[parentKey];
       if (siblings != null && siblings.isNotEmpty) {
@@ -213,12 +213,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.branchGeneration++;
       }
       notify(StoreMask.threadCtx);
-      return true;
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-      return false;
-    }
+      ok = true;
+    });
+    return ok;
   }
 
   /// Asks core's Title model (Settings > Default models) for a short title for [threadId].

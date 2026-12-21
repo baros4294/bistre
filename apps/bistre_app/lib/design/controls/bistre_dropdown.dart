@@ -115,17 +115,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   }
 
   void _closeMenu({bool restoreFocus = false, bool immediate = false}) {
-    if (_open) {
-      setState(() => _open = false);
-    }
-    if (immediate) {
-      _popover.hideNow();
-    } else {
-      _popover.hide();
-    }
-    if (restoreFocus && mounted) {
-      _triggerFocus.requestFocus();
-    }
+    if (_open) setState(() => _open = false);
+    immediate ? _popover.hideNow() : _popover.hide();
+    if (restoreFocus && mounted) _triggerFocus.requestFocus();
   }
 
   void _toggleMenu() {
@@ -266,28 +258,17 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                       current!.leading!,
                       const SizedBox(width: 6),
                     ],
-                    if (widget.expand)
-                      Expanded(
-                        child: InkText(
-                          currentLabel,
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkPrimary,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: InkText(
-                          currentLabel,
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkPrimary,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    Flexible(
+                      fit: widget.expand ? FlexFit.tight : FlexFit.loose,
+                      child: InkText(
+                        currentLabel,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkPrimary,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                    ),
                     const SizedBox(width: 6),
                     BistreIcon(
                       _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,

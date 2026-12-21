@@ -11,19 +11,24 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'studio_run_card.dart' show runModeKey, runStatusBadge, runStatusKey;
 
-/// Shared status label key and badge tone for thread goals.
-(L10nKey, WaxSealStatus) studioGoalStatusMeta(String status) =>
-    switch (status) {
-      'checking' => (L10nKey.studioGoalStatusVerifying, WaxSealStatus.warn),
-      'waiting_tasks' => (
-        L10nKey.studioGoalStatusWaitingForTasks,
-        WaxSealStatus.warn,
-      ),
-      'completed' => (L10nKey.studioGoalStatusCompleted, WaxSealStatus.ok),
-      'stopped' => (L10nKey.studioGoalStatusStopped, WaxSealStatus.error),
-      _ => (L10nKey.studioGoalStatusActive, WaxSealStatus.neutral),
-    };
+/// Maps a thread goal's engine status string to its localized label key.
+L10nKey goalStatusKey(String status) => switch (status) {
+  'checking' => L10nKey.studioGoalStatusVerifying,
+  'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
+  'completed' => L10nKey.studioGoalStatusCompleted,
+  'stopped' => L10nKey.studioGoalStatusStopped,
+  _ => L10nKey.studioGoalStatusActive,
+};
+
+/// Maps a thread goal's engine status string to its [WaxSealStatus] tone.
+WaxSealStatus goalStatusBadge(String status) => switch (status) {
+  'completed' => WaxSealStatus.ok,
+  'checking' || 'waiting_tasks' => WaxSealStatus.warn,
+  'stopped' => WaxSealStatus.error,
+  _ => WaxSealStatus.neutral,
+};
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
@@ -101,7 +106,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final g = widget.goal;
-    final (statusKey, badgeStatus) = studioGoalStatusMeta(g.status);
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
 
@@ -253,7 +257,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
+                  WaxSealBadge(
+                    label: l10n.t(goalStatusKey(g.status)),
+                    status: goalStatusBadge(g.status),
+                  ),
                   if (g.checkCount > 0)
                     InkText(
                       l10n.t(
@@ -497,28 +504,6 @@ class StudioSubagentsSection extends StatefulWidget {
 class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
   final Set<String> _expandedIds = <String>{};
 
-  static (L10nKey, WaxSealStatus) _runStatusMeta(
-    String status,
-  ) => switch (status) {
-    'running' => (L10nKey.studioRunStatusRunning, WaxSealStatus.neutral),
-    'waiting_approval' => (
-      L10nKey.studioRunStatusWaitingApproval,
-      WaxSealStatus.warn,
-    ),
-    'waiting_for_tasks' => (
-      L10nKey.studioRunStatusWaitingForTasks,
-      WaxSealStatus.warn,
-    ),
-    'backoff_wait' => (L10nKey.studioRunStatusBackoffWait, WaxSealStatus.warn),
-    'sleep_paused' => (
-      L10nKey.studioRunStatusSleepPaused,
-      WaxSealStatus.neutral,
-    ),
-    'completed' => (L10nKey.studioRunStatusCompleted, WaxSealStatus.ok),
-    'cancelled' => (L10nKey.studioRunStatusCancelled, WaxSealStatus.neutral),
-    _ => (L10nKey.studioRunStatusFailed, WaxSealStatus.error),
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -547,15 +532,12 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     EngineAgentRun run,
   ) {
     final expanded = _expandedIds.contains(run.id);
-    final modeLabel = switch (run.mode) {
-      'act' || 'chat' || 'code' || 'build' => l10n.t(L10nKey.modeAct),
-      'plan' => l10n.t(L10nKey.modePlan),
-      _ => l10n.t(L10nKey.studioSectionSubagents),
-    };
+    final modeLabel = l10n.t(
+      runModeKey(run.mode) ?? L10nKey.studioSectionSubagents,
+    );
     final thinking = run.partialThinkingBuffer.trim();
     final preview = run.partialTextBuffer.trim();
     final title = thinking.isNotEmpty ? thinking : modeLabel;
-    final (statusKey, badgeStatus) = _runStatusMeta(run.status);
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
       formatMicrosUsd(
@@ -574,8 +556,8 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
           active: run.isActive,
           title: title,
           expanded: expanded,
-          badgeLabel: l10n.t(statusKey),
-          badgeStatus: badgeStatus,
+          badgeLabel: l10n.t(runStatusKey(run.status)),
+          badgeStatus: runStatusBadge(run.status),
         ),
         const SizedBox(height: 4),
         InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),

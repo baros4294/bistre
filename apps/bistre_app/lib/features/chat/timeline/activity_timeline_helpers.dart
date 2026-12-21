@@ -196,6 +196,7 @@ String _prettyUrl(String raw) {
   return clipText('${uri.host}$path', 84);
 }
 
+/// Formats a read tool call's line range (`L10-25`, `L10`, `L10+`) from its JSON args.
 String? readLineRangeLabel(Map<String, Object?> args) {
   final start =
       (args['start_line'] as num?)?.toInt() ??
@@ -209,7 +210,7 @@ String? readLineRangeLabel(Map<String, Object?> args) {
     final computedEnd = start + limit - 1;
     return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
   }
-  return start == null ? null : 'L$start+';
+  return start != null ? 'L$start+' : null;
 }
 
 String? _rangeForEntry(

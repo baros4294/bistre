@@ -719,21 +719,18 @@ mixin FolioMediaMixin on FolioControllerBase {
     // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
     final supportsRealtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
+    session.chatState.liveVoiceHandsFree = !supportsRealtime;
+    media
+      ..liveVoiceError = null
+      ..liveVoiceTranscript = ''
+      ..liveVoiceState = supportsRealtime ? 'connecting' : 'listening';
     if (!supportsRealtime) {
-      session.chatState.liveVoiceHandsFree = true;
       media.liveVoiceSessionId = 'hands_free';
-      media.liveVoiceError = null;
-      media.liveVoiceTranscript = '';
-      media.liveVoiceState = 'listening';
       _notifyVoice();
       await runHandsFreeVoiceTurn();
       return;
     }
-    session.chatState.liveVoiceHandsFree = false;
     media.liveVoiceConnecting = true;
-    media.liveVoiceError = null;
-    media.liveVoiceTranscript = '';
-    media.liveVoiceState = 'connecting';
     _notifyVoice();
     try {
       final assistant = activeAssistant;
