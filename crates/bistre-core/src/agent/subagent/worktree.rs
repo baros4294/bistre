@@ -98,11 +98,12 @@ pub(crate) async fn prepare_overlay_worktree(
         add.args(["worktree", "add", "--detach"])
             .arg(&target_dir)
             .arg("HEAD");
+        let target_check = target_dir.clone();
         if let Ok(out) = run_bounded(add, GIT_WORKTREE_TIMEOUT).await
             && out.status.success()
-            && tokio::fs::symlink_metadata(&target_dir)
+            && tokio::task::spawn_blocking(move || std::fs::symlink_metadata(target_check))
                 .await
-                .is_ok_and(|m| m.is_dir())
+                .is_ok_and(|res| res.is_ok_and(|m| m.is_dir()))
         {
             let ignored = collect_git_ignored(source_root, &git_exe).await;
             let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());

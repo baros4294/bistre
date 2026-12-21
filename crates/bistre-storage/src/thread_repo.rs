@@ -190,12 +190,12 @@ impl StorageHandle {
     /// Fetches a single thread by ID.
     pub fn get_thread(&self, thread_id: &str) -> BistreResult<Option<ThreadSummary>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{THREAD_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([thread_id], map_thread_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            &format!("{THREAD_SELECT} WHERE id = ?1"),
+            [thread_id],
+            map_thread_row,
+        )
     }
 
     /// Updates mutable thread metadata (title, pin, topic, assistant, and per-chat overrides) atomically.
@@ -437,10 +437,12 @@ impl StorageHandle {
     /// enabling lag-free unread badges (`last_viewed_rev` vs `history_rev`) without reloading nodes.
     pub fn thread_history_rev(&self, thread_id: &str) -> BistreResult<i64> {
         let conn = self.open_reader()?;
-        conn.prepare_cached("SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1")
-            .map_err(map_sqlite_err)?
-            .query_row([thread_id], |row| row.get(0))
-            .map_err(map_sqlite_err)
+        crate::query_one(
+            &conn,
+            "SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
+            [thread_id],
+            |row| row.get(0),
+        )
     }
 
     /// The branch that ends at `leaf_id`, root first: a recursive walk up the parent
@@ -751,21 +753,19 @@ fn copy_thread_row_returning(
     now: i64,
     source_id: &str,
 ) -> BistreResult<ThreadSummary> {
-    tx.prepare_cached(&format!(
-        "INSERT INTO threads ({THREAD_COLUMNS})
-         SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
-             provider_id_override, model_id_override, system_prompt_override,
-             temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
-         FROM threads WHERE id = ?4
-         RETURNING {THREAD_COLUMNS}"
-    ))
-    .map_err(map_sqlite_err)?
-    .query_row(
+    crate::query_opt(
+        tx,
+        &format!(
+            "INSERT INTO threads ({THREAD_COLUMNS})
+             SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
+                 provider_id_override, model_id_override, system_prompt_override,
+                 temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
+             FROM threads WHERE id = ?4
+             RETURNING {THREAD_COLUMNS}"
+        ),
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,
-    )
-    .optional()
-    .map_err(map_sqlite_err)?
+    )?
     .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 

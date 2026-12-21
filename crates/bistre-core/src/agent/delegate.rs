@@ -192,15 +192,14 @@ pub(crate) async fn run_helpers(
         && let Some(repo_root) = tools.workspace_root.as_deref()
         && services.workspace_env.lookup(run_id, "git").is_none()
     {
-        let status = if tokio::fs::symlink_metadata(repo_root.join(".git"))
+        let git_path = repo_root.join(".git");
+        let has_git = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(git_path))
             .await
-            .is_ok()
-        {
+            .is_ok_and(|res| res.is_ok());
+        let status = if has_git {
             crate::agent::subagent::scheduler::EnvProbeStatus::Available
         } else {
-            crate::agent::subagent::scheduler::EnvProbeStatus::Unavailable(
-                "not_a_git_repo".to_owned(),
-            )
+            crate::agent::subagent::scheduler::EnvProbeStatus::Unavailable("not_a_git_repo".into())
         };
         services.workspace_env.record(run_id, "git", status);
     }
