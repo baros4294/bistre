@@ -168,16 +168,24 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (session.disposed) return;
     final key = extractDiagKey(error);
     final detail = extractDiagDetail(error);
+    final reason = extractDiagReason(detail);
+    if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+      session.setSettingsDiagnostic(key, detail: detail, reason: reason);
+      recordUiLog('error', 'settings', '$key ($error)');
+      notify(StoreMask.session);
+      return;
+    }
     final targetTid = threadId ?? threadStore.activeThread?.id;
-    session.setDiagnosticFor(
-      targetTid,
-      key,
-      detail: detail,
-      reason: extractDiagReason(detail),
-    );
+    session.setDiagnosticFor(targetTid, key, detail: detail, reason: reason);
     session.chatState.lastDiagnosticDetail = detail;
     recordUiLog('error', 'action', '$key ($error)');
     notify(StoreMask.sessionComposer);
+  }
+
+  void clearSettingsDiagnostic() {
+    if (session.disposed || session.settingsDiagnostic == null) return;
+    session.clearSettingsDiagnostic();
+    notify(StoreMask.session);
   }
 
   /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
@@ -206,8 +214,33 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }) async {
     try {
       await action();
+      if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+        clearSettingsDiagnostic();
+      }
     } catch (e) {
       fail(e, threadId: threadId);
+    }
+  }
+
+  Future<T> tryNonFatal<T>(
+    String where,
+    T fallback,
+    Future<T> Function() run,
+  ) async {
+    try {
+      return await run();
+    } catch (e) {
+      noteNonFatal(where, e);
+      return fallback;
+    }
+  }
+
+  Future<T?> guardNullable<T>(Future<T?> Function() run) async {
+    try {
+      return await run();
+    } catch (e) {
+      fail(e);
+      return null;
     }
   }
 
@@ -290,7 +323,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   // Cross-mixin contracts.
-  FolioLayoutMode get layoutMode;
   bool isThreadStreaming(String threadId);
   bool isDefaultThreadTitle(String title);
   void selectSiblingNodeById(String parentKey, String nodeId);
@@ -319,9 +351,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     int keep = 0,
   });
   Future<void> reloadActiveNodes(String threadId);
-  Future<bool> loadEarlierNodes();
-  Future<void> loadEarlierUntil(bool Function() found);
-  Future<void> loadAllEarlierNodes();
   Future<int> refreshThreadSummary({bool notifyOnComplete = true});
   Future<int> refreshTreeOutline({bool notifyOnComplete = true});
   Future<void> loadProjects();
@@ -349,7 +378,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> restorePendingApprovals();
   Future<void> reconcileLiveRuns();
   Future<void> reconcileAfterReconnect();
-  Future<void> cancelStreamingFor(String threadId);
   Future<void> syncAndroidService();
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
   void onRunStarted(String threadId, String nodeId);
@@ -367,21 +395,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     VoidCallback? onAction,
   });
   void dismissToast({bool triggerExpire = false});
-  String? get pendingSettingsSectionKey;
-  void clearPendingSettingsSectionKey();
   void openSettings([SettingsTab? tab]);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? anchorKey,
-    String? disclosureId,
-    String? settingKey,
-  });
-  String effectiveWindowTitle({
-    required String appTitle,
-    String? defaultThreadTitle,
-  });
-  void syncPrivacyWindowTitle({required String appTitle});
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
@@ -448,8 +462,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();
   Future<void> refreshLibrary();
-  Future<void> ensureLibraryLoaded();
-  Future<void> ensureAgentRunsLoaded();
   Future<void> loadExtendedKvPrefs();
   Future<int> refreshThreadGrounding({
     bool notifyOnComplete = true,
@@ -462,8 +474,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String dialect,
     String baseUrl,
   );
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false});
-  Future<void> loadCachedModelsForProviders();
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,

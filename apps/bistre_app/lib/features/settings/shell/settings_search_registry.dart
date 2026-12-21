@@ -315,3 +315,14 @@ bool settingsTabMatches(
   if (q.isEmpty || l10n.t(tab.$2).toLowerCase().contains(q)) return true;
   return settingsMatchingEntries(l10n, tab.$1, q).isNotEmpty;
 }
+
+/// Localized "Show more (+N)" / "Show less" toggle label for collapsed search match lists.
+String settingsSearchOverflowLabel(
+  BistreLocalizationController l10n,
+  int totalCount, {
+  required bool expanded,
+}) => expanded
+    ? l10n.t(L10nKey.settingsSearchShowLess)
+    : l10n.t(L10nKey.settingsSearchShowMore, <String, Object?>{
+        'count': totalCount - kSettingsSearchCollapsedLimit,
+      });

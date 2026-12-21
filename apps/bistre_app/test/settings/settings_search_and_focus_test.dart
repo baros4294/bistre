@@ -1,8 +1,11 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
+import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
@@ -483,4 +486,131 @@ void main() {
     await tester.pumpAndSettle();
     expect(rowFocus.hasPrimaryFocus, isTrue);
   });
+
+  testWidgets(
+    'Desktop SettingsErrorBanner renders, copies redacted details, dismisses, and preserves chat diagnostic',
+    (t) async {
+      final copied = mockClipboard(t);
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          final ctrl = s.controller;
+          ctrl.fail(StateError('diag.provider.rate_limited'));
+          expect(ComposerNotice.shows(ctrl), isTrue);
+
+          ctrl.openSettings(SettingsTab.providers);
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+
+          final pid = ctrl.providers.first.id;
+          s.gateway.on<EngineProvider>(
+            'setProviderApiKey',
+            (_) => throw StateError(
+              'diag.storage.io_error: token=sk-live1234567890abcdef123456;reason=Storage I/O error',
+            ),
+          );
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-live1234567890abcdef123456'),
+            isFalse,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+
+          final banner = find.byType(SettingsErrorBanner);
+          final msgFinder = find.descendant(
+            of: banner,
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
+          );
+          expect(banner, findsOneWidget);
+          expect(msgFinder, findsOneWidget);
+          expect(
+            t
+                .getSemantics(msgFinder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+
+          await t.tap(find.byKey(const Key('settings.error_banner.copy')));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(copied, hasLength(1));
+          expect(copied.single, contains('diagnostic=diag.storage.io_error'));
+          expect(
+            copied.single,
+            isNot(contains('sk-live1234567890abcdef123456')),
+          );
+          expect(ctrl.toastKey, L10nKey.toastCopied);
+
+          await t.tap(find.byKey(const Key('settings.error_banner.dismiss')));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+
+          ctrl.closeSettings();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+          expect(ComposerNotice.shows(ctrl), isTrue);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'Mobile SettingsErrorBanner renders with live region and clears on subsequent success',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, layout: ShellLayout.phone, (s) async {
+          final ctrl = s.controller;
+          ctrl.openSettings(SettingsTab.providers);
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          final pid = ctrl.providers.first.id;
+          var shouldFail = true;
+          s.gateway.on<EngineProvider>('setProviderApiKey', (_) {
+            if (shouldFail) {
+              throw StateError(
+                'diag.storage.io_error: reason=vault_write_failed',
+              );
+            }
+            return ctrl.providers.first;
+          });
+
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
+            isFalse,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          final banner = find.byType(SettingsErrorBanner);
+          final msgFinder = find.descendant(
+            of: banner,
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
+          );
+          expect(banner, findsOneWidget);
+          expect(
+            t
+                .getSemantics(msgFinder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+
+          shouldFail = false;
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
+            isTrue,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+          expect(
+            (ctrl.settingsDiagnostic, ctrl.lastDiagnosticKey),
+            (null, null),
+          );
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 }

@@ -56,7 +56,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    try {
+    return tryNonFatal('thread_grounding', 0, () async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       threadStore.threadGrounding = sources;
@@ -67,10 +67,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.groundingByNode = byNode;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal('thread_grounding', e);
-      return 0;
-    }
+    });
   }
 
   /// Reloads the hooks of the current workspace folder.
@@ -98,12 +95,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final status = threadStore.workspaceHooks;
     final root = threadStore.workspaceRootPath;
     if (status == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.approveWorkspaceHooks(root, status.digest);
       showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
+    });
     await refreshWorkspaceHooks();
   }
 
@@ -246,17 +241,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
         notifyMask: StoreMask.prefsAppearance,
       );
 
-  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
-    try {
-      final decoded = _decodeKvMap(
-        await gateway.getKvMeta('provider.adv:$providerId'),
+  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
+      tryNonFatal(
+        'load_provider_adv',
+        const ProviderAdvancedConfig(),
+        () async {
+          final decoded = _decodeKvMap(
+            await gateway.getKvMeta('provider.adv:$providerId'),
+          );
+          return decoded != null
+              ? ProviderAdvancedConfig.fromJson(decoded)
+              : const ProviderAdvancedConfig();
+        },
       );
-      if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);
-    } catch (e) {
-      noteNonFatal('load_provider_adv', e);
-    }
-    return const ProviderAdvancedConfig();
-  }
 
   Future<bool> saveProviderAdvanced(
     String providerId,
@@ -273,14 +270,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
     final sw = Stopwatch()..start();
-    await fetchModelsForProvider(providerId, showErrorToast: true);
+    final count = await fetchModelsForProvider(
+      providerId,
+      showErrorToast: true,
+    );
     sw.stop();
-    if (session.lastDiagnosticKey == null) {
+    if (count != null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
           'durationMs': sw.elapsedMilliseconds,
-          'count': modelsForProvider(providerId).length,
+          'count': count,
         },
         tone: ToastTone.ok,
       );
@@ -372,26 +372,20 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
-  Future<int> importMcpJsonFile(String filePath) async {
-    try {
-      final file = File(filePath);
-      final raw = await readFileStringCapped(file, kMaxMcpConfigBytes);
-      return await importMcpJsonText(raw);
-    } catch (e) {
-      noteNonFatal('mcp_import', e);
-      return 0;
-    }
-  }
+  Future<int> importMcpJsonFile(String filePath) =>
+      tryNonFatal('mcp_import', 0, () async {
+        final raw = await readFileStringCapped(
+          File(filePath),
+          kMaxMcpConfigBytes,
+        );
+        return importMcpJsonText(raw);
+      });
 
-  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) async {
-    try {
-      final page = await loadNodes(threadId);
-      return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
-    } catch (e) {
-      noteNonFatal('split_preview_nodes', e);
-      return const <EngineNode>[];
-    }
-  }
+  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
+      tryNonFatal('split_preview_nodes', const <EngineNode>[], () async {
+        final page = await loadNodes(threadId);
+        return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
+      });
 
   void toggleSplitView({String? secondaryThreadId}) {
     if (prefs.splitViewOpen && secondaryThreadId == null) {
@@ -524,14 +518,12 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) async {
-    try {
-      return await gateway.getCheckpointBlob(checkpointId);
-    } catch (e) {
-      noteNonFatal('checkpoint_blob', e);
-      return null;
-    }
-  }
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) =>
+      tryNonFatal<Uint8List?>(
+        'checkpoint_blob',
+        null,
+        () => gateway.getCheckpointBlob(checkpointId),
+      );
 
   Future<void> toggleContextStartPin(String nodeId) async {
     final active = threadStore.activeThread;

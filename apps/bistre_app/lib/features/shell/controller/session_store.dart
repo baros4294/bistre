@@ -203,6 +203,7 @@ class SessionStore extends ChangeNotifier {
 
   String? pendingCrashReport;
   ThreadDiagnosticState? globalDiagnostic;
+  ThreadDiagnosticState? settingsDiagnostic;
   final Map<String, ThreadDiagnosticState> diagnosticsByThread =
       <String, ThreadDiagnosticState>{};
   final Map<String, ThreadBackoffState> backoffByThread =
@@ -409,6 +410,16 @@ class SessionStore extends ChangeNotifier {
   void clearDiagnosticFor(String? threadId) {
     if (threadId != null) diagnosticsByThread.remove(threadId);
     globalDiagnostic = null;
+  }
+
+  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) {
+    settingsDiagnostic = key == null
+        ? null
+        : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
+  }
+
+  void clearSettingsDiagnostic() {
+    settingsDiagnostic = null;
   }
 
   String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;

@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/crash_recorder.dart';
 import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart'
+    show copyRedactedDiagnostic;
 import 'wallet_cap_bump_bar.dart';
 
 enum _NoticeFix {
@@ -92,16 +92,16 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final key = ctrl.lastDiagnosticKey;
     if (key == null || key == 'diag.provider.request_healed') return;
     final model = ctrl.activeModelId.trim();
-    final lines = <String>[
-      'diagnostic=$key',
-      'provider_dialect=${ctrl.activeProvider?.dialect ?? 'none'}',
-      'model=${model.isEmpty ? 'none' : model}',
-      if (ctrl.lastDiagnosticDetail?.trim() case final d? when d.isNotEmpty)
-        'detail=$d',
-      if (ctrl.lastDiagnosticReason?.trim() case final r? when r.isNotEmpty)
-        'reason=$r',
-    ];
-    await ctrl.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
+    await copyRedactedDiagnostic(
+      ctrl,
+      key,
+      extra: <String>[
+        'provider_dialect=${ctrl.activeProvider?.dialect ?? 'none'}',
+        'model=${model.isEmpty ? 'none' : model}',
+      ],
+      detail: ctrl.lastDiagnosticDetail,
+      reason: ctrl.lastDiagnosticReason,
+    );
   }
 
   Widget _buildSwitchModelButton(
@@ -142,41 +142,18 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     ),
   );
 
-  Widget _buildActions(
+  List<Widget> _buildActions(
     String diag,
     bool interrupted,
-    bool isHealNotice,
     bool isChatCapBlock,
     FolioController ctrl,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) {
-    final fix = _fixFor(diag, interrupted, isChatCapBlock, ctrl, l10n);
-    final actions = <Widget>[
-      ?fix,
-      if (interrupted || _kSwitchModelDiags.contains(diag))
-        _buildSwitchModelButton(ctrl, theme, l10n, interrupted: interrupted),
-      if (ctrl.lastDiagnosticKey != null && !isHealNotice)
-        EngravedButton(
-          label: l10n.t(L10nKey.chatFixCopyDetails),
-          semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: () => unawaited(_copyFailureDiagnostic(ctrl)),
-        ),
-    ];
-    if (actions.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: actions,
-    );
-  }
+  ) => <Widget>[
+    ?_fixFor(diag, interrupted, isChatCapBlock, ctrl, l10n),
+    if (interrupted || _kSwitchModelDiags.contains(diag))
+      _buildSwitchModelButton(ctrl, theme, l10n, interrupted: interrupted),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -200,84 +177,30 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
         : (isChatCapBlock
               ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
-              : _resolveDiagText(diag, l10n));
+              : l10n.resolveDiagnosticText(diag));
 
-    return FolioFadeSlide(
-      beginOffset: const Offset(0, 0.12),
+    return DiagnosticBannerSurface(
+      dotColor: needsContinue || isHealNotice || interrupted != null
+          ? theme.statusWarn
+          : theme.statusErr,
+      message: displayText,
+      reason: providerReason != null
+          ? l10n.formatDiagnosticReason(providerReason)
+          : null,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.surface,
-          border: Border.all(color: theme.borderHairline),
-          boxShadow: theme.cardShadow,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12,
-            8,
-            8,
-            8,
-          ),
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    // A cut-off reply or surgical request heal is a notice, not a failure.
-                    color: needsContinue || isHealNotice || interrupted != null
-                        ? theme.statusWarn
-                        : theme.statusErr,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-              const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: LabelControlLayout(
-                  gap: BistreSpacing.s8,
-                  label: Semantics(
-                    liveRegion: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkText(displayText, role: InkTextRole.bodyCompact),
-                        // The provider's own reason, localized when structured and isolated per UAX #9.
-                        if (providerReason != null)
-                          InkText(
-                            _formatReason(providerReason, l10n),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                          ),
-                      ],
-                    ),
-                  ),
-                  control: _buildActions(
-                    diag,
-                    interrupted != null,
-                    isHealNotice,
-                    isChatCapBlock,
-                    ctrl,
-                    theme,
-                    l10n,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 13,
-                dimension: 26,
-                semanticsLabel: l10n.t(L10nKey.shellDismiss),
-                onPressed: interrupted != null
-                    ? ctrl.dismissInterruptedRun
-                    : ctrl.clearDiagnostic,
-              ),
-            ],
-          ),
-        ),
+      onDismiss: interrupted != null
+          ? ctrl.dismissInterruptedRun
+          : ctrl.clearDiagnostic,
+      onCopyDetails: ctrl.lastDiagnosticKey != null && !isHealNotice
+          ? () => unawaited(_copyFailureDiagnostic(ctrl))
+          : null,
+      actions: _buildActions(
+        diag,
+        interrupted != null,
+        isChatCapBlock,
+        ctrl,
+        theme,
+        l10n,
       ),
     );
   }
@@ -378,27 +301,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     'diag.wallet.ceiling_exceeded': _NoticeFix.trust,
     'diag.wallet.check_unavailable': _NoticeFix.trust,
   };
-
-  static final RegExp _kStructuredCodeRe = RegExp(
-    r'^(?:diag\.[a-z0-9_.]+|[a-zA-Z0-9]+(?:[_.:/-][a-zA-Z0-9]+)+)$',
-  );
-
-  static String _resolveDiagText(
-    String code,
-    BistreLocalizationController l10n,
-  ) => l10n.hasKey(code)
-      ? l10n.tRawKey(code)
-      : l10n.t(L10nKey.chatDiagUnknownCode, {'detail': l10n.isolateLtr(code)});
-
-  static String _formatReason(String raw, BistreLocalizationController l10n) {
-    final reason = raw.trim();
-    if (l10n.hasKey(reason) || _kStructuredCodeRe.hasMatch(reason)) {
-      return _resolveDiagText(reason, l10n);
-    }
-    return l10n.t(L10nKey.chatDiagProviderReason, {
-      'reason': l10n.isolate(reason),
-    });
-  }
 
   static String _healMessageFor(
     String? detailCode,

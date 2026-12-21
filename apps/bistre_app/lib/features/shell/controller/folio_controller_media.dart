@@ -39,26 +39,20 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) async {
-    try {
-      return await gateway.getProviderApiKeys(providerId);
-    } catch (e) {
-      noteNonFatal('load_provider_api_keys', e);
-      return const <String>[];
-    }
-  }
+  Future<List<String>> loadProviderApiKeys(String providerId) => tryNonFatal(
+    'load_provider_api_keys',
+    const <String>[],
+    () => gateway.getProviderApiKeys(providerId),
+  );
 
   int _ttsEpoch = 0;
 
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) async {
-    try {
-      return List<String>.of(await gateway.getProviderApiKeys(providerId));
-    } catch (e) {
-      // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-      fail(e);
-      return null;
-    }
-  }
+  // Fail closed: never overwrite existing keys when the OS vault cannot be read.
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
+      guardNullable(
+        () async =>
+            List<String>.of(await gateway.getProviderApiKeys(providerId)),
+      );
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -431,43 +425,36 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
   /// (logged with its diagnostic key).
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) async {
-    try {
-      return await gateway.getWalletUsageByPurpose(
-        clock().subtract(Duration(days: days)),
+  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
+      tryNonFatal<List<EnginePurposeUsage>?>(
+        'wallet_usage_by_purpose',
+        null,
+        () => gateway.getWalletUsageByPurpose(
+          clock().subtract(Duration(days: days)),
+        ),
       );
-    } catch (e) {
-      noteNonFatal('wallet_usage_by_purpose', e);
-      return null;
-    }
-  }
 
-  Future<void> refreshStorageFiles() async {
-    try {
-      catalog.storageFiles = await gateway.listStorageFiles();
-      catalog.storageStats = await gateway.getStorageStats();
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('list_storage_files', e);
-    }
-  }
+  Future<void> refreshStorageFiles() =>
+      tryNonFatal<void>('list_storage_files', null, () async {
+        catalog.storageFiles = await gateway.listStorageFiles();
+        catalog.storageStats = await gateway.getStorageStats();
+        notify(StoreMask.catalog);
+      });
 
   Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
     await gateway.deleteStorageFile(relPath);
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() async {
-    try {
-      final freed = await gateway.cleanUnusedStorageFiles();
-      await refreshStorageFiles();
-      showToast(L10nKey.toastStorageCleaned);
-      return freed;
-    } catch (e) {
-      fail(e);
-      return 0;
-    }
-  }
+  Future<int> cleanUnusedStorageFiles() async =>
+      await guardNullable<int>(() async {
+        final freed = await gateway.cleanUnusedStorageFiles();
+        await refreshStorageFiles();
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
+        showToast(L10nKey.toastStorageCleaned);
+        return freed;
+      }) ??
+      0;
 
   // --- OS Dictation Mic ---
 

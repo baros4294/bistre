@@ -357,8 +357,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     openSettings(SettingsTab.assistants);
   }
 
-  void closeSettings() =>
-      _setBoolFlag(prefs.settingsOpen, () => prefs.settingsOpen = false);
+  void closeSettings() {
+    if (!prefs.settingsOpen) return;
+    prefs.settingsOpen = false;
+    final hadDiag = session.settingsDiagnostic != null;
+    session.clearSettingsDiagnostic();
+    notify(StoreMask.prefs | (hadDiag ? StoreMask.session : 0));
+  }
 
   void setSettingsTab(SettingsTab tab) {
     prefs.settingsTab = tab;
@@ -518,6 +523,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
         // An older save's response never overwrites a newer value.
         if (seq != prefs.settingsSeq) return false;
         prefs.settings = saved;
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) notify(StoreMask.prefsAppearance);
         return true;

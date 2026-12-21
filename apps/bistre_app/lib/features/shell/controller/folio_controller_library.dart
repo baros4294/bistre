@@ -38,7 +38,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    try {
+    return tryNonFatal('chat_files', 0, () async {
       final files = await gateway.listChatFiles(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       catalog.library
@@ -46,26 +46,20 @@ mixin FolioLibraryMixin on FolioControllerBase {
         ..chatFiles = files;
       if (notifyOnComplete) notify(StoreMask.catalog);
       return StoreMask.catalog;
-    } catch (e) {
-      noteNonFatal('chat_files', e);
-      return 0;
-    }
+    });
   }
 
   Future<void> refreshCheckpoints() async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    try {
+    await tryNonFatal<void>('checkpoints_refresh', null, () async {
       final cps = await gateway.listCheckpoints(threadId);
       if (session.disposed || threadStore.activeThread?.id != threadId) return;
       threadStore.checkpoints = cps;
       notify(StoreMask.thread);
-    } catch (e) {
-      noteNonFatal('checkpoints_refresh', e);
-    }
+    });
   }
 
-  @override
   Future<void> ensureLibraryLoaded() async {
     if (catalog.library.loaded) return;
     catalog.library.loaded = true;
@@ -73,20 +67,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> refreshLibrary() async {
-    try {
-      final raw = prefs.settings.promptPresetsJson;
-      catalog.library
-        ..loaded = true
-        ..appSkills = await gateway.listAppSkills()
-        ..wipePending = await gateway.dataWipePending()
-        ..presetsSourceJson = raw
-        ..presets = _parsePresets(raw);
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('library_refresh', e);
-    }
-  }
+  Future<void> refreshLibrary() =>
+      tryNonFatal<void>('library_refresh', null, () async {
+        final raw = prefs.settings.promptPresetsJson;
+        catalog.library
+          ..loaded = true
+          ..appSkills = await gateway.listAppSkills()
+          ..wipePending = await gateway.dataWipePending()
+          ..presetsSourceJson = raw
+          ..presets = _parsePresets(raw);
+        notify(StoreMask.catalog);
+      });
 
   List<PromptPreset> _parsePresets(String? raw) {
     if (raw == null || raw.isEmpty) return const <PromptPreset>[];
@@ -110,23 +101,18 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (clean.isEmpty || catalog.library.installingSkill) return false;
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
-    var failed = false;
     try {
       await gateway.installSkill(clean);
       catalog.library.appSkills = await gateway.listAppSkills();
+      if (prefs.settingsOpen) clearSettingsDiagnostic();
       showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
       return true;
     } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      failed = true;
+      fail(e);
       return false;
     } finally {
       catalog.library.installingSkill = false;
-      notify(
-        StoreMask.catalog |
-            (failed ? StoreMask.session : 0) |
-            (failed ? StoreMask.composerSession : 0),
-      );
+      notify(StoreMask.catalog);
     }
   }
 
@@ -162,17 +148,14 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    try {
+    return guardNullable(() async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
       );
       notify(StoreMask.thread);
       return text;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
+    });
   }
 
   /// `/guide`: regenerates the chat's last reply following [direction].
@@ -215,36 +198,24 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> cancelDataWipe() => _setDataWipe(gateway.cancelDataWipe);
 
   /// Whether the MCP server [serverId] has a token saved (false when the vault cannot say).
-  Future<bool> hasMcpToken(String serverId) async {
-    try {
-      return await gateway.hasMcpToken(serverId);
-    } catch (e) {
-      noteNonFatal('mcp_token_load', e);
-      return false;
-    }
-  }
+  Future<bool> hasMcpToken(String serverId) =>
+      tryNonFatal('mcp_token_load', false, () => gateway.hasMcpToken(serverId));
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
-  Future<bool> setMcpToken(String serverId, String token) async {
-    try {
-      await gateway.setMcpToken(serverId: serverId, token: token.trim());
-      showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
+  Future<bool> setMcpToken(String serverId, String token) =>
+      guardControllerBoolToast(
+        this,
+        () => gateway.setMcpToken(serverId: serverId, token: token.trim()),
+        L10nKey.toastSettingsSaved,
+        ToastTone.ok,
+      );
 
   /// The opening message of [assistantId]'s new chats ('' for none).
-  Future<String> assistantGreeting(String assistantId) async {
-    try {
-      return await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '';
-    } catch (e) {
-      noteNonFatal('assistant_greeting_load', e);
-      return '';
-    }
-  }
+  Future<String> assistantGreeting(String assistantId) => tryNonFatal(
+    'assistant_greeting_load',
+    '',
+    () async => await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '',
+  );
 
   /// Saves [text] as [assistantId]'s opening message; blank (which core skips) removes it.
   Future<void> setAssistantGreeting(String assistantId, String text) =>
@@ -287,31 +258,27 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
+  Future<bool> _persistMcpList(
+    List<EngineMcpServerConfig> list, {
+    L10nKey? toast,
+  }) => persistControllerKv(
+    this,
+    'agent.mcp_servers',
+    jsonEncode(list.map((s) => s.toJson()).toList(growable: false)),
+    savedToastKey: toast,
+  );
+
   Future<void> _persistMcpServers({L10nKey? toast}) async {
-    final payload = jsonEncode(
-      catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-    );
-    if (await persistControllerKv(
-      this,
-      'agent.mcp_servers',
-      payload,
-      savedToastKey: toast,
-    )) {
+    if (await _persistMcpList(catalog.mcpServers, toast: toast)) {
       notify(StoreMask.catalog);
     }
   }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    final wire = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    final payload = jsonEncode(
-      wire.map((s) => s.toJson()).toList(growable: false),
-    );
-    if (await persistControllerKv(
-      this,
-      'agent.mcp_servers',
-      payload,
-      savedToastKey: L10nKey.toastSettingsSaved,
-    )) {
+    if (await _persistMcpList(<EngineMcpServerConfig>[
+      ...catalog.mcpServers,
+      server,
+    ], toast: L10nKey.toastSettingsSaved)) {
       catalog.mcpServers = <EngineMcpServerConfig>[
         ...catalog.mcpServers,
         server.withoutPlaintextEnv(),
@@ -338,28 +305,24 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<EngineMcpRegistryPage?> searchMcpRegistry(
     String query, {
     String? cursor,
-  }) async {
-    try {
-      return await gateway.searchMcpRegistry(query, cursor: cursor);
-    } catch (e) {
-      noteNonFatal('mcp_registry', e);
-      return null;
-    }
-  }
+  }) => tryNonFatal<EngineMcpRegistryPage?>(
+    'mcp_registry',
+    null,
+    () => gateway.searchMcpRegistry(query, cursor: cursor),
+  );
 
   Future<EngineMcpDiscoveryReport?> discoverMcpServer(
     EngineMcpServerConfig server,
-  ) async {
-    try {
-      final report = await gateway.discoverMcpServer(server);
+  ) => guardNullable(() async {
+    final report = await gateway.discoverMcpServer(server);
+    if (prefs.settingsOpen) {
+      clearSettingsDiagnostic();
+    } else {
       session.lastDiagnosticKey = null;
       notify(StoreMask.sessionComposer);
-      return report;
-    } catch (e) {
-      fail(e);
-      return null;
     }
-  }
+    return report;
+  });
 
   /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
   Future<void> clearAllThreads() async {

@@ -264,34 +264,28 @@ mixin FolioSessionMixin on FolioControllerBase {
     }
   }
 
-  Future<void> refreshRunsAndPower() async {
-    try {
-      final (runs, power) = await (
-        gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
-        gateway.powerGuardStatus(),
-      ).wait;
-      if (session.disposed) return;
-      session.agentRuns = runs;
-      session.fullAgentRunsLoaded = true;
-      session.powerStatus = power;
-      notify(StoreMask.session);
-    } catch (e) {
-      noteNonFatal('runs_power_refresh', e);
-    }
-  }
+  Future<void> refreshRunsAndPower() =>
+      tryNonFatal<void>('runs_power_refresh', null, () async {
+        final (runs, power) = await (
+          gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+          gateway.powerGuardStatus(),
+        ).wait;
+        if (session.disposed) return;
+        session.agentRuns = runs;
+        session.fullAgentRunsLoaded = true;
+        session.powerStatus = power;
+        notify(StoreMask.session);
+      });
 
-  Future<void> _refreshPendingSteering(String threadId) async {
-    try {
-      final list = await gateway.listPendingSteering(threadId);
-      if (session.disposed) return;
-      session.setPendingSteeringFor(threadId, list);
-      if (threadStore.activeThread?.id == threadId) {
-        notify(StoreMask.sessionComposer);
-      }
-    } catch (e) {
-      noteNonFatal('steering_refresh', e);
-    }
-  }
+  Future<void> _refreshPendingSteering(String threadId) =>
+      tryNonFatal<void>('steering_refresh', null, () async {
+        final list = await gateway.listPendingSteering(threadId);
+        if (session.disposed) return;
+        session.setPendingSteeringFor(threadId, list);
+        if (threadStore.activeThread?.id == threadId) {
+          notify(StoreMask.sessionComposer);
+        }
+      });
 
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();

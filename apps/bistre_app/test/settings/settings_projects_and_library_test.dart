@@ -1,8 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -451,5 +453,169 @@ void main() {
         ('Answer in French', null),
       );
     });
+  });
+
+  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    ctrl.openSettings(SettingsTab.providers);
+    final pid = ctrl.providers.first.id;
+    gw
+      ..on<EngineProvider>(
+        'createProvider',
+        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
+      )
+      ..on<EngineProvider>(
+        'importProviderShareCode',
+        (_) => throw StateError('diag.provider.body_invalid'),
+      )
+      ..on<EngineProvider>(
+        'setProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
+      )
+      ..on<EngineProvider>(
+        'clearProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<EngineProvider>(
+        'updateProvider',
+        (_) => throw StateError('diag.storage.disk_full'),
+      );
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.createProvider(
+          name: 'Custom',
+          dialect: 'openai',
+          baseUrl: 'https://example.test/v1',
+          defaultModel: kTestChatModel,
+          iconSlug: 'server',
+        ),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.importProviderShareCode('bistre://bad-code'),
+        'diag.provider.body_invalid',
+      ),
+      (
+        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
+        'diag.storage.io_error',
+      ),
+      (() => ctrl.clearProviderApiKey(pid), 'diag.storage.io_error'),
+      (
+        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
+        'diag.storage.disk_full',
+      ),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
+      expect(
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
+        ),
+        (key, null, false),
+      );
+    }
+
+    ctrl.closeSettings();
+    expect(
+      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
+      (null, false),
+    );
+  });
+
+  test('Library, MCP, data wipe, greeting, and sync failures route to settingsDiagnostic', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    final syncCtrl = SnapshotSyncController(ctrl);
+    addTearDown(() async {
+      syncCtrl.dispose();
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    ctrl.openSettings(SettingsTab.agent);
+    gw
+      ..on<EngineSkillIndex>(
+        'installSkill',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<void>(
+        'removeAppSkill',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<void>(
+        'requestDataWipe',
+        (_) => throw StateError('diag.storage.unavailable'),
+      )
+      ..on<bool>(
+        'cancelDataWipe',
+        (_) => throw StateError('diag.storage.unavailable'),
+      )
+      ..on<void>(
+        'setMcpToken',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<void>('setKvMeta', (_) => throw StateError('diag.storage.disk_full'))
+      ..on<EngineSyncTestResult>(
+        'testSyncConnection',
+        (_) => throw StateError('diag.sync.failed'),
+      );
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.installSkill('https://example.test/skill.zip'),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.removeAppSkill(
+          const EngineSkillIndex(
+            name: 'demo',
+            description: 'demo',
+            path: '/tmp/demo/SKILL.md',
+          ),
+        ),
+        'diag.storage.io_error',
+      ),
+      (ctrl.requestDataWipe, 'diag.storage.unavailable'),
+      (ctrl.cancelDataWipe, 'diag.storage.unavailable'),
+      (
+        () => ctrl.setMcpToken('srv-1', 'tok-secret-123456'),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
+        'diag.storage.disk_full',
+      ),
+      (syncCtrl.testConnection, 'diag.sync.failed'),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
+      expect(
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
+        ),
+        (key, null, false),
+      );
+    }
   });
 }
