@@ -1,7 +1,9 @@
 package dev.bistre.bistre_app
 
 import android.content.Context
+import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 
 /**
@@ -15,6 +17,18 @@ class AgentRecoveryWorker(
     appContext: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        BistreAgentService.ensureAgentChannel(applicationContext)
+        val notification = NotificationCompat.Builder(applicationContext, BistreAgentService.CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_bistre)
+            .setContentTitle(applicationContext.getString(R.string.agent_notif_title))
+            .setContentText(applicationContext.getString(R.string.agent_notif_running_single))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        return ForegroundInfo(BistreAgentService.RECOVERY_NOTIFICATION_ID, notification)
+    }
 
     override suspend fun doWork(): Result {
         if (!MainActivity.emitPowerEvent("did_resume")) {
