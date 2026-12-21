@@ -110,8 +110,7 @@ class PastedFileStaging {
     'bistre_pasted_file_staging',
   );
 
-  String? _dataDir;
-  String? _stageDirPath;
+  String? _dataDir, _stageDirPath;
   bool _wipedDir = false;
   Future<void> _cleanupQueue = Future<void>.value();
   final Set<String> _trackedPaths = <String>{};

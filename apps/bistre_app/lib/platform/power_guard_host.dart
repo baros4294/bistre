@@ -12,9 +12,7 @@ class AndroidPowerState {
     this.standbyBucket = 0,
   });
 
-  final bool fgsActive;
-  final bool batteryUnrestricted;
-  final bool backgroundRestricted;
+  final bool fgsActive, batteryUnrestricted, backgroundRestricted;
   final bool notificationsEnabled;
 
   /// `UsageStatsManager.appStandbyBucket` (`40` = rare, `45` = restricted, `0` = unknown).
@@ -33,9 +31,7 @@ class AndroidTermuxStatus {
     this.setupCommand = 'mkdir -p ~/.termux && echo "allow-external-apps = true" >> ~/.termux/termux.properties && termux-reload-settings',
   });
 
-  final bool installed;
-  final bool permissionDeclared;
-  final bool permissionGranted;
+  final bool installed, permissionDeclared, permissionGranted;
   final String setupCommand;
 }
 
@@ -62,8 +58,7 @@ class AndroidAccessibilityStatus {
     this.sdkInt = 0,
   });
 
-  final bool enabled;
-  final bool connected;
+  final bool enabled, connected;
   final int sdkInt;
 
   /// Android 13 (API 33)+ restricts Accessibility for sideloaded APKs until unlocked in App Info.

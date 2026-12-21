@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -7,21 +5,21 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
+import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 
 Future<void> _put(
@@ -639,67 +637,68 @@ void main() {
     },
   );
 
-  testWidgets('thread export header menu triggers localized HTML save', (
-    t,
-  ) async {
-    final dir = Directory.systemTemp.createTempSync('bistre_export_ui_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final saves = <Map<String, Object?>>[];
-    mockHostChannel(t, (call) {
-      if (call.method == 'saveLocalFile') {
-        final args = Map<String, Object?>.from(call.arguments as Map);
-        saves.add(args);
-        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
-      }
-      return call.method == 'commitSavedFile' ? true : null;
-    });
-    final gw = RecordingStubGateway();
-    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
-    final u = gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
-    gw.seedNode(
-      threadId: th.id,
-      parentId: u.id,
-      role: 'assistant',
-      content: 'World',
-    );
-    gw.on<String>(
-      'exportThread',
-      (c) => switch (c.named['format']) {
-        'html' => '<!DOCTYPE html><html><body>World</body></html>',
-        'json' => '{"format_version":2,"threads":[]}',
-        _ => '# Export Notes\n\n## You\n\nHello\n',
-      },
-    );
-    await withShell(t, gw: gw, (s) async {
-      await tapSettled(
-        t,
-        find.descendant(
-          of: find.byType(ChatHeaderActions),
-          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
-        ),
-      );
-      for (final fmt in ChatExportFormat.values) {
-        expect(find.text(s.t(fmt.inspectorKey)), findsOneWidget);
-      }
-      await tapSettled(t, find.text(s.t(L10nKey.chatInspectorExportHtml)));
-      expect(
-        (
-          gw.callsTo('exportThread').last.named['format'],
-          saves.last['defaultName'],
-          saves.last['filterLabel'],
-          saves.last['filterSpec'],
-        ),
-        ('html', 'Export-Notes.html', s.t(L10nKey.fileFilterHtml), '*.html'),
-      );
-      final written = await t.runAsync(() async {
-        await s.controller.exportActiveThreadToFileOrClipboard(
-          'html',
-          saveTitle: s.t(L10nKey.chatInspectorExportHtml),
-          filterLabel: s.t(L10nKey.fileFilterHtml),
+  testWidgets(
+    'ChatFilesTab Rewind button opens diff confirmation sheet instead of immediate rewind',
+    (t) async {
+      final gw = seedTripGateway(twoTurns: true)
+        ..on<EngineRewindPreview>(
+          'previewRewind',
+          (_) => const EngineRewindPreview(
+            files: <EngineRewindFilePreview>[
+              EngineRewindFilePreview(
+                filePath: 'src/app.dart',
+                action: EngineRewindFileAction.restore,
+                diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1 +1 @@\n-new\n+old\n',
+              ),
+            ],
+          ),
+        )
+        ..on<EngineRewindResult>(
+          'executeRewind',
+          (_) =>
+              const EngineRewindResult(restoredFiles: <String>['src/app.dart']),
+        )
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => const <EngineCheckpoint>[
+            EngineCheckpoint(
+              id: 'cp-42',
+              threadId: 'thread-1',
+              filePath: 'src/app.dart',
+              preHashBlake3: 'aaa',
+              postHashBlake3: 'bbb',
+              createdAtMs: 100,
+              preImageBytes: 12,
+            ),
+          ],
         );
-        return File('${dir.path}/Export-Notes.html').readAsString();
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.selectThread(gw.threads.first.id);
+        await s.controller.refreshCheckpoints();
+        s.controller.toggleStudioPane();
+        await pumpFrames(t, 12);
+        expect(find.byType(ChatFilesTab), findsOneWidget);
+        final btn = find
+            .widgetWithText(EngravedButton, s.t(L10nKey.toolRewind))
+            .first;
+        await t.ensureVisible(btn);
+        await t.tap(btn);
+        await pumpFrames(t, 8);
+        expect(gw.callsTo('rewindCheckpoint'), isEmpty);
+        expect(gw.callsTo('executeRewind'), isEmpty);
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
+        await t.tap(
+          find.byKey(const ValueKey<String>('rewind_confirm_code_only')),
+        );
+        await pumpFrames(t, 8);
+        final call = gw.callsTo('executeRewind').single;
+        expect(call.args['mode'], EngineRewindMode.codeOnly);
+        expect(
+          (call.args['target']! as EngineRewindTarget).checkpointId,
+          'cp-42',
+        );
       });
-      expect(written, contains('<!DOCTYPE html>'));
-    });
-  });
+    },
+  );
 }

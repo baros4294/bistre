@@ -18,12 +18,9 @@ class AppAppearance {
     this.customTheme = BistreCustomThemeOverrides.empty,
   });
 
-  final bool isDark;
-  final String themeId;
-  final String accentPreset;
-  final String customAccentHex;
+  final bool isDark, reducedEffects;
+  final String themeId, accentPreset, customAccentHex;
   final BistreTypographyConfig typography;
-  final bool reducedEffects;
 
   /// The in-app Reduce motion setting; the root turns it into
   /// `MediaQuery.disableAnimations`, so every motion widget honours it.

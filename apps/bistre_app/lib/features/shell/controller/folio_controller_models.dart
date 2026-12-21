@@ -205,16 +205,11 @@ AndroidServicePlan androidServicePlan({
 
 /// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
 /// `bistre_storage::sanitize_portable_meta`).
-const Set<String> kVolatilePortableMetaKeys = <String>{
-  'server_state',
-  'reasoning_blocks',
-  'signature',
-  'encrypted_content',
-  'thought_signature',
-  'redacted_thinking',
-  'response_id',
-  'interaction_id',
-};
+final Set<String> kVolatilePortableMetaKeys =
+    'server_state reasoning_blocks signature encrypted_content '
+            'thought_signature redacted_thinking response_id interaction_id'
+        .split(' ')
+        .toSet();
 
 /// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
 /// keeping portable thinking text, attachments, and usage (`A-070`).

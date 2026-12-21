@@ -64,8 +64,7 @@ double measureMermaidTextHeight(
 class MermaidDiagramNode {
   const MermaidDiagramNode({required this.id, required this.label});
 
-  final String id;
-  final String label;
+  final String id, label;
 }
 
 class MermaidDiagramEdge {
@@ -76,9 +75,7 @@ class MermaidDiagramEdge {
     this.dashed = false,
   });
 
-  final String from;
-  final String to;
-  final String label;
+  final String from, to, label;
   final bool dashed;
 }
 

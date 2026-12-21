@@ -505,6 +505,7 @@ pub(crate) struct WorkspaceToolRun<'a> {
     pub(crate) roots: &'a [PathBuf],
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: Option<&'a str>,
+    pub(crate) node_id: Option<&'a str>,
     pub(crate) data_dir: Option<&'a Path>,
 }
 
@@ -522,11 +523,12 @@ pub(crate) fn run_workspace_file_tool(
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     let (storage, read_ledger, roots) = (ctx.storage, ctx.read_ledger, ctx.roots);
-    let (thread_id, run_id, data_dir) = (ctx.thread_id, ctx.run_id, ctx.data_dir);
+    let (thread_id, run_id, node_id) = (ctx.thread_id, ctx.run_id, ctx.node_id);
+    let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
     let primary = roots
         .first()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
-    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, thread_id, run_id, n, args);
+    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     match tool_name {
         "read" => {
             let raw_rel = req_str(args, "path")?;
@@ -544,31 +546,19 @@ pub(crate) fn run_workspace_file_tool(
             if args.get("edits").is_some_and(Value::is_array) {
                 return run_fs("fs_multi_edit");
             }
-            let (raw_rel, target, replacement) = (
-                req_str(args, "path")?,
-                req_str(args, "target")?,
-                req_str(args, "replacement")?,
-            );
+            let raw_rel = req_str(args, "path")?;
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let replace_all = args.get("replace_all").and_then(Value::as_bool) == Some(true);
-            let expected_hash = args.get("expected_hash").and_then(Value::as_str);
-            let current = file_digest(root, rel)?;
-            read_ledger.check_fresh(thread_id, raw_rel, &current)?;
-            let out = crate::tools::tool_edit_with_mode(
+            crate::tools::run_workspace_edit(
                 storage,
+                read_ledger,
                 root,
                 thread_id,
                 run_id,
+                node_id,
+                raw_rel,
                 rel,
-                target,
-                replacement,
-                expected_hash,
-                replace_all,
-            )?;
-            if let Ok(digest) = file_digest(root, rel) {
-                read_ledger.record(thread_id, raw_rel, &digest);
-            }
-            Ok(out)
+                args,
+            )
         }
         "write" => run_fs("write"),
         "grep" => {

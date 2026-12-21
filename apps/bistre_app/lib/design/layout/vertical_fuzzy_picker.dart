@@ -37,10 +37,9 @@ class VerticalFuzzyPicker<T> extends StatefulWidget {
   final bool Function(T item) isSelected;
   final ValueChanged<T> onSelected;
   final String searchPlaceholder;
-  final bool showSearch;
+  final bool showSearch, autofocus;
   final double maxHeight;
   final Key? searchFieldKey;
-  final bool autofocus;
 
   @override
   State<VerticalFuzzyPicker<T>> createState() => _VerticalFuzzyPickerState<T>();
@@ -53,8 +52,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
   late FuzzySearchIndex<T> _index;
   int _highlightedIndex = 0;
-  bool _searchHasFocus = false;
-  bool _keyboardNavigated = false;
+  bool _searchHasFocus = false, _keyboardNavigated = false;
 
   FuzzySearchIndex<T> _buildIndex() => FuzzySearchIndex<T>(
     widget.items,

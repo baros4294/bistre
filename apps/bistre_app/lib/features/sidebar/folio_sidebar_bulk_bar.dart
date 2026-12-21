@@ -224,9 +224,7 @@ class _BulkChipButton extends StatelessWidget {
   final BistreUiIcon? icon;
   final String label;
   final VoidCallback onTap;
-  final bool enabled;
-  final bool destructive;
-  final bool emphasized;
+  final bool enabled, destructive, emphasized;
 
   @override
   Widget build(BuildContext context) {
@@ -356,9 +354,8 @@ class _ProjectPickerRow extends StatelessWidget {
 
   final BistreUiIcon icon;
   final String label;
-  final bool selected;
+  final bool selected, autofocus;
   final VoidCallback onTap;
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {

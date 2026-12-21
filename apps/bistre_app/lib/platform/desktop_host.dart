@@ -55,8 +55,7 @@ class BistreDesktopHost {
   static bool _channelHandlerAttached = false;
   static File? _chimeTempFile;
   static const String _kChimeTempPrefix = 'bistre_chime_';
-  static const int _kMaxStaleChimeSweep = 32;
-  static const int _kMaxTempDirScan = 512;
+  static const int _kMaxStaleChimeSweep = 32, _kMaxTempDirScan = 512;
 
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
   /// holds it); Settings > Shortcuts says so.
