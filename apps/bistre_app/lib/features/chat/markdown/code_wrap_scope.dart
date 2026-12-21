@@ -127,42 +127,6 @@ String extractSvgAccessibleLabel(String svgSource, String fallback) {
   return desc ?? fallback;
 }
 
-/// SVG diagram preview widget rendered when a fenced `svg` block toggles preview on.
-class _CodeSvgPreview extends StatelessWidget {
-  const _CodeSvgPreview({required this.svgSource});
-
-  final String svgSource;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final label = extractSvgAccessibleLabel(
-      svgSource,
-      l10n.t(L10nKey.chatSvgA11yFallback),
-    );
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(14),
-      child: SizedBox(
-        height: 220,
-        child: Semantics(
-          container: true,
-          image: true,
-          label: label,
-          child: CustomPaint(
-            painter: SafeSvgPreviewPainter(
-              svgSource: svgSource,
-              fallbackStroke: theme.inkPrimary,
-              fallbackFill: theme.accentBrass,
-            ),
-            size: const Size(double.infinity, 220),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Per-fence wrap toggles that survive list virtualization (cards scrolled out of view are
 /// disposed, so the choice lives here, keyed by the fence's content hash).
 class CodeWrapOverrides extends ChangeNotifier {
@@ -522,9 +486,33 @@ class CodeSvgPreviewSlot extends StatelessWidget {
   const CodeSvgPreviewSlot({super.key});
 
   @override
-  Widget build(BuildContext context) => _CodeSvgPreview(
-    svgSource: CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode,
-  );
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final svgSource = CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode;
+    return Padding(
+      padding: const EdgeInsetsDirectional.all(14),
+      child: SizedBox(
+        height: 220,
+        child: Semantics(
+          container: true,
+          image: true,
+          label: extractSvgAccessibleLabel(
+            svgSource,
+            l10n.t(L10nKey.chatSvgA11yFallback),
+          ),
+          child: CustomPaint(
+            painter: SafeSvgPreviewPainter(
+              svgSource: svgSource,
+              fallbackStroke: theme.inkPrimary,
+              fallbackFill: theme.accentBrass,
+            ),
+            size: const Size(double.infinity, 220),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Direct `Text.rich` code chunk preserving exact selection and text semantics.

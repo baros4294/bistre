@@ -30,36 +30,19 @@ class ChatTabStrip extends StatefulWidget {
 }
 
 class _ChatTabStripState extends State<ChatTabStrip> {
-  final Map<String, FocusNode> _tabFocusNodes = <String, FocusNode>{};
-
-  FocusNode _focusNodeFor(String threadId) => _tabFocusNodes.putIfAbsent(
-    threadId,
-    () => FocusNode(debugLabel: 'chat_tab_$threadId'),
-  );
-
-  void _pruneFocusNodes(List<EngineThread> tabs) {
-    final liveIds = tabs.map((t) => t.id).toSet();
-    _tabFocusNodes.removeWhere((id, node) {
-      if (liveIds.contains(id)) return false;
-      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
-      return true;
-    });
-  }
+  final KeyedFocusNodes _tabFocusNodes = KeyedFocusNodes('chat_tab');
 
   void _closeTabWithFocusRecovery(List<EngineThread> tabs, int index) {
     unawaited(widget.controller.closeTab(tabs[index].id));
     if (tabs.length >= 3) {
       final adj = tabs[index + 1 < tabs.length ? index + 1 : index - 1];
-      restoreFocusNextFrame(_focusNodeFor(adj.id));
+      restoreFocusNextFrame(_tabFocusNodes.nodeFor(adj.id));
     }
   }
 
   @override
   void dispose() {
-    for (final node in _tabFocusNodes.values) {
-      node.dispose();
-    }
-    _tabFocusNodes.clear();
+    _tabFocusNodes.dispose();
     super.dispose();
   }
 
@@ -67,7 +50,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
     final tabs = ctrl.openTabs;
-    _pruneFocusNodes(tabs);
+    _tabFocusNodes.prune({for (final t in tabs) t.id});
     if (tabs.length < 2) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
@@ -90,7 +73,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
                       l10n,
                       key: ValueKey<String>(thread.id),
                       thread: thread,
-                      focusNode: _focusNodeFor(thread.id),
+                      focusNode: _tabFocusNodes.nodeFor(thread.id),
                       selected: thread.id == activeId,
                       streaming: ctrl.isThreadStreaming(thread.id),
                       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -168,24 +151,15 @@ Widget _chatTab(
         selected: selected,
         builder: (_, hovered, hasFocusWithin) => DecoratedBox(
           // The open tab is a raised sheet; the one accent bar stays in the sidebar.
-          decoration: selected
-              ? BoxDecoration(
-                  color: theme.bgElevated,
-                  borderRadius: BistreRadius.chip,
-                  border: Border.all(
-                    color: hasFocusWithin
-                        ? theme.accentBrass
-                        : theme.borderHairline,
-                    width: hasFocusWithin ? 2 : 1,
-                  ),
-                )
-              : BoxDecoration(
-                  color: hovered ? theme.hoverTint : null,
-                  borderRadius: BistreRadius.chip,
-                  border: hasFocusWithin
-                      ? Border.all(color: theme.accentBrass, width: 2)
-                      : null,
-                ),
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.bgElevated
+                : (hovered ? theme.hoverTint : null),
+            borderRadius: BistreRadius.chip,
+            border: hasFocusWithin
+                ? Border.all(color: theme.accentBrass, width: 2)
+                : (selected ? Border.all(color: theme.borderHairline) : null),
+          ),
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
             child: Row(

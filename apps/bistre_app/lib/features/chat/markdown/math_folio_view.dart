@@ -84,10 +84,10 @@ class _MathFolioViewState extends State<MathFolioView>
 
     final rendered = Directionality(
       textDirection: TextDirection.ltr,
-      child: _MathExprWidget(
-        nodes: _parseMathNodes(widget.latex.trim()),
-        style: mathStyle,
-        hairlineColor: theme.inkSecondary,
+      child: _buildMathExpr(
+        _parseMathNodes(widget.latex.trim()),
+        mathStyle,
+        theme.inkSecondary,
       ),
     );
 
@@ -131,151 +131,106 @@ class _MathFolioViewState extends State<MathFolioView>
   }
 }
 
-class _MathExprWidget extends StatelessWidget {
-  const _MathExprWidget({
-    required this.nodes,
-    required this.style,
-    required this.hairlineColor,
-  });
+Widget _buildMathExpr(
+  List<MathNode> nodes,
+  TextStyle style,
+  Color hairlineColor,
+) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [for (final n in nodes) _buildMathNode(n, style, hairlineColor)],
+);
 
-  final List<MathNode> nodes;
-  final TextStyle style;
-  final Color hairlineColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final n in nodes) _buildNode(n)],
-    );
-  }
-
-  static const String _radicalGlyph = '√';
-  static const String _openBracketGlyph = '[';
-  static const String _closeBracketGlyph = ']';
-
-  Widget _buildNode(MathNode node) {
-    final rawFontSize = style.fontSize ?? 16.0;
-    final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
-    double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
-    return switch (node) {
-      MathTextNode(:final text) => Text.rich(
-        TextSpan(text: text, style: style),
+Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
+  final rawFontSize = style.fontSize ?? 16.0;
+  final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
+  double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
+  Widget subExpr(List<MathNode> n, double factor) => _buildMathExpr(
+    n,
+    style.copyWith(fontSize: scaled(factor)),
+    hairlineColor,
+  );
+  Widget glyph(String text, double factor) => Text.rich(
+    TextSpan(
+      text: text,
+      style: style.copyWith(fontSize: scaled(factor)),
+    ),
+  );
+  return switch (node) {
+    MathTextNode(:final text) => Text.rich(TextSpan(text: text, style: style)),
+    MathFracNode(:final num, :final den) => Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+      child: MathFractionBox(
+        barColor: hairlineColor,
+        numerator: subExpr(num, 0.84),
+        denominator: subExpr(den, 0.84),
       ),
-      MathFracNode(:final num, :final den) => Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-        child: MathFractionBox(
-          barColor: hairlineColor,
-          numerator: _MathExprWidget(
-            nodes: num,
-            style: style.copyWith(fontSize: scaled(0.84)),
-            hairlineColor: hairlineColor,
+    ),
+    MathSqrtNode(:final body) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        glyph('√', 1.08),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
           ),
-          denominator: _MathExprWidget(
-            nodes: den,
-            style: style.copyWith(fontSize: scaled(0.84)),
-            hairlineColor: hairlineColor,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
+            child: subExpr(body, 0.94),
           ),
         ),
-      ),
-      MathSqrtNode(:final body) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text.rich(
-            TextSpan(
-              text: _radicalGlyph,
-              style: style.copyWith(fontSize: scaled(1.08)),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
-              child: _MathExprWidget(
-                nodes: body,
-                style: style.copyWith(fontSize: scaled(0.94)),
-                hairlineColor: hairlineColor,
+      ],
+    ),
+    MathScriptNode(:final base, :final sup, :final sub) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildMathNode(base, style, hairlineColor),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (sup != null)
+              Transform.translate(
+                offset: Offset(0, -fontSize * 0.18),
+                child: subExpr(sup, 0.68),
               ),
-            ),
-          ),
-        ],
-      ),
-      MathScriptNode(:final base, :final sup, :final sub) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildNode(base),
-          Column(
+            if (sub != null)
+              Transform.translate(
+                offset: Offset(0, fontSize * 0.14),
+                child: subExpr(sub, 0.68),
+              ),
+          ],
+        ),
+      ],
+    ),
+    MathMatrixNode(:final rows) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        glyph('[', 1.45),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (sup != null)
-                Transform.translate(
-                  offset: Offset(0, -fontSize * 0.18),
-                  child: _MathExprWidget(
-                    nodes: sup,
-                    style: style.copyWith(fontSize: scaled(0.68)),
-                    hairlineColor: hairlineColor,
-                  ),
-                ),
-              if (sub != null)
-                Transform.translate(
-                  offset: Offset(0, fontSize * 0.14),
-                  child: _MathExprWidget(
-                    nodes: sub,
-                    style: style.copyWith(fontSize: scaled(0.68)),
-                    hairlineColor: hairlineColor,
+              for (final row in rows)
+                Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var c = 0; c < row.length; c++) ...[
+                        if (c > 0) const SizedBox(width: 12),
+                        subExpr(row[c], 0.92),
+                      ],
+                    ],
                   ),
                 ),
             ],
           ),
-        ],
-      ),
-      MathMatrixNode(:final rows) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text.rich(
-            TextSpan(
-              text: _openBracketGlyph,
-              style: style.copyWith(fontSize: scaled(1.45)),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final row in rows)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var c = 0; c < row.length; c++) ...[
-                          if (c > 0) const SizedBox(width: 12),
-                          _MathExprWidget(
-                            nodes: row[c],
-                            style: style.copyWith(fontSize: scaled(0.92)),
-                            hairlineColor: hairlineColor,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Text.rich(
-            TextSpan(
-              text: _closeBracketGlyph,
-              style: style.copyWith(fontSize: scaled(1.45)),
-            ),
-          ),
-        ],
-      ),
-    };
-  }
+        ),
+        glyph(']', 1.45),
+      ],
+    ),
+  };
 }
 
 const int _kMaxMathDepth = 16;

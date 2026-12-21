@@ -73,6 +73,9 @@ Widget buildQuickSetupProviderChips(
       InkChip(
         key: ValueKey('quick_setup_chip_${p.id}'),
         label: p.name,
+        tooltip: l10n.t(L10nKey.providerSetupStarterHint, <String, Object?>{
+          'provider': p.name,
+        }),
         selected: selected?.id == p.id,
         leading: LabIcon(
           iconSlug: p.iconSlug,
@@ -86,6 +89,7 @@ Widget buildQuickSetupProviderChips(
     InkChip(
       key: const ValueKey('quick_setup_chip_custom'),
       label: l10n.t(L10nKey.providerSetupLocalOption),
+      tooltip: l10n.t(L10nKey.providerSetupLocalOptionHint),
       selected: selected == null,
       leading: BistreIcon(
         BistreUiIcon.server,

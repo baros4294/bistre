@@ -679,7 +679,8 @@ class BistreSegmentedControl<T> extends StatelessWidget {
               : double.infinity;
           final fitsSingleRow = totalNeeded <= avail;
 
-          Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
+          Widget tile(BistreSegmentedOption<T> opt) => _segmentTile<T>(
+            theme,
             option: opt,
             selected: opt.value == selected,
             onTap: () => onSelected(opt.value),
@@ -809,67 +810,54 @@ class _RenderIntrinsicHintBox extends RenderProxyBox {
       constraints.constrain(Size(_intrinsicWidth, _intrinsicHeight));
 }
 
-class _SegmentTile<T> extends StatelessWidget {
-  const _SegmentTile({
-    required this.option,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final BistreSegmentedOption<T> option;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      onTap: () {
-        BistreHaptics.selection();
-        onTap();
-      },
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      semanticsLabel: option.label,
-      pressScale: 1.0,
-      focusBorderRadius: BistreRadius.r6,
-      builder: (context, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.chip,
-          boxShadow: selected ? theme.cardShadow : null,
+Widget _segmentTile<T>(
+  BistreThemeData theme, {
+  required BistreSegmentedOption<T> option,
+  required bool selected,
+  required VoidCallback onTap,
+}) => BistreInteractive(
+  onTap: () {
+    BistreHaptics.selection();
+    onTap();
+  },
+  selected: selected,
+  inMutuallyExclusiveGroup: true,
+  semanticsLabel: option.label,
+  pressScale: 1.0,
+  focusBorderRadius: BistreRadius.r6,
+  builder: (context, hovered, _) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      borderRadius: BistreRadius.chip,
+      boxShadow: selected ? theme.cardShadow : null,
+    ),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 9,
+          vertical: 6,
         ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 6,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (option.leading != null) ...[
+              option.leading!,
+              const SizedBox(width: 5),
+            ],
+            Flexible(
+              child: InkText(
+                option.label,
+                role: InkTextRole.captionMeta,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: InkText(
-                    option.label,
-                    role: InkTextRole.captionMeta,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);

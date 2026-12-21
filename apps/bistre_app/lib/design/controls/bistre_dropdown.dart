@@ -40,6 +40,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.minMenuWidth = 136,
     this.alignStart = false,
     this.preferAbove = false,
+    this.expand = false,
   });
 
   final List<BistreDropdownOption<T>> options;
@@ -55,6 +56,9 @@ class BistreDropdown<T> extends StatefulWidget {
   /// Opens upward above the trigger whenever there is room, so live previews placed directly
   /// below the control remain visible while picking.
   final bool preferAbove;
+
+  /// Expands the trigger row to fill its parent width with the chevron pinned to the trailing edge.
+  final bool expand;
 
   @override
   State<BistreDropdown<T>> createState() => _BistreDropdownState<T>();
@@ -239,22 +243,36 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                   vertical: 7,
                 ),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: widget.expand
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
                   children: [
                     if (current?.leading != null) ...[
                       current!.leading!,
                       const SizedBox(width: 6),
                     ],
-                    Flexible(
-                      child: InkText(
-                        currentLabel,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkPrimary,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
+                    if (widget.expand)
+                      Expanded(
+                        child: InkText(
+                          currentLabel,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkPrimary,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: InkText(
+                          currentLabel,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkPrimary,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
                     const SizedBox(width: 6),
                     BistreIcon(
                       _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
@@ -299,7 +317,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var i = 0; i < widget.options.length; i++)
-                  _DropdownOptionRow<T>(
+                  _dropdownOptionRow<T>(
+                    theme,
                     option: widget.options[i],
                     selected: widget.options[i].value == widget.selected,
                     highlighted: i == _highlightedIndex,
@@ -320,78 +339,64 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   }
 }
 
-class _DropdownOptionRow<T> extends StatelessWidget {
-  const _DropdownOptionRow({
-    required this.option,
-    required this.selected,
-    required this.highlighted,
-    required this.showFocusBorder,
-    required this.onHover,
-    required this.onTap,
-  });
-
-  final BistreDropdownOption<T> option;
-  final bool selected;
-  final bool highlighted;
-  final bool showFocusBorder;
-  final ValueChanged<bool> onHover;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      onTap: onTap,
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      excludeSemantics: true,
-      semanticsLabel: option.label,
-      onHoverChanged: onHover,
-      showDefaultFocusRing: false,
-      builder: (_, _, focused) => ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minTapTarget),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: highlighted || selected ? theme.hoverTint : null,
-            borderRadius: BorderRadius.circular(6),
-            border: menuFocusBorder(theme, focused: showFocusBorder || focused),
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
+Widget _dropdownOptionRow<T>(
+  BistreThemeData theme, {
+  required BistreDropdownOption<T> option,
+  required bool selected,
+  required bool highlighted,
+  required bool showFocusBorder,
+  required ValueChanged<bool> onHover,
+  required VoidCallback onTap,
+}) => BistreInteractive(
+  onTap: onTap,
+  selected: selected,
+  inMutuallyExclusiveGroup: true,
+  excludeSemantics: true,
+  semanticsLabel: option.label,
+  onHoverChanged: onHover,
+  showDefaultFocusRing: false,
+  builder: (_, _, focused) => ConstrainedBox(
+    constraints: BoxConstraints(minHeight: minTapTarget),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: highlighted || selected ? theme.hoverTint : null,
+        borderRadius: BorderRadius.circular(6),
+        border: menuFocusBorder(theme, focused: showFocusBorder || focused),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 10,
+          vertical: 8,
+        ),
+        child: Row(
+          children: [
+            if (option.leading != null) ...[
+              option.leading!,
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: InkText(
+                option.label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            child: Row(
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: InkText(
-                    option.label,
-                    role: selected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (selected) ...[
-                  const SizedBox(width: 8),
-                  BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
-                ],
-              ],
-            ),
-          ),
+            if (selected) ...[
+              const SizedBox(width: 8),
+              BistreIcon(
+                BistreUiIcon.check,
+                size: 13,
+                color: theme.accentBrass,
+              ),
+            ],
+          ],
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);

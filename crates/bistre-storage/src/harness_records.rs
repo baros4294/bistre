@@ -1,8 +1,8 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
 use super::{
-    BistreResult, Connection, CronJobRecord, MemoryEntryRecord, OptionalExtension, StorageHandle,
-    Uuid, WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row,
+    BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
+    WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row,
     map_sqlite_err, now_unix_ms, params,
 };
 
@@ -154,15 +154,13 @@ impl StorageHandle {
         checkpoint_id: &str,
     ) -> BistreResult<Option<WorkspaceCheckpointRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-                 FROM workspace_checkpoints WHERE id = ?1",
-            )
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([checkpoint_id], map_checkpoint_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
+             FROM workspace_checkpoints WHERE id = ?1",
+            [checkpoint_id],
+            map_checkpoint_row,
+        )
     }
 
     /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
@@ -298,8 +296,11 @@ impl StorageHandle {
     /// Deletes a scheduled cron job by ID.
     pub fn delete_cron_job(&self, job_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute("DELETE FROM cron_jobs WHERE id = ?1", [&job_id])
-                .map_err(map_sqlite_err)?;
+            crate::thread_repo::exec_cached(
+                conn,
+                "DELETE FROM cron_jobs WHERE id = ?1",
+                [&job_id],
+            )?;
             Ok(())
         })
     }
@@ -307,12 +308,12 @@ impl StorageHandle {
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0")
-            .map_err(map_sqlite_err)?;
-        let count: i64 = stmt
-            .query_row([], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
+        let count: i64 = crate::query_one(
+            &conn,
+            "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0",
+            [],
+            |row| row.get(0),
+        )?;
         Ok(u32::try_from(count).unwrap_or(0))
     }
 }
