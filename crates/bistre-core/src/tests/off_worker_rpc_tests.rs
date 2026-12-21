@@ -382,17 +382,12 @@ fn seed_batch_delete_attachments(
     shared_hex: &str,
     unique_hexes: &[&str],
 ) -> Result<SeededBatchAttachments, Box<dyn std::error::Error>> {
-    let add_att = |tid: String, name: String, hex: &str| {
-        engine.storage.save_attachment(
+    let add_att = |tid: &str, hex: &str| {
+        engine.storage.seed_legacy_attachment_for_test(
             tid,
-            None,
-            "document".to_owned(),
-            name,
-            "application/pdf".to_owned(),
-            64,
-            hex.to_owned(),
-            format!("attachments/{hex}.pdf"),
-            String::new(),
+            hex,
+            &format!("attachments/{hex}.pdf"),
+            "",
         )
     };
     let att_dir = dir.join("attachments");
@@ -407,7 +402,7 @@ fn seed_batch_delete_attachments(
     let keep = engine
         .storage
         .create_thread(None, "KeepShared", ThreadMode::Act, None, None)?;
-    add_att(keep.id, "shared.pdf".to_owned(), shared_hex)?;
+    add_att(&keep.id, shared_hex)?;
     let shared_fb = make_fb(shared_hex, b"shared")?;
 
     let mut delete_ids = Vec::with_capacity(unique_hexes.len());
@@ -420,8 +415,8 @@ fn seed_batch_delete_attachments(
             None,
             None,
         )?;
-        add_att(t.id.clone(), format!("doc-{idx}.pdf"), hex)?;
-        add_att(t.id.clone(), "shared.pdf".to_owned(), shared_hex)?;
+        add_att(&t.id, hex)?;
+        add_att(&t.id, shared_hex)?;
         unique_dirs.push(make_fb(hex, b"unique")?);
         delete_ids.push(t.id);
     }
