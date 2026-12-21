@@ -25,7 +25,7 @@ class McpRegistryBrowser extends StatefulWidget {
 class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
   final TextEditingController _query = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  final List<EngineMcpRegistryEntry> _entries = <EngineMcpRegistryEntry>[];
+  final List<EngineMcpRegistryEntry> _entries = [];
   String? _cursor;
   bool _loading = false, _failed = false;
 
@@ -95,15 +95,10 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             onSubmit: () => unawaited(_load(more: false)),
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
-            l10n.t(L10nKey.settingsAgentMcpRegistryHint),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
           const SizedBox(height: BistreSpacing.s8),
           for (final e in _entries) ...[
-            _registryRow(
-              theme,
-              l10n,
+            _RegistryRow(
               entry: e,
               added: _isAdded(e.server),
               onAdd: () => unawaited(widget.controller.addMcpServer(e.server)),
@@ -136,57 +131,60 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
   }
 }
 
-Widget _registryRow(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required EngineMcpRegistryEntry entry,
-  required bool added,
-  required VoidCallback onAdd,
-}) {
-  final s = entry.server;
-  // What will run or be reached, shown before it is added.
-  final target = s.transport == 'http'
-      ? s.url
-      : <String>[s.command, ...s.args].join(' ');
-  return FolioSurface(
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkText(s.name, role: InkTextRole.labelStrong),
-              if (entry.description.isNotEmpty) ...[
+class _RegistryRow extends StatelessWidget {
+  const _RegistryRow({
+    required this.entry,
+    required this.added,
+    required this.onAdd,
+  });
+
+  final EngineMcpRegistryEntry entry;
+  final bool added;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final s = entry.server;
+    // What will run or be reached, shown before it is added.
+    final target = s.transport == 'http'
+        ? s.url
+        : <String>[s.command, ...s.args].join(' ');
+    return FolioSurface(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkText(s.name, role: InkTextRole.labelStrong),
+                if (entry.description.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  InkText.caption(
+                    entry.description,
+                    color: theme.inkSecondary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
                 const SizedBox(height: 2),
-                InkText(
-                  entry.description,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                InkText.caption(l10n.isolate(target), singleLine: true),
               ],
-              const SizedBox(height: 2),
-              InkText(
-                l10n.isolate(target),
-                role: InkTextRole.captionMeta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+            ),
           ),
-        ),
-        const SizedBox(width: BistreSpacing.s8),
-        EngravedButton(
-          label: l10n.t(
-            added
-                ? L10nKey.settingsAgentMcpRegistryAdded
-                : L10nKey.settingsAgentMcpRegistryAdd,
+          const SizedBox(width: BistreSpacing.s8),
+          EngravedButton(
+            label: l10n.t(
+              added
+                  ? L10nKey.settingsAgentMcpRegistryAdded
+                  : L10nKey.settingsAgentMcpRegistryAdd,
+            ),
+            compact: true,
+            onPressed: added ? null : onAdd,
           ),
-          compact: true,
-          onPressed: added ? null : onAdd,
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

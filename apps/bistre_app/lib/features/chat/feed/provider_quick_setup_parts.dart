@@ -25,9 +25,7 @@ Widget buildQuickSetupProviderChips(
       InkChip(
         key: ValueKey('quick_setup_chip_${p.id}'),
         label: p.name,
-        tooltip: l10n.t(L10nKey.providerSetupStarterHint, <String, Object?>{
-          'provider': p.name,
-        }),
+        tooltip: l10n.t(L10nKey.providerSetupStarterHint, {'provider': p.name}),
         selected: selected?.id == p.id,
         leading: providerLabIcon(p, size: 15),
         onSelected: () => onSelected(p.id),
@@ -58,9 +56,8 @@ Widget buildQuickSetupPresetSelector(
   crossAxisAlignment: CrossAxisAlignment.stretch,
   spacing: BistreSpacing.s8,
   children: [
-    InkText(
+    InkText.caption(
       l10n.t(L10nKey.providerSetupServerPreset),
-      role: InkTextRole.captionMeta,
       color: theme.inkMuted,
     ),
     Wrap(
@@ -120,9 +117,9 @@ Widget buildQuickSetupFooterLink(
     pressScale: 0.97,
     hoverScale: 1.01,
     builder: (_, hovered, focused) => DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BistreRadius.control,
-        border: focused ? Border.all(color: theme.accentBrass, width: 2) : null,
+      decoration: bistreBox(
+        borderColor: focused ? theme.accentBrass : null,
+        borderWidth: 2,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s4),

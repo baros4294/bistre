@@ -30,7 +30,7 @@ class FolioWelcomeDesk extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         controller: scrollController,
-        padding: EdgeInsetsDirectional.fromSTEB(
+        padding: BistreSpacing.steb(
           0,
           needsSetup
               ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
@@ -57,7 +57,7 @@ class FolioWelcomeDesk extends StatelessWidget {
                   DecoratedBox(
                     decoration: rubricMark(theme),
                     child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
+                      padding: BistreSpacing.steb(
                         BistreSpacing.s12,
                         BistreSpacing.s4,
                         BistreSpacing.s8,

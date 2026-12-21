@@ -127,7 +127,7 @@ final class _MathSpokenWriter {
       nested
           ? L10nKey.chatMathSpokenFractionNested
           : L10nKey.chatMathSpokenFraction,
-      <String, Object?>{'numerator': numText, 'denominator': denText},
+      {'numerator': numText, 'denominator': denText},
     );
   }
 
@@ -137,7 +137,7 @@ final class _MathSpokenWriter {
     final simple = depth == 0 && _isSimpleRadicand(body);
     return l10n.t(
       simple ? L10nKey.chatMathSpokenSqrt : L10nKey.chatMathSpokenSqrtNested,
-      <String, Object?>{'radicand': radicand},
+      {'radicand': radicand},
     );
   }
 

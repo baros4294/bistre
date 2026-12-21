@@ -53,13 +53,10 @@ class PinnedRepliesModal extends StatelessWidget {
           const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                vertical: BistreSpacing.s24,
-              ),
+              padding: BistreSpacing.xy(0, BistreSpacing.s24),
               child: Center(
-                child: InkText(
+                child: InkText.compact(
                   l10n.t(L10nKey.chatPinnedEmpty),
-                  role: InkTextRole.bodyCompact,
                   color: theme.inkMuted,
                 ),
               ),
@@ -132,9 +129,8 @@ class PinnedRepliesModal extends StatelessWidget {
             ],
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
+          InkText.compact(
             node.content.trim(),
-            role: InkTextRole.bodyCompact,
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
           ),
@@ -311,10 +307,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                       top: BistreSpacing.s12,
                     ),
                     child: ex == null
-                        ? InkText(
-                            l10n.t(L10nKey.chatTurnRawGone),
-                            role: InkTextRole.captionMeta,
-                          )
+                        ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -344,9 +337,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                                   padding: const EdgeInsetsDirectional.only(
                                     top: BistreSpacing.s4,
                                   ),
-                                  child: InkText(
+                                  child: InkText.caption(
                                     l10n.t(L10nKey.chatTurnRawTruncated),
-                                    role: InkTextRole.captionMeta,
                                   ),
                                 ),
                             ],
@@ -480,15 +472,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkText(
-            att.name,
-            role: InkTextRole.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          InkText(
+          InkText(att.name, role: InkTextRole.titleMedium, singleLine: true),
+          InkText.caption(
             l10n.joinMeta([att.mimeType, l10n.fileSize(att.sizeBytes)]),
-            role: InkTextRole.captionMeta,
           ),
         ],
       ),
@@ -552,12 +538,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   }
 
   Widget _note(BistreThemeData theme, String message) => Padding(
-    padding: const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s16),
-    child: InkText(
-      message,
-      role: InkTextRole.bodyCompact,
-      color: theme.inkMuted,
-    ),
+    padding: BistreSpacing.xy(0, BistreSpacing.s16),
+    child: InkText.compact(message, color: theme.inkMuted),
   );
 
   Widget _textPanel(
@@ -602,11 +584,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       if (cut)
         Padding(
           padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-          child: InkText(
+          child: InkText.caption(
             l10n.t(L10nKey.viewerTextCut, {
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
-            role: InkTextRole.captionMeta,
           ),
         ),
     ],

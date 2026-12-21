@@ -110,9 +110,8 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-                    child: InkText(
+                    child: InkText.compact(
                       l10n.t(L10nKey.chatTreeEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                   )
@@ -181,34 +180,29 @@ Widget _treeNodeRow(
   final indent = (depth.clamp(0, 4) * 14).toDouble();
 
   return Padding(
-    padding: EdgeInsetsDirectional.fromSTEB(indent, 3, 0, 3),
+    padding: BistreSpacing.steb(indent, 3, 0, 3),
     child: BistreInteractive(
       semanticsLabel: '$roleLabel: $summary',
       selected: onActivePath,
       showDefaultFocusRing: false,
       onTap: onSelect,
       builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: hovered
               ? theme.hoverTint
               : onActivePath
               ? theme.bgSurface.withValues(alpha: 0.72)
               : null,
-          borderRadius: BistreRadius.card,
-          border: Border.all(
-            color: focused
-                ? theme.accentBrass
-                : onActivePath
-                ? theme.accentBrass.withValues(alpha: 0.55)
-                : theme.borderHairline.withValues(alpha: 0.6),
-            width: focused ? 1.5 : 1,
-          ),
+          radius: BistreRadius.card,
+          borderColor: focused
+              ? theme.accentBrass
+              : onActivePath
+              ? theme.accentBrass.withValues(alpha: 0.55)
+              : theme.borderHairline.withValues(alpha: 0.6),
+          borderWidth: focused ? 1.5 : 1,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: BistreSpacing.xy(10, 8),
           child: Row(
             children: [
               SizedBox(
@@ -228,15 +222,13 @@ Widget _treeNodeRow(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    InkText(
+                    InkText.caption(
                       roleLabel,
-                      role: InkTextRole.captionMeta,
                       color: onActivePath ? theme.accentBrass : theme.inkMuted,
                     ),
                     const SizedBox(height: 2),
-                    InkText(
+                    InkText.compact(
                       summary,
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

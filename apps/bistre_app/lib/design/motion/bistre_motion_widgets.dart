@@ -470,9 +470,9 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       child: SizedBox(
         height: widget.height,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: theme.bgSurface,
-            border: Border.all(color: theme.borderControl),
+            borderColor: theme.borderControl,
           ),
           child: ClipRect(
             child: _isIndeterminate

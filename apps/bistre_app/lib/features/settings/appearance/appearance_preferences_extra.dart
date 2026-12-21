@@ -210,10 +210,10 @@ Widget _buildSyntaxThemeRow(
       ]),
     ),
     bottom: DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.codeCardSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderHairline),
+        borderColor: theme.borderHairline,
+        radius: BistreRadius.control,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.all(10),

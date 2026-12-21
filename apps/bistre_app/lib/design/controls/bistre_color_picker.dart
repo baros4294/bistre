@@ -100,7 +100,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
       minAboveBeforeFlip: 270,
       alignStart: widget.alignStart,
       reduceMotionOverride: widget.reduceMotionOverride,
-      surfaceKey: const ValueKey<String>('bistre_color_picker_popover'),
+      surfaceKey: const ValueKey('bistre_color_picker_popover'),
       verticalGap: 6,
       scrollable: true,
       child: BistreColorPicker(
@@ -400,14 +400,12 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                         commit: commit,
                       ),
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: _svFocused
-                            ? theme.accentBrass
-                            : theme.borderControl,
-                        width: _svFocused ? 2 : 1,
-                      ),
+                    decoration: bistreBox(
+                      radius: BorderRadius.circular(8),
+                      borderColor: _svFocused
+                          ? theme.accentBrass
+                          : theme.borderControl,
+                      borderWidth: _svFocused ? 2 : 1,
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(7),
@@ -522,14 +520,12 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                     height: 36,
                     child: Center(
                       child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: _hueFocused
-                                ? theme.accentBrass
-                                : theme.borderControl,
-                            width: _hueFocused ? 2 : 1,
-                          ),
+                        decoration: bistreBox(
+                          radius: BorderRadius.circular(999),
+                          borderColor: _hueFocused
+                              ? theme.accentBrass
+                              : theme.borderControl,
+                          borderWidth: _hueFocused ? 2 : 1,
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(999),
@@ -578,10 +574,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             SizedBox.square(
               dimension: 26,
               child: DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: bistreBox(
                   color: currentColor,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: theme.borderControl),
+                  borderColor: theme.borderControl,
+                  radius: BorderRadius.circular(6),
                 ),
               ),
             ),
@@ -607,10 +603,9 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             ),
             if (ratio != null)
               WaxSealBadge(
-                label: l10n.t(
-                  L10nKey.settingsAppearanceContrastRatio,
-                  <String, Object?>{'ratio': ratio.toStringAsFixed(1)},
-                ),
+                label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
+                  'ratio': ratio.toStringAsFixed(1),
+                }),
                 status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
               ),
           ],

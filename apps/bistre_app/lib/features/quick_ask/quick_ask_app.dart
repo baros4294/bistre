@@ -213,14 +213,14 @@ class QuickAskAttachmentChip extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(BistreRadius.r6),
-        border: Border.all(color: theme.borderHairline),
+        radius: BorderRadius.circular(BistreRadius.r6),
+        borderColor: theme.borderHairline,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
+        children: [
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 160),
             child: Text(
@@ -267,11 +267,7 @@ class QuickEntryNoticeText extends StatelessWidget {
           padding: const EdgeInsetsDirectional.only(top: 6),
           child: Semantics(
             liveRegion: true,
-            child: InkText(
-              l10n.t(key),
-              role: InkTextRole.captionMeta,
-              color: theme.statusWarn,
-            ),
+            child: InkText.caption(l10n.t(key), color: theme.statusWarn),
           ),
         );
       },

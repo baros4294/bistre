@@ -40,17 +40,14 @@ class FocusableHorizontalScroller extends StatefulWidget {
 
 class _FocusableHorizontalScrollerState
     extends State<FocusableHorizontalScroller> {
-  static const Map<ShortcutActivator, Intent> _shortcuts =
-      <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.arrowLeft): _HScrollIntent(-1),
-        SingleActivator(LogicalKeyboardKey.arrowRight): _HScrollIntent(1),
-        SingleActivator(LogicalKeyboardKey.home): _HScrollIntent(
-          double.negativeInfinity,
-        ),
-        SingleActivator(LogicalKeyboardKey.end): _HScrollIntent(
-          double.infinity,
-        ),
-      };
+  static const Map<ShortcutActivator, Intent> _shortcuts = {
+    SingleActivator(LogicalKeyboardKey.arrowLeft): _HScrollIntent(-1),
+    SingleActivator(LogicalKeyboardKey.arrowRight): _HScrollIntent(1),
+    SingleActivator(LogicalKeyboardKey.home): _HScrollIntent(
+      double.negativeInfinity,
+    ),
+    SingleActivator(LogicalKeyboardKey.end): _HScrollIntent(double.infinity),
+  };
 
   ScrollController? _owned;
   late final FocusNode _focusNode = FocusNode(
@@ -193,9 +190,10 @@ class _FocusableHorizontalScrollerState
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: _focused && _canScroll
-              ? BoxDecoration(
-                  borderRadius: widget.borderRadius,
-                  border: Border.all(color: theme.accentBrass, width: 2),
+              ? bistreBox(
+                  radius: widget.borderRadius,
+                  borderColor: theme.accentBrass,
+                  borderWidth: 2,
                 )
               : const BoxDecoration(),
           child: scrollView,

@@ -132,7 +132,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       240.0,
       560.0,
     );
-    final tr = l10n.t;
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
@@ -145,13 +144,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s8,
         children: [
           Row(
             children: [
               Expanded(
                 child: InkText(
-                  tr(L10nKey.chatToolsTitle),
+                  l10n.t(L10nKey.chatToolsTitle),
                   role: InkTextRole.labelStrong,
                 ),
               ),
@@ -159,7 +157,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 icon: BistreUiIcon.settings,
                 size: 13,
                 dimension: 28,
-                semanticsLabel: tr(L10nKey.settingsTitle),
+                semanticsLabel: l10n.t(L10nKey.settingsTitle),
                 onPressed: () {
                   _hidePopover();
                   ctrl.openSettings(SettingsTab.agent);
@@ -167,165 +165,145 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               ),
             ],
           ),
+          const SizedBox(height: BistreSpacing.s8),
           const FolioDivider(),
+          const SizedBox(height: BistreSpacing.s8),
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 6,
-              children: [
-                InkText(
-                  tr(L10nKey.chatModeHeading),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
-                ),
-                BistreSegmentedControl(
-                  expand: true,
-                  semanticsLabel: tr(L10nKey.chatModeHeading),
-                  selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
-                  onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
-                  options: [
-                    for (final (v, k) in const [
-                      ('act', L10nKey.modeAct),
-                      ('plan', L10nKey.modePlan),
-                    ])
-                      BistreSegmentedOption(value: v, label: tr(k)),
-                  ],
-                ),
+            InkText.caption(
+              l10n.t(L10nKey.chatModeHeading),
+              color: theme.inkSecondary,
+            ),
+            const SizedBox(height: 6),
+            BistreSegmentedControl(
+              expand: true,
+              semanticsLabel: l10n.t(L10nKey.chatModeHeading),
+              selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
+              onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
+              options: [
+                for (final (v, k) in const [
+                  ('act', L10nKey.modeAct),
+                  ('plan', L10nKey.modePlan),
+                ])
+                  BistreSegmentedOption<String>(value: v, label: l10n.t(k)),
               ],
             ),
+            const SizedBox(height: BistreSpacing.s8),
             Row(
-              spacing: 8,
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
-                    spacing: 2,
                     children: [
-                      InkText(
-                        tr(L10nKey.chatPersistentMode),
-                        role: InkTextRole.captionMeta,
+                      InkText.caption(
+                        l10n.t(L10nKey.chatPersistentMode),
                         color: theme.inkPrimary,
                       ),
-                      InkText(
-                        tr(L10nKey.chatPersistentModeHint),
-                        role: InkTextRole.captionMeta,
-                      ),
+                      const SizedBox(height: 2),
+                      InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 BistreSwitch(
                   value: ctrl.isPersistentMode,
-                  semanticsLabel: tr(L10nKey.chatPersistentMode),
+                  semanticsLabel: l10n.t(L10nKey.chatPersistentMode),
                   onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
                 ),
               ],
             ),
+            const SizedBox(height: BistreSpacing.s8),
             const FolioDivider(),
+            const SizedBox(height: BistreSpacing.s8),
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 5,
+          Row(
             children: [
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: InkText(
-                      tr(L10nKey.settingsTrustPresetHeading),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                    ),
-                  ),
-                  BistreDropdown(
-                    key: const ValueKey('composer_tool_access_dropdown'),
-                    semanticsLabel: tr(L10nKey.settingsTrustPresetHeading),
-                    selected: normalizeTrustPreset(effectivePreset),
-                    onSelected: (v) =>
-                        unawaited(ctrl.setEffectiveTrustPreset(v)),
-                    options: trustPresetOptions(l10n),
-                  ),
-                ],
-              ),
-              if (hasOverride && asst != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 1),
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      Expanded(
-                        child: InkText(
-                          tr(L10nKey.chatToolsAssistantOverrideBadge, {
-                            'assistant': asst.name,
-                          }),
-                          role: InkTextRole.captionMeta,
-                          color: theme.accentBrass,
-                        ),
-                      ),
-                      EngravedButton(
-                        label: tr(L10nKey.chatToolsResetToGlobal),
-                        compact: true,
-                        onPressed: () => unawaited(
-                          ctrl.saveAssistantTools(
-                            asst.id,
-                            AssistantToolConfig.empty,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              Expanded(
+                child: InkText.caption(
+                  l10n.t(L10nKey.settingsTrustPresetHeading),
+                  color: theme.inkSecondary,
                 ),
-              InkText(
-                tr(trustPresetDescriptionKey(effectivePreset)),
-                role: InkTextRole.captionMeta,
+              ),
+              const SizedBox(width: 8),
+              BistreDropdown(
+                key: const ValueKey('composer_tool_access_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
+                selected: normalizeTrustPreset(effectivePreset),
+                onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
+                options: trustPresetOptions(l10n),
               ),
             ],
           ),
+          if (hasOverride && asst != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: InkText.caption(
+                    l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
+                      'assistant': asst.name,
+                    }),
+                    color: theme.accentBrass,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                EngravedButton(
+                  label: l10n.t(L10nKey.chatToolsResetToGlobal),
+                  compact: true,
+                  onPressed: () => unawaited(
+                    ctrl.saveAssistantTools(asst.id, AssistantToolConfig.empty),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 5),
+          InkText.caption(l10n.t(trustPresetDescriptionKey(effectivePreset))),
+          const SizedBox(height: BistreSpacing.s8),
           const FolioDivider(),
+          const SizedBox(height: BistreSpacing.s8),
           // 3. Workspace folder with native OS folder picker
           Row(
-            spacing: 6,
             children: [
               Expanded(
-                child: _statusRow(
-                  theme,
+                child: _StatusRow(
                   icon: BistreUiIcon.folder,
-                  label: tr(L10nKey.chatToolsWorkspace),
+                  label: l10n.t(L10nKey.chatToolsWorkspace),
                   // No "Off" caption; the empty detail and the button say it.
                   detail: workspace.isNotEmpty ? workspace : null,
                   active: workspace.isNotEmpty,
                 ),
               ),
+              const SizedBox(width: 6),
               EngravedButton(
-                label: tr(L10nKey.settingsAgentChooseFolder),
+                label: l10n.t(L10nKey.settingsAgentChooseFolder),
                 compact: true,
                 onPressed: () => unawaited(
                   chooseChatFolder(
                     ctrl,
-                    tr(L10nKey.settingsAgentWorkspaceDir),
+                    l10n.t(L10nKey.settingsAgentWorkspaceDir),
                     add: false,
                   ),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: BistreSpacing.s8),
           // 4. Web search toggle (keyless Free default or configured endpoint)
           Row(
-            spacing: 6,
             children: [
               Expanded(
-                child: _statusRow(
-                  theme,
+                child: _StatusRow(
                   icon: BistreUiIcon.globe,
-                  label: tr(L10nKey.chatToolsWebSearch),
+                  label: l10n.t(L10nKey.chatToolsWebSearch),
                   muted: toolsOff,
                   detail: toolsOff && webSearch.isNotEmpty
-                      ? tr(L10nKey.chatToolsPausedByTrustOff)
+                      ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
                       : webSearch.isNotEmpty
                       ? (webSearch == 'auto' || webSearch == 'duckduckgo'
-                            ? tr(L10nKey.settingsAgentWebFree)
+                            ? l10n.t(L10nKey.settingsAgentWebFree)
                             : webSearch.startsWith('searxng:')
                             ? webSearch.substring('searxng:'.length)
                             : webSearch)
@@ -333,9 +311,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   active: !toolsOff && webSearch.isNotEmpty,
                 ),
               ),
+              const SizedBox(width: 6),
               BistreSwitch(
                 value: webSearch.isNotEmpty,
-                semanticsLabel: tr(L10nKey.chatToolsWebSearch),
+                semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 onChanged: (on) => unawaited(
                   ctrl.setEffectiveWebSearchEndpoint(on ? 'auto' : ''),
@@ -343,28 +322,24 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               ),
             ],
           ),
+          const SizedBox(height: BistreSpacing.s8),
           const FolioDivider(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s4,
-            children: [
-              InkText(
-                tr(L10nKey.chatToolsPrefillLabel),
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-              ),
-              QuillInput(
-                controller: _prefillCtrl,
-                focusNode: _prefillFocus,
-                placeholder: tr(L10nKey.chatToolsPrefillPlaceholder),
-                semanticsLabel: tr(L10nKey.chatToolsPrefillLabel),
-                maxLines: 2,
-                compact: true,
-                submitOnEnter: false,
-                onSubmitted: () {},
-                onChanged: ctrl.setReplyPrefill,
-              ),
-            ],
+          const SizedBox(height: BistreSpacing.s8),
+          InkText.caption(
+            l10n.t(L10nKey.chatToolsPrefillLabel),
+            color: theme.inkSecondary,
+          ),
+          const SizedBox(height: BistreSpacing.s4),
+          QuillInput(
+            controller: _prefillCtrl,
+            focusNode: _prefillFocus,
+            placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.chatToolsPrefillLabel),
+            maxLines: 2,
+            compact: true,
+            submitOnEnter: false,
+            onSubmitted: () {},
+            onChanged: ctrl.setReplyPrefill,
           ),
         ],
       ),
@@ -372,42 +347,54 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 }
 
-Widget _statusRow(
-  BistreThemeData theme, {
-  required BistreUiIcon icon,
-  required String label,
-  required String? detail,
-  required bool active,
-  bool muted = false,
-}) => Row(
-  children: [
-    BistreIcon(icon, size: 13, color: active ? theme.statusOk : theme.inkMuted),
-    const SizedBox(width: BistreSpacing.s8),
-    Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkText(
-            label,
-            role: InkTextRole.captionMeta,
-            color: muted ? theme.inkMuted : theme.inkPrimary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          // A folder path keeps its own order in RTL.
-          if (detail case final text?)
-            OwnDirection(
-              text: text,
-              child: InkText(
-                text,
-                role: InkTextRole.captionMeta,
-                color: active ? theme.statusOk : theme.inkMuted,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
+    required this.icon,
+    required this.label,
+    required this.detail,
+    required this.active,
+    this.muted = false,
+  });
+
+  final BistreUiIcon icon;
+  final String label;
+  final String? detail;
+  final bool active, muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Row(
+      children: [
+        BistreIcon(
+          icon,
+          size: 13,
+          color: active ? theme.statusOk : theme.inkMuted,
+        ),
+        const SizedBox(width: BistreSpacing.s8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkText.caption(
+                label,
+                color: muted ? theme.inkMuted : theme.inkPrimary,
+                singleLine: true,
               ),
-            ),
-        ],
-      ),
-    ),
-  ],
-);
+              // A folder path keeps its own order in RTL.
+              if (detail case final text?)
+                OwnDirection(
+                  text: text,
+                  child: InkText.caption(
+                    text,
+                    color: active ? theme.statusOk : theme.inkMuted,
+                    singleLine: true,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

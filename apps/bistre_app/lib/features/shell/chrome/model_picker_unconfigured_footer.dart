@@ -26,16 +26,12 @@ Widget _tile(
   expanded: expanded,
   onTap: onTap,
   builder: (_, hovered, _) => DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: bistreBox(
       color: selected
           ? theme.accentBrass.withValues(alpha: 0.12)
           : (hovered ? theme.hoverTint : null),
-      borderRadius: BistreRadius.control,
     ),
-    child: Padding(
-      padding: EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: vPad),
-      child: child,
-    ),
+    child: Padding(padding: BistreSpacing.xy(10, vPad), child: child),
   ),
 );
 
@@ -62,12 +58,10 @@ Widget buildModelPickerUnconfiguredFooter(
         Row(
           children: [
             Expanded(
-              child: InkText(
+              child: InkText.caption(
                 label,
-                role: InkTextRole.captionMeta,
                 color: theme.inkMuted,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
             BistreIcon(
@@ -99,12 +93,10 @@ Widget buildModelPickerUnconfiguredFooter(
                     children: [
                       providerLabIcon(p, size: 14),
                       Expanded(
-                        child: InkText(
+                        child: InkText.compact(
                           p.name,
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ),
                       BistreIcon(
@@ -125,21 +117,14 @@ Widget buildModelPickerUnconfiguredFooter(
 }
 
 Widget _modelBadge(String label, Color color) => DecoratedBox(
-  decoration: BoxDecoration(
+  decoration: bistreBox(
     color: color.withValues(alpha: 0.11),
-    borderRadius: BistreRadius.chip,
-    border: Border.all(color: color),
+    radius: BistreRadius.chip,
+    borderColor: color,
   ),
   child: Padding(
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 5, vertical: 1),
-    child: InkText(
-      label,
-      role: InkTextRole.captionMeta,
-      color: color,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.ellipsis,
-    ),
+    padding: BistreSpacing.xy(5, 1),
+    child: InkText.caption(label, color: color, singleLine: true),
   ),
 );
 
@@ -196,9 +181,8 @@ Widget buildModelPickerOptionRow(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              InkText(
+              InkText.compact(
                 modelId,
-                role: InkTextRole.bodyCompact,
                 color: selected ? theme.accentBrass : theme.inkPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -211,13 +195,11 @@ Widget buildModelPickerOptionRow(
             ],
           ),
         ),
-        if (selected) ...[
-          const SizedBox(width: 6),
+        if (selected)
           Padding(
             padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
             child: const BistreIcon.accent(BistreUiIcon.check, size: 13),
           ),
-        ],
       ],
     ),
     selected: selected,

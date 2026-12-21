@@ -219,9 +219,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     role: InkTextRole.bodyCompact,
                     color: theme.inkMuted,
                     textAlign: TextAlign.center,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      vertical: BistreSpacing.s24,
-                    ),
+                    padding: BistreSpacing.xy(0, BistreSpacing.s24),
                     debounce: BistreLiveStatus.defaultDebounce,
                   )
                 else
@@ -335,15 +333,13 @@ Widget _buildTabCard(
         ? theme.accentBrass
         : theme.borderControl;
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: selected
             ? theme.bgSurface
             : (hovered ? theme.hoverTint : theme.bgCanvas),
-        borderRadius: BistreRadius.surface,
-        border: Border.all(
-          color: borderColor,
-          width: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
-        ),
+        radius: BistreRadius.surface,
+        borderColor: borderColor,
+        borderWidth: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
       ),
       child: Stack(
         children: [
@@ -369,21 +365,17 @@ Widget _buildTabCard(
                     ),
                   ),
                   const SizedBox(height: BistreSpacing.s4),
-                  InkText(
+                  InkText.caption(
                     assistantName,
-                    role: InkTextRole.captionMeta,
                     color: theme.accentBrass,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                   if (modelLabel.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    InkText(
+                    InkText.caption(
                       modelLabel,
-                      role: InkTextRole.captionMeta,
                       color: theme.inkMuted,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ],
                   if (streaming) ...[
@@ -397,12 +389,10 @@ Widget _buildTabCard(
                         ),
                         const SizedBox(width: 6),
                         Flexible(
-                          child: InkText(
+                          child: InkText.caption(
                             l10n.t(L10nKey.shellTabsReplyingBackground),
-                            role: InkTextRole.captionMeta,
                             color: theme.accentBrass,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            singleLine: true,
                           ),
                         ),
                       ],

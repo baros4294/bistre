@@ -16,7 +16,7 @@ EdgeInsetsDirectional settingsPagePadding(
   double bottom = 36,
 }) {
   final horizontal = isPhoneWidth(context) ? 16.0 : 28.0;
-  return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
+  return BistreSpacing.steb(horizontal, top, horizontal, bottom);
 }
 
 /// Shared Settings page and subpage title exposing `Semantics(header: true)` and optional
@@ -65,7 +65,7 @@ Widget _buildSectionHeading(
     SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
     if (subtitle != null && subtitle.isNotEmpty) ...[
       const SizedBox(height: 3),
-      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
+      InkText.caption(subtitle, color: theme.inkMuted),
     ],
   ],
 );
@@ -159,10 +159,10 @@ class SliverSettingsSection extends StatelessWidget {
             ),
           ),
         DecoratedSliver(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: theme.bgElevated,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.borderHairline),
+            radius: BorderRadius.circular(12),
+            borderColor: theme.borderHairline,
             boxShadow: theme.cardShadow,
           ),
           sliver: SliverPadding(
@@ -205,22 +205,15 @@ class BistreSettingRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        InkText(label, role: InkTextRole.bodyCompact, color: theme.inkPrimary),
+        InkText.compact(label, color: theme.inkPrimary),
         if (description != null && description!.isNotEmpty) ...[
           const SizedBox(height: 2),
-          InkText(
-            description!,
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
+          InkText.caption(description!, color: theme.inkMuted),
         ],
       ],
     );
     final row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -270,12 +263,10 @@ class BistreStatusNote extends StatelessWidget {
         BistreIcon(icon, size: 13, color: iconColor),
         const SizedBox(width: 5),
         Flexible(
-          child: InkText(
+          child: InkText.caption(
             label,
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
       ],
@@ -324,9 +315,9 @@ class BistreActionBar extends StatelessWidget {
             for (var i = 0; i < secondary.length; i += 2)
               if (i + 1 < secondary.length)
                 Row(
+                  spacing: spacing,
                   children: [
                     Expanded(child: secondary[i]),
-                    SizedBox(width: spacing),
                     Expanded(child: secondary[i + 1]),
                   ],
                 )

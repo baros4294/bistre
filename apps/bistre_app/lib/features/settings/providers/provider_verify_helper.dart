@@ -76,13 +76,9 @@ Future<bool> verifyProviderApiKeyFlow(
   await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, providerId);
   final ok = await _runVerifiedFlow(
     ctrl,
-    stage: () async {
-      await ctrl.gateway.setProviderApiKey(
-        providerId: providerId,
-        apiKey: trimmed,
-      );
-      return providerId;
-    },
+    stage: () => ctrl.gateway
+        .setProviderApiKey(providerId: providerId, apiKey: trimmed)
+        .then((_) => providerId),
     undo: ctrl.gateway.clearProviderApiKey,
     rollbackTag: 'rollback_api_key',
     toastKey: L10nKey.toastKeySaved,

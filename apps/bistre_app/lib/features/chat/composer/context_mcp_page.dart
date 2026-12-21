@@ -22,7 +22,7 @@ Widget _mcpTokenRow(
 }) => Padding(
   padding: header
       ? const EdgeInsetsDirectional.only(top: 6)
-      : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3),
+      : BistreSpacing.steb(12, 3, 0, 3),
   child: LabelControlLayout(
     gap: 8,
     stackGap: 2,
@@ -31,9 +31,8 @@ Widget _mcpTokenRow(
       role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
       color: muted ? theme.inkMuted : null,
     ),
-    control: InkText(
+    control: InkText.caption(
       l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
-      role: InkTextRole.captionMeta,
     ),
   ),
 );
@@ -97,9 +96,8 @@ Widget buildContextMcpPage(
               if (breakdown.mcpTruncated)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(top: 6),
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(L10nKey.chatContextMcpTruncated),
-                    role: InkTextRole.captionMeta,
                   ),
                 ),
             ],

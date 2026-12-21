@@ -86,9 +86,8 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
       ),
     );
     final text = Flexible(
-      child: InkText(
+      child: InkText.compact(
         widget.message,
-        role: InkTextRole.bodyCompact,
         color: theme.inkPrimary,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
@@ -130,10 +129,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s4,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [dot, const SizedBox(width: 9), text],
-        ),
+        Row(mainAxisSize: MainAxisSize.min, spacing: 9, children: [dot, text]),
         if (action != null) action,
         EngravedButton(
           label: widget.extendLabel!,
@@ -191,7 +187,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
                   constraints: const BoxConstraints(maxWidth: 560),
                   child: FolioSurface(
                     tone: FolioTone.elevated,
-                    padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 8, 7),
+                    padding: BistreSpacing.steb(14, 7, 8, 7),
                     borderRadius: hasExtend ? 24 : 999,
                     boxShadow: theme.floatingShadow,
                     child: _buildBody(theme, hasExtend: hasExtend),

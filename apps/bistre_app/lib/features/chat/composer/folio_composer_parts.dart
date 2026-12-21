@@ -181,18 +181,13 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: theme.statusWarn.withValues(alpha: 0.5)),
+        radius: BistreRadius.surface,
+        borderColor: theme.statusWarn.withValues(alpha: 0.5),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          6,
-          6,
-          6,
-        ),
+        padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
         child: Row(
           children: [
             BistreIcon(BistreUiIcon.refresh, size: 13, color: theme.statusWarn),
@@ -202,28 +197,22 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkText(
+                  InkText.caption(
                     widget.attempt == null
-                        ? l10n.t(L10nKey.chatBackoffNotice, <String, Object?>{
+                        ? l10n.t(L10nKey.chatBackoffNotice, {
                             'duration': l10n.formatDuration(_seconds * 1000),
                           })
-                        : l10n.t(
-                            L10nKey.chatBackoffNoticeAttempt,
-                            <String, Object?>{
-                              'duration': l10n.formatDuration(_seconds * 1000),
-                              'attempt': widget.attempt,
-                            },
-                          ),
-                    role: InkTextRole.captionMeta,
+                        : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
+                            'duration': l10n.formatDuration(_seconds * 1000),
+                            'attempt': widget.attempt,
+                          }),
                     color: theme.inkSecondary,
                   ),
                   if (widget.reasonDetail != null &&
                       widget.reasonDetail!.trim().isNotEmpty)
-                    InkText(
+                    InkText.caption(
                       l10n.tRawKey(widget.reasonDetail!),
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                 ],
               ),

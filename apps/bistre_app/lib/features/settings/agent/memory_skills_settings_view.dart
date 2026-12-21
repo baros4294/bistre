@@ -44,7 +44,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   String? _expandedSkillPath;
   String _expandedSkillBody = '';
-  final List<L10nKey?> _cronErrors = <L10nKey?>[null, null];
+  final List<L10nKey?> _cronErrors = [null, null];
 
   void _setCronErrors([L10nKey? schedule, L10nKey? prompt]) => setState(() {
     _cronErrors[0] = schedule;
@@ -149,7 +149,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   static Widget _emptyNote(BistreThemeData theme, String text) => Padding(
     padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: InkText(text, role: InkTextRole.bodyCompact, color: theme.inkMuted),
+    child: InkText.compact(text, color: theme.inkMuted),
   );
 
   @override
@@ -163,6 +163,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s24,
       children: [
         // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
         // by a 1px divider (zero nested card cages).
@@ -189,18 +190,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             else
               for (final mem in memories)
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    BistreSpacing.s16,
-                    12,
-                    10,
-                    12,
-                  ),
+                  padding: BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12),
                   child: Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.compact(
                           mem.content,
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkPrimary,
                         ),
                       ),
@@ -220,7 +215,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             unawaited(ctrl.toggleMemoryPinned(mem)),
                       ),
                       BistreTwoPressConfirmButton.icon(
-                        key: ValueKey<String>('memory_delete_${mem.id}'),
+                        key: ValueKey('memory_delete_${mem.id}'),
                         icon: BistreUiIcon.trash,
                         semanticsLabel: l10n.t(L10nKey.memoryDelete, {
                           'content': mem.content,
@@ -233,10 +228,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   ),
                 ),
           ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 2. Scheduled Tasks (Automations)
+        ), // 2. Scheduled Tasks (Automations)
         BistreSettingsSection(
           anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
@@ -292,9 +284,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       ] else
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 10,
                           children: [
                             Expanded(flex: 2, child: name),
-                            const SizedBox(width: 10),
                             Expanded(flex: 3, child: schedule),
                           ],
                         ),
@@ -331,7 +323,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       ),
                       const SizedBox(width: 6),
                       BistreTwoPressConfirmButton.icon(
-                        key: ValueKey<String>('cron_delete_${job.id}'),
+                        key: ValueKey('cron_delete_${job.id}'),
                         icon: BistreUiIcon.trash,
                         semanticsLabel: l10n.t(L10nKey.automationsDelete, {
                           'name': job.name,
@@ -344,10 +336,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   ),
                 ),
           ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
+        ), // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
         BistreSettingsSection(
           anchorKey: 'agent.skills',
           title: l10n.t(L10nKey.skillsTitle),
@@ -358,9 +347,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    InkText(
+                    InkText.compact(
                       l10n.t(L10nKey.skillsEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                     const SizedBox(height: 10),
@@ -383,10 +371,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             else
               for (final sk in skills)
                 Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: BistreSpacing.s16,
-                    vertical: 14,
-                  ),
+                  padding: BistreSpacing.xy(BistreSpacing.s16, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -409,9 +394,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                     ),
                                     if (sk.description.isNotEmpty) ...[
                                       const SizedBox(height: 2),
-                                      InkText(
+                                      InkText.caption(
                                         sk.description,
-                                        role: InkTextRole.captionMeta,
                                         color: theme.inkSecondary,
                                       ),
                                     ],
@@ -457,7 +441,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 ),
           ],
         ),
-        const SizedBox(height: BistreSpacing.s24),
         AppSkillsSection(controller: ctrl),
       ],
     );

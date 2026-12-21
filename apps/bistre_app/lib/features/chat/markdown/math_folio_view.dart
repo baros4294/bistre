@@ -2,13 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
 
@@ -54,13 +53,7 @@ class MathFolioView extends StatefulWidget {
   State<MathFolioView> createState() => _MathFolioViewState();
 }
 
-class _MathFolioViewState extends State<MathFolioView>
-    with CopiedFeedbackMixin {
-  void _copy() {
-    widget.onCopyLatex(widget.latex);
-    flashCopied();
-  }
-
+class _MathFolioViewState extends State<MathFolioView> {
   @override
   void initState() {
     super.initState();
@@ -105,38 +98,34 @@ class _MathFolioViewState extends State<MathFolioView>
       ),
     );
 
-    if (!widget.displayMode) {
-      return rendered;
-    }
+    if (!widget.displayMode) return rendered;
 
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.isDark
             ? theme.bgCanvas
             : theme.bgSurface.withValues(alpha: 0.55),
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: theme.borderHairline),
+        radius: BistreRadius.card,
+        borderColor: theme.borderHairline,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+        padding: BistreSpacing.steb(14, 12, 10, 12),
         child: Row(
           children: [
             Expanded(
               child: FocusableHorizontalScroller(
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+                  padding: BistreSpacing.xy(0, 4),
                   child: rendered,
                 ),
               ),
             ),
             const SizedBox(width: 8),
-            BistreIconButton(
-              icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
-              size: 13,
-              dimension: 28,
-              color: copiedFeedback ? theme.statusOk : theme.inkMuted,
+            BistreCopyIconButton(
+              color: theme.inkMuted,
+              copiedColor: theme.statusOk,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-              onPressed: _copy,
+              onCopy: () => widget.onCopyLatex(widget.latex),
             ),
           ],
         ),
@@ -164,8 +153,9 @@ class _MathExprWidget extends StatelessWidget {
     );
   }
 
-  static const String _radicalGlyph = '√', _openBracketGlyph = '[';
-  static const String _closeBracketGlyph = ']';
+  static const String _radicalGlyph = '√',
+      _openBracketGlyph = '[',
+      _closeBracketGlyph = ']';
 
   Widget _buildNode(MathNode node) {
     final rawFontSize = style.fontSize ?? 16.0;
@@ -187,7 +177,7 @@ class _MathExprWidget extends StatelessWidget {
         TextSpan(text: text, style: style),
       ),
       MathFracNode(:final num, :final den) => Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+        padding: BistreSpacing.xy(4, 0),
         child: MathFractionBox(
           barColor: hairlineColor,
           numerator: child(num, 0.84),
@@ -203,7 +193,7 @@ class _MathExprWidget extends StatelessWidget {
               border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
+              padding: BistreSpacing.steb(2, 1, 3, 0),
               child: child(body, 0.94),
             ),
           ),
@@ -236,13 +226,13 @@ class _MathExprWidget extends StatelessWidget {
         children: [
           glyph(_openBracketGlyph, 1.45),
           Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+            padding: BistreSpacing.xy(4, 0),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final row in rows)
                   Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+                    padding: BistreSpacing.xy(0, 2),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -271,7 +261,7 @@ List<MathNode> _parseMathNodes(
   MathParseBudget? budget,
 }) {
   final cap = budget ?? MathParseBudget();
-  if (cap.remainingNodes <= 0) return const <MathNode>[];
+  if (cap.remainingNodes <= 0) return const [];
   if (depth >= _kMaxMathDepth) {
     if (!cap.takeNode()) return const <MathNode>[];
     return <MathNode>[MathTextNode(substituteMathSymbols(input))];
@@ -291,9 +281,7 @@ List<MathNode> _parseMathNodes(
 
   (String, int) readGroup(int start) {
     var pos = start;
-    while (pos < input.length && input[pos] == ' ') {
-      pos++;
-    }
+    while (pos < input.length && input[pos] == ' ') pos++;
     if (pos >= input.length) return ('', pos);
     if (input[pos] != '{') {
       if (input[pos] == r'\') {
@@ -407,8 +395,7 @@ List<MathNode> _parseMathNodes(
         break;
       }
 
-      List<MathNode>? sup;
-      List<MathNode>? sub;
+      List<MathNode>? sup, sub;
       while (i < input.length && (input[i] == '^' || input[i] == '_')) {
         final isSup = input[i] == '^';
         final (grp, nextPos) = readGroup(i + 1);
@@ -465,12 +452,9 @@ String _renderInlineMath(String tex) {
   // Convert `\frac{num}{den}` iteratively (innermost first) into readable inline fractions.
   for (var pass = 0; pass < 4 && out.contains(r'\frac'); pass++) {
     out = out.replaceAllMapped(_kTexFracPattern, (m) {
-      final num = m.group(1)!.trim();
-      final den = m.group(2)!.trim();
-      final numSimple = !num.contains(' ') && num.length <= 3;
-      final denSimple = !den.contains(' ') && den.length <= 3;
-      final left = numSimple ? num : '($num)';
-      final right = denSimple ? den : '($den)';
+      final num = m.group(1)!.trim(), den = m.group(2)!.trim();
+      final left = !num.contains(' ') && num.length <= 3 ? num : '($num)';
+      final right = !den.contains(' ') && den.length <= 3 ? den : '($den)';
       return '$left/$right';
     });
   }

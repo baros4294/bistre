@@ -183,7 +183,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   }) {
     final label = l10n.t(labelKey);
     return InkChip(
-      key: ValueKey<String>(keyName),
+      key: ValueKey(keyName),
       label: label,
       tooltip: l10n.t(hintKey, {hintParam: label}),
       selected: selected,
@@ -196,7 +196,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     String totalCostLabel,
     WaxSealStatus badgeStatus,
   ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+    padding: BistreSpacing.steb(16, 12, 16, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -223,7 +223,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ],
             ),
             WaxSealBadge(
-              key: const ValueKey<String>('spend_breakdown_total_badge'),
+              key: const ValueKey('spend_breakdown_total_badge'),
               label: totalCostLabel,
               status: badgeStatus,
             ),
@@ -254,10 +254,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
-    child: InkText(
+    padding: BistreSpacing.steb(16, 12, 16, 14),
+    child: InkText.caption(
       l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-      role: InkTextRole.captionMeta,
       color: theme.inkSecondary,
     ),
   );
@@ -278,20 +277,16 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           if (i > 0) const FolioDivider(),
           BistreSettingRow(
             label: rows[i].label,
-            description: l10n.t(
-              L10nKey.settingsBudgetBreakdownRowMeta,
-              <String, Object?>{
-                'requests': rows[i].requests,
-                'tokens': l10n.compactCount(rows[i].tokens),
-              },
-            ),
-            trailing: InkText(
+            description: l10n.t(L10nKey.settingsBudgetBreakdownRowMeta, {
+              'requests': rows[i].requests,
+              'tokens': l10n.compactCount(rows[i].tokens),
+            }),
+            trailing: InkText.compact(
               formatMicrosUsd(
                 rows[i].costMicros,
                 showSubCent: true,
                 isolateLtr: rtl,
               ),
-              role: InkTextRole.bodyCompact,
               color: theme.inkPrimary,
             ),
           ),

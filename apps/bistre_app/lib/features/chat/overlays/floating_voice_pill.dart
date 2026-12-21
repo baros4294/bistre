@@ -29,7 +29,7 @@ class FloatingVoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
+    return ValueListenableBuilder(
       valueListenable: controller.voiceState,
       builder: (context, _, _) => _buildBody(context),
     );
@@ -55,7 +55,7 @@ class FloatingVoicePill extends StatelessWidget {
     final statusText = hasError
         ? l10n.tRawKey(ctrl.liveVoiceError!)
         : isLive && ctrl.liveVoiceTranscript.isNotEmpty
-        ? l10n.t(L10nKey.composerLiveVoiceLine, <String, Object?>{
+        ? l10n.t(L10nKey.composerLiveVoiceLine, {
             'speaker': l10n.t(
               ctrl.liveVoiceTranscriptIsUser
                   ? L10nKey.shellRoleUser
@@ -80,7 +80,7 @@ class FloatingVoicePill extends StatelessWidget {
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: 22,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 6, 5),
+        padding: BistreSpacing.steb(12, 5, 6, 5),
         boxShadow: theme.floatingShadow,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -122,15 +122,14 @@ class FloatingVoicePill extends StatelessWidget {
               width: 1,
               height: 18,
               child: DecoratedBox(
-                decoration: BoxDecoration(color: theme.borderHairline),
+                decoration: bistreBox(color: theme.borderHairline),
               ),
             ),
             const SizedBox(width: BistreSpacing.s4),
             if (!isLive) ...[
               Flexible(
                 flex: 3,
-                child: _pillTextAction(
-                  theme,
+                child: _PillTextAction(
                   label: l10n.t(
                     ctrl.dictationPaused
                         ? L10nKey.voicePillResumeMic
@@ -222,47 +221,49 @@ class FloatingVoicePill extends StatelessWidget {
 
 /// Borderless single-line text action inside [FloatingVoicePill] with hover tint, keyboard
 /// focus ring, and an expanded accessible tap target.
-Widget _pillTextAction(
-  BistreThemeData theme, {
-  required String label,
-  required VoidCallback onPressed,
-}) => TapTargetExpander(
-  minSize: minTapTarget,
-  child: HoverHint(
-    message: label,
-    child: BistreInteractive(
-      semanticsLabel: label,
-      focusBorderRadius: BistreRadius.r16,
-      onTap: onPressed,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered ? theme.hoverTint : null,
-          borderRadius: BistreRadius.sheet,
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 6,
+class _PillTextAction extends StatelessWidget {
+  const _PillTextAction({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return TapTargetExpander(
+      minSize: minTapTarget,
+      child: HoverHint(
+        message: label,
+        child: BistreInteractive(
+          semanticsLabel: label,
+          focusBorderRadius: BistreRadius.r16,
+          onTap: onPressed,
+          builder: (_, hovered, _) => DecoratedBox(
+            decoration: bistreBox(
+              color: hovered ? theme.hoverTint : null,
+              radius: BistreRadius.sheet,
             ),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: InkText(
-                label,
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: Padding(
+                padding: BistreSpacing.xy(10, 6),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: InkText.caption(
+                    label,
+                    color: theme.inkSecondary,
+                    singleLine: true,
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  ),
-);
+    );
+  }
+}
 
 /// Compact circular icon-only down-arrow pill (`Jump to latest`) with vsync spring enter
 /// and exit so it never obscures the feed or overlaps the floating voice pill.

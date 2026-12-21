@@ -547,13 +547,15 @@ class _BistreSwitchState extends State<BistreSwitch>
                 final t = BistreMotion.easeOut.transform(_ctrl.value);
                 final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
                 return DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: bistreBox(
                     color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: BistreHsv.lerpColor(offBorder, theme.accentWax, t),
-                      width: focused && !widget.value ? 2 : 1,
+                    radius: BorderRadius.circular(999),
+                    borderColor: BistreHsv.lerpColor(
+                      offBorder,
+                      theme.accentWax,
+                      t,
                     ),
+                    borderWidth: focused && !widget.value ? 2 : 1,
                     boxShadow: focused && widget.value
                         ? dualFocusRingShadows(theme)
                         : null,
@@ -609,7 +611,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
 
   static const double _tilePadH = 9.0, _tileGap = 2.0;
   static const int _kMaxWidthCacheEntries = 64;
-  static final Map<Object, double> _widthCache = <Object, double>{};
+  static final Map<Object, double> _widthCache = {};
 
   double _measureTileWidth(
     BistreSegmentedOption<T> opt,
@@ -704,10 +706,10 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                   );
 
             return DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: theme.bgSurface,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: theme.borderControl),
+                borderColor: theme.borderControl,
+                radius: BorderRadius.circular(9),
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.all(3),
@@ -793,25 +795,20 @@ class _SegmentTile<T> extends StatelessWidget {
       pressScale: 1.0,
       focusBorderRadius: BistreRadius.r6,
       builder: (context, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: selected
               ? theme.bgElevated
               : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.chip,
-          border: Border.all(
-            color: selected
-                ? theme.borderControl
-                : theme.borderControl.withValues(alpha: 0),
-          ),
+          radius: BistreRadius.chip,
+          borderColor: selected
+              ? theme.borderControl
+              : theme.borderControl.withValues(alpha: 0),
           boxShadow: selected ? theme.cardShadow : null,
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 32),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 6,
-            ),
+            padding: BistreSpacing.xy(9, 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -821,13 +818,11 @@ class _SegmentTile<T> extends StatelessWidget {
                   const SizedBox(width: 5),
                 ],
                 Flexible(
-                  child: InkText(
+                  child: InkText.caption(
                     option.label,
-                    role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ],

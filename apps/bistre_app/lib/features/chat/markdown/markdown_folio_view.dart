@@ -10,6 +10,7 @@ import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/content_direction.dart';
+import '../feed/search_highlight_spans.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'markdown_block_parser.dart';
 import 'markdown_cards.dart';
@@ -89,8 +90,8 @@ class MarkdownFolioView extends StatefulWidget {
 
 class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Object? _frozenCacheKey;
-  final List<MdBlock> _frozenBlocks = <MdBlock>[];
-  final List<Widget> _frozenWidgets = <Widget>[];
+  final List<MdBlock> _frozenBlocks = [];
+  final List<Widget> _frozenWidgets = [];
   Object? _staticBodyKey;
   Widget? _cachedStaticBody;
 
@@ -130,14 +131,13 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         widget.onSaveCode != null,
         widget.onOpenLink != null,
         MathFontGate.ready.value,
+        SearchHighlightScope.maybeOf(context)?.spec,
       );
       if (_cachedStaticBody != null && _staticBodyKey == staticKey) {
         return _cachedStaticBody!;
       }
-      final built = _buildDocument(context);
       _staticBodyKey = staticKey;
-      _cachedStaticBody = built;
-      return built;
+      return _cachedStaticBody = _buildDocument(context);
     }
     _cachedStaticBody = null;
     _staticBodyKey = null;
@@ -175,7 +175,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     if (!parsed.hasMath || !widget.renderMath) return blocks(context);
     // Inline math: load the math face on demand and repaint once it is registered.
     unawaited(MathFontGate.ensureLoaded());
-    return ValueListenableBuilder<bool>(
+    return ValueListenableBuilder(
       valueListenable: MathFontGate.ready,
       builder: (context, _, _) => blocks(context),
     );
@@ -343,9 +343,9 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           ),
         ),
       ),
-      MdRule() => const Padding(
-        padding: EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s4),
-        child: FolioDivider(),
+      MdRule() => Padding(
+        padding: BistreSpacing.xy(0, BistreSpacing.s4),
+        child: const FolioDivider(),
       ),
       MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
       MdList() => _buildList(
@@ -479,12 +479,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          8,
-          BistreSpacing.s12,
-          8,
-        ),
+        padding: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

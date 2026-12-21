@@ -78,13 +78,11 @@ class SidebarSelectionCheckbox extends StatelessWidget {
       child: SizedBox.square(
         dimension: 16,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: checked ? theme.accentBrass : theme.bgCanvas,
-            borderRadius: BistreRadius.tiny,
-            border: Border.all(
-              color: checked ? theme.accentBrass : theme.borderHairline,
-              width: 1.2,
-            ),
+            radius: BistreRadius.tiny,
+            borderColor: checked ? theme.accentBrass : theme.borderHairline,
+            borderWidth: 1.2,
           ),
           child: checked
               ? Center(
@@ -127,11 +125,11 @@ class SidebarBulkActionBar extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+      padding: BistreSpacing.steb(12, 0, 12, 8),
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: BistreRadius.r8,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -250,24 +248,21 @@ Widget _bulkChipButton(
     semanticsLabel: label,
     onTap: enabled ? onTap : null,
     builder: (_, hovered, focused) => DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: emphasized
             ? theme.statusErr.withValues(alpha: 0.14)
             : hovered && enabled
             ? theme.hoverTint
             : theme.bgCanvas.withValues(alpha: 0.7),
-        borderRadius: BistreRadius.control,
-        border: Border.all(
-          color: focused
-              ? theme.accentBrass
-              : emphasized
-              ? theme.statusErr
-              : theme.borderHairline,
-          width: focused ? 1.4 : 1,
-        ),
+        borderColor: focused
+            ? theme.accentBrass
+            : emphasized
+            ? theme.statusErr
+            : theme.borderHairline,
+        borderWidth: focused ? 1.4 : 1,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 8, 5),
+        padding: BistreSpacing.steb(8, 5, 8, 5),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -275,7 +270,7 @@ Widget _bulkChipButton(
               BistreIcon(icon, size: 12, color: fg),
               const SizedBox(width: 5),
             ],
-            InkText(label, role: InkTextRole.captionMeta, color: fg),
+            InkText.caption(label, color: fg),
           ],
         ),
       ),
@@ -332,10 +327,9 @@ class SidebarProjectPickerDialog extends StatelessWidget {
               ),
             if (projects.isEmpty)
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
-                child: InkText(
+                padding: BistreSpacing.steb(10, 8, 10, 4),
+                child: InkText.caption(
                   l10n.t(L10nKey.chatInspectorNoProject),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkMuted,
                 ),
               ),
@@ -362,22 +356,19 @@ Widget _projectPickerRow(
     semanticsLabel: label,
     onTap: onTap,
     builder: (_, hovered, focused) => DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: selected ? theme.bgSurface : (hovered ? theme.hoverTint : null),
-        borderRadius: BistreRadius.control,
-        border: Border.all(
-          color: focused
-              ? theme.accentBrass
-              : selected
-              ? theme.borderHairline
-              : theme.hoverTint.withValues(alpha: 0),
-          width: focused ? 1.4 : 1,
-        ),
+        borderColor: focused
+            ? theme.accentBrass
+            : selected
+            ? theme.borderHairline
+            : theme.hoverTint.withValues(alpha: 0),
+        borderWidth: focused ? 1.4 : 1,
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: minTapTarget),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+          padding: BistreSpacing.steb(10, 6, 10, 6),
           child: Row(
             children: [
               BistreIcon(
@@ -393,8 +384,7 @@ Widget _projectPickerRow(
                       ? InkTextRole.labelStrong
                       : InkTextRole.bodyCompact,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
               if (selected)

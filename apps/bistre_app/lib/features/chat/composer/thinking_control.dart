@@ -67,7 +67,7 @@ class ThinkingEffortPicker extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.reduceMotionOverride = false,
-    this.disabledLevels = const <String>{},
+    this.disabledLevels = const {},
   });
 
   final String value;
@@ -153,7 +153,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
             if (levels.length == 1)
               InkChip(
                 label: l10n.t(levels.single.$2),
-                tooltip: l10n.t(L10nKey.chatEffortFixedHint, <String, Object?>{
+                tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
                   'level': l10n.t(levels.single.$2),
                 }),
                 selected: at == 0,
@@ -185,21 +185,17 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
               Row(
                 children: [
                   Expanded(
-                    child: InkText(
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatThinkingFaster),
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: InkText(
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatThinkingThorough),
-                      role: InkTextRole.captionMeta,
                       textAlign: TextAlign.end,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
                 ],
@@ -208,10 +204,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
           ),
         ],
         const SizedBox(height: BistreSpacing.s12),
-        InkText(
-          l10n.t(L10nKey.chatThinkingCustomLabel),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
         const SizedBox(height: BistreSpacing.s4),
         Row(
           children: [
@@ -247,7 +240,7 @@ class ThinkingControl extends StatefulWidget {
     required this.onChanged,
     this.reduceMotionOverride = false,
     this.compact = false,
-    this.disabledLevels = const <String>{},
+    this.disabledLevels = const {},
   });
 
   /// Slider stop keys disabled by the user in Settings > Default Models.
@@ -272,9 +265,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final level = thinkingDisplayLabel(l10n, widget.value);
-    final full = l10n.t(L10nKey.chatThinkingChip, <String, Object?>{
-      'level': level,
-    });
+    final full = l10n.t(L10nKey.chatThinkingChip, {'level': level});
     final active = isExplicitThinkingValue(widget.value);
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -314,6 +305,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s8,
         children: [
           Row(
             children: [
@@ -321,37 +313,29 @@ class _ThinkingControlState extends State<ThinkingControl> {
                 child: InkText(
                   l10n.t(L10nKey.chatReasoningEffort),
                   role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
               if (explicit) ...[
                 const SizedBox(width: 8),
                 Flexible(
-                  child: InkText(
+                  child: InkText.caption(
                     label,
-                    role: InkTextRole.captionMeta,
                     color: theme.accentBrass,
                     textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ],
             ],
           ),
-          const SizedBox(height: BistreSpacing.s8),
           ThinkingEffortPicker(
             value: widget.value,
             onChanged: widget.onChanged,
             reduceMotionOverride: widget.reduceMotionOverride,
             disabledLevels: widget.disabledLevels,
           ),
-          const SizedBox(height: BistreSpacing.s8),
-          InkText(
-            l10n.t(L10nKey.chatThinkingHint),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
         ],
       ),
     );

@@ -192,10 +192,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       child: BistreSafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 10,
-          ),
+          padding: BistreSpacing.xy(BistreSpacing.s12, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -332,13 +329,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               },
               onHorizontalDragEnd: (_) {
                 if (_backSwipeAllowed && _dragDx > 72) handleBack();
-                _dragDx = 0;
-                _backSwipeAllowed = false;
+                _resetDrag();
               },
-              onHorizontalDragCancel: () {
-                _dragDx = 0;
-                _backSwipeAllowed = false;
-              },
+              onHorizontalDragCancel: _resetDrag,
               child: FolioFadeSlide(
                 key: ValueKey<SettingsTab?>(page),
                 beginOffset: Offset.zero,
@@ -351,6 +344,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         ),
       ],
     );
+  }
+
+  void _resetDrag() {
+    _dragDx = 0;
+    _backSwipeAllowed = false;
   }
 
   Widget _pageTitle(
@@ -387,31 +385,30 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       final entry = settingsSearchEntryByAnchor(anchorKey);
       return entry == null
           ? null
-          : l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
+          : l10n.t(L10nKey.settingsSearchRevealed, {
               'label': l10n.t(entry.labelKey),
             });
     },
     child: child,
   );
 
-  Widget buildActivePage(FolioController ctrl, SettingsTab tab) {
-    return switch (tab) {
-      SettingsTab.providers => ProvidersSettingsView(
-        controller: ctrl,
-        onRegisterBackHandler: registerSubpageBack,
-      ),
-      SettingsTab.assistants => AssistantsSettingsView(
-        controller: ctrl,
-        onRegisterBackHandler: registerSubpageBack,
-      ),
-      SettingsTab.projects => ProjectsSettingsView(
-        controller: ctrl,
-        onRegisterBackHandler: registerSubpageBack,
-      ),
-      SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
-      SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
-      SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
-      SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
-    };
-  }
+  Widget buildActivePage(FolioController ctrl, SettingsTab tab) =>
+      switch (tab) {
+        SettingsTab.providers => ProvidersSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.assistants => AssistantsSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.projects => ProjectsSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
+        SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
+        SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
+        SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
+      };
 }

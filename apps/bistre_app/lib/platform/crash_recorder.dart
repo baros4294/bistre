@@ -16,7 +16,7 @@ class CrashRecorder {
   static const String _kTruncatedSuffix = '\n...[truncated]';
   static int _tmpSeq = 0;
 
-  static final List<RegExp> _secretPatterns = <RegExp>[
+  static final List<RegExp> _secretPatterns = [
     RegExp(r'sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}'),
     RegExp(r'AIzaSy[0-9A-Za-z_\-]{20,}'),
     RegExp(r'xai-[A-Za-z0-9_\-]{16,}'),

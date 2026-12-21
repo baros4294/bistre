@@ -12,20 +12,10 @@ Widget _studioCountBadge(
   int count,
   double horizontalPad,
 ) => DecoratedBox(
-  decoration: BoxDecoration(
-    color: theme.bgCanvas,
-    borderRadius: BistreRadius.full,
-  ),
+  decoration: bistreBox(color: theme.bgCanvas, radius: BistreRadius.full),
   child: Padding(
-    padding: EdgeInsetsDirectional.symmetric(
-      horizontal: horizontalPad,
-      vertical: 1,
-    ),
-    child: InkText(
-      '$count',
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-    ),
+    padding: BistreSpacing.xy(horizontalPad, 1),
+    child: InkText.caption('$count', color: theme.inkSecondary),
   ),
 );
 
@@ -33,12 +23,7 @@ Widget _studioCountBadge(
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
       children: [
-        InkText(
-          title,
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-          isHeader: true,
-        ),
+        InkText.caption(title, color: theme.inkMuted, isHeader: true),
         const SizedBox(width: 6),
         _studioCountBadge(theme, count, 6),
       ],
@@ -73,7 +58,7 @@ class CollapsibleStudioSection extends StatelessWidget {
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
+            padding: BistreSpacing.steb(14, 10, 12, 10),
             child: Row(
               children: [
                 BistreIcon(
@@ -87,8 +72,7 @@ class CollapsibleStudioSection extends StatelessWidget {
                     title,
                     role: InkTextRole.labelStrong,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                     isHeader: true,
                   ),
                 ),
@@ -103,7 +87,7 @@ class CollapsibleStudioSection extends StatelessWidget {
         DisclosureReveal(
           open: open,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+            padding: BistreSpacing.steb(14, 0, 14, 12),
             child: child,
           ),
         ),

@@ -214,11 +214,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     child: BistreSafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s16,
-          vertical: 10,
-        ),
+        padding: BistreSpacing.xy(BistreSpacing.s16, 10),
         child: Row(
+          spacing: 14,
           children: [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
@@ -228,13 +226,11 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               iconColor: theme.inkPrimary,
               onPressed: ctrl.closeSettings,
             ),
-            const SizedBox(width: 14),
             SizedBox(
               height: 18,
               width: 1,
               child: ColoredBox(color: theme.borderHairline),
             ),
-            const SizedBox(width: 14),
             Expanded(
               child: SettingsPageHeader(
                 title: l10n.t(L10nKey.settingsTitle),
@@ -295,25 +291,21 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         selected: active,
         onPressed: onPressed,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: active
                 ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
                 : null,
-            borderRadius: BistreRadius.control,
+            radius: BistreRadius.control,
           ),
           child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: 8,
-              vertical: accent ? 4 : 5,
-            ),
+            padding: BistreSpacing.xy(8, accent ? 4 : 5),
             child: InkText(
               label,
               role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
               color: accent
                   ? theme.accentBrass
                   : (active ? theme.inkPrimary : theme.inkSecondary),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -333,7 +325,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       fadeColor: theme.bgSurface,
       child: ListView(
         primary: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
+        padding: BistreSpacing.steb(12, 16, 12, 20),
         children: [
           SettingsSearchField(
             controller: _query,
@@ -416,17 +408,14 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     borderRadius: BistreRadius.card,
     onTap: onTap,
     builder: (_, hovered) => DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-        borderRadius: BistreRadius.card,
-        border: selected ? Border.all(color: theme.borderHairline) : null,
+        radius: BistreRadius.card,
+        borderColor: selected ? theme.borderHairline : null,
         boxShadow: selected ? theme.cardShadow : null,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 11,
-          vertical: 9,
-        ),
+        padding: BistreSpacing.xy(11, 9),
         child: Row(
           children: [
             if (selected)
@@ -436,9 +425,9 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                   width: kRubricMarkWidth,
                   height: 16,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: bistreBox(
                       color: theme.accentWax,
-                      borderRadius: BistreRadius.tiny,
+                      radius: BistreRadius.tiny,
                     ),
                   ),
                 ),
@@ -456,8 +445,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                     ? InkTextRole.labelStrong
                     : InkTextRole.bodyCompact,
                 color: selected ? theme.inkPrimary : theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
           ],

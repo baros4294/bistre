@@ -42,7 +42,9 @@ class UpdatesStorageSettingsView extends StatefulWidget {
 }
 
 class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
-    with SettingsSubTabMixin<UpdatesStorageSettingsView, UpdatesSubTab> {
+    with
+        SettingsSubTabMixin<UpdatesStorageSettingsView, UpdatesSubTab>,
+        SettingsControllerListenerMixin<UpdatesStorageSettingsView> {
   final _feedUrlCtrl = TextEditingController();
   final _feedUrlFocus = FocusNode();
   String _syncedFeedUrl = '';
@@ -55,11 +57,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   @override
   UpdatesSubTab? resolveSubTab(String? sec, String? anc) =>
       resolveUpdatesSubTab(sec, anc);
+  @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() {
+    if (!mounted) return;
+    _syncFeedUrl();
+    syncSubTabTarget();
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _syncFeedUrl(force: true);
     syncSubTabTarget(fromInit: true);
     unawaited(widget.controller.ensureLibraryLoaded());
@@ -70,18 +79,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final changed = !identical(oldWidget.controller, widget.controller);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
     _syncFeedUrl(force: changed);
-    syncSubTabTarget();
-  }
-
-  void _onControllerChanged() {
-    if (!mounted) return;
-    _syncFeedUrl();
     syncSubTabTarget();
   }
 
@@ -101,7 +99,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
     disposeNotifiers(<ChangeNotifier>[_feedUrlCtrl, _feedUrlFocus]);
     super.dispose();
   }
@@ -165,12 +162,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        InkText(
+        InkText.caption(
           UpdateTopBanner.progressLabel(
             BistreLocalizations.of(context),
             sample,
           ),
-          role: InkTextRole.captionMeta,
           color: BistreTheme.of(context).inkSecondary,
         ),
         FolioProgressBar(
@@ -402,11 +398,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         color: theme.inkPrimary,
                       ),
                       if (check.downloadSizeBytes > 0)
-                        InkText(
+                        InkText.caption(
                           UpdateDownloadProgress.formatBytes(
                             check.downloadSizeBytes,
                           ),
-                          role: InkTextRole.captionMeta,
                         ),
                       if (check.signatureVerified)
                         BistreStatusNote(
@@ -416,17 +411,15 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   ),
                   if (check.releaseNotes.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    InkText(
+                    InkText.compact(
                       check.releaseNotes,
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkSecondary,
                     ),
                   ],
                   if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
                     const SizedBox(height: 8),
-                    InkText(
+                    InkText.caption(
                       tr(L10nKey.settingsOtaActiveRunsNotice),
-                      role: InkTextRole.captionMeta,
                       color: theme.statusWarn,
                     ),
                   ],
@@ -448,7 +441,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           ),
         if (ctrl.lastOtaDiagnostic case final otaDiag?)
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
+            padding: BistreSpacing.steb(16, 0, 16, 12),
             child: SettingsNoticeBox(
               isError: true,
               child: Column(
@@ -460,9 +453,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     role: InkTextRole.labelStrong,
                     color: theme.statusErr,
                   ),
-                  InkText(
+                  InkText.compact(
                     l10n.tRawKey(otaDiag),
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkSecondary,
                   ),
                   _compactBtn(

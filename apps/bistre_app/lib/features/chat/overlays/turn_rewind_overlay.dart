@@ -163,18 +163,16 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     padding: EdgeInsetsDirectional.only(bottom: b),
     child: c,
   );
-  Widget _body(String s, Color c, {bool ellip = false}) => InkText(
+  Widget _body(String s, Color c, {bool ellip = false}) => InkText.compact(
     s,
-    role: InkTextRole.bodyCompact,
     color: c,
     maxLines: ellip ? 1 : null,
     overflow: ellip ? TextOverflow.ellipsis : null,
   );
-  Widget _meta(String s, Color c) =>
-      InkText(s, role: InkTextRole.captionMeta, color: c);
+  Widget _meta(String s, Color c) => InkText.caption(s, color: c);
   Widget _btn(String lbl, VoidCallback? fn, {String? key, bool prim = false}) =>
       EngravedButton(
-        key: key == null ? null : ValueKey<String>(key),
+        key: key == null ? null : ValueKey(key),
         label: lbl,
         compact: true,
         primary: prim,
@@ -193,7 +191,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     );
 
     return BistreModalDialog(
-      key: const ValueKey<String>('turn_rewind_modal'),
+      key: const ValueKey('turn_rewind_modal'),
       title: l.t(
         _isCheckpointMode ? L10nKey.rewindCheckpointTitle : L10nKey.rewindTitle,
       ),
@@ -284,16 +282,12 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         semanticsLabel: summary,
         selected: sel,
         builder: (_, hovered, _) => Container(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
-          decoration: BoxDecoration(
+          padding: BistreSpacing.xy(10, 8),
+          decoration: bistreBox(
             color: sel
                 ? t.accentBrass.withValues(alpha: 0.14)
                 : (hovered ? t.bgElevated : t.bgSurface),
-            borderRadius: BistreRadius.control,
-            border: Border.all(color: sel ? t.accentBrass : t.borderHairline),
+            borderColor: sel ? t.accentBrass : t.borderHairline,
           ),
           child: Row(
             spacing: 8,
@@ -353,8 +347,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                   child: InkText(
                     file.filePath,
                     role: InkTextRole.labelStrong,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 _meta(l.t(key), color),

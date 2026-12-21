@@ -134,11 +134,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     Widget emptyCard() => FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.all(14),
-      child: InkText(
-        emptyLabel,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkSecondary,
-      ),
+      child: InkText.compact(emptyLabel, color: theme.inkSecondary),
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,7 +142,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: BistreDropdown<ChatFileFilter>(
-            key: const ValueKey<String>('studio_files_filter_dropdown'),
+            key: const ValueKey('studio_files_filter_dropdown'),
             alignStart: true,
             semanticsLabel: l10n.t(L10nKey.studioTabFiles),
             selected: _filter,
@@ -224,8 +220,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 child: InkText(
                   cp.filePath,
                   role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],
@@ -236,16 +231,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             runSpacing: 2,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              InkText(
+              InkText.caption(
                 l10n.t(
                   isCreated
                       ? L10nKey.studioFilesMade
                       : L10nKey.studioFilesEdited,
                 ),
-                role: InkTextRole.captionMeta,
                 color: accent,
               ),
-              if (meta.isNotEmpty) InkText(meta, role: InkTextRole.captionMeta),
+              if (meta.isNotEmpty) InkText.caption(meta),
             ],
           ),
           const SizedBox(height: 8),
@@ -262,7 +256,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 ),
               ),
               EngravedButton(
-                key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
+                key: ValueKey('checkpoint_rewind_${cp.id}'),
                 label: l10n.t(L10nKey.toolRewind),
                 compact: true,
                 leading: BistreIcon(
@@ -290,7 +284,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+      padding: BistreSpacing.steb(10, 6, 4, 6),
       child: Row(
         children: [
           BistreIcon(
@@ -307,10 +301,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 InkText(
                   middleEllipsis(file.name, max: 40),
                   role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
-                InkText(
+                InkText.caption(
                   l10n.joinMeta(<String>[
                     l10n.t(
                       file.fromUser
@@ -319,7 +312,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                     ),
                     if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
                   ]),
-                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),
@@ -327,7 +319,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           BistreIconButton(
             icon: BistreUiIcon.eye,
             size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, <String, Object?>{
+            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
               'name': file.name,
             }),
             onPressed: () => ctrl.openSentAttachment(file.attachment),

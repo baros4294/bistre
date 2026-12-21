@@ -69,20 +69,18 @@ class CompactTabBadge extends StatelessWidget {
           builder: (_, hovered, focused) => ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             child: DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: active
                     ? theme.accentBrass.withValues(alpha: 0.16)
                     : (hovered ? theme.hoverTint : theme.bgSurface),
-                borderRadius: BistreRadius.chip,
-                border: Border.all(
-                  color: focused || active
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: focused ? 1.8 : 1,
-                ),
+                radius: BistreRadius.chip,
+                borderColor: focused || active
+                    ? theme.accentBrass
+                    : theme.borderHairline,
+                borderWidth: focused ? 1.8 : 1,
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+                padding: BistreSpacing.xy(6, 0),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -147,11 +145,7 @@ class BootFailedPage extends StatelessWidget {
                     ),
                     if (detail != null) ...[
                       const SizedBox(height: BistreSpacing.s8),
-                      InkText(
-                        detail,
-                        role: InkTextRole.captionMeta,
-                        textAlign: TextAlign.center,
-                      ),
+                      InkText.caption(detail, textAlign: TextAlign.center),
                     ],
                   ],
                 ),
@@ -257,7 +251,7 @@ class UpdateTopBanner extends StatelessWidget {
     final ctrl = controller;
     final reduceMotion = ctrl.settings.reduceMotionOverride;
 
-    return ValueListenableBuilder<UpdateDownloadProgress?>(
+    return ValueListenableBuilder(
       valueListenable: ctrl.updateDownloadProgress,
       builder: (context, progress, _) {
         final check = ctrl.updateCheck;
@@ -354,7 +348,7 @@ class HeaderTitleRow extends StatelessWidget {
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
-          key: ValueKey<String>('${thread?.id}|${controller.settingsOpen}'),
+          key: ValueKey('${thread?.id}|${controller.settingsOpen}'),
           title: thread?.title ?? '',
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
@@ -375,9 +369,7 @@ class HeaderTitleRow extends StatelessWidget {
                   child: InkText(
                     thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
                     role: InkTextRole.titleMedium,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ),
@@ -450,17 +442,4 @@ class ShellChatColumn extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Live-region status announcement for the shell message search bar.
-String folioSearchLiveStatusText(
-  FolioController ctrl,
-  BistreLocalizationController l10n,
-) {
-  if (ctrl.searchQuery.isEmpty) return '';
-  if (ctrl.searchLoading) return l10n.t(L10nKey.asyncPanelLoading);
-  if (ctrl.searchError != null) return l10n.t(L10nKey.asyncPanelLoadFailed);
-  return l10n.t(L10nKey.shellSearchResults, <String, Object?>{
-    'count': ctrl.searchHits.length,
-  });
 }

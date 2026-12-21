@@ -63,17 +63,11 @@ class FolioAsyncPanel<T> extends StatelessWidget {
           semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
         ),
         const SizedBox(width: BistreSpacing.s8),
-        Expanded(
-          child: InkText(
-            message,
-            role: InkTextRole.bodyCompact,
-            color: theme.inkPrimary,
-          ),
-        ),
+        Expanded(child: InkText.compact(message, color: theme.inkPrimary)),
         if (onRetry case final retry?) ...[
           const SizedBox(width: BistreSpacing.s12),
           EngravedButton(
-            key: const ValueKey<String>('async_panel_retry_button'),
+            key: const ValueKey('async_panel_retry_button'),
             label: l10n.t(L10nKey.commonRetry),
             compact: true,
             onPressed: retry,
@@ -84,10 +78,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     if (wrapErrorInSurface)
       return FolioSurface(tone: FolioTone.elevated, child: body);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s16, 14),
       child: body,
     );
   }

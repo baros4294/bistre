@@ -35,7 +35,7 @@ InlineSpan isolateMarkdownLink(
   return TextSpan(
     text: isLtr ? _kBidiLri : _kBidiFsi,
     style: style,
-    children: <InlineSpan>[
+    children: [
       ...spans,
       TextSpan(text: _kBidiPdi, style: style),
     ],
@@ -130,7 +130,7 @@ String extractSvgAccessibleLabel(String svgSource, String fallback) {
 /// Per-fence wrap toggles that survive list virtualization (cards scrolled out of view are
 /// disposed, so the choice lives here, keyed by the fence's content hash).
 class CodeWrapOverrides extends ChangeNotifier {
-  final Map<int, bool> _byFence = <int, bool>{};
+  final Map<int, bool> _byFence = {};
 
   bool? overrideFor(int fenceKey) => _byFence[fenceKey];
 
@@ -227,13 +227,7 @@ class CodeLangLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final label = CodeBodyScope.of(context, CodeBodyAspect.label).langLabel;
-    return InkText(
-      label,
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    return InkText.caption(label, color: theme.inkSecondary, singleLine: true);
   }
 }
 
@@ -245,7 +239,7 @@ class CodeChunkColumn extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
+      children: [
         Semantics(
           container: true,
           child: const LineSelection(
@@ -269,7 +263,7 @@ class _CompletedCodeChunks extends StatefulWidget {
 }
 
 class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
-  final List<Widget> _frozenBuckets = <Widget>[];
+  final List<Widget> _frozenBuckets = [];
   List<Widget>? _lastCompletedRef;
   int _lastCompletedLen = 0;
 
@@ -307,7 +301,7 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
     return _CodeChunkStack(
       completedCount: _frozenBuckets.length,
       textScaler: scaler,
-      children: <Widget>[
+      children: [
         ..._frozenBuckets,
         if (remStart < completed.length)
           _buildBucket(fullBuckets, completed.sublist(remStart), scaler),

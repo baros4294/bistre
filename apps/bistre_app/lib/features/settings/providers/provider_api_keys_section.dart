@@ -58,7 +58,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     final keyArgs = <String, Object?>{'label': keyLabel};
     return FolioSurface(
       borderRadius: BistreRadius.r8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 6, 6),
+      padding: BistreSpacing.steb(10, 6, 6, 6),
       child: Row(
         children: [
           WaxSealBadge(
@@ -70,8 +70,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             child: InkText(
               revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
               role: InkTextRole.codeBlock,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           const SizedBox(width: 4),

@@ -233,21 +233,16 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             },
             onTap: _toggleMenu,
             builder: (context, hovered, focused) => EaseDecoration(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: _open || hovered ? theme.bgElevated : theme.bgSurface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: focused || _open
-                      ? theme.accentBrass
-                      : theme.borderControl,
-                  width: focused ? 2 : 1,
-                ),
+                radius: BorderRadius.circular(8),
+                borderColor: focused || _open
+                    ? theme.accentBrass
+                    : theme.borderControl,
+                borderWidth: focused ? 2 : 1,
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
+                padding: BistreSpacing.xy(10, 7),
                 child: Row(
                   mainAxisSize: widget.expand
                       ? MainAxisSize.max
@@ -259,13 +254,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     ],
                     Flexible(
                       fit: widget.expand ? FlexFit.tight : FlexFit.loose,
-                      child: InkText(
+                      child: InkText.caption(
                         currentLabel,
-                        role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -350,10 +342,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             border: menuFocusBorder(theme, focused: showFocusBorder || focused),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
+            padding: BistreSpacing.xy(10, 8),
             child: Row(
               children: [
                 if (option.leading != null) ...[
@@ -367,9 +356,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                         ? InkTextRole.labelStrong
                         : InkTextRole.bodyCompact,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 if (selected) ...[

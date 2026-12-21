@@ -267,7 +267,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 10, 10),
+    padding: BistreSpacing.steb(16, 10, 10, 10),
     child: Row(
       children: [
         BistreIcon(BistreUiIcon.sliders, size: 15, color: theme.accentBrass),
@@ -332,10 +332,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           runSpacing: BistreSpacing.s8,
                           children: [
                             EngravedButton(
-                              label: l10n.t(
-                                L10nKey.chatPinnedTitle,
-                                <String, Object?>{'count': pinnedCount},
-                              ),
+                              label: l10n.t(L10nKey.chatPinnedTitle, {
+                                'count': pinnedCount,
+                              }),
                               compact: true,
                               leading: BistreIcon(
                                 BistreUiIcon.pin,
@@ -359,9 +358,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         ),
                         const SizedBox(height: 16),
                       ],
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatInspectorOverridePrompt),
-                        role: InkTextRole.captionMeta,
                         isHeader: true,
                       ),
                       const SizedBox(height: 6),
@@ -419,7 +417,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         badge: numericOverrides > 0
                             ? l10n.t(
                                 L10nKey.chatInspectorGenerationCustomCount,
-                                <String, Object?>{'count': numericOverrides},
+                                {'count': numericOverrides},
                               )
                             : null,
                         open: _generationOpen,

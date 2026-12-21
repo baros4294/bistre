@@ -195,7 +195,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     if (cleanLive.isEmpty) return widget.steps;
     final thoughtCount =
         widget.steps.whereType<ThoughtTimelineStep>().length + 1;
-    return <TurnTimelineStep>[
+    return [
       ...widget.steps,
       ThoughtTimelineStep(
         id: 'live:thought:$thoughtCount',
@@ -230,9 +230,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final headerLabel = _resolveHeaderLabel(l10n, toolCount, durMs);
     final trailingParts = <String>[
       if (!effectiveOpen && toolCount >= 2)
-        l10n.t(L10nKey.chatActivityActionsCount, <String, Object?>{
-          'count': toolCount,
-        }),
+        l10n.t(L10nKey.chatActivityActionsCount, {'count': toolCount}),
       if (hasTools && durMs >= 100)
         l10n.formatDuration(durMs, subSecondDecimals: true),
     ];
@@ -301,13 +299,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
       flex: flex,
-      child: InkText(
-        text,
-        role: InkTextRole.captionMeta,
-        color: color,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: InkText.caption(text, color: color, singleLine: true),
     );
     void toggle() => setState(() {
       _userToggled = true;
@@ -321,7 +313,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         pressScale: kRowPressScale,
         hoverScale: 1,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+          padding: BistreSpacing.xy(0, 4),
           child: Row(
             children: [
               AnimatedRotation(
@@ -400,7 +392,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         : (!peek.isToolActive ? headline : '');
     final fadeBase = widget.peekFadeColor ?? theme.bgCanvas;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 0, 4),
+      padding: BistreSpacing.steb(6, 4, 0, 4),
       child: _startBorderBox(
         theme.accentBrass.withValues(alpha: 0.45),
         1.5,
@@ -412,12 +404,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             if (peek.isToolActive && headline.isNotEmpty)
               Padding(
                 padding: const EdgeInsetsDirectional.only(bottom: 4),
-                child: InkText(
+                child: InkText.caption(
                   headline,
-                  role: InkTextRole.captionMeta,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             if (bodyMarkdown.isNotEmpty)
@@ -567,11 +557,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         Row(
           children: [
             Expanded(
-              child: InkText(
-                l10n.t(L10nKey.chatPeekHiddenSteps, <String, Object?>{
-                  'count': hiddenCount,
-                }),
-                role: InkTextRole.captionMeta,
+              child: InkText.caption(
+                l10n.t(L10nKey.chatPeekHiddenSteps, {'count': hiddenCount}),
               ),
             ),
             EngravedButton(
@@ -601,7 +588,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         if (texts.isNotEmpty) {
           rows.add(
             CollapsibleThoughtRow(
-              key: ValueKey<String>(step.id),
+              key: ValueKey(step.id),
               text: texts.join('\n\n'),
               durationMs: durMs,
               initiallyOpen: !widget.autoCollapse,
@@ -632,7 +619,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       if (groupEntries.length >= 2) {
         rows.add(
           GroupedActionRow(
-            key: ValueKey<String>(
+            key: ValueKey(
               '${isReads ? 'reads' : 'skills'}:${groupEntries.first.id}:${groupEntries.length}',
             ),
             icon: isReads ? BistreUiIcon.document : BistreUiIcon.bookOpen,
@@ -640,7 +627,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               isReads
                   ? L10nKey.chatPeekQuietReadCount
                   : L10nKey.toolNameLoadedSkillsCount,
-              <String, Object?>{'count': groupEntries.length},
+              {'count': groupEntries.length},
             ),
             entries: groupEntries,
             onOpenLink: widget.onOpenLink,
@@ -653,7 +640,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
 
       rows.add(
         ToolTimelineRow(
-          key: ValueKey<String>(toolStep.entry.id),
+          key: ValueKey(toolStep.entry.id),
           entry: toolStep.entry,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,

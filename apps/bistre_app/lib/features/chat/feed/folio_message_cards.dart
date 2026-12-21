@@ -11,7 +11,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_timeline_view.dart';
@@ -38,9 +37,8 @@ class PinnedContextBanner extends StatelessWidget {
           const SizedBox(width: 10),
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
           const SizedBox(width: 5),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
-            role: InkTextRole.captionMeta,
             color: theme.accentBrass,
           ),
           const SizedBox(width: 6),
@@ -160,9 +158,9 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
               ),
           ];
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
+      padding: BistreSpacing.xy(0, 10),
       child: FolioSurface(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
+        padding: BistreSpacing.steb(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -191,11 +189,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 onSubmitted: canSave ? () => unawaited(_save()) : () {},
               )
             else
-              InkText(
-                widget.node.content,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkSecondary,
-              ),
+              InkText.compact(widget.node.content, color: theme.inkSecondary),
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -219,10 +213,10 @@ class StreamingPassageCard extends StatelessWidget {
     required this.assistantName,
     required this.provider,
     required this.modelId,
-    this.committedSteps = const <TurnTimelineStep>[],
+    this.committedSteps = const [],
     this.committedDurationMs = 0,
     this.hasSignature = false,
-    this.toolActivities = const <ToolActivityEntry>[],
+    this.toolActivities = const [],
     required this.layoutMode,
     this.prefs = const UiDisplayPrefs(),
     required this.reduceMotionOverride,
@@ -266,19 +260,17 @@ class StreamingPassageCard extends StatelessWidget {
     final phone = isPhoneWidth(context);
     final staticHeaderPrefix = Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: BistreSpacing.s8,
       children: [
         providerLabIcon(provider, modelId: modelId, size: 15),
-        const SizedBox(width: BistreSpacing.s8),
         Flexible(
           child: InkText(
             assistantName,
             role: InkTextRole.labelStrong,
             color: theme.inkPrimary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
-        const SizedBox(width: BistreSpacing.s8),
         FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
       ],
     );
@@ -293,7 +285,7 @@ class StreamingPassageCard extends StatelessWidget {
       controller: controller,
       compactMetaOnly: true,
     );
-    return ValueListenableBuilder<LiveTurn?>(
+    return ValueListenableBuilder(
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
@@ -376,8 +368,9 @@ class StreamingPassageCard extends StatelessWidget {
                 children: contentChildren,
               );
         return Padding(
-          padding: EdgeInsetsDirectional.symmetric(
-            vertical: isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
+          padding: BistreSpacing.xy(
+            0,
+            isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -411,7 +404,7 @@ class ReadingColumn extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
         child: Padding(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: horizontalPad),
+          padding: BistreSpacing.xy(horizontalPad, 0),
           child: child,
         ),
       ),
@@ -455,8 +448,10 @@ class GoalCheckNote extends StatelessWidget {
   const GoalCheckNote({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      _feedSystemNote(context, BistreUiIcon.check, L10nKey.chatGoalCheckNote);
+  Widget build(BuildContext context) => const _FeedSystemNote(
+    icon: BistreUiIcon.check,
+    labelKey: L10nKey.chatGoalCheckNote,
+  );
 }
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
@@ -464,32 +459,34 @@ class BackgroundTaskWakeupNote extends StatelessWidget {
   const BackgroundTaskWakeupNote({super.key});
 
   @override
-  Widget build(BuildContext context) => _feedSystemNote(
-    context,
-    BistreUiIcon.terminal,
-    L10nKey.chatBgTaskWakeupNote,
+  Widget build(BuildContext context) => const _FeedSystemNote(
+    icon: BistreUiIcon.terminal,
+    labelKey: L10nKey.chatBgTaskWakeupNote,
   );
 }
 
-Widget _feedSystemNote(
-  BuildContext context,
-  BistreUiIcon icon,
-  L10nKey labelKey,
-) => Padding(
-  padding: const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s8),
-  child: Row(
-    children: [
-      BistreIcon(icon, size: 12, color: BistreTheme.of(context).inkMuted),
-      const SizedBox(width: BistreSpacing.s8),
-      Expanded(
-        child: InkText(
-          BistreLocalizations.of(context).t(labelKey),
-          role: InkTextRole.captionMeta,
-        ),
+class _FeedSystemNote extends StatelessWidget {
+  const _FeedSystemNote({required this.icon, required this.labelKey});
+
+  final BistreUiIcon icon;
+  final L10nKey labelKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return Padding(
+      padding: BistreSpacing.xy(0, BistreSpacing.s8),
+      child: Row(
+        children: [
+          BistreIcon(icon, size: 12, color: theme.inkMuted),
+          const SizedBox(width: BistreSpacing.s8),
+          Expanded(child: InkText.caption(l10n.t(labelKey))),
+        ],
       ),
-    ],
-  ),
-);
+    );
+  }
+}
 
 /// Mutes ink and accents for excluded messages without allocating an `Opacity` `saveLayer`.
 BistreThemeData excludedMutedTheme(BistreThemeData theme) => BistreThemeData(

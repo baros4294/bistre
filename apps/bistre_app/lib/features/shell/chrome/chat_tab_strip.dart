@@ -95,7 +95,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
             icon: BistreUiIcon.chevronDown,
             size: 13,
             dimension: 30,
-            semanticsLabel: l10n.t(L10nKey.shellTabsCount, <String, Object?>{
+            semanticsLabel: l10n.t(L10nKey.shellTabsCount, {
               'count': tabs.length,
             }),
             onPressed: ctrl.openTabSwitcher,
@@ -116,7 +116,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
   ) {
     void onClose() => _closeTabWithFocusRecovery(tabs, index);
     return Padding(
-      key: ValueKey<String>(thread.id),
+      key: ValueKey(thread.id),
       padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
       child: ContextMenuRegion(
         entries: <ContextMenuEntry>[
@@ -154,7 +154,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
                           : null),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
+                padding: BistreSpacing.steb(10, 2, 2, 2),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -184,15 +184,12 @@ class _ChatTabStripState extends State<ChatTabStrip> {
                               child: ExcludeSemantics(
                                 child: OwnDirection(
                                   text: thread.title,
-                                  child: InkText(
+                                  child: InkText.caption(
                                     thread.title,
-                                    role: InkTextRole.captionMeta,
                                     color: selected
                                         ? theme.inkPrimary
                                         : theme.inkSecondary,
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.ellipsis,
+                                    singleLine: true,
                                   ),
                                 ),
                               ),

@@ -201,12 +201,12 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         },
         child: Focus(
           child: DecoratedBox(
-            decoration: BoxDecoration(color: theme.bgCanvas),
+            decoration: bistreBox(color: theme.bgCanvas),
             child: ListenableBuilder(
               listenable: ctrl,
               builder: (context, _) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
+                children: [
                   _buildHeader(theme, l10n, ctrl),
                   Expanded(child: _buildBody(theme, l10n, ctrl)),
                   _buildToastBanner(theme, l10n, ctrl),
@@ -237,18 +237,16 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           semanticsLabel: modelLabel,
           builder: (context, hovered, focused) => Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
+            decoration: bistreBox(
               color: hovered
                   ? theme.hoverTint
                   : theme.bgCanvas.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(BistreRadius.r6),
-              border: Border.all(
-                color: focused ? theme.accentBrass : theme.borderHairline,
-              ),
+              radius: BorderRadius.circular(BistreRadius.r6),
+              borderColor: focused ? theme.accentBrass : theme.borderHairline,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
+              children: [
                 Flexible(
                   child: Text(
                     modelLabel,
@@ -288,7 +286,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         border: Border(bottom: BorderSide(color: theme.borderHairline)),
       ),
       child: Row(
-        children: <Widget>[
+        children: [
           Expanded(child: _buildModelPill(theme, modelLabel)),
           const SizedBox(width: 6),
           BistreIconButton(
@@ -337,7 +335,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
+            children: [
               Text(
                 l10n.t(L10nKey.quickAskTitle),
                 style: BistreTypography.titleMedium(theme.inkPrimary),
@@ -354,11 +352,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         ),
       );
     }
-    return FolioMessageFeed(
-      controller: ctrl,
-      onReplyToPassage: _insertQuote,
-      onSelectSearchHit: (_) {},
-    );
+    return FolioMessageFeed(controller: ctrl, onReplyToPassage: _insertQuote);
   }
 
   Widget _buildToastBanner(
@@ -391,7 +385,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     final attachments = ctrl.attachments;
     final streaming = ctrl.isStreaming;
     return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 10),
+      padding: BistreSpacing.steb(10, 8, 10, 10),
       decoration: BoxDecoration(
         color: theme.bgSurface,
         border: Border(top: BorderSide(color: theme.borderHairline)),
@@ -399,12 +393,12 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
+        children: [
           if (attachments.isNotEmpty) ...<Widget>[
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: <Widget>[
+              children: [
                 for (final att in attachments)
                   QuickAskAttachmentChip(
                     name: att.name,
@@ -416,7 +410,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
+            spacing: 6,
+            children: [
               BistreIconButton(
                 icon: BistreUiIcon.paperclip,
                 dimension: 32,
@@ -427,7 +422,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                     ? null
                     : () => unawaited(_attachFromClipboard()),
               ),
-              const SizedBox(width: 6),
               Expanded(
                 child: QuillInput(
                   controller: _textController,
@@ -440,7 +434,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                   onSubmitted: () => unawaited(_submit()),
                 ),
               ),
-              const SizedBox(width: 6),
               BistreIconButton(
                 icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
                 dimension: 32,

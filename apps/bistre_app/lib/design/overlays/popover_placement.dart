@@ -17,7 +17,7 @@ export 'overlay_focus_trap.dart';
 /// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
 /// dismiss the topmost popover before closing panels or exiting the app.
 abstract final class AnchoredPopoverRegistry {
-  static final List<VoidCallback> _stack = <VoidCallback>[];
+  static final List<VoidCallback> _stack = [];
 
   /// Registers [onDismiss] as the topmost active popover.
   static void register(VoidCallback onDismiss) {
@@ -493,7 +493,7 @@ Widget anchoredPopoverTrigger({
   child: CompositedTransformTarget(
     key: targetKey,
     link: link,
-    child: ValueListenableBuilder<bool>(
+    child: ValueListenableBuilder(
       valueListenable: controller.openListenable,
       builder: (context, isOpen, _) => builder(context, isOpen),
     ),

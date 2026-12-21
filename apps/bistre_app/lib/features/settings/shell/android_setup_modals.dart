@@ -101,9 +101,7 @@ Widget buildSettingsModalDialog(
               const FolioDivider(),
               Flexible(
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    vertical: BistreSpacing.s12,
-                  ),
+                  padding: BistreSpacing.xy(0, BistreSpacing.s12),
                   child: scroll,
                 ),
               ),
@@ -134,17 +132,15 @@ Widget _buildAndroidPhoneUseSetupModal(
       maxWidthCap: 460,
       maxHeightFactor: 0.82,
       body: [
-        InkText(
+        InkText.compact(
           l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
-          role: InkTextRole.bodyCompact,
           color: theme.inkSecondary,
         ),
         if (showRestrictedNote) ...[
           const SizedBox(height: BistreSpacing.s12),
           FolioSurface(
-            child: InkText(
+            child: InkText.caption(
               l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
           ),
@@ -251,21 +247,19 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               ),
             ),
             const SizedBox(height: BistreSpacing.s12),
-            InkText(
+            InkText.compact(
               tr(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             if (needsPlayWarning || needsGrant || _reinstallHint) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
-                child: InkText(
+                child: InkText.caption(
                   tr(
                     needsPlayWarning
                         ? L10nKey.settingsAgentTermuxModalPlayNote
                         : L10nKey.settingsAgentTermuxModalReinstallNote,
                   ),
-                  role: InkTextRole.captionMeta,
                   color: needsPlayWarning
                       ? theme.statusWarn
                       : theme.inkSecondary,

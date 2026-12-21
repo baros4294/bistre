@@ -217,7 +217,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         diag == 'diag.network.unreachable' ||
         diag == 'diag.network.timeout';
     if (verify && localName != null && localHost != null && isConnErr) {
-      return l10n.t(L10nKey.providerSetupErrorUnreachable, <String, Object?>{
+      return l10n.t(L10nKey.providerSetupErrorUnreachable, {
         'provider': localName,
         'host': localHost,
       });
@@ -345,9 +345,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       ),
       if (!isCustom) ...[
         const SizedBox(height: BistreSpacing.s8),
-        InkText(
+        InkText.caption(
           tr(L10nKey.providerSetupModelsAutoHint),
-          role: InkTextRole.captionMeta,
           color: theme.inkMuted,
         ),
       ] else ...[
@@ -449,9 +448,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             ],
           ),
           const SizedBox(height: BistreSpacing.s8),
-          InkText(
+          InkText.compact(
             l10n.t(L10nKey.providerSetupBody),
-            role: InkTextRole.bodyCompact,
             color: theme.inkSecondary,
           ),
           const SizedBox(height: BistreSpacing.s24),

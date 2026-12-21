@@ -114,7 +114,7 @@ AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
   final options = args['options'];
   return AskUserQuestion(
     question: question.trim(),
-    options: <String>[
+    options: [
       if (options is List)
         for (final o in options)
           if (o is String && o.trim().isNotEmpty) o.trim(),
@@ -193,7 +193,7 @@ List<ToolActivityEntry> uncommittedToolRows(
       if (n.role == 'tool') _metaOf(n).resultCallId,
   };
   if (!rows.any((e) => done.contains(e.id))) return rows;
-  return <ToolActivityEntry>[
+  return [
     for (final e in rows)
       if (!done.contains(e.id)) e,
   ];

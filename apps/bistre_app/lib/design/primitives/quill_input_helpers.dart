@@ -76,9 +76,8 @@ class QuillPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) => IgnorePointer(
     // The field carries the name; the drawn placeholder is not read twice.
     child: ExcludeSemantics(
-      child: InkText(
+      child: InkText.compact(
         text,
-        role: InkTextRole.bodyCompact,
         color: BistreTheme.of(context).inkMuted,
         maxLines: maxLines,
         overflow: TextOverflow.ellipsis,
@@ -100,11 +99,7 @@ class QuillInlineError extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(top: 6),
       child: Semantics(
         liveRegion: true,
-        child: InkText(
-          message,
-          role: InkTextRole.captionMeta,
-          color: theme.statusErr,
-        ),
+        child: InkText.caption(message, color: theme.statusErr),
       ),
     );
   }

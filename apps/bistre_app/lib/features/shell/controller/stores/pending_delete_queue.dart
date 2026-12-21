@@ -50,7 +50,7 @@ class PendingDeleteQueue<K> {
   }
 
   List<K> drain([bool Function(K key)? where]) {
-    if (_entries.isEmpty) return <K>[];
+    if (_entries.isEmpty) return [];
     final matched = where == null
         ? _entries.keys.toList()
         : _entries.keys.where(where).toList();

@@ -230,30 +230,25 @@ class _FolioSidebarState extends State<FolioSidebar> {
               children: [
                 _buildBrandHeader(theme, l10n, ctrl),
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
+                  padding: BistreSpacing.steb(12, 0, 12, 12),
                   child: _buildTabSwitch(ctrl, l10n),
                 ),
                 if (ctrl.sidebarTab != SidebarTab.assistant)
                   Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+                    padding: BistreSpacing.steb(12, 0, 12, 8),
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
+                      decoration: bistreBox(
                         color: theme.bgCanvas.withValues(
                           alpha: theme.isDark ? 0.55 : 0.65,
                         ),
-                        borderRadius: BistreRadius.card,
-                        border: Border.all(
-                          color: _filterFocused
-                              ? theme.accentBrass
-                              : theme.borderHairline.withValues(alpha: 0.6),
-                          width: _filterFocused ? 1.4 : 1,
-                        ),
+                        radius: BistreRadius.card,
+                        borderColor: _filterFocused
+                            ? theme.accentBrass
+                            : theme.borderHairline.withValues(alpha: 0.6),
+                        borderWidth: _filterFocused ? 1.4 : 1,
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
+                        padding: BistreSpacing.xy(10, 6),
                         child: Row(
                           children: [
                             BistreIcon(
@@ -404,7 +399,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     FolioController ctrl,
   ) {
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 10),
+      padding: BistreSpacing.steb(14, 12, 8, 10),
       child: Row(
         children: [
           EngravedIcon(
@@ -512,16 +507,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
         final entry = entries[index];
         return switch (entry) {
           ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              isFirst ? 4 : 12,
-              10,
-              4,
-            ),
+            padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
             child: sidebarSectionHeader(theme, l10n.t(labelKey)),
           ),
           ChatListProjectsHeader() => Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
+            padding: BistreSpacing.steb(10, 4, 0, 2),
             child: Row(
               children: [
                 Expanded(

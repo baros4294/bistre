@@ -17,10 +17,9 @@ import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_bulk_bar.dart';
 
-const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
-    <ShortcutActivator, Intent>{
-      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-    };
+const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut = {
+  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+};
 
 Widget _sidebarRowFrame(
   BistreThemeData theme, {
@@ -113,7 +112,7 @@ class AssistantListTile extends StatelessWidget {
         theme,
         isSelected: isSelected,
         forceShowActions: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         semanticsLabel: assistant.name,
         onTap: onTap,
         leading: Row(
@@ -121,11 +120,10 @@ class AssistantListTile extends StatelessWidget {
             SizedBox.square(
               dimension: 28,
               child: DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: bistreBox(
                   color: isSelected
                       ? theme.bgSurface
                       : theme.bgCanvas.withValues(alpha: 0.7),
-                  borderRadius: BistreRadius.control,
                 ),
                 child: Center(
                   child: AssistantIcon(
@@ -148,16 +146,10 @@ class AssistantListTile extends StatelessWidget {
                         ? InkTextRole.labelStrong
                         : InkTextRole.bodyCompact,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                   if (preview.isNotEmpty)
-                    InkText(
-                      preview,
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    InkText.caption(preview, singleLine: true),
                 ],
               ),
             ),
@@ -265,7 +257,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 : widget.isSelected,
             forceShowActions: widget.isConfirmingDelete || menuOpen,
             hideActions: widget.selectionMode,
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+            padding: BistreSpacing.steb(10, 8, 6, 8),
             semanticsLabel: widget.thread.title,
             onTap: widget.onTap,
             leading: Row(
@@ -280,9 +272,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       width: kRubricMarkWidth,
                       height: 18,
                       child: DecoratedBox(
-                        decoration: BoxDecoration(
+                        decoration: bistreBox(
                           color: theme.accentWax,
-                          borderRadius: BistreRadius.tiny,
+                          radius: BistreRadius.tiny,
                         ),
                       ),
                     ),
@@ -300,17 +292,11 @@ class _ThreadListTileState extends State<ThreadListTile> {
                               ? InkTextRole.labelStrong
                               : InkTextRole.bodyCompact,
                           color: theme.inkPrimary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ),
                       if (widget.subtitle case final sub? when sub.isNotEmpty)
-                        InkText(
-                          sub,
-                          role: InkTextRole.captionMeta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        InkText.caption(sub, singleLine: true),
                     ],
                   ),
                 ),
@@ -365,15 +351,11 @@ Widget quietSidebarAction(
   excludeSemantics: true,
   onTap: onTap,
   builder: (_, hovered, _) => DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: bistreBox(
       color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-      borderRadius: BistreRadius.control,
     ),
     child: Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 10,
-        vertical: 8,
-      ),
+      padding: BistreSpacing.xy(10, 8),
       child: Row(
         children: [
           BistreIcon(
@@ -383,12 +365,10 @@ Widget quietSidebarAction(
           ),
           const SizedBox(width: 9),
           Expanded(
-            child: InkText(
+            child: InkText.compact(
               label,
-              role: InkTextRole.bodyCompact,
               color: theme.inkPrimary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ],
@@ -428,7 +408,7 @@ Widget _runStateMark(
     ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, null),
   };
   return Padding(
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+    padding: BistreSpacing.xy(6, 0),
     child: BistreStatusMark(
       shape: shape,
       color: color,

@@ -127,10 +127,37 @@ class InkText extends StatelessWidget {
     this.fontWeight,
     this.maxLines,
     this.overflow,
+    this.singleLine = false,
     this.softWrap,
     this.textAlign,
     this.isHeader = false,
   });
+
+  const InkText.caption(
+    this.data, {
+    super.key,
+    this.color,
+    this.fontWeight,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
+    this.isHeader = false,
+  }) : role = InkTextRole.captionMeta;
+
+  const InkText.compact(
+    this.data, {
+    super.key,
+    this.color,
+    this.fontWeight,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
+    this.isHeader = false,
+  }) : role = InkTextRole.bodyCompact;
 
   final String data;
   final InkTextRole role;
@@ -138,6 +165,7 @@ class InkText extends StatelessWidget {
   final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
+  final bool singleLine;
   final bool? softWrap;
   final TextAlign? textAlign;
   final bool isHeader;
@@ -154,8 +182,8 @@ class InkText extends StatelessWidget {
     final text = Text(
       data,
       style: effectiveStyle,
-      maxLines: maxLines,
-      overflow: overflow,
+      maxLines: maxLines ?? (singleLine ? 1 : null),
+      overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
       softWrap: softWrap,
       textAlign: textAlign,
     );
@@ -275,13 +303,11 @@ class _EngravedButtonState extends State<EngravedButton> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: minH, minWidth: 40),
                 child: EaseDecoration(
-                  decoration: BoxDecoration(
+                  decoration: bistreBox(
                     color: bg,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: secondaryFocus ? theme.accentBrass : outline,
-                      width: secondaryFocus ? 2 : 1,
-                    ),
+                    radius: BorderRadius.circular(9),
+                    borderColor: secondaryFocus ? theme.accentBrass : outline,
+                    borderWidth: secondaryFocus ? 2 : 1,
                     boxShadow: !enabled || !widget.primary
                         ? null
                         : focused
@@ -292,9 +318,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                         : theme.cardShadow,
                   ),
                   child: Padding(
-                    padding: EdgeInsetsDirectional.symmetric(
-                      horizontal: widget.compact ? 12 : 14,
-                      vertical: widget.compact ? 6 : 8,
+                    padding: BistreSpacing.xy(
+                      widget.compact ? 12 : 14,
+                      widget.compact ? 6 : 8,
                     ),
                     child: Center(
                       widthFactor: 1,
@@ -360,16 +386,13 @@ class WaxSealBadge extends StatelessWidget {
     return Semantics(
       label: label,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgSurface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: accent),
+          borderColor: accent,
+          radius: BorderRadius.circular(999),
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 6,
-          ),
+          padding: BistreSpacing.xy(BistreSpacing.s12, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -379,13 +402,7 @@ class WaxSealBadge extends StatelessWidget {
               ),
               const SizedBox(width: BistreSpacing.s8),
               Flexible(
-                child: InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: accent,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: InkText.caption(label, color: accent, singleLine: true),
               ),
             ],
           ),
@@ -620,9 +637,9 @@ class _QuillInputState extends State<QuillInput>
     Widget surface = trailing == null
         ? editorStack
         : Row(
+            spacing: BistreSpacing.s4,
             children: [
               Expanded(child: wrapEditor(editorStack)),
-              const SizedBox(width: BistreSpacing.s4),
               trailing,
             ],
           );
@@ -630,15 +647,13 @@ class _QuillInputState extends State<QuillInput>
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
     if (!widget.frameless) {
       surface = DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: hasError
-                ? theme.statusErr
-                : (_focused ? theme.accentBrass : theme.borderControl),
-            width: _focused ? 1.8 : 1,
-          ),
+          radius: BorderRadius.circular(10),
+          borderColor: hasError
+              ? theme.statusErr
+              : (_focused ? theme.accentBrass : theme.borderControl),
+          borderWidth: _focused ? 1.8 : 1,
         ),
         child: Padding(
           padding: EdgeInsetsDirectional.only(
@@ -736,18 +751,13 @@ class InkChip extends StatelessWidget {
           builder: (context, _, _) => ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
             child: EaseDecoration(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: selected ? theme.bgElevated : theme.bgSurface,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: selected ? theme.accentBrass : theme.borderControl,
-                ),
+                borderColor: selected ? theme.accentBrass : theme.borderControl,
+                radius: BorderRadius.circular(6),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: BistreSpacing.s12,
-                  vertical: 6,
-                ),
+                padding: BistreSpacing.xy(BistreSpacing.s12, 6),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
@@ -759,9 +769,8 @@ class InkChip extends StatelessWidget {
                         const SizedBox(width: 6),
                       ],
                       Flexible(
-                        child: InkText(
+                        child: InkText.caption(
                           label,
-                          role: InkTextRole.captionMeta,
                           color: selected
                               ? theme.inkPrimary
                               : theme.inkSecondary,

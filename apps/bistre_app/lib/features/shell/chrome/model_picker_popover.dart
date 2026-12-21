@@ -46,13 +46,13 @@ class ModelPickerPopover extends StatefulWidget {
 }
 
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
-  final TextEditingController _queryCtrl = TextEditingController();
-  final FocusNode _queryFocus = FocusNode();
+  final _queryCtrl = TextEditingController();
+  final _queryFocus = FocusNode();
   String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
-  bool _unconfiguredOpen = false;
-  List<_ModelOption> _cachedOptions = const <_ModelOption>[];
-  FuzzySearchIndex<_ModelOption>? _cachedIndex;
   String _cachedOptionsKey = '';
+  bool _unconfiguredOpen = false;
+  List<_ModelOption> _cachedOptions = const [];
+  FuzzySearchIndex<_ModelOption>? _cachedIndex;
 
   @override
   void initState() {
@@ -86,9 +86,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         for (final id
             in loaded.isNotEmpty
                 ? loaded.map((m) => m.id)
-                : (p.defaultModel.trim().isNotEmpty
-                      ? <String>[p.defaultModel.trim()]
-                      : const <String>[]))
+                : [if (p.defaultModel.trim().isNotEmpty) p.defaultModel.trim()])
           (
             provider: p,
             modelId: id,
@@ -145,7 +143,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     String label,
     BistreThemeData theme,
   ) => EngravedButton(
-    key: ValueKey<String>(keyName),
+    key: ValueKey(keyName),
     label: label,
     compact: true,
     trailing: BistreIcon(
@@ -155,9 +153,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       size: 11,
       color: theme.inkMuted,
     ),
-    onPressed: () => setState(() {
-      _openFilterMenu = _openFilterMenu == menuId ? '' : menuId;
-    }),
+    onPressed: () => setState(
+      () => _openFilterMenu = _openFilterMenu == menuId ? '' : menuId,
+    ),
   );
 
   Widget _filterDrawer(
@@ -172,7 +170,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     child: Padding(
       padding: const EdgeInsetsDirectional.only(top: 6),
       child: VerticalFuzzyPicker<(String, String)>(
-        searchFieldKey: ValueKey<String>(searchKey),
+        searchFieldKey: ValueKey(searchKey),
         items: items,
         maxHeight: 180,
         searchPlaceholder: placeholder,
@@ -273,6 +271,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       children: [
         if (showSearchRow) ...[
           Row(
+            spacing: 6,
             children: [
               Expanded(
                 child: QuillInput(
@@ -289,8 +288,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   onChanged: (_) => setState(() {}),
                 ),
               ),
-              if (hasActiveFilter) ...[
-                const SizedBox(width: 6),
+              if (hasActiveFilter)
                 BistreIconButton(
                   icon: BistreUiIcon.close,
                   size: 13,
@@ -301,11 +299,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     _providerFilter = _vendorFilter = _openFilterMenu = '';
                   }),
                 ),
-              ],
-              if (refreshTargetId != null) ...[
-                const SizedBox(width: 4),
+              if (refreshTargetId != null)
                 _refreshButton(l10n, refreshTargetId, isRefreshing),
-              ],
             ],
           ),
           const SizedBox(height: BistreSpacing.s8),
@@ -390,9 +385,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 : tr(L10nKey.chatModelNoMatches, {'query': query}),
             role: InkTextRole.bodyCompact,
             color: theme.inkMuted,
-            padding: const EdgeInsetsDirectional.symmetric(
-              vertical: BistreSpacing.s12,
-            ),
+            padding: BistreSpacing.xy(0, BistreSpacing.s12),
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else

@@ -106,9 +106,8 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 10),

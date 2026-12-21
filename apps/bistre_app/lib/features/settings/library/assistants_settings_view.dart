@@ -48,7 +48,8 @@ enum _AssistantField {
   emoji,
 }
 
-class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
+class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
+    with SettingsControllerListenerMixin<AssistantsSettingsView> {
   String? _selectedId;
   bool _creating = false, _mobileShowingDetail = false, _lastWide = true;
   bool _iconPickerOpen = false, _nameRequiredError = false;
@@ -94,10 +95,18 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler => _handleMobileBack;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleMobileBack);
     if (widget.inlineModal) {
       widget.controller.prefs.assistantEditorCloseGuard = _handleCloseAttempt;
     }
@@ -126,16 +135,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   @override
   void didUpdateWidget(covariant AssistantsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
-    rebindBackHandler(
-      oldWidget.onRegisterBackHandler,
-      widget.onRegisterBackHandler,
-      _handleMobileBack,
-    );
     if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
       _mobileShowingDetail = true;
     }
@@ -158,7 +157,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   EngineAssistant? _selectedAssistant(FolioController ctrl) =>
       ctrl.assistants.where((a) => a.id == _selectedId).firstOrNull;
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (!mounted) return;
     if (widget.controller.prefs.pendingSettingsAnchorKey != null &&
         !_mobileShowingDetail) {
@@ -188,8 +188,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (widget.inlineModal) {
       widget.controller.prefs.assistantEditorCloseGuard = null;
     }
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
     _fields.dispose();
     super.dispose();
   }
@@ -688,9 +686,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           ),
           const SizedBox(height: BistreSpacing.s8),
           Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              vertical: BistreSpacing.s8,
-            ),
+            padding: BistreSpacing.xy(0, BistreSpacing.s8),
             child: _buildActionBar(theme, l10n, ctrl),
           ),
         ],
@@ -741,7 +737,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           _selectedId != null &&
           ctrl.assistants.length > 1)
         BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String>('assistant_delete_$_selectedId'),
+          key: ValueKey('assistant_delete_$_selectedId'),
           label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
           confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
           icon: BistreUiIcon.trash,

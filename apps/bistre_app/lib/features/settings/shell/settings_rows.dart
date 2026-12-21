@@ -183,7 +183,7 @@ class SettingsLabeledInput extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(label, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
           key: inputKey,
@@ -223,7 +223,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.submitOnEnter = false,
     this.responsive = false,
     this.narrowMaxLines = 1,
-    this.extraActions = const <Widget>[],
+    this.extraActions = const [],
   });
 
   final TextEditingController controller;
@@ -267,9 +267,9 @@ class SettingsInputActionBar extends StatelessWidget {
             crossAxisAlignment: hasError
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
+            spacing: BistreSpacing.s8,
             children: [
               Expanded(child: field),
-              const SizedBox(width: BistreSpacing.s8),
               btn,
             ],
           );
@@ -326,18 +326,14 @@ class SettingsNoticeBox extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgSurface,
-          borderRadius: BistreRadius.card,
-          border: Border.all(
-            color: accent.withValues(alpha: isError ? 0.45 : 0.55),
-          ),
+          radius: BistreRadius.card,
+          borderColor: accent.withValues(alpha: isError ? 0.45 : 0.55),
         ),
         child: Padding(
           padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-          child:
-              child ??
-              InkText(message!, role: InkTextRole.captionMeta, color: accent),
+          child: child ?? InkText.caption(message!, color: accent),
         ),
       ),
     );
@@ -398,11 +394,8 @@ class SettingsInputRow extends StatelessWidget {
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                input,
-                const SizedBox(height: BistreSpacing.s8),
-                bottomExtra!,
-              ],
+              spacing: BistreSpacing.s8,
+              children: [input, bottomExtra!],
             ),
     );
   }

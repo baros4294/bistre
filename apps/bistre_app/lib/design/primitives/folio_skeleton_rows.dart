@@ -88,10 +88,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
     double? widthFactor,
   }) {
     final box = DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(6),
-      ),
+      decoration: bistreBox(color: color, radius: BorderRadius.circular(6)),
       child: SizedBox(width: width, height: height),
     );
     if (widthFactor == null) return box;
@@ -139,10 +136,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
       );
     }
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s16, 14),
       child: inner,
     );
   }

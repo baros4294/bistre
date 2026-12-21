@@ -75,9 +75,8 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
           semanticsLabel: l10n.t(label),
           onPressed: onTap,
         );
-    final objectiveText = InkText(
+    final objectiveText = InkText.compact(
       g.objective,
-      role: InkTextRole.bodyCompact,
       color: theme.inkPrimary,
       maxLines: hasDetails && _expanded ? 6 : 2,
       overflow: TextOverflow.ellipsis,
@@ -90,7 +89,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
         const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+          padding: BistreSpacing.steb(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 6,
@@ -115,9 +114,8 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                       mainAxisSize: MainAxisSize.min,
                       spacing: 6,
                       children: [
-                        InkText(
+                        InkText.caption(
                           l10n.t(L10nKey.studioGoalMaxChecks),
-                          role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
                         smallBtn(
@@ -206,28 +204,25 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 children: [
                   WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
-                    InkText(
+                    InkText.caption(
                       l10n.t(L10nKey.studioGoalChecksProgress, {
                         'used': g.checkCount,
                         'max': g.maxChecks,
                       }),
-                      role: InkTextRole.captionMeta,
                     ),
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
                 if (g.summary.trim().isNotEmpty)
-                  InkText(
+                  InkText.caption(
                     g.summary,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                 if (g.verification.trim().isNotEmpty)
-                  InkText(
+                  InkText.caption(
                     g.verification,
-                    role: InkTextRole.captionMeta,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -273,9 +268,8 @@ Widget _studioItemHeaderRow(
     ),
     const SizedBox(width: 8),
     Expanded(
-      child: InkText(
+      child: InkText.compact(
         title,
-        role: InkTextRole.bodyCompact,
         color: theme.inkPrimary,
         maxLines: expanded ? 3 : 1,
         overflow: TextOverflow.ellipsis,
@@ -353,7 +347,7 @@ class _StudioBackgroundTasksSectionState
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+      padding: BistreSpacing.steb(10, 8, 8, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -401,9 +395,9 @@ class _StudioBackgroundTasksSectionState
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
               DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: bistreBox(
                   color: theme.bgCanvas,
-                  borderRadius: BistreRadius.chip,
+                  radius: BistreRadius.chip,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.all(8),
@@ -491,12 +485,11 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
           badgeStatus: badgeStatus,
         ),
         const SizedBox(height: 4),
-        InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(meta, color: theme.inkMuted),
         if (expanded && preview.isNotEmpty) ...[
           const SizedBox(height: 6),
-          InkText(
+          InkText.caption(
             preview,
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
             maxLines: 6,
             overflow: TextOverflow.ellipsis,
@@ -507,7 +500,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+      padding: BistreSpacing.steb(10, 8, 8, 8),
       child: preview.isNotEmpty
           ? PressableArea(
               label: title,
