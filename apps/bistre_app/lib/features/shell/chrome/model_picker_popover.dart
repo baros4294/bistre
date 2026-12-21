@@ -26,8 +26,7 @@ class _ModelOption {
   });
 
   final EngineProvider provider;
-  final String modelId;
-  final String vendorGroup;
+  final String modelId, vendorGroup;
 }
 
 /// Cross-provider searchable model picker popover:
@@ -64,8 +63,7 @@ class ModelPickerPopover extends StatefulWidget {
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  String _providerFilter = '';
-  String _vendorFilter = '';
+  String _providerFilter = '', _vendorFilter = '';
   String _openFilterMenu = ''; // '' | 'provider' | 'family'
   List<_ModelOption> _cachedOptions = const <_ModelOption>[];
   FuzzySearchIndex<_ModelOption>? _cachedIndex;
@@ -410,8 +408,7 @@ class _ModelOptionRow extends StatelessWidget {
   });
 
   final _ModelOption option;
-  final bool selected;
-  final bool showProviderBadge;
+  final bool selected, showProviderBadge;
   final VoidCallback onSelect;
 
   @override

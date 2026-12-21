@@ -30,6 +30,7 @@ mod prompts;
 pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, PromptTemplateRecord};
 mod queries;
 mod records;
+mod rewind;
 mod rpc_meta;
 mod settings;
 pub mod spend;
@@ -47,6 +48,10 @@ pub use records::{
     SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
     SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
     WorkspaceCheckpointRecord,
+};
+pub use rewind::{
+    RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,
+    RewindTarget,
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};

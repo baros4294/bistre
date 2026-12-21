@@ -256,7 +256,6 @@ macro_rules! with_engine_rpc_table {
                 output_text: String,
                 image_base64: Option<String>,
             ) -> bool;
-            Work Mutating fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
             Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
             Work Mutating fn compact_thread(
                 thread_id: String,
@@ -368,12 +367,12 @@ macro_rules! rpc_method_names {
 }
 with_engine_rpc_table!(rpc_method_names);
 
-fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
+pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
     serde_json::from_value(params)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
-fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
+pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
     serde_json::to_value(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
 }
@@ -712,6 +711,10 @@ impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
 
 impl crate::catalog::prompts::EnginePromptClient for LocalIpcEngine {
     crate::catalog::prompts::with_prompt_rpc_table!(rpc_client_methods);
+}
+
+impl crate::tools::engine_ops::EngineRewindClient for LocalIpcEngine {
+    crate::tools::engine_ops::with_rewind_rpc_table!(rpc_client_methods);
 }
 
 impl EngineClient for LocalIpcEngine {

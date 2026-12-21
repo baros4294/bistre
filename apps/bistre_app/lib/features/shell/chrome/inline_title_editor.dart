@@ -62,8 +62,7 @@ class InlineTitleEditor extends StatefulWidget {
     required this.displayBuilder,
   });
 
-  final String title;
-  final String placeholder;
+  final String title, placeholder;
   final ValueChanged<String> onRename;
 
   /// The title at rest; calls the given callback to start editing and attaches the focus node.

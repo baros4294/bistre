@@ -449,6 +449,7 @@ abstract interface class EnginePrefsGateway {
 abstract interface class BistreEngineGateway
     implements
         EngineSessionGateway,
+        EngineRewindGateway,
         EngineSubagentGateway,
         EngineThreadGateway,
         EngineCatalogGateway,

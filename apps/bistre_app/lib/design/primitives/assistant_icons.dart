@@ -46,8 +46,7 @@ class AssistantIcon extends StatelessWidget {
     this.color,
   });
 
-  static const String presetPrefix = 'preset:';
-  static const String emojiPrefix = 'emoji:';
+  static const String presetPrefix = 'preset:', emojiPrefix = 'emoji:';
 
   static String? emojiFromSlug(String slug) {
     final trimmed = slug.trim();

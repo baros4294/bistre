@@ -21,8 +21,7 @@ class BistreModalDialog extends StatelessWidget {
     this.reduceMotionOverride = false,
   });
 
-  final String title;
-  final String closeLabel;
+  final String title, closeLabel;
   final VoidCallback onClose;
   final Widget child;
   final double maxWidth;

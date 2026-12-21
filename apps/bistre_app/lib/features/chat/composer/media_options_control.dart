@@ -28,8 +28,7 @@ class MediaOptionsControl extends StatefulWidget {
   final EngineModelCatalogInfo info;
   final MediaOptions value;
   final ValueChanged<MediaOptions> onChanged;
-  final bool reduceMotionOverride;
-  final bool compact;
+  final bool reduceMotionOverride, compact;
 
   @override
   State<MediaOptionsControl> createState() => _MediaOptionsControlState();

@@ -19,8 +19,7 @@ class McpTokenRow extends StatefulWidget {
   });
 
   final FolioController controller;
-  final String serverId;
-  final String authMode;
+  final String serverId, authMode;
   final ValueChanged<String>? onAuthModeChanged;
 
   @override
@@ -30,8 +29,7 @@ class McpTokenRow extends StatefulWidget {
 class _McpTokenRowState extends State<McpTokenRow> {
   final TextEditingController _field = TextEditingController();
   final FocusNode _focus = FocusNode();
-  bool _saved = false;
-  bool _editing = false;
+  bool _saved = false, _editing = false;
 
   @override
   void initState() {

@@ -354,8 +354,7 @@ class _StatusRow extends StatelessWidget {
   final BistreUiIcon icon;
   final String label;
   final String? detail;
-  final bool active;
-  final bool muted;
+  final bool active, muted;
 
   @override
   Widget build(BuildContext context) {

@@ -239,8 +239,7 @@ class SettingsMasterDetailPane extends StatefulWidget {
   final bool showingDetail;
   final ValueChanged<bool>? onWideChanged;
   final double desktopRailWidth;
-  final ScrollController? masterScrollController;
-  final ScrollController? detailScrollController;
+  final ScrollController? masterScrollController, detailScrollController;
   final String? mobileBackLabel;
   final VoidCallback? onMobileBack;
 
@@ -257,8 +256,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
     debugLabel: 'settings_detail_pane',
   );
   FocusNode? _masterReturnFocus;
-  ScrollController? _ownedMaster;
-  ScrollController? _ownedDetail;
+  ScrollController? _ownedMaster, _ownedDetail;
   SettingsAnchorScopeState? _anchorScope;
   bool _lastWide = true;
 

@@ -19,11 +19,8 @@ class BistreTypographyConfig {
     this.readingWidthPx = BistreSpacing.readingWidthDefault,
   });
 
-  final String proseFontFamily;
-  final String monoFontFamily;
-  final double baseFontSizePx;
-  final double lineHeightFactor;
-  final double readingWidthPx;
+  final String proseFontFamily, monoFontFamily;
+  final double baseFontSizePx, lineHeightFactor, readingWidthPx;
 
   static const BistreTypographyConfig defaults = BistreTypographyConfig();
 

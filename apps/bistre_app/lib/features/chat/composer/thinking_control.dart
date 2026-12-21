@@ -248,10 +248,9 @@ class ThinkingControl extends StatefulWidget {
 
   /// Narrow windows and large text show only the icon and the level; screen readers
   /// and the hover hint still get the full `Thinking: <level>`.
-  final bool compact;
+  final bool compact, reduceMotionOverride;
   final String value;
   final ValueChanged<String> onChanged;
-  final bool reduceMotionOverride;
 
   @override
   State<ThinkingControl> createState() => _ThinkingControlState();

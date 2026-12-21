@@ -25,8 +25,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> ensureSystemFontsLoaded() async {
     if (prefs.systemFontsLoaded || prefs.loadingSystemFonts) return;
     prefs.loadingSystemFonts = true;
-    final fonts = await BistreFontManager.discoverSystemFonts();
-    prefs.systemFonts = fonts;
+    prefs.systemFonts = await BistreFontManager.discoverSystemFonts();
     prefs.systemFontsLoaded = true;
     prefs.loadingSystemFonts = false;
     if (!session.disposed) notify(StoreMask.prefs);
@@ -95,8 +94,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> persistCurrentWindowBounds() async {
     if (session.bootState != BootState.ready) return;
     final bounds = await BistreDesktopHost.readWindowBounds();
-    if (bounds == null) return;
-    await persistWindowBounds(bounds, immediate: true);
+    if (bounds != null) await persistWindowBounds(bounds, immediate: true);
   }
 
   /// A resize sends bounds on every tick; they join the serialized settings patch pipeline
@@ -378,6 +376,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
     () => prefs.commandPaletteOpen = false,
   );
 
+  void closeRewindMenu() => _setBoolFlag(prefs.rewindMenuOpen, () {
+    prefs.rewindMenuOpen = false;
+    prefs.rewindCheckpointId = null;
+  });
+
   /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
   void handleEscape() {
     final actions = <(bool, VoidCallback)>[
@@ -387,6 +390,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.assistantEditorOpen, dismissAssistantEditor),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
+      (prefs.rewindMenuOpen, closeRewindMenu),
       (prefs.sessionTreeOpen, closeSessionTree),
       (prefs.commandPaletteOpen, closeCommandPalette),
       (prefs.settingsOpen, closeSettings),

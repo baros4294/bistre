@@ -57,9 +57,7 @@ class _FocusableHorizontalScrollerState
     canRequestFocus: false,
     debugLabel: 'FocusableHorizontalScroller',
   );
-  bool _canScroll = false;
-  bool _focused = false;
-  bool _scheduled = false;
+  bool _canScroll = false, _focused = false, _scheduled = false;
 
   ScrollController get _ctrl => widget.controller ?? _owned!;
 

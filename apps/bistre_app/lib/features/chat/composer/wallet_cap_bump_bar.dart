@@ -30,8 +30,7 @@ class WalletCapBumpBar extends StatefulWidget {
 class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
   final TextEditingController _amountCtrl = TextEditingController();
   final FocusNode _amountFocus = FocusNode();
-  bool _invalid = false;
-  bool _busy = false;
+  bool _invalid = false, _busy = false;
 
   static const List<(String, int)> _presetDeltas = <(String, int)>[
     ('wallet_bump_preset_1', 1000000),

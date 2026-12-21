@@ -40,10 +40,8 @@ class ProviderAdvancedSubpage extends StatefulWidget {
   final FolioController controller;
   final EngineProvider provider;
   final ProviderAdvancedConfig initialConfig;
-  final TextEditingController headersCtrl;
-  final FocusNode headersFocus;
-  final TextEditingController bodyCtrl;
-  final FocusNode bodyFocus;
+  final TextEditingController headersCtrl, bodyCtrl;
+  final FocusNode headersFocus, bodyFocus;
   final VoidCallback onBack;
   final ValueChanged<ProviderAdvancedConfig> onSaved;
   final bool configLoaded;

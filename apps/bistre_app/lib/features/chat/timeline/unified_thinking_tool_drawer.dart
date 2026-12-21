@@ -61,15 +61,10 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final List<TurnTimelineStep> steps;
   final String liveThinking;
   final LiveTextRope? liveThinkingRope;
-  final int liveThinkingVersion;
+  final int liveThinkingVersion, totalDurationMs;
   final Object? liveThinkingStreamId;
-  final int totalDurationMs;
-  final bool isStreaming;
-  final bool hasSignature;
-  final bool autoCollapse;
-  final bool renderMath;
-  final bool foldCodeBlocks;
-  final bool reduceMotionOverride;
+  final bool isStreaming, hasSignature, autoCollapse, renderMath;
+  final bool foldCodeBlocks, reduceMotionOverride;
   final Widget? liveStatusWidget;
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
@@ -78,8 +73,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
   final FutureOr<void> Function(String)? onStop;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
   final ValueChanged<EngineNodeAttachment>? onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPathResolver;
 
@@ -95,8 +89,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   late bool _expanded = widget.isStreaming
       ? false
       : !widget.autoCollapse && (widget.steps.isNotEmpty || _hasLiveThinking);
-  bool _userToggled = false;
-  bool _showAllSteps = false;
+  bool _userToggled = false, _showAllSteps = false;
   List<TurnTimelineStep>? _headerSteps;
   Object? _headerKey;
   String? _cachedHeader;

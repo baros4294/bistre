@@ -65,6 +65,8 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'installStagedUpdate': _c(''),
   'transcribeDictationAudio': _c('transcribed audio'),
   'rewindCheckpoint': _c('rewound.txt'),
+  'previewRewind': _c(const EngineRewindPreview()),
+  'executeRewind': _c(const EngineRewindResult()),
   'startLiveVoiceSession': _c('live_stub_1'),
   'askSideQuestion': _c('Side answer'),
   'draftNextMessage': _c('Drafted message'),
@@ -106,13 +108,12 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
     'listPromptTemplates' => g(
-      () => gw.promptTemplates
-          .where(
-            (p) =>
-                (c.named['scope'] == null || p.scope == c.named['scope']) &&
-                (c.named['includeHidden'] == true || !p.isHidden),
-          )
-          .toList(),
+      () => [
+        for (final p in gw.promptTemplates)
+          if ((c.named['scope'] == null || p.scope == c.named['scope']) &&
+              (c.named['includeHidden'] == true || !p.isHidden))
+            p,
+      ],
     ),
     'savePromptTemplate' => g(() => _savePrompt(gw, c.arg(0)! as _Pt)),
     'deletePromptTemplate' => g<void>(
@@ -127,10 +128,10 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'exportPromptTemplatesJson' => g(
       () => jsonEncode({
         'format_version': 1,
-        'prompts': gw.promptTemplates
-            .where((p) => !p.isBuiltin)
-            .map((p) => p.toJson())
-            .toList(),
+        'prompts': [
+          for (final p in gw.promptTemplates)
+            if (!p.isBuiltin) p.toJson(),
+        ],
       }),
     ),
     'importPromptTemplatesJson' => g(() => _importPrompts(gw, s(0))),
@@ -420,17 +421,16 @@ EngineProvider _setApiKey(_Gw gw, StubCall c, {required bool has}) {
 }
 
 _Pt _savePrompt(_Gw gw, _Pt p) {
-  final now = ++gw.clock, rawId = p.id.trim();
-  final id = rawId.isEmpty
-      ? 'prompt-${gw.promptTemplates.length + 1}-$now'
-      : rawId;
+  final now = ++gw.clock, trimmed = p.id.trim();
   final saved = p.copyWith(
-    id: id,
+    id: trimmed.isEmpty
+        ? 'prompt-${gw.promptTemplates.length + 1}-$now'
+        : trimmed,
     isBuiltin: false,
     createdAtMs: p.createdAtMs > 0 ? p.createdAtMs : now,
     updatedAtMs: now,
   );
-  final i = gw.promptTemplates.indexWhere((x) => x.id == id);
+  final i = gw.promptTemplates.indexWhere((x) => x.id == saved.id);
   i >= 0 ? gw.promptTemplates[i] = saved : gw.promptTemplates.insert(0, saved);
   return saved;
 }
@@ -447,10 +447,10 @@ _Pt _patchPrompt(_Gw gw, String id, {bool? hidden, bool bump = false}) {
 }
 
 int _importPrompts(_Gw gw, String raw) {
-  final d = jsonDecode(raw),
-      items = d is Map<String, Object?> ? d['prompts'] : d;
+  final d = jsonDecode(raw), items = d is Map ? d['prompts'] : d;
   if (items is! List) return 0;
-  final maps = items.whereType<Map<String, Object?>>().toList();
-  maps.forEach((e) => _savePrompt(gw, _Pt.fromJson(e)));
-  return maps.length;
+  return [
+    for (final e in items.whereType<Map<String, Object?>>())
+      _savePrompt(gw, _Pt.fromJson(e)),
+  ].length;
 }

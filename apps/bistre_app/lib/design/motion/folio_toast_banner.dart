@@ -29,36 +29,25 @@ class FolioToastBanner extends StatefulWidget {
   });
 
   final String message;
-  final bool reduceMotionOverride;
+  final bool reduceMotionOverride, pauseForAccessibleNavigation, expiryWarning;
   final Color? dotColor;
-
-  /// Optional trailing action (e.g. `Undo` after deleting a chat).
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  /// Optional time-extension control (e.g. `+20s` on an Undo toast).
-  final String? extendLabel;
-  final String? extendSemanticsLabel;
-  final VoidCallback? onExtend;
-
-  final String? dismissLabel;
-  final VoidCallback? onDismiss;
-
-  /// Invoked whenever pointer hover, keyboard focus, or accessible navigation pauses/resumes.
+  final String? actionLabel,
+      extendLabel,
+      extendSemanticsLabel,
+      dismissLabel,
+      expiryWarningLabel;
+  final VoidCallback? onAction, onExtend, onDismiss;
   final ValueChanged<bool>? onPauseChanged;
-  final bool pauseForAccessibleNavigation;
-  final bool expiryWarning;
-  final String? expiryWarningLabel;
 
   @override
   State<FolioToastBanner> createState() => _FolioToastBannerState();
 }
 
 class _FolioToastBannerState extends State<FolioToastBanner> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _accessibleNav = false;
-  bool _lastPaused = false;
+  bool _hovered = false,
+      _focused = false,
+      _accessibleNav = false,
+      _lastPaused = false;
 
   @override
   void didChangeDependencies() {

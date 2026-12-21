@@ -330,13 +330,9 @@ class _TabCard extends StatelessWidget {
   });
 
   final EngineThread thread;
-  final String assistantName;
-  final String modelLabel;
-  final bool selected;
-  final bool streaming;
-  final bool reduceMotionOverride;
-  final VoidCallback onSelect;
-  final VoidCallback onClose;
+  final String assistantName, modelLabel;
+  final bool selected, streaming, reduceMotionOverride;
+  final VoidCallback onSelect, onClose;
 
   @override
   Widget build(BuildContext context) {

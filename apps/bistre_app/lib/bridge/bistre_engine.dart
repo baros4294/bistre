@@ -28,7 +28,11 @@ typedef FrbEngineGateway = FrbBistreEngineGateway;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin, FrbPromptRpcMixin, FrbSubagentRpcMixin
+    with
+        FrbSyncRpcMixin,
+        FrbPromptRpcMixin,
+        FrbRewindRpcMixin,
+        FrbSubagentRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -763,11 +767,6 @@ class FrbBistreEngineGateway
     required String outputText,
     String? imageBase64,
   }) => _bool('respond_host_action', [requestId, ok, outputText, imageBase64]);
-  @override
-  Future<String> rewindCheckpoint({
-    required String workspaceRoot,
-    required String checkpointId,
-  }) => _str('rewind_checkpoint', [workspaceRoot, checkpointId]);
   @override
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {

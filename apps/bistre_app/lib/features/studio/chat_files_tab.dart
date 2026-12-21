@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/bistre_controls.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -261,13 +260,17 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   range,
                 ),
               ),
-              BistreTwoPressConfirmButton.labeled(
+              EngravedButton(
                 key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
                 label: l10n.t(L10nKey.toolRewind),
-                confirmLabel: l10n.t(L10nKey.toolRewindConfirm),
-                icon: BistreUiIcon.rewind,
-                onConfirmed: () =>
-                    unawaited(widget.controller.rewindCheckpoint(cp.id)),
+                compact: true,
+                leading: BistreIcon(
+                  BistreUiIcon.rewind,
+                  size: 12,
+                  color: theme.inkSecondary,
+                ),
+                onPressed: () =>
+                    widget.controller.openRewindMenu(checkpointId: cp.id),
               ),
             ],
           ),
@@ -286,8 +289,7 @@ class _ChatFileRow extends StatelessWidget {
   });
 
   final EngineChatFile file;
-  final VoidCallback onOpen;
-  final VoidCallback onShowInChat;
+  final VoidCallback onOpen, onShowInChat;
 
   @override
   Widget build(BuildContext context) {

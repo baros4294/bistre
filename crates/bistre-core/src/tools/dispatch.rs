@@ -9,9 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bistre_crypto::fs_confinement::{
-    is_path_reparse_or_symlink, normalize_windows_verbatim, unlink_confined_file,
-};
+use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_windows_verbatim};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
@@ -495,6 +493,7 @@ pub(crate) fn tool_edit(
         workspace_root,
         thread_id,
         run_id,
+        None,
         rel_path,
         target_text,
         replacement_text,
@@ -513,6 +512,7 @@ pub(crate) fn tool_edit_with_mode(
     workspace_root: &Path,
     thread_id: &str,
     run_id: Option<&str>,
+    node_id: Option<&str>,
     rel_path: &str,
     target_text: &str,
     replacement_text: &str,
@@ -559,7 +559,7 @@ pub(crate) fn tool_edit_with_mode(
     let cp = storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         run_id.map(str::to_owned),
-        None,
+        node_id.map(str::to_owned),
         rel_path.to_owned(),
         before_digest,
         after_digest,
@@ -579,6 +579,53 @@ pub(crate) fn tool_edit_with_mode(
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
         media_attachments: Vec::new(),
     })
+}
+
+/// Parses arguments and runs a single-target workspace edit with read-ledger freshness checks.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit workspace tool context matching run_workspace_file_tool."
+)]
+pub(crate) fn run_workspace_edit(
+    storage: &StorageHandle,
+    read_ledger: &ReadLedger,
+    root: &Path,
+    thread_id: &str,
+    run_id: Option<&str>,
+    node_id: Option<&str>,
+    raw_rel: &str,
+    rel: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    let req = |k| {
+        args.get(k)
+            .and_then(Value::as_str)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
+    };
+    let (target, replacement) = (req("target")?, req("replacement")?);
+    let replace_all = args
+        .get("replace_all")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let expected_hash = args.get("expected_hash").and_then(Value::as_str);
+    let current = file_digest(root, rel)?;
+    read_ledger.check_fresh(thread_id, raw_rel, &current)?;
+    let out = tool_edit_with_mode(
+        storage,
+        root,
+        thread_id,
+        run_id,
+        node_id,
+        rel,
+        target,
+        replacement,
+        expected_hash,
+        replace_all,
+    )?;
+    if let Ok(digest) = file_digest(root, rel) {
+        read_ledger.record(thread_id, raw_rel, &digest);
+    }
+    Ok(out)
 }
 
 /// Replaces the first (or all, when `replace_all`) `target_text` in `before_text`, keeping a
@@ -624,70 +671,14 @@ pub(crate) fn apply_replacement_with_mode(
 }
 
 /// Restores a workspace file from a saved `workspace_checkpoints` pre-image snapshot (1-click Rewind).
-/// Refuses to silently clobber edits made after the tool wrote (`current_digest != cp.after_blake3`).
+/// Allows cascading across subsequent agent checkpoints while refusing to silently clobber
+/// uncheckpointed external edits (`DiagnosticKey::ToolStaleRead`).
 pub(crate) fn tool_rewind_checkpoint(
     storage: &StorageHandle,
     workspace_root: &Path,
     checkpoint_id: &str,
 ) -> BistreResult<String> {
-    let cp = storage
-        .get_workspace_checkpoint(checkpoint_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    if is_forbidden_secret_path(&cp.file_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
-    }
-    let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
-    if cp.before_blake3 == crate::fs_tools::ABSENT_FILE_DIGEST {
-        let current = read_workspace_file_confined(
-            workspace_root,
-            &cp.file_path,
-            MAX_READ_FILE_BYTES,
-            "rewind_file_gone",
-        )?;
-        if bytes_blake3(&current) != cp.after_blake3 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolStaleRead,
-                "file_changed_since_tool",
-            ));
-        }
-        unlink_confined_file(workspace_root, Path::new(&cp.file_path)).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
-        })?;
-        return Ok(cp.file_path);
-    }
-    if !cp.after_blake3.is_empty() && cp.after_blake3 != crate::fs_tools::ABSENT_FILE_DIGEST {
-        match read_workspace_file_confined(
-            workspace_root,
-            &cp.file_path,
-            MAX_READ_FILE_BYTES,
-            "rewind_file_gone",
-        ) {
-            Ok(current) if bytes_blake3(&current) != cp.after_blake3 => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolStaleRead,
-                    "file_changed_since_tool",
-                ));
-            }
-            Ok(_) => {}
-            Err(err) if err.key == DiagnosticKey::StorageNotFound => {}
-            Err(err) => return Err(err),
-        }
-    }
-    let _canon = verify_no_reparse_ancestors(workspace_root, &cp.file_path)?;
-    if let Some(parent) = Path::new(&cp.file_path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-    {
-        dir.create_dir_all(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
-        })?;
-    }
-    atomic_write_in_workspace(workspace_root, &dir, &cp.file_path, &cp.pre_image_blob)?;
-    Ok(cp.file_path)
+    crate::tools::rewind::rewind_single_checkpoint(storage, workspace_root, checkpoint_id)
 }
 
 fn canonical_workspace_subpath(

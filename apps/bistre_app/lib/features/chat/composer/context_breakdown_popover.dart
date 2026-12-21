@@ -43,11 +43,9 @@ class ContextBreakdownPanel extends StatefulWidget {
 
   final EngineContextBreakdown breakdown;
   final int? limitTokens;
-  final int sessionSpendMicros;
-  final int uploadedFilesCount;
+  final int sessionSpendMicros, uploadedFilesCount;
   final VoidCallback onClose;
-  final VoidCallback? onShorten;
-  final VoidCallback? onOpenPrices;
+  final VoidCallback? onShorten, onOpenPrices;
 
   @override
   State<ContextBreakdownPanel> createState() => _ContextBreakdownPanelState();

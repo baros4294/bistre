@@ -14,6 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
 import 'composer_asides.dart';
 import 'composer_folder_button.dart';
 import 'composer_notice.dart';
@@ -67,9 +68,9 @@ class _FolioComposerState extends State<FolioComposer> {
   int _syncedDraftEpoch = -1;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
   bool _focused = false;
-  String _triggerPrefix = '';
-  String _triggerQuery = '';
+  String _triggerPrefix = '', _triggerQuery = '';
   int _triggerSelectedIndex = 0;
+  final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
   void _setComposerText(String text) {
     _textController.value = TextEditingValue(
@@ -81,6 +82,7 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
   /// an inserted skill), updates the saved draft. A restored draft is not saved back.
   void _onComposerTextChanged() {
+    _escTracker.reset();
     final val = _textController.value;
     final composing = isImeComposing(val);
     _imeGuard.observeComposing(composing);
@@ -428,13 +430,8 @@ class _FolioComposerState extends State<FolioComposer> {
         if (event is! KeyDownEvent || isImeComposing(_textController.value)) {
           return KeyEventResult.ignored;
         }
-        // Esc in the empty composer (not mid-IME, no menu open) stops
-        // the reply; with text in it Esc does nothing to the reply.
-        if (event.logicalKey == LogicalKeyboardKey.escape &&
-            _triggerPrefix.isEmpty &&
-            ctrl.isStreaming &&
-            _textController.text.isEmpty) {
-          unawaited(ctrl.cancelStreaming());
+        final empty = _triggerPrefix.isEmpty && _textController.text.isEmpty;
+        if (_escTracker.onKeyDown(event.logicalKey, empty, ctrl)) {
           return KeyEventResult.handled;
         }
         if (_triggerPrefix.isEmpty) return KeyEventResult.ignored;

@@ -8,24 +8,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'media_options_control.dart';
 
-const _kDefaultImageRatios = [
-  '1:1',
-  '16:9',
-  '9:16',
-  '4:3',
-  '3:4',
-  '3:2',
-  '2:3',
-  '21:9',
-];
-const _kDefaultImageSizes = [
-  '1K',
-  '2K',
-  '4K',
-  '1024x1024',
-  '1536x1024',
-  '1024x1536',
-];
+final _kDefaultImageRatios = '1:1 16:9 9:16 4:3 3:4 3:2 2:3 21:9'.split(' ');
+final _kDefaultImageSizes = '1K 2K 4K 1024x1024 1536x1024 1024x1536'.split(' ');
 const _kDefaultVideoRatios = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
 const _kDefaultVideoSizes = ['480p', '720p', '1080p', '4k'];
 const _kDefaultVideoDurations = [4, 5, 8, 10, 15];
@@ -317,22 +301,16 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
               color: theme.accentBrass,
             ),
           ),
-        _chipGroup<int>(
+        _clampedIntGroup(
           l10n,
           L10nKey.chatMediaCount,
           const <int>[1, 2, 3, 4],
           img.count,
           (c) => '$c',
-          (c) => emit(img.copyWith(count: c, clearCount: c == null)),
-          customRow: _customApplyRow(
-            l10n,
-            _MediaField.count,
-            L10nKey.chatMediaCount,
-            (s) {
-              final n = _parsePositiveClamped(s, 10);
-              emit(img.copyWith(count: n, clearCount: n == null));
-            },
-          ),
+          _MediaField.count,
+          L10nKey.chatMediaCount,
+          10,
+          (n) => emit(img.copyWith(count: n, clearCount: n == null)),
         ),
         _triBoolGroup(
           l10n,
@@ -385,22 +363,16 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         onResolution: (c) =>
             emit(vid.copyWith(resolution: c, clearResolution: c == null)),
       ),
-      _chipGroup<int>(
+      _clampedIntGroup(
         l10n,
         L10nKey.chatMediaLength,
         durations,
         vid.durationS,
         (c) => l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$c'}),
-        (c) => emit(vid.copyWith(durationS: c, clearDurationS: c == null)),
-        customRow: _customApplyRow(
-          l10n,
-          _MediaField.duration,
-          L10nKey.chatMediaCustomLengthPlaceholder,
-          (s) {
-            final n = _parsePositiveClamped(s, 120);
-            emit(vid.copyWith(durationS: n, clearDurationS: n == null));
-          },
-        ),
+        _MediaField.duration,
+        L10nKey.chatMediaCustomLengthPlaceholder,
+        120,
+        (n) => emit(vid.copyWith(durationS: n, clearDurationS: n == null)),
       ),
       _triBoolGroup(
         l10n,
@@ -417,22 +389,16 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           (v) =>
               emit(vid.copyWith(cameraFixed: v, clearCameraFixed: v == null)),
         ),
-        _chipGroup<int>(
+        _clampedIntGroup(
           l10n,
           L10nKey.chatMediaFps,
           const <int>[24, 30],
           vid.fps,
           (c) => l10n.t(L10nKey.chatMediaFpsUnit, {'fps': '$c'}),
-          (c) => emit(vid.copyWith(fps: c, clearFps: c == null)),
-          customRow: _customApplyRow(
-            l10n,
-            _MediaField.fps,
-            L10nKey.chatMediaFps,
-            (s) {
-              final n = _parsePositiveClamped(s, 120);
-              emit(vid.copyWith(fps: n, clearFps: n == null));
-            },
-          ),
+          _MediaField.fps,
+          L10nKey.chatMediaFps,
+          120,
+          (n) => emit(vid.copyWith(fps: n, clearFps: n == null)),
         ),
         _triBoolGroup(
           l10n,
@@ -542,6 +508,31 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           .pad(_col(children)),
     ),
   ]);
+
+  Widget _clampedIntGroup(
+    BistreLocalizationController l10n,
+    L10nKey title,
+    List<int> choices,
+    int? chosen,
+    String Function(int) label,
+    _MediaField field,
+    L10nKey placeholder,
+    int max,
+    ValueChanged<int?> onSelect,
+  ) => _chipGroup<int>(
+    l10n,
+    title,
+    choices,
+    chosen,
+    label,
+    onSelect,
+    customRow: _customApplyRow(
+      l10n,
+      field,
+      placeholder,
+      (s) => onSelect(_parsePositiveClamped(s, max)),
+    ),
+  );
 
   Widget _triBoolGroup(
     BistreLocalizationController l10n,

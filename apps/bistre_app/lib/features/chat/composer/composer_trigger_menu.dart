@@ -21,9 +21,7 @@ class ComposerTriggerItem {
     this.badge,
   });
 
-  final String token;
-  final String label;
-  final String description;
+  final String token, label, description;
   final BistreUiIcon icon;
   final String? badge;
 
@@ -152,8 +150,7 @@ class _TriggerRow extends StatelessWidget {
 
   final ComposerTriggerItem item;
   final bool selected;
-  final VoidCallback onHover;
-  final VoidCallback onTap;
+  final VoidCallback onHover, onTap;
 
   @override
   Widget build(BuildContext context) {

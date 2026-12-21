@@ -122,7 +122,7 @@ pub(crate) async fn dispatch_prompt_rpc(
             let (cmd,) = serde_json::from_value(params).map_err(|_| invalid("rpc_params"))?;
             serde_json::to_value(engine.prompt_library_command(cmd).await?).map_err(enc)
         }
-        _ => Err(invalid("unknown_rpc_method")),
+        _ => crate::tools::engine_ops::dispatch_rewind_rpc(engine, method, params).await,
     }
 }
 

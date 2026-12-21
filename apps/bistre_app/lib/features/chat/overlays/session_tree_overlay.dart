@@ -179,8 +179,7 @@ class _TreeNodeRow extends StatelessWidget {
 
   final int depth;
   final bool onActivePath;
-  final String summary;
-  final String roleLabel;
+  final String summary, roleLabel;
   final VoidCallback onSelect;
 
   @override

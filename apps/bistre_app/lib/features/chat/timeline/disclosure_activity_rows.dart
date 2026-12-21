@@ -29,12 +29,9 @@ class CollapsibleThoughtRow extends StatefulWidget {
 
   final String text;
   final int durationMs;
-  final bool initiallyOpen;
-  final bool renderMath;
-  final bool foldCodeBlocks;
+  final bool initiallyOpen, renderMath, foldCodeBlocks;
   final ValueChanged<String> onCopyCode;
-  final ValueChanged<String>? onQuote;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onQuote, onOpenLink;
 
   @override
   State<CollapsibleThoughtRow> createState() => CollapsibleThoughtRowState();
@@ -102,8 +99,7 @@ class GroupedActionRow extends StatefulWidget {
   final BistreUiIcon icon;
   final String label;
   final List<ToolActivityEntry> entries;
-  final ValueChanged<String>? onOpenLink;
-  final ValueChanged<String>? onRewindCheckpoint;
+  final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
 
   @override
   State<GroupedActionRow> createState() => GroupedActionRowState();

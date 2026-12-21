@@ -33,17 +33,14 @@ class FencedCodeCard extends StatefulWidget {
     this.isOpen = false,
   }) : assert(onCopy != null || onCopyCode != null);
 
-  final String language;
-  final String code;
+  final String language, code;
   final String? sourceBuffer;
   final LiveTextRope? sourceRope;
-  final int codeStart;
-  final int codeEnd;
+  final int codeStart, codeEnd;
   final VoidCallback? onCopy;
   final ValueChanged<String>? onCopyCode;
   final void Function(String code, String language)? onSave;
-  final bool startFolded;
-  final bool isOpen;
+  final bool startFolded, isOpen;
 
   @override
   State<FencedCodeCard> createState() => _FencedCodeCardState();
