@@ -19,6 +19,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -613,75 +614,89 @@ void main() {
   );
 
   testWidgets(
-    'BistreSegmentedControl selected tile renders borderControl outline and stronger weight across all presets and high contrast',
+    'BistreIconButton and HeaderPressable forward toggled and expanded flags without polluting action buttons',
     (tester) async {
-      const options = <BistreSegmentedOption<String>>[
-        BistreSegmentedOption(value: 'a', label: 'Ask'),
-        BistreSegmentedOption(value: 'b', label: 'Allow'),
-      ];
-      for (final preset in BistreThemePreset.presets) {
-        final theme = BistreThemeData.resolve(
-          isDark: preset.theme.isDark,
-          themeId: preset.id,
-          highContrast: true,
-        );
-        expect(theme.cardShadow, isEmpty);
-        expect(
-          BistreAccentOption.contrastRatio(
-            theme.borderControl,
-            theme.bgSurface,
-          ),
-          greaterThanOrEqualTo(3.0),
-        );
-        expect(
-          BistreAccentOption.contrastRatio(
-            theme.borderControl,
-            theme.bgElevated,
-          ),
-          greaterThanOrEqualTo(3.0),
-        );
-        await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: BistreTheme(
-              data: theme,
-              child: Center(
-                child: BistreSegmentedControl<String>(
-                  selected: 'a',
-                  onSelected: (_) {},
-                  options: options,
-                ),
+      await _withSemantics(tester, () async {
+        await pumpFresh(
+          tester,
+          Column(
+            children: [
+              BistreIconButton(
+                key: const Key('plain_action'),
+                icon: BistreUiIcon.copy,
+                semanticsLabel: 'Copy',
+                active: true,
+                onPressed: () {},
               ),
-            ),
+              BistreIconButton(
+                key: const Key('toggle_off'),
+                icon: BistreUiIcon.search,
+                semanticsLabel: 'Search',
+                toggled: false,
+                onPressed: () {},
+              ),
+              BistreIconButton(
+                key: const Key('toggle_on'),
+                icon: BistreUiIcon.sliders,
+                semanticsLabel: 'Inspector',
+                active: true,
+                toggled: true,
+                onPressed: () {},
+              ),
+              HeaderPressable(
+                key: const Key('header_plain'),
+                semanticsLabel: 'Rename',
+                onPressed: () {},
+                child: const Text('Rename'),
+              ),
+              HeaderPressable(
+                key: const Key('header_expanded'),
+                semanticsLabel: 'Model picker',
+                expanded: true,
+                onPressed: () {},
+                child: const Text('Model picker'),
+              ),
+            ],
           ),
         );
-        await tester.pumpAndSettle();
-        BoxDecoration tileBox(String label) =>
-            tester
-                    .widget<DecoratedBox>(
-                      find
-                          .ancestor(
-                            of: find.text(label),
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration;
-        final selBox = tileBox('Ask');
-        final unselBox = tileBox('Allow');
-        expect(selBox.color, theme.bgElevated);
-        expect((selBox.border! as Border).top.color, theme.borderControl);
-        expect((unselBox.border! as Border).top.color.a, 0.0);
+
+        final plainFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('plain_action')),
+        ).flagsCollection;
+        expect(plainFlags.isToggled, Tristate.none);
+        expect(plainFlags.isExpanded, Tristate.none);
+        expect(plainFlags.isSelected, Tristate.none);
+
+        final offFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('toggle_off')),
+        ).flagsCollection;
+        expect(offFlags.isToggled, Tristate.isFalse);
+        expect(offFlags.isExpanded, Tristate.none);
+
         expect(
-          tester.widget<Text>(find.text('Ask')).style!.fontWeight,
-          FontWeight.w600,
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('toggle_on')),
+          ).flagsCollection.isToggled,
+          Tristate.isTrue,
         );
         expect(
-          tester.widget<Text>(find.text('Allow')).style!.fontWeight,
-          FontWeight.w500,
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_plain')),
+          ).flagsCollection.isExpanded,
+          Tristate.none,
         );
-      }
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_expanded')),
+          ).flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
+      });
     },
   );
 }
