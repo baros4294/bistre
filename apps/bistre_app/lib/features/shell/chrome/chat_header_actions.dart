@@ -37,10 +37,7 @@ class ChatHeaderActions extends StatelessWidget {
   });
 
   final FolioController controller;
-  final bool isWide;
-  final bool canDockInspector;
-  final bool sidebarOpen;
-  final bool stacked;
+  final bool isWide, canDockInspector, sidebarOpen, stacked;
   final VoidCallback onToggleSearch;
 
   Widget _btn(

@@ -43,8 +43,7 @@ class EngravedVectorPicture extends StatefulWidget {
     this.color,
   });
 
-  final String assetPath;
-  final String semanticsLabel;
+  final String assetPath, semanticsLabel;
   final double size;
   final Color? color;
 
@@ -58,8 +57,7 @@ class _EngravedVectorPictureState extends State<EngravedVectorPicture> {
       <String, Future<PictureInfo>>{};
 
   PictureInfo? _pictureInfo;
-  String? _picturePath;
-  String? _loadedPath;
+  String? _picturePath, _loadedPath;
 
   @override
   void didChangeDependencies() {
@@ -375,8 +373,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
   );
-  bool _closing = false;
-  bool _started = false;
+  bool _closing = false, _started = false;
   int _overlayDepth = 0;
 
   @override
@@ -463,14 +460,12 @@ class ImeSubmitGuard {
 
   static final Stopwatch _clock = Stopwatch()..start();
 
-  final int windowMs;
-  final int staleClearWindowMs;
+  final int windowMs, staleClearWindowMs;
   final int Function()? _nowMs;
   bool _wasComposing = false;
   int? _endedMs;
   ({String text, int ms})? _cleared;
-  Timer? _endedTimer;
-  Timer? _clearedTimer;
+  Timer? _endedTimer, _clearedTimer;
 
   int get _now => _nowMs?.call() ?? _clock.elapsedMilliseconds;
 

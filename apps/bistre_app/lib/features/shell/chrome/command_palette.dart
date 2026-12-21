@@ -367,8 +367,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     );
   }
 
-  static const String _kArrowsKey = '↑+↓';
-  static const String _kEnterKey = 'Enter';
+  static const String _kArrowsKey = '↑+↓', _kEnterKey = 'Enter';
   static const String _kEscKey = 'Esc';
 
   Widget _buildPaletteRow(
@@ -502,10 +501,8 @@ class _PaletteEntry {
     this.isKeyCombo = false,
   });
 
-  final String section;
+  final String section, label, shortcut;
   final BistreUiIcon icon;
-  final String label;
-  final String shortcut;
   final bool isKeyCombo;
   final VoidCallback onRun;
 }

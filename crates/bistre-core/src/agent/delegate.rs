@@ -853,12 +853,11 @@ impl Helper<'_> {
                 "helper_tool_not_allowed",
             ));
         }
-        let args: Value = if raw_args.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(raw_args)
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?
-        };
+        let raw = Some(raw_args.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("{}");
+        let args: Value = serde_json::from_str(raw)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?;
         if crate::tools::classify_tool_risk(name, &args) != ToolRiskTier::Tier0ReadOnly {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ToolTierBlocked,
@@ -879,6 +878,7 @@ impl Helper<'_> {
                     roots: &roots,
                     thread_id: &scope,
                     run_id: None,
+                    node_id: None,
                     data_dir: None,
                 },
                 &name,

@@ -116,9 +116,8 @@ int? _scoreToken(String q, String cand) {
 final class _IndexedEntry<T> {
   const _IndexedEntry(this.value, this.index, this.fields, this.charMask);
   final T value;
-  final int index;
+  final int index, charMask;
   final List<String> fields;
-  final int charMask;
 }
 
 int _asciiMask(String s) {

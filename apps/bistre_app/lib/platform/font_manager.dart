@@ -11,8 +11,7 @@ class LocalFontEntry {
     this.isMonospaceHint = false,
   });
 
-  final String familyName;
-  final String filePath;
+  final String familyName, filePath;
   final bool isMonospaceHint;
 }
 

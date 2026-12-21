@@ -47,8 +47,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   /// How far into the view the fade reaches, in logical pixels.
   static const double _extentPx = 22;
 
-  bool _moreBefore = false;
-  bool _moreAfter = false;
+  bool _moreBefore = false, _moreAfter = false;
 
   bool _onMetrics(ScrollMetrics m) {
     if (m.axis != widget.axis) return false;

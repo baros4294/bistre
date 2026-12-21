@@ -44,14 +44,11 @@ class InteractiveSidebarHost extends StatefulWidget {
   });
 
   final InteractiveSidebarController controller;
-  final Widget sidebar;
-  final Widget child;
-  final bool gestureEnabled;
-  final bool reduceMotionOverride;
+  final Widget sidebar, child;
+  final bool gestureEnabled, reduceMotionOverride;
   final ValueChanged<bool>? onOpenChanged;
 
-  static const double maxDrawerWidth = 308.0;
-  static const double drawerWidthFactor = 0.84;
+  static const double maxDrawerWidth = 308.0, drawerWidthFactor = 0.84;
   static const double flingVelocityPxPerSec = 320.0;
   static const double settleOpenThreshold = 0.42;
 
@@ -67,11 +64,8 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     duration: BistreMotion.travelling,
   );
 
-  bool _isFullyClosed = true;
-  bool _openState = false;
-  bool _dragging = false;
-  bool _dragAllowed = false;
-  bool _unfocusedForDrag = false;
+  bool _isFullyClosed = true, _openState = false, _dragging = false;
+  bool _dragAllowed = false, _unfocusedForDrag = false;
   final DrawerOverlayTrap _drawerTrap = DrawerOverlayTrap(
     'mobile_sidebar_drawer',
   );
