@@ -13,7 +13,7 @@ use std::time::Duration;
 use bistre_core::InProcessEngine;
 use bistre_core::daemon_serve::AttachedApps;
 use ksni::TrayMethods;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use crate::tray_config::{
     TrayLabels, escape_dbusmenu_label, fallback_argb32_icon_24, tray_enabled_in_storage,
@@ -25,7 +25,7 @@ struct BistreTray {
     labels: TrayLabels,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
-    shutdown: Arc<Notify>,
+    shutdown: Arc<watch::Sender<bool>>,
     icon_pixmap: Vec<ksni::Icon>,
 }
 
@@ -35,7 +35,7 @@ impl BistreTray {
         labels: TrayLabels,
         engine: Arc<InProcessEngine>,
         apps: Arc<AttachedApps>,
-        shutdown: Arc<Notify>,
+        shutdown: Arc<watch::Sender<bool>>,
     ) -> Self {
         let (width, height, data) = fallback_argb32_icon_24();
         Self {
@@ -70,7 +70,9 @@ impl BistreTray {
 
     fn trigger_quit(&self) {
         self.engine.emit_window_action("quit".to_owned(), None);
-        self.shutdown.notify_one();
+        if self.shutdown.send(true).is_err() {
+            tracing::debug!("shutdown receiver already dropped");
+        }
     }
 }
 
@@ -174,7 +176,7 @@ struct TrayRuntime {
     tray_id: String,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
-    shutdown: Arc<Notify>,
+    shutdown: Arc<watch::Sender<bool>>,
     tray_active: Arc<AtomicBool>,
 }
 
@@ -185,7 +187,7 @@ pub(crate) fn spawn_linux_tray_task(
     tray_id: String,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
-    shutdown: Arc<Notify>,
+    shutdown: Arc<watch::Sender<bool>>,
     tray_stop: Arc<Notify>,
     tray_active: Arc<AtomicBool>,
 ) -> tokio::task::JoinHandle<()> {

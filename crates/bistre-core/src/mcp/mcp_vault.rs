@@ -82,7 +82,8 @@ impl OAuthTokenSet {
     }
 }
 
-/// Persists `tokens` sealed inside `LocalSecretVault` under `mcp_oauth:{server_id}` (`A-001`).
+/// Persists `tokens` sealed inside `LocalSecretVault` under `mcp_oauth:{server_id}` (`A-001`),
+/// clearing any stale static `mcp_bearer:{server_id}` so OAuth 2.1 tokens take precedence (`R2-E8`).
 pub fn save_oauth_tokens(
     vault: &LocalSecretVault,
     server_id: &str,
@@ -91,7 +92,8 @@ pub fn save_oauth_tokens(
     let encoded = serde_json::to_vec(tokens).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_serialize")
     })?;
-    vault.put(&oauth_vault_key(server_id), &encoded)
+    vault.put(&oauth_vault_key(server_id), &encoded)?;
+    vault.delete(&crate::mcp::bearer_vault_key(server_id))
 }
 
 /// Loads `server_id`'s OAuth 2.1 token set from `LocalSecretVault`.

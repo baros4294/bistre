@@ -168,6 +168,31 @@ pub(crate) fn cap_subagent_summary(raw: &str) -> String {
     out
 }
 
+pub(crate) fn format_helper_results(
+    tasks: &[String],
+    results: Vec<BistreResult<String>>,
+    cancelled: bool,
+) -> (bool, String) {
+    let mut text = String::new();
+    let mut any_ok = false;
+    for (index, (task, result)) in tasks.iter().zip(results).enumerate() {
+        let title: String = task.chars().take(80).collect();
+        let body = match result {
+            Ok(summary) => {
+                any_ok = true;
+                cap_subagent_summary(&summary)
+            }
+            Err(err) => format!("Helper failed: {err}"),
+        };
+        let number = (index + 1).to_string();
+        text.extend(["## Helper ", &number, ": ", &title, "\n", &body, "\n\n"]);
+    }
+    if cancelled {
+        text.push_str("Stopped before every helper finished.\n");
+    }
+    (any_ok, text.trim_end().to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

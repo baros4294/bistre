@@ -2,6 +2,7 @@
 //! single-writer actor dispatch (`D4-05`, `A-121`).
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -71,6 +72,7 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     db_path: &Path,
     fts_word_secure_delete: bool,
     read_pool: Option<&ReadPool>,
+    has_pre_migration_backups: Option<&AtomicBool>,
 ) -> BistreResult<bool> {
     if !is_forensic_scrub_pending(conn)? {
         return Ok(false);
@@ -78,7 +80,8 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     scrub_fts5_for_forensic_delete(conn, fts_word_secure_delete)?;
     clear_forensic_scrub_pending(conn)?;
     let quiesce = read_pool.map(ReadPool::quiesce);
-    let finalize_res = finalize_forensic_delete(conn, db_path);
+    let finalize_res =
+        finalize_forensic_delete(conn, db_path, read_pool, has_pre_migration_backups);
     drop(quiesce);
     if finalize_res.is_err()
         && let Err(mark_err) = mark_forensic_scrub_pending(conn)
@@ -96,6 +99,10 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
 }
 
 /// Dedicated single-writer actor loop with coalesced idle forensic-scrub dispatch.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Single-writer actor receives explicit borrowed synchronization handles without heap boxing."
+)]
 pub(crate) fn run_writer_loop(
     mut writer_conn: Connection,
     writer_rx: &mpsc::Receiver<WriterMessage>,
@@ -103,6 +110,7 @@ pub(crate) fn run_writer_loop(
     read_pool: &ReadPool,
     fts_secure_delete: bool,
     scrub_deadline: &Mutex<Option<Instant>>,
+    has_pre_migration_backups: &AtomicBool,
 ) {
     loop {
         let wait = next_scrub_wait(scrub_deadline);
@@ -117,6 +125,7 @@ pub(crate) fn run_writer_loop(
                     db_path,
                     fts_secure_delete,
                     Some(read_pool),
+                    Some(has_pre_migration_backups),
                 ) {
                     tracing::warn!(key = err.key.as_key(), "background forensic scrub failed");
                 }
@@ -137,6 +146,7 @@ pub(crate) fn run_writer_loop(
                     db_path,
                     fts_secure_delete,
                     None,
+                    Some(has_pre_migration_backups),
                 ) {
                     tracing::warn!(
                         key = err.key.as_key(),
@@ -213,6 +223,7 @@ impl StorageHandle {
         let read_pool = self.read_pool.clone();
         let fts_secure_delete = self.fts_secure_delete;
         let deadline = Arc::clone(&self.forensic_scrub_deadline);
+        let has_pre_mig = Arc::clone(&self.has_pre_migration_backups);
         self.write(move |conn| {
             *lock_or_recover(&deadline, "forensic_scrub_deadline") = None;
             run_pending_forensic_scrub_with_quiesce(
@@ -220,6 +231,7 @@ impl StorageHandle {
                 &db_path,
                 fts_secure_delete,
                 Some(&read_pool),
+                Some(&has_pre_mig),
             )
             .map(|_| ())
         })

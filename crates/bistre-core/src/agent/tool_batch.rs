@@ -4,8 +4,7 @@ use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
     ActiveToolCatalog, ApprovalKey, ToolPermission, always_asks, dispatch_with_progress,
-    parse_tool_arguments, permission_key, pre_tool_hook_verdict, run_post_tool_hooks,
-    wait_for_decision,
+    parse_tool_arguments, pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
@@ -240,16 +239,8 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let is_mcp_call = catalog.mcp_dispatch.contains_key(&call.name);
-        let explicit_perm = catalog
-            .permissions
-            .get(permission_key(&call.name))
-            .or_else(|| {
-                is_mcp_call
-                    .then(|| catalog.permissions.get("mcp"))
-                    .flatten()
-            })
-            .copied();
+        let (tool_name, explicit_perm) =
+            crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, &parsed_args);
         if risk == ToolRiskTier::Tier3Blocked
             || catalog.trust_preset == TrustPreset::Off
             || explicit_perm == Some(ToolPermission::Off)
@@ -269,8 +260,8 @@ pub(crate) async fn execute_tool_batch(
         let (chat_granted, denied_earlier) = {
             let memory = lock_or_recover(&services.thread_auto_approvals, "approval_memory");
             (
-                memory.is_granted(thread_id, &call.name, &parsed_args, primary_ws),
-                memory.was_denied(run_id, &call.name, &parsed_args),
+                memory.is_granted(thread_id, tool_name, &parsed_args, primary_ws),
+                memory.was_denied(run_id, tool_name, &parsed_args),
             )
         };
         if denied_earlier {
@@ -290,17 +281,17 @@ pub(crate) async fn execute_tool_batch(
                     crate::agent::shell_exec::requires_shell_interpreter(c, primary_ws)
                 });
         let auto_approve = crate::agent::shell_exec::should_auto_approve_tool(
-            &call.name,
+            tool_name,
             risk,
             catalog.trust_preset,
             explicit_perm,
-            always_asks(&call.name),
+            always_asks(tool_name),
             chat_granted,
             shell_needs_interpreter,
         );
 
         // A scheduled run follows its job's policy for a call that would wait for approval.
-        let unattended = (!auto_approve).then(|| run_policy.decide(&call.name));
+        let unattended = (!auto_approve).then(|| run_policy.decide(tool_name));
         if unattended == Some(UnattendedApproval::Skip) {
             parent_id = commit_rejected(
                 &parent_id,
@@ -311,7 +302,7 @@ pub(crate) async fn execute_tool_batch(
             continue;
         }
         let permit = if auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
-            services.broker.issue(thread_id, &call.name, &parsed_args)
+            services.broker.issue(thread_id, tool_name, &parsed_args)
         } else {
             // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
             let key = ApprovalKey {
@@ -324,7 +315,7 @@ pub(crate) async fn execute_tool_batch(
                 thread_id: thread_id.to_owned(),
                 run_id: run_id.to_owned(),
                 call_id: call.call_id.clone(),
-                tool_name: call.name.clone(),
+                tool_name: tool_name.to_owned(),
                 arguments_json: call.arguments_json.clone(),
                 risk_tier: risk,
             };
@@ -376,12 +367,12 @@ pub(crate) async fn execute_tool_batch(
             );
             match decision {
                 ToolApprovalDecision::ApproveOnce => {
-                    services.broker.issue(thread_id, &call.name, &parsed_args)
+                    services.broker.issue(thread_id, tool_name, &parsed_args)
                 }
                 ToolApprovalDecision::ApproveForThread => {
-                    if call.name != "computer_use"
+                    if tool_name != "computer_use"
                         && !lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                            .grant(thread_id, &call.name, &parsed_args, risk, primary_ws)
+                            .grant(thread_id, tool_name, &parsed_args, risk, primary_ws)
                     {
                         tracing::warn!(
                             key = ?DiagnosticKey::ToolApprovalRequired,
@@ -389,7 +380,7 @@ pub(crate) async fn execute_tool_batch(
                             "chat grant not remembered; the next identical call asks again"
                         );
                     }
-                    services.broker.issue(thread_id, &call.name, &parsed_args)
+                    services.broker.issue(thread_id, tool_name, &parsed_args)
                 }
                 ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
                     let msg =
@@ -401,7 +392,7 @@ pub(crate) async fn execute_tool_batch(
                             "Cancelled by user while awaiting approval."
                         } else {
                             lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                                .deny(run_id, &call.name, &parsed_args);
+                                .deny(run_id, tool_name, &parsed_args);
                             "Tool execution denied by user."
                         };
                     parent_id = commit_rejected(&parent_id, call, risk, msg);
@@ -412,7 +403,7 @@ pub(crate) async fn execute_tool_batch(
         // Claim the one-use, argument-bound permit immediately before dispatch.
         if let Err(err) = services
             .broker
-            .claim(&permit, thread_id, &call.name, &parsed_args)
+            .claim(&permit, thread_id, tool_name, &parsed_args)
         {
             parent_id = commit_rejected(
                 &parent_id,
@@ -457,7 +448,7 @@ pub(crate) async fn execute_tool_batch(
                     cancelled = true;
                     Some("Cancelled by user before tool execution.".to_owned())
                 }
-                verdict = pre_tool_hook_verdict(storage, events_tx, ws, &call.name) => verdict,
+                verdict = pre_tool_hook_verdict(storage, events_tx, ws, tool_name) => verdict,
             };
             if blocked.is_some() {
                 hook_blocked = blocked;
@@ -599,7 +590,7 @@ pub(crate) async fn execute_tool_batch(
                     waiting_for_user |= call.name == "ask_user";
                 }
                 for ws in &hook_roots {
-                    run_post_tool_hooks(storage, ws, &call.name, cancel_flag).await;
+                    run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
                 }
                 let step_status = if out.ok { "completed" } else { "failed" };
                 let intent_state = if out.ok {
