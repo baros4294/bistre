@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -212,7 +213,7 @@ final class SidebarChatEntriesCache {
 
 /// A project's row: tapping it shows or hides its chats; its buttons start a chat in it and
 /// open its settings.
-class ProjectHeaderRow extends StatefulWidget {
+class ProjectHeaderRow extends StatelessWidget {
   const ProjectHeaderRow({
     super.key,
     required this.project,
@@ -229,41 +230,29 @@ class ProjectHeaderRow extends StatefulWidget {
   final VoidCallback onEdit;
 
   @override
-  State<ProjectHeaderRow> createState() => _ProjectHeaderRowState();
-}
-
-class _ProjectHeaderRowState extends State<ProjectHeaderRow> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final name = widget.project.name;
-    final showActions = _hovered || _focused || isTouchPlatform;
-    return Focus(
-      skipTraversal: true,
-      onFocusChange: (v) => setState(() => _focused = v),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: Padding(
+    final name = project.name;
+    return BistreActionRow(
+      builder: (_, hovered, hasFocusWithin) {
+        final showActions = hovered || hasFocusWithin || isTouchPlatform;
+        return Padding(
           padding: const EdgeInsetsDirectional.only(top: 2, bottom: 2),
           child: Row(
             children: [
               Expanded(
                 child: BistreInteractive(
                   semanticsLabel: name,
-                  expanded: !widget.isCollapsed,
+                  expanded: !isCollapsed,
                   pressScale: 1.0,
                   focusBorderRadius: BistreRadius.r10,
-                  onTap: widget.onToggle,
+                  onTap: onToggle,
                   builder: (_, _, _) => ConstrainedBox(
                     constraints: BoxConstraints(minHeight: minTapTarget),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: _hovered ? theme.hoverTint : null,
+                        color: hovered ? theme.hoverTint : null,
                         borderRadius: BistreRadius.card,
                       ),
                       child: Padding(
@@ -276,7 +265,7 @@ class _ProjectHeaderRowState extends State<ProjectHeaderRow> {
                         child: Row(
                           children: [
                             BistreIcon(
-                              widget.isCollapsed
+                              isCollapsed
                                   ? BistreUiIcon.chevronEnd
                                   : BistreUiIcon.chevronDown,
                               size: 11,
@@ -308,32 +297,38 @@ class _ProjectHeaderRowState extends State<ProjectHeaderRow> {
                   ),
                 ),
               ),
-              if (showActions) ...[
-                BistreIconButton(
-                  icon: BistreUiIcon.plus,
-                  size: 13,
-                  dimension: 26,
-                  semanticsLabel: l10n.t(
-                    L10nKey.sidebarProjectNewChatIn,
-                    <String, Object?>{'name': name},
-                  ),
-                  onPressed: widget.onNewChat,
+              RestAccessibleActions(
+                visible: showActions,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BistreIconButton(
+                      icon: BistreUiIcon.plus,
+                      size: 13,
+                      dimension: 26,
+                      semanticsLabel: l10n.t(
+                        L10nKey.sidebarProjectNewChatIn,
+                        <String, Object?>{'name': name},
+                      ),
+                      onPressed: onNewChat,
+                    ),
+                    BistreIconButton(
+                      icon: BistreUiIcon.settings,
+                      size: 13,
+                      dimension: 26,
+                      semanticsLabel: l10n.t(
+                        L10nKey.sidebarProjectSettings,
+                        <String, Object?>{'name': name},
+                      ),
+                      onPressed: onEdit,
+                    ),
+                  ],
                 ),
-                BistreIconButton(
-                  icon: BistreUiIcon.settings,
-                  size: 13,
-                  dimension: 26,
-                  semanticsLabel: l10n.t(
-                    L10nKey.sidebarProjectSettings,
-                    <String, Object?>{'name': name},
-                  ),
-                  onPressed: widget.onEdit,
-                ),
-              ],
+              ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

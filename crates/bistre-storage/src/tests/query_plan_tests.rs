@@ -12,7 +12,7 @@ use crate::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn explain_plan(
+pub(super) fn explain_plan(
     conn: &Connection,
     sql: &str,
     args: &[&dyn rusqlite::ToSql],
@@ -26,7 +26,7 @@ fn explain_plan(
         .map_err(map_sqlite_err)
 }
 
-fn has_full_table_scan(plan: &[String], table: &str) -> bool {
+pub(super) fn has_full_table_scan(plan: &[String], table: &str) -> bool {
     let exact = format!("SCAN {table}");
     let prefix = format!("SCAN {table} ");
     plan.iter().any(|line| {
@@ -541,5 +541,76 @@ fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult 
     let full_snap = storage.collect_live_storage_refs()?;
     assert_eq!(full_snap.node_meta_jsons.len(), 2);
     assert_eq!(full_snap.steering_attachments_jsons.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn attachment_queries_use_partial_index_without_full_table_scan_or_temp_sort() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("att_plan.sqlite"))?;
+    let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
+    let att_meta = r#"{"attachments":[{"id":"a1","blake3_hex":"aaaa1111","blob_rel_path":"attachments/aaaa1111.txt"}]}"#;
+    storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "with file".to_owned(),
+        Some(att_meta.to_owned()),
+    )?;
+
+    let reader = storage.open_reader()?;
+    let thread_meta_plan = explain_plan(
+        &reader,
+        schema_v20::LIST_THREAD_ATTACHMENT_META_SQL,
+        &[&t1.id],
+    )?;
+    assert!(
+        !has_full_table_scan(&thread_meta_plan, "nodes"),
+        "list_thread_attachment_meta_jsons scanned nodes: {thread_meta_plan:?}"
+    );
+    assert!(
+        thread_meta_plan.iter().any(|l| l
+            .contains("SEARCH nodes USING INDEX idx_nodes_attachments_thread_rowid (thread_id=?)")),
+        "expected partial index SEARCH for list_thread_attachment_meta_jsons: {thread_meta_plan:?}"
+    );
+    assert!(
+        !thread_meta_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "unexpected temp B-tree sort for list_thread_attachment_meta_jsons: {thread_meta_plan:?}"
+    );
+
+    let files_plan = explain_plan(
+        &reader,
+        schema_v20::LIST_NODES_WITH_FILES_SQL,
+        &[&t1.id, &50_i64],
+    )?;
+    assert!(
+        !has_full_table_scan(&files_plan, "nodes"),
+        "list_nodes_with_files scanned nodes: {files_plan:?}"
+    );
+    assert!(
+        files_plan.iter().any(|l| l
+            .contains("SEARCH nodes USING INDEX idx_nodes_attachments_thread_rowid (thread_id=?)")),
+        "expected partial index SEARCH for list_nodes_with_files: {files_plan:?}"
+    );
+    assert!(
+        !files_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "unexpected temp B-tree sort for list_nodes_with_files: {files_plan:?}"
+    );
+
+    let live_plan = explain_plan(
+        &reader,
+        schema_v20::COLLECT_LIVE_NODE_ATTACHMENT_META_SQL,
+        &[],
+    )?;
+    assert!(
+        !has_full_table_scan(&live_plan, "nodes"),
+        "live attachment ref scan full-scanned nodes: {live_plan:?}"
+    );
+    assert!(
+        live_plan
+            .iter()
+            .any(|l| { l.contains("SCAN nodes USING INDEX idx_nodes_attachments_thread_rowid") }),
+        "expected partial index SCAN for live attachment refs: {live_plan:?}"
+    );
     Ok(())
 }

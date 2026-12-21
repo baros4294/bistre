@@ -206,6 +206,7 @@ void main() {
         await tapVisible(t, find.bySemanticsLabel('Previous version'));
         has(const ['Reply draft #1', '1 / 2']);
         await pumpAct(t, c.toggleInspector);
+        await tapVisible(t, find.text('Conversation actions'));
         expect(find.text('Export Markdown'), findsOne);
         await pumpAct(t, c.toggleInspector);
         const mods = [LogicalKeyboardKey.controlLeft];
@@ -564,6 +565,35 @@ void main() {
         expect(find.text(s.t(L10nKey.threadUnpin)), findsOneWidget);
         await tapSettled(t, find.text(s.t(L10nKey.chatInspectorTitle)));
         expect(c.inspectorOpen, isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'shutdownEngine preserves persisted windowBoundsJson over pendingQuietSettings',
+    (t) async {
+      mockHostChannel(t, (call) {
+        if (call.method == 'getWindowBounds') {
+          return <String, Object?>{
+            'x': 12,
+            'y': 24,
+            'width': 1100,
+            'height': 760,
+            'maximized': false,
+          };
+        }
+        return true;
+      });
+      await withShell(t, (s) async {
+        final c = s.controller;
+        final nextSidebar = !c.settings.sidebarOpen;
+        await c.updateSettings(
+          c.settings.copyWith(sidebarOpen: nextSidebar),
+          quiet: true,
+        );
+        await c.shutdownEngine();
+        expect(s.gateway.settings.sidebarOpen, nextSidebar);
+        expect(s.gateway.settings.windowBoundsJson, contains('1100'));
       });
     },
   );

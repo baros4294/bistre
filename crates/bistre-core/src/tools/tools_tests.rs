@@ -233,3 +233,60 @@ fn tool_read_with_media_ingests_workspace_images_into_attachments() -> TestResul
     assert!(tool_read(&ws, "shot.png", None, None).is_err());
     Ok(())
 }
+
+#[test]
+fn git_internals_submodules_worktrees_and_nested_gitfiles_are_tier3_blocked() -> TestResult {
+    let dir = tempdir()?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+
+    let blocked_targets = [
+        ".git/modules/example/config",
+        ".git/modules/example/hooks/post-checkout",
+        ".git/config.worktree",
+        ".git/worktrees/wt1/config.worktree",
+        ".git/worktrees/wt1/hooks/post-checkout",
+        "submod/.git",
+        ".GIT/HEAD",
+        ".git./config.worktree",
+    ];
+    for path in blocked_targets {
+        assert!(
+            is_forbidden_secret_path(path),
+            "expected forbidden git path: {path}"
+        );
+        assert_eq!(
+            classify_tool_risk(
+                "write",
+                &json!({"path": path, "content": "# bistre-inert-marker\n"})
+            ),
+            ToolRiskTier::Tier3Blocked,
+        );
+        assert_eq!(
+            crate::secret_paths::verify_workspace_target_writable(&ws, path)
+                .err()
+                .map(|e| e.key),
+            Some(DiagnosticKey::ToolTierBlocked),
+        );
+        assert_eq!(
+            open_workspace_file_confined(&ws, path, "missing")
+                .err()
+                .map(|e| e.key),
+            Some(DiagnosticKey::ToolTierBlocked),
+        );
+        assert_eq!(
+            tool_read_with_media(&ws, path, None, None, None)
+                .err()
+                .map(|e| e.key),
+            Some(DiagnosticKey::ToolTierBlocked),
+        );
+    }
+
+    for allowed in [".gitignore", ".gitattributes", "src/main.rs"] {
+        assert!(
+            !is_forbidden_secret_path(allowed),
+            "expected allowed workspace file: {allowed}"
+        );
+    }
+    Ok(())
+}

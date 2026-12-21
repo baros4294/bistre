@@ -648,4 +648,54 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets(
+    'ContextBreakdownPanel exposes tap and focus semantics on MCP rows only',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final l10n = await pumpFresh(
+        tester,
+        ContextBreakdownPanel(
+          breakdown: kSampleContextBreakdown,
+          limitTokens: 100000,
+          sessionSpendMicros: 4600,
+          uploadedFilesCount: 0,
+          onClose: () {},
+        ),
+      );
+      String rowLabel(L10nKey key, int count, int tokens, [String? pct]) =>
+          l10n.t(L10nKey.chatContextRowSemantics, {
+            'label': l10n.t(key, {'count': count}),
+            'tokens': l10n.t(L10nKey.chatContextTokens, {
+              'tokens': l10n.compactCount(tokens),
+            }),
+            'percent': pct == null
+                ? l10n.t(L10nKey.chatContextNoPercent)
+                : l10n.t(L10nKey.chatContextPercent, {'percent': pct}),
+          });
+      for (final label in [
+        rowLabel(L10nKey.chatContextCatMcpTools, 6, 2000, '2'),
+        rowLabel(L10nKey.chatContextCatDeferredMcpTools, 4, 3000),
+      ]) {
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(label)),
+          matchesSemantics(
+            label: label,
+            isButton: true,
+            isEnabled: true,
+            hasEnabledState: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+      final msg = rowLabel(L10nKey.chatContextCatMessages, 12, 39800, '40');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(msg)),
+        matchesSemantics(label: msg),
+      );
+      semantics.dispose();
+    },
+  );
 }

@@ -7,9 +7,10 @@ use reqwest::{Method, StatusCode};
 use zeroize::Zeroizing;
 
 use crate::BoxFuture;
-use crate::http_clients::{read_body_capped, sync_client};
+use crate::http_clients::sync_client;
 use crate::sync::backend::{
-    SyncBackend, join_remote_key, normalize_remote_prefix, validate_sync_endpoint,
+    SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
+    map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 
 /// `WebDAV` snapshot sync adapter using HTTP Basic authentication.
@@ -107,7 +108,7 @@ impl WebDavBackend {
                 && status != StatusCode::METHOD_NOT_ALLOWED
                 && status != StatusCode::CONFLICT
             {
-                return Err(map_webdav_status(status, "webdav_mkcol"));
+                return Err(map_sync_http_status(status, "webdav_mkcol"));
             }
         }
         Ok(())
@@ -139,9 +140,9 @@ impl SyncBackend for WebDavBackend {
                 if opt_resp.status().is_success() {
                     return Ok(());
                 }
-                return Err(map_webdav_status(opt_resp.status(), "webdav_options"));
+                return Err(map_sync_http_status(opt_resp.status(), "webdav_options"));
             }
-            Err(map_webdav_status(status, "webdav_test"))
+            Err(map_sync_http_status(status, "webdav_test"))
         })
     }
 
@@ -157,21 +158,7 @@ impl SyncBackend for WebDavBackend {
             let resp = req.send().await.map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_get_network")
             })?;
-            let status = resp.status();
-            if status == StatusCode::NOT_FOUND {
-                return Ok(None);
-            }
-            if !status.is_success() {
-                return Err(map_webdav_status(status, "webdav_get"));
-            }
-            let body = read_body_capped(
-                resp,
-                max_bytes,
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_get_read"),
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_snapshot_too_large"),
-            )
-            .await?;
-            Ok(Some(body))
+            read_sync_get_response(resp, max_bytes, "webdav_get", "webdav_get_read").await
         })
     }
 
@@ -194,10 +181,7 @@ impl SyncBackend for WebDavBackend {
             let resp = req.send().await.map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_put_network")
             })?;
-            if !resp.status().is_success() {
-                return Err(map_webdav_status(resp.status(), "webdav_put"));
-            }
-            Ok(())
+            check_sync_put_response(resp.status(), "webdav_put")
         })
     }
 }
@@ -211,30 +195,4 @@ fn build_basic_auth(username: &str, password: Option<&str>) -> Option<Zeroizing<
     let raw = Zeroizing::new(format!("{user}:{pass}"));
     let encoded = base64::engine::general_purpose::STANDARD.encode(raw.as_bytes());
     Some(Zeroizing::new(format!("Basic {encoded}")))
-}
-
-fn append_path_segments(base: &reqwest::Url, joined: &str) -> BistreResult<reqwest::Url> {
-    let mut url = base.clone();
-    {
-        let mut segs = url.path_segments_mut().map_err(|()| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-        })?;
-        segs.pop_if_empty();
-        for seg in joined.split('/') {
-            if !seg.is_empty() {
-                segs.push(seg);
-            }
-        }
-    }
-    Ok(url)
-}
-
-fn map_webdav_status(status: StatusCode, op: &str) -> BistreError {
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, format!("{op}_auth"));
-    }
-    BistreError::with_detail(
-        DiagnosticKey::SyncFailed,
-        format!("{op}_http_{}", status.as_u16()),
-    )
 }
