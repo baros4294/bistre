@@ -10,6 +10,7 @@ import '../motion/bistre_motion_widgets.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'popover_placement.dart';
 
@@ -52,6 +53,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   static const double _menuMaxWidth = 320;
 
   final FolioOverlayController _menu = FolioOverlayController();
+  final FocusScopeNode _menuScope = FocusScopeNode();
   Offset _at = Offset.zero;
   FocusNode? _returnFocus;
 
@@ -61,6 +63,9 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     AnchoredPopoverRegistry.register(_dismiss);
     setState(() => _at = global);
     _menu.show();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _menu.isShowing) _menuScope.requestFocus();
+    });
   }
 
   void _dismiss() {
@@ -74,6 +79,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   @override
   void dispose() {
     AnchoredPopoverRegistry.unregister(_dismiss);
+    _menuScope.dispose();
     super.dispose();
   }
 
@@ -109,7 +115,22 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             beginOffset: const Offset(0, -0.02),
             fade: false,
             child: FocusScope(
+              node: _menuScope,
               autofocus: true,
+              onKeyEvent: (node, e) {
+                if (e is! KeyDownEvent) return KeyEventResult.ignored;
+                final items = node.traversalDescendants;
+                if (items.isEmpty) return KeyEventResult.ignored;
+                if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
+                  items.first.requestFocus();
+                  return KeyEventResult.handled;
+                }
+                if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
+                  items.last.requestFocus();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
               child: CallbackShortcuts(
                 bindings: <ShortcutActivator, VoidCallback>{
                   const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
@@ -259,9 +280,7 @@ class ContextMenuRow extends StatelessWidget {
               ? theme.hoverTint
               : theme.hoverTint.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(6),
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.6)
-              : null,
+          border: menuFocusBorder(theme, focused: focused),
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minTapTarget),

@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';

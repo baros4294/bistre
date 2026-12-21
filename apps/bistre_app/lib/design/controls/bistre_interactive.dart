@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_theme.dart';
 import 'press_feedback.dart';
 
 /// Single keyboard-, hover-, focus-, and press-accessible interactive surface.
@@ -124,6 +125,42 @@ class _BistreInteractiveState extends State<BistreInteractive> {
             },
           ),
         },
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Tappable, keyboard-focusable area (Enter/Space) with a keyboard-only brass focus ring.
+class PressableArea extends StatelessWidget {
+  const PressableArea({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+  final Widget child;
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return BistreInteractive(
+      onTap: onPressed,
+      semanticsLabel: label,
+      pressScale: 1.0,
+      builder: (_, _, focused) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 2)
+              : null,
+        ),
         child: child,
       ),
     );

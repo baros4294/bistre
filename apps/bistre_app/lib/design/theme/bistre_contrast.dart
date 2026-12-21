@@ -294,6 +294,24 @@ abstract final class BistreContrast {
     );
   }
 
+  /// Computes an opaque pressed/hovered fill from [fillArgb] that visibly shifts luminance
+  /// away from [onFillArgb] while guaranteeing at least [minRatio] WCAG contrast (W3C G18).
+  static int opaqueStateFill(
+    int fillArgb, {
+    required int onFillArgb,
+    double amount = 0.14,
+    double minRatio = 4.5,
+  }) {
+    final pole = isDarkBackground(onFillArgb) ? 0xFFFFFFFF : 0xFF000000;
+    final shifted = lerpArgb(fillArgb | 0xFF000000, pole, amount);
+    return ensureContrast(
+      shifted,
+      <int>[onFillArgb | 0xFF000000],
+      towardArgb: pole,
+      minRatio: minRatio,
+    );
+  }
+
   /// Derives a hue-harmonized code-card surface directly from [bgCanvas] and [bgSurface].
   static int deriveCodeSurface(
     int bgCanvas,
