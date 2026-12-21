@@ -666,3 +666,40 @@ async fn prepare_anthropic_image_delivery_enforces_zdr_and_fail_closed()
     srv.abort();
     Ok(())
 }
+
+#[tokio::test]
+async fn preupload_runs_concurrently_deduplicates_and_preserves_ephemeral_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir()?;
+    let history = crate::tests::media_pipeline_tests::build_preupload_batch_fixture(dir.path())?;
+    let (base, stats, srv) =
+        crate::tests::media_pipeline_tests::spawn_concurrent_gemini_mock(Duration::from_millis(80))
+            .await?;
+    let client = crate::providers::build_http_client()?;
+    let started = Instant::now();
+    let pre = preupload_attachments_for_dialect(
+        &client,
+        ProviderDialect::GoogleGemini,
+        &base,
+        "gem-key",
+        Some(dir.path()),
+        &history,
+        false,
+    )
+    .await;
+    let elapsed = started.elapsed();
+    srv.abort();
+
+    assert!((2..=4).contains(&stats.peak.load(Ordering::SeqCst)));
+    assert_eq!(stats.count.load(Ordering::SeqCst), 4);
+    assert!(elapsed < Duration::from_millis(750), "took {elapsed:?}");
+    let names: Vec<&str> = pre.ephemeral_ids.iter().map(|(_, n)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["files/doc_0", "files/doc_1", "files/doc_2", "files/doc_3"]
+    );
+    Ok(())
+}

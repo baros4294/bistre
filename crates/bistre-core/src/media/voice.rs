@@ -54,43 +54,11 @@ pub(crate) fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
     }
 }
 
-/// Estimates TTS synthesis cost in micro-USD using audio-character rates (`per_mchar_micros`)
-/// or audio-output duration rates (`audio_output_per_mtok`), never plain text-input tokens alone.
-pub(crate) fn estimate_tts_cost_micros(
+fn compute_tts_cost(
     dialect: ProviderDialect,
     rates: &ModelRates,
     text: &str,
-) -> Option<MoneyMicros> {
-    let chars =
-        u64::try_from(text.trim().chars().take(MAX_TTS_TEXT_CHARS).count()).unwrap_or(u64::MAX);
-    if chars == 0 {
-        return Some(MoneyMicros::ZERO);
-    }
-    if rates.per_mchar_micros.is_some_and(|r| r > 0) {
-        return rates.speech_cost(chars);
-    }
-    if rates.audio_output_per_mtok.is_some_and(|r| r > 0) || rates.output_per_mtok > 0 {
-        let est_secs = chars.div_ceil(TTS_CHARS_PER_SECOND).max(1);
-        let audio_tokens = est_secs.saturating_mul(AUDIO_TOKENS_PER_SECOND);
-        let input_tokens = chars.div_ceil(4).max(1);
-        let usage = UsageMetrics {
-            input_tokens,
-            output_tokens: audio_tokens,
-            output_audio_tokens: audio_tokens,
-            ..UsageMetrics::default()
-        };
-        return rates.cost_for_dialect(dialect, &usage);
-    }
-    rates.speech_cost(chars)
-}
-
-/// Computes settled TTS cost `(cost, input_units, output_audio_tokens)` after synthesis using
-/// `per_mchar_micros` when character-billed or parsed audio duration when audio-token-billed.
-pub(crate) fn settle_tts_cost_micros(
-    dialect: ProviderDialect,
-    rates: &ModelRates,
-    text: &str,
-    audio_bytes: &[u8],
+    audio_bytes: Option<&[u8]>,
 ) -> Option<(MoneyMicros, u64, u64)> {
     let chars =
         u64::try_from(text.trim().chars().take(MAX_TTS_TEXT_CHARS).count()).unwrap_or(u64::MAX);
@@ -101,8 +69,13 @@ pub(crate) fn settle_tts_cost_micros(
         return rates.speech_cost(chars).map(|cost| (cost, chars, 0));
     }
     if rates.audio_output_per_mtok.is_some_and(|r| r > 0) || rates.output_per_mtok > 0 {
-        let dur_ms = estimate_audio_duration_ms("audio/wav", audio_bytes);
-        let audio_tokens = audio_duration_to_tokens(dur_ms);
+        let audio_tokens = match audio_bytes {
+            Some(bytes) => audio_duration_to_tokens(estimate_audio_duration_ms("audio/wav", bytes)),
+            None => chars
+                .div_ceil(TTS_CHARS_PER_SECOND)
+                .max(1)
+                .saturating_mul(AUDIO_TOKENS_PER_SECOND),
+        };
         let input_tokens = chars.div_ceil(4).max(1);
         let usage = UsageMetrics {
             input_tokens,
@@ -115,6 +88,27 @@ pub(crate) fn settle_tts_cost_micros(
             .map(|cost| (cost, input_tokens, audio_tokens));
     }
     rates.speech_cost(chars).map(|cost| (cost, chars, 0))
+}
+
+/// Estimates TTS synthesis cost in micro-USD using audio-character rates (`per_mchar_micros`)
+/// or audio-output duration rates (`audio_output_per_mtok`), never plain text-input tokens alone.
+pub(crate) fn estimate_tts_cost_micros(
+    dialect: ProviderDialect,
+    rates: &ModelRates,
+    text: &str,
+) -> Option<MoneyMicros> {
+    compute_tts_cost(dialect, rates, text, None).map(|(cost, _, _)| cost)
+}
+
+/// Computes settled TTS cost `(cost, input_units, output_audio_tokens)` after synthesis using
+/// `per_mchar_micros` when character-billed or parsed audio duration when audio-token-billed.
+pub(crate) fn settle_tts_cost_micros(
+    dialect: ProviderDialect,
+    rates: &ModelRates,
+    text: &str,
+    audio_bytes: &[u8],
+) -> Option<(MoneyMicros, u64, u64)> {
+    compute_tts_cost(dialect, rates, text, Some(audio_bytes))
 }
 
 /// Explicit options for TTS synthesis including privacy, auth mode, headers, and HTTPS policy.
