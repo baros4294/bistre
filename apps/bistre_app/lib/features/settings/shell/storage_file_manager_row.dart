@@ -4,13 +4,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_confirm_delete.dart';
 
 /// File manager row for inspecting and deleting local Bistre storage files.
 class StorageFileManagerRow extends StatelessWidget {
@@ -76,14 +76,16 @@ class StorageFileManagerRow extends StatelessWidget {
                             ),
                             if (f.deletable) ...[
                               const SizedBox(width: 6),
-                              BistreIconButton(
-                                icon: BistreUiIcon.trash,
+                              SettingsConfirmDelete.icon(
+                                resetKey: f.relPath,
                                 size: 12,
-                                dimension: 28,
-                                semanticsLabel: l10n.t(
+                                label: l10n.t(
                                   L10nKey.settingsStorageDeleteFile,
                                 ),
-                                onPressed: () => unawaited(
+                                confirmLabel: l10n.t(
+                                  L10nKey.settingsStorageDeleteFileConfirm,
+                                ),
+                                onConfirmed: () => unawaited(
                                   controller.deleteStorageFile(f.relPath),
                                 ),
                               ),

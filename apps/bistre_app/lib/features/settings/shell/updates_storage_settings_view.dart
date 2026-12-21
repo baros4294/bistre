@@ -18,6 +18,7 @@ import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show UpdateTopBanner;
 import 'diagnostic_log_card.dart';
+import 'settings_confirm_delete.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'snapshot_sync_controller.dart';
@@ -39,8 +40,6 @@ class UpdatesStorageSettingsView extends StatefulWidget {
       _UpdatesStorageSettingsViewState();
 }
 
-enum _StorageConfirm { deleteAll, resetSettings, erase }
-
 class _UpdatesStorageSettingsViewState
     extends State<UpdatesStorageSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
@@ -48,9 +47,6 @@ class _UpdatesStorageSettingsViewState
   final FocusNode _feedUrlFocus = FocusNode();
   bool _showOtaDetails = false;
   bool _feedUrlInvalid = false;
-
-  /// First click on a destructive action asks; the second executes it.
-  _StorageConfirm? _confirmTarget;
 
   @override
   void initState() {
@@ -82,11 +78,9 @@ class _UpdatesStorageSettingsViewState
   @override
   void dispose() {
     widget.controller.removeListener(_syncFeedUrl);
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _feedUrlCtrl,
-      _feedUrlFocus,
-    ]);
+    _scrollCtrl.dispose();
+    _feedUrlCtrl.dispose();
+    _feedUrlFocus.dispose();
     super.dispose();
   }
 
@@ -179,34 +173,6 @@ class _UpdatesStorageSettingsViewState
           reduceMotionOverride: ctrl.settings.reduceMotionOverride,
         ),
       ],
-    );
-  }
-
-  Widget _confirmButton(
-    BistreThemeData theme, {
-    required _StorageConfirm target,
-    required String idleLabel,
-    required String confirmLabel,
-    required BistreUiIcon icon,
-    required Future<Object?> Function() onConfirmed,
-  }) {
-    final confirming = _confirmTarget == target;
-    return EngravedButton(
-      label: confirming ? confirmLabel : idleLabel,
-      compact: true,
-      leading: BistreIcon(
-        icon,
-        size: 13,
-        color: confirming ? theme.statusErr : theme.inkMuted,
-      ),
-      onPressed: () {
-        if (confirming) {
-          setState(() => _confirmTarget = null);
-          unawaited(onConfirmed());
-        } else {
-          setState(() => _confirmTarget = target);
-        }
-      },
     );
   }
 
@@ -722,16 +688,14 @@ class _UpdatesStorageSettingsViewState
               if (ctrl.threads.isNotEmpty)
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsStorageDeleteAllChats),
-                  trailing: _confirmButton(
-                    theme,
-                    target: _StorageConfirm.deleteAll,
-                    idleLabel: l10n.t(L10nKey.sidebarClearAll),
+                  trailing: SettingsConfirmDelete.button(
+                    label: l10n.t(L10nKey.sidebarClearAll),
                     confirmLabel: l10n.t(
                       L10nKey.sidebarClearAllConfirm,
                       <String, Object?>{'count': ctrl.threads.length},
                     ),
-                    icon: BistreUiIcon.trash,
-                    onConfirmed: ctrl.clearAllThreads,
+                    compact: true,
+                    onConfirmed: () => unawaited(ctrl.clearAllThreads()),
                   ),
                 ),
               // Reset user settings immediately (keeps chats and provider API keys).
@@ -739,15 +703,14 @@ class _UpdatesStorageSettingsViewState
                 anchorKey: 'updates.reset_settings',
                 label: l10n.t(L10nKey.settingsStorageResetSettings),
                 description: l10n.t(L10nKey.settingsStorageResetSettingsHint),
-                trailing: _confirmButton(
-                  theme,
-                  target: _StorageConfirm.resetSettings,
-                  idleLabel: l10n.t(L10nKey.settingsStorageResetSettingsAction),
+                trailing: SettingsConfirmDelete.button(
+                  label: l10n.t(L10nKey.settingsStorageResetSettingsAction),
                   confirmLabel: l10n.t(
                     L10nKey.settingsStorageResetSettingsConfirm,
                   ),
                   icon: BistreUiIcon.refresh,
-                  onConfirmed: ctrl.resetUserSettings,
+                  compact: true,
+                  onConfirmed: () => unawaited(ctrl.resetUserSettings()),
                 ),
               ),
               // Erase everything: marked now, done when Bistre next starts (an open
@@ -766,15 +729,13 @@ class _UpdatesStorageSettingsViewState
                         compact: true,
                         onPressed: () => unawaited(ctrl.cancelDataWipe()),
                       )
-                    : _confirmButton(
-                        theme,
-                        target: _StorageConfirm.erase,
-                        idleLabel: l10n.t(L10nKey.settingsStorageEraseAction),
+                    : SettingsConfirmDelete.button(
+                        label: l10n.t(L10nKey.settingsStorageEraseAction),
                         confirmLabel: l10n.t(
                           L10nKey.settingsStorageEraseConfirm,
                         ),
-                        icon: BistreUiIcon.trash,
-                        onConfirmed: ctrl.requestDataWipe,
+                        compact: true,
+                        onConfirmed: () => unawaited(ctrl.requestDataWipe()),
                       ),
               ),
               DiagnosticLogCard(controller: ctrl),

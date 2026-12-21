@@ -6,6 +6,8 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -520,6 +522,155 @@ void main() {
         kTestReasoningModel,
       );
       expect(c.settings.activeModelId, kTestLocalModel);
+    },
+  );
+
+  testWidgets(
+    'ProviderModelConfigSubpage marks invalid numeric fields per-field, focuses first invalid, and fits 320dp 200% RTL',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('/tmp/bistre_model_cfg_test');
+      final provider = c.providers.first;
+      ModelConfigOverride? saved;
+
+      Widget wrap(
+        BistreLocalizationController l10n, {
+        double width = 720,
+        double scale = 1.0,
+      }) => MediaQuery(
+        data: MediaQueryData(
+          size: Size(width, 900),
+          textScaler: TextScaler.linear(scale),
+        ),
+        child: Directionality(
+          textDirection: l10n.textDirection,
+          child: BistreLocalizations(
+            controller: l10n,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: Overlay(
+                initialEntries: <OverlayEntry>[
+                  OverlayEntry(
+                    builder: (_) => FocusScope(
+                      autofocus: true,
+                      child: SingleChildScrollView(
+                        child: ProviderModelConfigSubpage(
+                          controller: c,
+                          provider: provider,
+                          modelId: kTestChatModel,
+                          config: const ModelConfigOverride(),
+                          onBack: () {},
+                          onSaveOverride: (cfg) => saved = cfg,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final l10n = loadShellCatalogs();
+      await t.pumpWidget(wrap(l10n));
+      await t.pumpAndSettle();
+
+      final inputs = find.byType(QuillInput);
+      final editables = find.byType(EditableText);
+      final saveBtn = find.widgetWithText(
+        EngravedButton,
+        l10n.t(L10nKey.threadSave),
+      );
+      await t.enterText(editables.at(0), '0');
+      await t.enterText(editables.at(2), '-5');
+      await tapVisible(t, saveBtn);
+
+      expect(saved, isNull);
+      expect(t.widget<QuillInput>(inputs.at(0)).hasError, isTrue);
+      expect(t.widget<QuillInput>(inputs.at(1)).hasError, isFalse);
+      expect(t.widget<QuillInput>(inputs.at(2)).hasError, isTrue);
+      expect(
+        find.text(l10n.t(L10nKey.settingsModelInvalidLimit)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.t(L10nKey.settingsModelInvalidPrice)),
+        findsOneWidget,
+      );
+      expect(t.widget<QuillInput>(inputs.at(0)).focusNode.hasFocus, isTrue);
+
+      // Editing field 0 clears only field 0; field 2 keeps its error.
+      await t.enterText(editables.at(0), '128000');
+      await t.pumpAndSettle();
+      expect(t.widget<QuillInput>(inputs.at(0)).hasError, isFalse);
+      expect(t.widget<QuillInput>(inputs.at(2)).hasError, isTrue);
+
+      await tapVisible(t, saveBtn);
+      expect(t.widget<QuillInput>(inputs.at(2)).focusNode.hasFocus, isTrue);
+
+      await t.enterText(editables.at(2), '2.50');
+      await tapVisible(t, saveBtn);
+      expect(saved?.contextLimit, 128000);
+      expect(saved?.inputPerMillion, '2.50');
+    },
+  );
+
+  testWidgets(
+    'ProviderFieldRow inline error fits 320dp width at 200% text scale in RTL',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final ar = loadShellCatalogs()..setLocale('ar');
+      final narrowCtrl = TextEditingController(text: 'bad');
+      final narrowFocus = FocusNode();
+      addTearDown(() {
+        narrowCtrl.dispose();
+        narrowFocus.dispose();
+      });
+      await t.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 400),
+            textScaler: TextScaler.linear(2.0),
+          ),
+          child: Directionality(
+            textDirection: ar.textDirection,
+            child: BistreLocalizations(
+              controller: ar,
+              child: BistreTheme(
+                data: BistreThemeData.warmSepia,
+                child: Overlay(
+                  initialEntries: <OverlayEntry>[
+                    OverlayEntry(
+                      builder: (_) => SingleChildScrollView(
+                        child: ProviderFieldRow(
+                          label: ar.t(L10nKey.settingsModelContextLimit),
+                          ctrl: narrowCtrl,
+                          focus: narrowFocus,
+                          placeholder: '128000',
+                          errorText: ar.t(L10nKey.settingsModelInvalidLimit),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(
+        find.text(ar.t(L10nKey.settingsModelInvalidLimit)),
+        findsOneWidget,
+      );
     },
   );
 }

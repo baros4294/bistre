@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
@@ -417,6 +418,150 @@ void main() {
       await _tapAndSettle(tester, _k('wallet_bump_open_settings'));
       expect(ctrl.settingsOpen, isTrue);
       expect(ctrl.settingsTab, SettingsTab.trust);
+    },
+  );
+
+  testWidgets(
+    'MCP server add form marks Name and URL/Command per-field, focuses first invalid, and clears on edit',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent);
+        final view = find.byType(AgentToolsSettingsView);
+        final addBtn = _in(
+          view,
+          find.widgetWithText(EngravedButton, s.t(L10nKey.settingsAgentMcpAdd)),
+        );
+        await scrollSettingsTo(t, addBtn);
+
+        await tapSettled(t, addBtn);
+        final nameInput = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.semanticsLabel == s.t(L10nKey.settingsAgentMcpNameLabel),
+        );
+        final urlInput = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.semanticsLabel == s.t(L10nKey.settingsAgentMcpUrlLabel),
+        );
+        expect(t.widget<QuillInput>(nameInput).hasError, isTrue);
+        expect(t.widget<QuillInput>(urlInput).hasError, isTrue);
+        expect(
+          find.text(s.t(L10nKey.settingsAgentMcpNameRequired)),
+          findsOneWidget,
+        );
+        expect(find.text(s.t(L10nKey.settingsAgentInvalidUrl)), findsOneWidget);
+        expect(
+          find.text(s.t(L10nKey.diagValidationInvalidInput)),
+          findsNothing,
+        );
+        expect(t.widget<QuillInput>(nameInput).focusNode.hasFocus, isTrue);
+
+        await t.enterText(_in(nameInput, find.byType(EditableText)), 'Docs');
+        await t.pumpAndSettle();
+        expect(t.widget<QuillInput>(nameInput).hasError, isFalse);
+        expect(t.widget<QuillInput>(urlInput).hasError, isTrue);
+
+        await tapSettled(t, addBtn);
+        expect(t.widget<QuillInput>(urlInput).focusNode.hasFocus, isTrue);
+        await t.enterText(
+          _in(urlInput, find.byType(EditableText)),
+          'https://mcp.example.com/sse',
+        );
+        await tapSettled(t, addBtn);
+        expect(c.mcpServers.length, 1);
+
+        await tapSettled(
+          t,
+          _in(view, find.text(s.t(L10nKey.settingsAgentTransportStdio))),
+        );
+        final cmdInput = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.semanticsLabel == s.t(L10nKey.settingsAgentMcpCmdLabel),
+        );
+        await t.enterText(_in(nameInput, find.byType(EditableText)), 'Local');
+        await t.enterText(
+          _in(cmdInput, find.byType(EditableText)),
+          'npx "unclosed',
+        );
+        await tapSettled(t, addBtn);
+        expect(
+          find.text(s.t(L10nKey.settingsAgentMcpInvalidCmd)),
+          findsOneWidget,
+        );
+        expect(t.widget<QuillInput>(cmdInput).focusNode.hasFocus, isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'Scheduled tasks add form marks Schedule and Prompt per-field, focuses first invalid, and flags rejected schedules',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineCronJob>('upsertCronJob', (call) {
+          final job = call.arg(0) as EngineCronJob;
+          if (job.scheduleExpr == 'bad expr') {
+            throw StateError('invalid schedule');
+          }
+          return job;
+        });
+      await withShell(t, gw: gw, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        final view = find.byType(MemorySkillsSettingsView);
+        final addBtn = _in(
+          view,
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.automationsAddAction),
+          ),
+        );
+        await scrollSettingsTo(t, addBtn);
+
+        await tapSettled(t, addBtn);
+        final schedInput = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.semanticsLabel == s.t(L10nKey.automationsScheduleLabel),
+        );
+        final promptInput = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.semanticsLabel == s.t(L10nKey.automationsPromptLabel),
+        );
+        expect(t.widget<QuillInput>(schedInput).hasError, isTrue);
+        expect(t.widget<QuillInput>(promptInput).hasError, isTrue);
+        expect(
+          find.text(s.t(L10nKey.automationsScheduleRequired)),
+          findsOneWidget,
+        );
+        expect(
+          find.text(s.t(L10nKey.automationsPromptRequired)),
+          findsOneWidget,
+        );
+        expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
+
+        await t.enterText(
+          _in(schedInput, find.byType(EditableText)),
+          'bad expr',
+        );
+        await t.pumpAndSettle();
+        expect(t.widget<QuillInput>(schedInput).hasError, isFalse);
+        expect(t.widget<QuillInput>(promptInput).hasError, isTrue);
+
+        await t.enterText(
+          _in(promptInput, find.byType(EditableText)),
+          'Summarize',
+        );
+        await tapSettled(t, addBtn);
+        expect(t.widget<QuillInput>(schedInput).hasError, isTrue);
+        expect(
+          find.text(s.t(L10nKey.automationsInvalidSchedule)),
+          findsOneWidget,
+        );
+        expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
+      });
     },
   );
 }

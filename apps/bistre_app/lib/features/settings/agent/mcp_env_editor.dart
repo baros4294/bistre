@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_helpers.dart' show SettingsTextFields;
 import '../shell/settings_rows.dart';
 
 /// Persists an updated MCP server record via `agent.mcp_servers`, letting core seal any
@@ -55,10 +56,7 @@ class McpEnvEditor extends StatefulWidget {
 }
 
 class _McpEnvEditorState extends State<McpEnvEditor> {
-  final TextEditingController _keyCtrl = TextEditingController();
-  final TextEditingController _valCtrl = TextEditingController();
-  final FocusNode _keyFocus = FocusNode();
-  final FocusNode _valFocus = FocusNode();
+  final SettingsTextFields _fields = SettingsTextFields(2);
   bool _editing = false;
   bool _keyInvalid = false;
   bool _valInvalid = false;
@@ -67,18 +65,15 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   void didUpdateWidget(covariant McpEnvEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.server.id != widget.server.id) {
-      _keyCtrl.clear();
-      _valCtrl.clear();
+      _fields.ctrls[0].clear();
+      _fields.ctrls[1].clear();
       _editing = _keyInvalid = _valInvalid = false;
     }
   }
 
   @override
   void dispose() {
-    _keyCtrl.dispose();
-    _valCtrl.dispose();
-    _keyFocus.dispose();
-    _valFocus.dispose();
+    _fields.dispose();
     super.dispose();
   }
 
@@ -96,8 +91,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   }
 
   Future<void> _addVariable() async {
-    final key = _keyCtrl.text.trim();
-    final value = _valCtrl.text;
+    final key = _fields.ctrls[0].text.trim();
+    final value = _fields.ctrls[1].text;
     if (key.isEmpty || value.isEmpty) {
       setState(() {
         _keyInvalid = key.isEmpty;
@@ -111,9 +106,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     );
     await updateMcpServerConfig(widget.controller, next);
     if (!mounted) return;
-    _keyCtrl.clear();
-    _valCtrl.clear();
-    _keyFocus.requestFocus();
+    _fields.ctrls[0].clear();
+    _fields.ctrls[1].clear();
+    _fields.focus[0].requestFocus();
   }
 
   Future<void> _removeVariable(String key) async {
@@ -149,7 +144,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         onPressed: () {
           setState(() => _editing = true);
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _keyFocus.requestFocus();
+            if (mounted) _fields.focus[0].requestFocus();
           });
         },
       ),
@@ -192,8 +187,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
       EngravedButton(
         label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
         onPressed: () {
-          _keyCtrl.clear();
-          _valCtrl.clear();
+          _fields.ctrls[0].clear();
+          _fields.ctrls[1].clear();
           setState(() => _editing = _keyInvalid = _valInvalid = false);
         },
       ),
@@ -228,21 +223,21 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
           children: [
             Expanded(
               child: QuillInput(
-                controller: _keyCtrl,
-                focusNode: _keyFocus,
+                controller: _fields.ctrls[0],
+                focusNode: _fields.focus[0],
                 placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
                 hasError: _keyInvalid,
                 maxLines: 1,
                 onChanged: (_) => _clearError(),
-                onSubmitted: _valFocus.requestFocus,
+                onSubmitted: _fields.focus[1].requestFocus,
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: QuillInput(
-                controller: _valCtrl,
-                focusNode: _valFocus,
+                controller: _fields.ctrls[1],
+                focusNode: _fields.focus[1],
                 placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
                 hasError: _valInvalid,

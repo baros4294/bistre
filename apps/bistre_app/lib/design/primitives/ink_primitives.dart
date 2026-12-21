@@ -202,6 +202,7 @@ class EngravedButton extends StatefulWidget {
     this.compact = false,
     this.semanticsLabel,
     this.expanded,
+    this.focusNode,
   });
 
   final String label;
@@ -218,6 +219,7 @@ class EngravedButton extends StatefulWidget {
   final Widget? leading;
   final bool compact;
   final bool? expanded;
+  final FocusNode? focusNode;
 
   @override
   State<EngravedButton> createState() => _EngravedButtonState();
@@ -243,6 +245,7 @@ class _EngravedButtonState extends State<EngravedButton> {
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(
           enabled: enabled,
+          focusNode: widget.focusNode,
           showDefaultFocusRing: false,
           onTap: widget.onPressed,
           semanticsLabel: widget.semanticsLabel ?? widget.label,

@@ -37,10 +37,7 @@ class BudgetSafetySettingsView extends StatefulWidget {
 
 class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
-  final TextEditingController _customAmountCtrl = TextEditingController();
-  final FocusNode _customAmountFocus = FocusNode();
-  final TextEditingController _chatLimitCtrl = TextEditingController();
-  final FocusNode _chatLimitFocus = FocusNode();
+  final SettingsTextFields _fields = SettingsTextFields(2);
   bool _customAmountInvalid = false;
   bool _chatLimitInvalid = false;
   String? _lastThreadId;
@@ -61,33 +58,28 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _customAmountCtrl,
-      _customAmountFocus,
-      _chatLimitCtrl,
-      _chatLimitFocus,
-    ]);
+    _scrollCtrl.dispose();
+    _fields.dispose();
     super.dispose();
   }
 
   void _syncAmountInput() {
     final cap = widget.controller.settings.walletDailyCeilingMicros;
     if (cap != null) {
-      _customAmountCtrl.text = formatMicrosUsd(cap, includeSymbol: false);
-    } else if (_customAmountCtrl.text.isEmpty) {
-      _customAmountCtrl.text = '10.00';
+      _fields.ctrls[0].text = formatMicrosUsd(cap, includeSymbol: false);
+    } else if (_fields.ctrls[0].text.isEmpty) {
+      _fields.ctrls[0].text = '10.00';
     }
     _lastThreadId = widget.controller.activeThread?.id;
     final chatCap = _lastSyncedChatCap =
         widget.controller.activeChatSpendLimitMicros;
-    _chatLimitCtrl.text = chatCap != null
+    _fields.ctrls[1].text = chatCap != null
         ? formatMicrosUsd(chatCap, includeSymbol: false)
         : '';
   }
 
   void _applyChatLimit() {
-    final text = _chatLimitCtrl.text.trim();
+    final text = _fields.ctrls[1].text.trim();
     if (text.isEmpty) {
       if (_chatLimitInvalid) setState(() => _chatLimitInvalid = false);
       unawaited(widget.controller.setActiveChatSpendLimitMicros(null));
@@ -99,17 +91,17 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       return;
     }
     setState(() => _chatLimitInvalid = false);
-    _chatLimitCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
+    _fields.ctrls[1].text = formatMicrosUsd(parsed, includeSymbol: false);
     unawaited(widget.controller.setActiveChatSpendLimitMicros(parsed));
   }
 
   void _applyCustomAmount() {
-    final parsed = FolioController.parseUsdToMicros(_customAmountCtrl.text);
+    final parsed = FolioController.parseUsdToMicros(_fields.ctrls[0].text);
     if (parsed == null || parsed <= 0) {
       return setState(() => _customAmountInvalid = true);
     }
     setState(() => _customAmountInvalid = false);
-    _customAmountCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
+    _fields.ctrls[0].text = formatMicrosUsd(parsed, includeSymbol: false);
     unawaited(
       widget.controller.updateSettings(
         widget.controller.settings.copyWith(walletDailyCeilingMicros: parsed),
@@ -187,10 +179,10 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     final isUnlimited = s.isWalletUnlimited;
     final capMicros = s.walletDailyCeilingMicros;
     if (capMicros != null &&
-        !_customAmountFocus.hasFocus &&
+        !_fields.focus[0].hasFocus &&
         !_customAmountInvalid) {
       final synced = formatMicrosUsd(capMicros, includeSymbol: false);
-      if (_customAmountCtrl.text != synced) _customAmountCtrl.text = synced;
+      if (_fields.ctrls[0].text != synced) _fields.ctrls[0].text = synced;
     }
     final activeTid = ctrl.activeThread?.id;
     final chatCap = ctrl.activeChatSpendLimitMicros;
@@ -201,13 +193,13 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       _lastSyncedChatCap = chatCap;
       _chatLimitInvalid = false;
     }
-    if (chatChanged || (!_chatLimitFocus.hasFocus && !_chatLimitInvalid)) {
+    if (chatChanged || (!_fields.focus[1].hasFocus && !_chatLimitInvalid)) {
       final syncedChat = chatCap != null
           ? formatMicrosUsd(chatCap, includeSymbol: false)
           : '';
-      if (_chatLimitCtrl.text != syncedChat &&
-          !isImeComposing(_chatLimitCtrl.value)) {
-        _chatLimitCtrl.text = syncedChat;
+      if (_fields.ctrls[1].text != syncedChat &&
+          !isImeComposing(_fields.ctrls[1].value)) {
+        _fields.ctrls[1].text = syncedChat;
       }
     }
     final rtl = l10n.textDirection == TextDirection.rtl;
@@ -257,11 +249,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                     } else {
                       final parsed =
                           FolioController.parseUsdToMicros(
-                            _customAmountCtrl.text,
+                            _fields.ctrls[0].text,
                           ) ??
                           10000000;
                       final safeCap = parsed > 0 ? parsed : 10000000;
-                      _customAmountCtrl.text = formatMicrosUsd(
+                      _fields.ctrls[0].text = formatMicrosUsd(
                         safeCap,
                         includeSymbol: false,
                       );
@@ -286,8 +278,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                           semanticsLabel: l10n.t(
                             L10nKey.settingsBudgetCustomAmount,
                           ),
-                          controller: _customAmountCtrl,
-                          focusNode: _customAmountFocus,
+                          controller: _fields.ctrls[0],
+                          focusNode: _fields.focus[0],
                           compact: false,
                           primaryApply: true,
                           invalid: _customAmountInvalid,
@@ -311,7 +303,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                                 selected: capMicros == preset.$1,
                                 onSelected: () {
                                   setState(() => _customAmountInvalid = false);
-                                  _customAmountCtrl.text = preset.$2
+                                  _fields.ctrls[0].text = preset.$2
                                       .replaceFirst(r'$', '');
                                   unawaited(
                                     ctrl.updateSettings(
@@ -335,8 +327,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                       context,
                       l10n,
                       semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
-                      controller: _chatLimitCtrl,
-                      focusNode: _chatLimitFocus,
+                      controller: _fields.ctrls[1],
+                      focusNode: _fields.focus[1],
                       compact: true,
                       primaryApply: false,
                       invalid: _chatLimitInvalid,
@@ -352,7 +344,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                               compact: true,
                               onPressed: () {
                                 setState(() => _chatLimitInvalid = false);
-                                _chatLimitCtrl.clear();
+                                _fields.ctrls[1].clear();
                                 unawaited(
                                   ctrl.setActiveChatSpendLimitMicros(null),
                                 );

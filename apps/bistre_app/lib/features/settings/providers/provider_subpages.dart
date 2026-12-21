@@ -454,23 +454,18 @@ class _ProviderModelConfigSubpageState
     L10nKey.settingsModelPriceReasoning,
   ];
 
-  final TextEditingController _ctxCtrl = TextEditingController();
-  final TextEditingController _outCtrl = TextEditingController();
-  final FocusNode _ctxFocus = FocusNode();
-  final FocusNode _outFocus = FocusNode();
-  final List<TextEditingController> _priceCtrls =
-      List<TextEditingController>.generate(
-        _priceLabels.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
-  final List<FocusNode> _priceFocus = List<FocusNode>.generate(
-    _priceLabels.length,
-    (_) => FocusNode(),
-    growable: false,
-  );
+  static const int _fieldCount = 8;
+  final SettingsTextFields _fields = SettingsTextFields(_fieldCount);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
   String _outputKind = '';
-  L10nKey? _validationError;
+  final List<L10nKey?> _fieldErrors = List<L10nKey?>.filled(_fieldCount, null);
+
+  void _clearAllErrors() => _fieldErrors.fillRange(0, _fieldCount, null);
+
+  void _clearFieldError(int index) {
+    if (_fieldErrors[index] != null) setState(() => _fieldErrors[index] = null);
+  }
 
   static const List<(String, L10nKey)> _outputKinds = <(String, L10nKey)>[
     ('', L10nKey.settingsModelOutputAuto),
@@ -484,9 +479,9 @@ class _ProviderModelConfigSubpageState
 
   void _syncFromConfig() {
     final c = widget.config;
-    _ctxCtrl.text = '${c.contextLimit}';
-    _outCtrl.text = '${c.maxOutputTokens}';
-    final prices = <String>[
+    final values = <String>[
+      '${c.contextLimit}',
+      '${c.maxOutputTokens}',
       c.inputPerMillion,
       c.outputPerMillion,
       c.cacheReadPerMillion,
@@ -494,11 +489,11 @@ class _ProviderModelConfigSubpageState
       c.cacheWriteLongPerMillion,
       c.reasoningPerMillion,
     ];
-    for (var i = 0; i < _priceCtrls.length; i++) {
-      _priceCtrls[i].text = prices[i];
+    for (var i = 0; i < _fieldCount; i++) {
+      _ctrls[i].text = values[i];
     }
     _outputKind = c.outputKind;
-    _validationError = null;
+    _clearAllErrors();
   }
 
   @override
@@ -519,14 +514,7 @@ class _ProviderModelConfigSubpageState
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _ctxCtrl,
-      _outCtrl,
-      _ctxFocus,
-      _outFocus,
-      ..._priceCtrls,
-      ..._priceFocus,
-    ]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -554,22 +542,22 @@ class _ProviderModelConfigSubpageState
       ];
       setState(() {
         if (info.contextWindow != null && info.contextWindow! > 0) {
-          _ctxCtrl.text = '${info.contextWindow}';
+          _ctrls[0].text = '${info.contextWindow}';
         }
         if (info.maxOutputTokens != null && info.maxOutputTokens! > 0) {
-          _outCtrl.text = '${info.maxOutputTokens}';
+          _ctrls[1].text = '${info.maxOutputTokens}';
         }
         for (var i = 0; i < micros.length; i++) {
           final m = micros[i];
           if (m != null) {
-            _priceCtrls[i].text = formatMicrosUsd(
+            _ctrls[i + 2].text = formatMicrosUsd(
               m,
               exact: true,
               includeSymbol: false,
             );
           }
         }
-        _validationError = null;
+        _clearAllErrors();
       });
       widget.controller.showToast(L10nKey.toastCatalogFilled);
     } finally {
@@ -579,34 +567,54 @@ class _ProviderModelConfigSubpageState
 
   void _save() {
     if (!widget.configLoaded) return;
-    final ctxLimit = parsePositiveSettingsInt(_ctxCtrl.text);
-    final outLimit = parsePositiveSettingsInt(_outCtrl.text);
-    if (ctxLimit == null || outLimit == null) {
-      setState(() => _validationError = L10nKey.settingsModelInvalidLimit);
-      return;
-    }
-    for (final ctrl in _priceCtrls) {
-      final raw = ctrl.text.trim();
+    final ctxLimit = parsePositiveSettingsInt(_ctrls[0].text);
+    final outLimit = parsePositiveSettingsInt(_ctrls[1].text);
+    final nextErrors = List<L10nKey?>.filled(_fieldCount, null);
+    if (ctxLimit == null) nextErrors[0] = L10nKey.settingsModelInvalidLimit;
+    if (outLimit == null) nextErrors[1] = L10nKey.settingsModelInvalidLimit;
+    for (var i = 2; i < _fieldCount; i++) {
+      final raw = _ctrls[i].text.trim();
       if (raw.isNotEmpty && FolioController.parseUsdToMicros(raw) == null) {
-        setState(() => _validationError = L10nKey.settingsModelInvalidPrice);
-        return;
+        nextErrors[i] = L10nKey.settingsModelInvalidPrice;
       }
     }
-    if (_validationError != null) setState(() => _validationError = null);
+    final firstBad = nextErrors.indexWhere((e) => e != null);
+    if (firstBad != -1) {
+      setState(() => _fieldErrors.setAll(0, nextErrors));
+      _focus[firstBad].requestFocus();
+      return;
+    }
+    if (_fieldErrors.any((e) => e != null)) setState(_clearAllErrors);
     widget.onSaveOverride(
       ModelConfigOverride(
-        contextLimit: ctxLimit,
-        maxOutputTokens: outLimit,
-        inputPerMillion: _priceCtrls[0].text.trim(),
-        outputPerMillion: _priceCtrls[1].text.trim(),
-        cacheReadPerMillion: _priceCtrls[2].text.trim(),
-        cacheWritePerMillion: _priceCtrls[3].text.trim(),
-        cacheWriteLongPerMillion: _priceCtrls[4].text.trim(),
-        reasoningPerMillion: _priceCtrls[5].text.trim(),
+        contextLimit: ctxLimit!,
+        maxOutputTokens: outLimit!,
+        inputPerMillion: _ctrls[2].text.trim(),
+        outputPerMillion: _ctrls[3].text.trim(),
+        cacheReadPerMillion: _ctrls[4].text.trim(),
+        cacheWritePerMillion: _ctrls[5].text.trim(),
+        cacheWriteLongPerMillion: _ctrls[6].text.trim(),
+        reasoningPerMillion: _ctrls[7].text.trim(),
         outputKind: _outputKind,
       ),
     );
   }
+
+  Widget _fieldRow(
+    BistreLocalizationController l10n,
+    int index,
+    L10nKey labelKey,
+    L10nKey placeholderKey,
+  ) => ProviderFieldRow(
+    label: l10n.t(labelKey),
+    ctrl: _ctrls[index],
+    focus: _focus[index],
+    placeholder: l10n.t(placeholderKey),
+    errorText: _fieldErrors[index] == null
+        ? null
+        : l10n.t(_fieldErrors[index]!),
+    onChanged: (_) => _clearFieldError(index),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -630,17 +638,17 @@ class _ProviderModelConfigSubpageState
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsModelLimitsHeading),
           children: [
-            ProviderFieldRow(
-              label: l10n.t(L10nKey.settingsModelContextLimit),
-              ctrl: _ctxCtrl,
-              focus: _ctxFocus,
-              placeholder: l10n.t(L10nKey.placeholderNumberTokens),
+            _fieldRow(
+              l10n,
+              0,
+              L10nKey.settingsModelContextLimit,
+              L10nKey.placeholderNumberTokens,
             ),
-            ProviderFieldRow(
-              label: l10n.t(L10nKey.settingsModelReplyLimit),
-              ctrl: _outCtrl,
-              focus: _outFocus,
-              placeholder: l10n.t(L10nKey.placeholderNumberTokens),
+            _fieldRow(
+              l10n,
+              1,
+              L10nKey.settingsModelReplyLimit,
+              L10nKey.placeholderNumberTokens,
             ),
             SettingsDropdownRow<String>(
               dropdownKey: const ValueKey<String>('model_output_kind_dropdown'),
@@ -656,29 +664,22 @@ class _ProviderModelConfigSubpageState
           title: l10n.t(L10nKey.settingsModelPricingHeading),
           children: [
             for (var i = 0; i < _priceLabels.length; i++)
-              ProviderFieldRow(
-                label: l10n.t(_priceLabels[i]),
-                ctrl: _priceCtrls[i],
-                focus: _priceFocus[i],
-                placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
+              _fieldRow(
+                l10n,
+                i + 2,
+                _priceLabels[i],
+                L10nKey.placeholderPricePerMillion,
               ),
             Padding(
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_validationError case final err?)
-                    SettingsInlineError(message: l10n.t(err)),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: EngravedButton(
-                      label: l10n.t(L10nKey.threadSave),
-                      primary: true,
-                      compact: true,
-                      onPressed: widget.configLoaded ? _save : null,
-                    ),
-                  ),
-                ],
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: EngravedButton(
+                  label: l10n.t(L10nKey.threadSave),
+                  primary: true,
+                  compact: true,
+                  onPressed: widget.configLoaded ? _save : null,
+                ),
               ),
             ),
           ],

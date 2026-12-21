@@ -193,30 +193,46 @@ class ProviderFieldRow extends StatelessWidget {
     required this.ctrl,
     required this.focus,
     required this.placeholder,
+    this.errorText,
+    this.hasError = false,
+    this.onChanged,
   });
 
   final String label;
   final TextEditingController ctrl;
   final FocusNode focus;
   final String placeholder;
+  final String? errorText;
+  final bool hasError;
+  final ValueChanged<String>? onChanged;
 
   @override
-  Widget build(BuildContext context) => BistreSettingRow(
-    label: label,
-    trailing: SizedBox(
-      width: textScaledWidth(context, 148),
-      child: QuillInput(
-        controller: ctrl,
-        focusNode: focus,
-        placeholder: placeholder,
-        semanticsLabel: label,
-        maxLines: 1,
-        compact: true,
-        submitOnEnter: false,
-        onSubmitted: () {},
+  Widget build(BuildContext context) {
+    final err = errorText;
+    final invalid = hasError || (err != null && err.isNotEmpty);
+    return BistreSettingRow(
+      label: label,
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: textScaledWidth(context, 148)),
+        child: QuillInput(
+          controller: ctrl,
+          focusNode: focus,
+          placeholder: placeholder,
+          semanticsLabel: label,
+          maxLines: 1,
+          compact: true,
+          submitOnEnter: false,
+          hasError: invalid,
+          onChanged: onChanged,
+          onSubmitted: () {},
+        ),
       ),
-    ),
-  );
+      bottomSpacing: 0,
+      bottom: err != null && err.isNotEmpty
+          ? SettingsInlineError(message: err)
+          : null,
+    );
+  }
 }
 
 /// "Add from a share code" in Add provider: paste a code copied on another device; core reads

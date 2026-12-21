@@ -14,6 +14,7 @@ import '../../../platform/desktop_host.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/workspace_hooks_card.dart';
+import '../shell/settings_confirm_delete.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart'
     show SettingsInputRow, buildSettingsEntityList;
@@ -36,10 +37,7 @@ class ProjectsSettingsView extends StatefulWidget {
 }
 
 class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _instructionsCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _instructionsFocus = FocusNode();
+  final SettingsTextFields _fields = SettingsTextFields(2);
 
   /// The project shown; `''` while a new one is being written.
   String _selectedId = '';
@@ -50,7 +48,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   String _syncedInstructions = '';
   String _syncedFolder = '';
   bool _nameRequiredError = false;
-  bool _confirmDelete = false;
 
   /// The hooks file of the saved project's folder, for review; null when it has none.
   EngineWorkspaceHooksStatus? _hooks;
@@ -82,24 +79,24 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
 
   bool get _isDirty {
     if (_selectedId.isEmpty) {
-      return _nameCtrl.text.isNotEmpty ||
-          _instructionsCtrl.text.isNotEmpty ||
+      return _fields.ctrls[0].text.isNotEmpty ||
+          _fields.ctrls[1].text.isNotEmpty ||
           _folderPath.isNotEmpty;
     }
-    return _nameCtrl.text != _syncedName ||
-        _instructionsCtrl.text != _syncedInstructions ||
+    return _fields.ctrls[0].text != _syncedName ||
+        _fields.ctrls[1].text != _syncedInstructions ||
         _folderPath != _syncedFolder;
   }
 
   void _flushDirtyExisting() {
     if (_selectedId.isEmpty || !_isDirty) return;
-    final name = _nameCtrl.text;
+    final name = _fields.ctrls[0].text;
     if (name.trim().isEmpty) return;
     final ctrl = widget.controller;
     final existing = ctrl.projects
         .where((p) => p.id == _selectedId)
         .firstOrNull;
-    final instructions = _instructionsCtrl.text;
+    final instructions = _fields.ctrls[1].text;
     final folder = _folderPath;
     _syncedName = name;
     _syncedInstructions = instructions;
@@ -145,8 +142,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   bool _syncFromController() {
-    if (isImeComposing(_nameCtrl.value) ||
-        isImeComposing(_instructionsCtrl.value)) {
+    if (isImeComposing(_fields.ctrls[0].value) ||
+        isImeComposing(_fields.ctrls[1].value)) {
       return false;
     }
     final ctrl = widget.controller;
@@ -208,12 +205,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
-      _nameCtrl,
-      _instructionsCtrl,
-      _nameFocus,
-      _instructionsFocus,
-    ]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -221,9 +213,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _hooks = null;
     _selectedId = p?.id ?? '';
     _folderPath = _syncedFolder = p?.folderPath ?? '';
-    _syncedName = _nameCtrl.text = p?.name ?? '';
-    _syncedInstructions = _instructionsCtrl.text = p?.instructions ?? '';
-    _nameRequiredError = _confirmDelete = false;
+    _syncedName = _fields.ctrls[0].text = p?.name ?? '';
+    _syncedInstructions = _fields.ctrls[1].text = p?.instructions ?? '';
+    _nameRequiredError = false;
   }
 
   void _load(EngineProject p) {
@@ -239,13 +231,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
 
   void _startNew() {
     _resetForm();
-    restoreFocusNextFrame(_nameFocus);
+    restoreFocusNextFrame(_fields.focus[0]);
   }
 
   Future<void> _save() async {
-    if (_nameCtrl.text.trim().isEmpty) {
+    if (_fields.ctrls[0].text.trim().isEmpty) {
       setState(() => _nameRequiredError = true);
-      _nameFocus.requestFocus();
+      _fields.focus[0].requestFocus();
       return;
     }
     final ctrl = widget.controller;
@@ -255,9 +247,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     final saved = await ctrl.saveProject(
       EngineProject(
         id: _selectedId,
-        name: _nameCtrl.text,
+        name: _fields.ctrls[0].text,
         folderPath: _folderPath,
-        instructions: _instructionsCtrl.text,
+        instructions: _fields.ctrls[1].text,
         createdAtMs: existing?.createdAtMs ?? 0,
       ),
     );
@@ -272,10 +264,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   Future<void> _delete() async {
-    if (!_confirmDelete) {
-      setState(() => _confirmDelete = true);
-      return;
-    }
     final ctrl = widget.controller;
     await ctrl.deleteProject(_selectedId);
     if (!mounted) return;
@@ -409,14 +397,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             SettingsInputRow(
               anchorKey: 'projects.name',
               label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-              controller: _nameCtrl,
-              focusNode: _nameFocus,
+              controller: _fields.ctrls[0],
+              focusNode: _fields.focus[0],
               placeholder: l10n.t(L10nKey.settingsProjectsNamePlaceholder),
               errorText: _nameRequiredError
                   ? l10n.t(L10nKey.diagValidationInvalidInput)
                   : null,
               onChanged: (_) => setState(() {
-                if (_nameRequiredError && _nameCtrl.text.trim().isNotEmpty) {
+                if (_nameRequiredError &&
+                    _fields.ctrls[0].text.trim().isNotEmpty) {
                   _nameRequiredError = false;
                 }
               }),
@@ -470,8 +459,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
               anchorKey: 'projects.instructions',
               label: l10n.t(L10nKey.settingsProjectsInstructions),
               description: l10n.t(L10nKey.settingsProjectsInstructionsHint),
-              controller: _instructionsCtrl,
-              focusNode: _instructionsFocus,
+              controller: _fields.ctrls[1],
+              focusNode: _fields.focus[1],
               placeholder: l10n.t(
                 L10nKey.settingsProjectsInstructionsPlaceholder,
               ),
@@ -518,18 +507,11 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                   unawaited(ctrl.createChatInProject(_selectedId));
                 },
               ),
-              EngravedButton(
-                label: l10n.t(
-                  _confirmDelete
-                      ? L10nKey.settingsProjectsDeleteConfirm
-                      : L10nKey.settingsProjectsDelete,
-                ),
-                leading: BistreIcon(
-                  BistreUiIcon.trash,
-                  size: 13,
-                  color: theme.statusErr,
-                ),
-                onPressed: () => unawaited(_delete()),
+              SettingsConfirmDelete.button(
+                resetKey: _selectedId,
+                label: l10n.t(L10nKey.settingsProjectsDelete),
+                confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
+                onConfirmed: () => unawaited(_delete()),
               ),
             ],
           ],

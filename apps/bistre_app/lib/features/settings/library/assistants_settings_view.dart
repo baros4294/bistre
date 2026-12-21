@@ -13,6 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../providers/model_picker_field.dart';
+import '../shell/settings_confirm_delete.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'assistant_icon_tile.dart';
@@ -55,20 +56,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   bool _nameRequiredError = false;
   bool _maxTokensError = false;
 
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(
-        _AssistantField.values.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _AssistantField.values.length,
-    (_) => FocusNode(),
-    growable: false,
   );
-
-  TextEditingController _ctrl(_AssistantField f) => _ctrls[f.index];
-  FocusNode _node(_AssistantField f) => _focus[f.index];
+  TextEditingController _ctrl(_AssistantField f) => _fields.ctrl(f);
+  FocusNode _node(_AssistantField f) => _fields.node(f);
 
   String _iconSlug = '';
   String _defaultProviderId = '';
@@ -187,7 +179,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -224,7 +216,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _iconPickerOpen = false;
     _nameRequiredError = false;
     _maxTokensError = false;
-    for (final c in _ctrls) {
+    for (final c in _fields.ctrls) {
       c.clear();
     }
     _iconSlug = '';
@@ -233,6 +225,18 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
     restoreFocusNextFrame(_node(_AssistantField.name));
+  }
+
+  Future<void> _deleteSelectedAssistant(FolioController ctrl) async {
+    final id = _selectedId;
+    if (id == null) return;
+    final ok = await ctrl.deleteAssistant(id);
+    if (ok && mounted && ctrl.assistants.isNotEmpty) {
+      setState(() {
+        _loadAssistant(ctrl.assistants.first);
+        _mobileShowingDetail = false;
+      });
+    }
   }
 
   void _selectPresetIcon(String slug) => setState(() {
@@ -788,22 +792,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               if (!_creating &&
                   _selectedId != null &&
                   ctrl.assistants.length > 1)
-                EngravedButton(
+                SettingsConfirmDelete.button(
+                  resetKey: _selectedId,
                   label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-                  leading: BistreIcon(
-                    BistreUiIcon.trash,
-                    size: 13,
-                    color: theme.statusErr,
-                  ),
-                  onPressed: () async {
-                    final ok = await ctrl.deleteAssistant(_selectedId!);
-                    if (ok && mounted && ctrl.assistants.isNotEmpty) {
-                      setState(() {
-                        _loadAssistant(ctrl.assistants.first);
-                        _mobileShowingDetail = false;
-                      });
-                    }
-                  },
+                  confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
+                  onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
                 ),
             ],
           ),

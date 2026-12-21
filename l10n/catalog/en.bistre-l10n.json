@@ -267,6 +267,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "automations.delete_confirm": {
+      "message": "Press again to delete schedule",
+      "context": "Accessible label for the armed delete confirmation state on a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "automations.empty": {
       "message": "No scheduled tasks yet. Create recurring summaries, checks, or reminders.",
       "context": "Empty state for scheduled tasks",
@@ -378,6 +385,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "automations.prompt_required": {
+      "message": "Enter what this task should do.",
+      "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.schedule_label": {
       "message": "Schedule",
       "context": "Field label above the interval or cron input in Scheduled tasks.",
@@ -390,6 +404,13 @@
       "context": "Placeholder for schedule expression input",
       "tone": "calm_editorial",
       "max_chars": 56,
+      "placeholders": {}
+    },
+    "automations.schedule_required": {
+      "message": "Enter a schedule (e.g. every 30m or 0 9 * * *).",
+      "context": "Inline validation error when the scheduled task schedule field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "automations.title": {
@@ -3490,6 +3511,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "memory.delete_confirm": {
+      "message": "Press again to delete memory",
+      "context": "Accessible label for the armed delete confirmation state on a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "memory.empty": {
       "message": "No saved memory yet. Add facts or preferences you want remembered across chats.",
       "context": "Empty state for cross-chat memory",
@@ -4513,6 +4541,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.agent.mcp_name_required": {
+      "message": "Enter a name for this server.",
+      "context": "Inline validation error when the MCP server name field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_oauth_unset": {
       "message": "OAuth 2.1 token not set",
       "context": "Settings > Agent > MCP HTTP server: status when OAuth 2.1 mode has no stored token yet",
@@ -4588,6 +4623,13 @@
       "context": "Accessible label for removing an MCP server in Settings > Agent",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_remove_confirm": {
+      "message": "Press again to remove MCP server",
+      "context": "Accessible label for the armed remove confirmation state on an MCP server row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
       "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
@@ -5606,6 +5648,13 @@
       "context": "Action deleting an assistant",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_confirm": {
+      "message": "Press again to delete",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.assistants.duplicate": {
@@ -7763,6 +7812,13 @@
       "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.delete_file_confirm": {
+      "message": "Press again to delete file",
+      "context": "Accessible label for the armed delete confirmation state on a storage file row in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "settings.storage.dev_badge": {

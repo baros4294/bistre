@@ -134,6 +134,7 @@ class BistreIconButton extends StatefulWidget {
     this.active = false,
     this.expanded,
     this.selected,
+    this.focusNode,
   });
 
   final BistreUiIcon icon;
@@ -146,6 +147,7 @@ class BistreIconButton extends StatefulWidget {
   final bool active;
   final bool? expanded;
   final bool? selected;
+  final FocusNode? focusNode;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -175,6 +177,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
           message: widget.tooltip ?? widget.semanticsLabel,
           child: BistreInteractive(
             enabled: enabled,
+            focusNode: widget.focusNode,
             showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,

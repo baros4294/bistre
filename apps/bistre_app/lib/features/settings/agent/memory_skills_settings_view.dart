@@ -13,6 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_confirm_delete.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'app_skills_section.dart';
@@ -38,18 +39,14 @@ class MemorySkillsSettingsView extends StatefulWidget {
 }
 
 class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
-  final TextEditingController _memContentCtrl = TextEditingController();
-  final FocusNode _memContentFocus = FocusNode();
-  final TextEditingController _cronNameCtrl = TextEditingController();
-  final FocusNode _cronNameFocus = FocusNode();
-  final TextEditingController _cronExprCtrl = TextEditingController();
-  final FocusNode _cronExprFocus = FocusNode();
-  final TextEditingController _cronPromptCtrl = TextEditingController();
-  final FocusNode _cronPromptFocus = FocusNode();
+  final SettingsTextFields _fields = SettingsTextFields(4);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
 
   String? _expandedSkillPath;
   String _expandedSkillBody = '';
-  L10nKey? _cronError;
+  L10nKey? _cronScheduleError;
+  L10nKey? _cronPromptError;
 
   @override
   void initState() {
@@ -59,40 +56,39 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _memContentCtrl,
-      _cronNameCtrl,
-      _cronExprCtrl,
-      _cronPromptCtrl,
-      _memContentFocus,
-      _cronNameFocus,
-      _cronExprFocus,
-      _cronPromptFocus,
-    ]);
+    _fields.dispose();
     super.dispose();
   }
 
   Future<void> _saveMemory() async {
-    final text = _memContentCtrl.text.trim();
+    final text = _ctrls[0].text.trim();
     if (text.isEmpty) return;
     widget.controller.clearDiagnostic();
     await widget.controller.addMemoryEntry(content: text);
     if (mounted && widget.controller.lastDiagnosticKey == null) {
-      _memContentCtrl.clear();
+      _ctrls[0].clear();
     }
   }
 
   Future<void> _addSchedule() async {
-    final expr = _cronExprCtrl.text.trim();
-    final prompt = _cronPromptCtrl.text.trim();
-    if (expr.isEmpty || prompt.isEmpty) {
-      setState(() => _cronError = L10nKey.diagValidationInvalidInput);
+    final expr = _ctrls[2].text.trim();
+    final prompt = _ctrls[3].text.trim();
+    final scheduleErr = expr.isEmpty
+        ? L10nKey.automationsScheduleRequired
+        : null;
+    final promptErr = prompt.isEmpty ? L10nKey.automationsPromptRequired : null;
+    if (scheduleErr != null || promptErr != null) {
+      setState(() {
+        _cronScheduleError = scheduleErr;
+        _cronPromptError = promptErr;
+      });
+      _focus[scheduleErr != null ? 2 : 3].requestFocus();
       return;
     }
     final ctrl = widget.controller;
-    final name = _cronNameCtrl.text.trim().isEmpty
+    final name = _ctrls[1].text.trim().isEmpty
         ? prompt.split('\n').first
-        : _cronNameCtrl.text.trim();
+        : _ctrls[1].text.trim();
     final beforeIds = ctrl.cronJobs.map((j) => j.id).toSet();
     final beforeCount = ctrl.cronJobs.length;
     ctrl.clearDiagnostic();
@@ -102,13 +98,16 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         ctrl.lastDiagnosticKey == null &&
         (ctrl.cronJobs.length > beforeCount ||
             ctrl.cronJobs.any((j) => !beforeIds.contains(j.id)));
+    setState(() {
+      _cronScheduleError = ok ? null : L10nKey.automationsInvalidSchedule;
+      _cronPromptError = null;
+    });
     if (ok) {
-      setState(() => _cronError = null);
-      _cronNameCtrl.clear();
-      _cronExprCtrl.clear();
-      _cronPromptCtrl.clear();
+      for (var i = 1; i < 4; i++) {
+        _ctrls[i].clear();
+      }
     } else {
-      setState(() => _cronError = L10nKey.automationsInvalidSchedule);
+      _focus[2].requestFocus();
     }
   }
 
@@ -172,8 +171,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             Padding(
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               child: SettingsInputActionBar(
-                controller: _memContentCtrl,
-                focusNode: _memContentFocus,
+                controller: _ctrls[0],
+                focusNode: _focus[0],
                 placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
                 actionLabel: l10n.t(L10nKey.memoryAddAction),
                 primaryAction: true,
@@ -217,12 +216,11 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         onPressed: () =>
                             unawaited(ctrl.toggleMemoryPinned(mem)),
                       ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.trash,
-                        size: 14,
-                        dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.memoryDelete),
-                        onPressed: () =>
+                      SettingsConfirmDelete.icon(
+                        resetKey: mem.id,
+                        label: l10n.t(L10nKey.memoryDelete),
+                        confirmLabel: l10n.t(L10nKey.memoryDeleteConfirm),
+                        onConfirmed: () =>
                             unawaited(ctrl.deleteMemoryEntry(mem.id)),
                       ),
                     ],
@@ -242,33 +240,42 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final narrow = box.maxWidth < BistreBreakpoints.compactPane;
-                  void clearCronErr(String _) {
-                    if (_cronError != null) setState(() => _cronError = null);
-                  }
-
                   final name = SettingsLabeledInput(
                     label: l10n.t(L10nKey.automationsNameLabel),
-                    controller: _cronNameCtrl,
-                    focusNode: _cronNameFocus,
+                    controller: _ctrls[1],
+                    focusNode: _focus[1],
                     placeholder: l10n.t(L10nKey.automationsNamePlaceholder),
-                    onChanged: clearCronErr,
                     onSubmitted: () => unawaited(_addSchedule()),
                   );
                   final schedule = SettingsLabeledInput(
                     label: l10n.t(L10nKey.automationsScheduleLabel),
-                    controller: _cronExprCtrl,
-                    focusNode: _cronExprFocus,
+                    controller: _ctrls[2],
+                    focusNode: _focus[2],
                     placeholder: l10n.t(L10nKey.automationsSchedulePlaceholder),
-                    onChanged: clearCronErr,
+                    errorText: _cronScheduleError == null
+                        ? null
+                        : l10n.t(_cronScheduleError!),
+                    onChanged: (_) {
+                      if (_cronScheduleError != null) {
+                        setState(() => _cronScheduleError = null);
+                      }
+                    },
                     onSubmitted: () => unawaited(_addSchedule()),
                   );
                   final prompt = SettingsLabeledInput(
                     label: l10n.t(L10nKey.automationsPromptLabel),
-                    controller: _cronPromptCtrl,
-                    focusNode: _cronPromptFocus,
+                    controller: _ctrls[3],
+                    focusNode: _focus[3],
                     placeholder: l10n.t(L10nKey.automationsPromptPlaceholder),
                     maxLines: 3,
-                    onChanged: clearCronErr,
+                    errorText: _cronPromptError == null
+                        ? null
+                        : l10n.t(_cronPromptError!),
+                    onChanged: (_) {
+                      if (_cronPromptError != null) {
+                        setState(() => _cronPromptError = null);
+                      }
+                    },
                     onSubmitted: () => unawaited(_addSchedule()),
                   );
                   final add = EngravedButton(
@@ -295,8 +302,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         ),
                       const SizedBox(height: 10),
                       prompt,
-                      if (_cronError case final err?)
-                        SettingsInlineError(message: l10n.t(err)),
                       const SizedBox(height: 10),
                       Align(
                         alignment: narrow
@@ -327,12 +332,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
                       ),
                       const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: BistreUiIcon.trash,
-                        size: 14,
-                        dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.automationsDelete),
-                        onPressed: () => unawaited(ctrl.deleteCronJob(job.id)),
+                      SettingsConfirmDelete.icon(
+                        resetKey: job.id,
+                        label: l10n.t(L10nKey.automationsDelete),
+                        confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
+                        onConfirmed: () =>
+                            unawaited(ctrl.deleteCronJob(job.id)),
                       ),
                     ],
                   ),

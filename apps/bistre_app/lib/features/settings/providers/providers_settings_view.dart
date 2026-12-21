@@ -57,7 +57,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
-  bool _confirmDelete = false;
   bool _shareWithKey = false;
   EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
@@ -75,20 +74,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   final ScrollController _detailScrollCtrl = ScrollController();
   final GlobalKey _defaultModelsKey = GlobalKey();
 
-  // Edit form controllers.
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(
-        _ProviderField.values.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _ProviderField.values.length,
-    (_) => FocusNode(),
-    growable: false,
   );
-  TextEditingController _ctrl(_ProviderField f) => _ctrls[f.index];
-  FocusNode _node(_ProviderField f) => _focus[f.index];
+  TextEditingController _ctrl(_ProviderField f) => _fields.ctrl(f);
+  FocusNode _node(_ProviderField f) => _fields.node(f);
   String _modelFilter = '';
 
   @override
@@ -206,12 +196,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
-      _masterScrollCtrl,
-      _detailScrollCtrl,
-      ..._ctrls,
-      ..._focus,
-    ]);
+    disposeNotifiers(<ChangeNotifier>[_masterScrollCtrl, _detailScrollCtrl]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -264,7 +250,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     final epoch = ++_advLoadEpoch;
     _selectedId = p.id;
     _creating = false;
-    _confirmDelete = false;
     _shareWithKey = false;
     _iconPickerOpen = false;
     _showKey = false;
@@ -311,7 +296,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _flushIfDirty();
     setState(() {
       _creating = false;
-      _confirmDelete = false;
       _subpage = 'import';
       _mobileShowingDetail = true;
     });
@@ -358,7 +342,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     setState(() {
       _creating = true;
       _mobileShowingDetail = true;
-      _confirmDelete = false;
       _createPreset = tpl;
     });
   }
@@ -808,17 +791,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               provider: p,
               shareWithKey: _shareWithKey,
               onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
-              confirmDelete: _confirmDelete,
               onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeletePressed: () async {
-                if (!_confirmDelete) {
-                  setState(() => _confirmDelete = true);
-                  return;
-                }
+              onDeleteConfirmed: () async {
                 await ctrl.deleteProvider(p.id);
                 if (mounted) {
                   setState(() {
-                    _confirmDelete = false;
                     _selectedId = null;
                     _mobileShowingDetail = false;
                     _syncSelection();

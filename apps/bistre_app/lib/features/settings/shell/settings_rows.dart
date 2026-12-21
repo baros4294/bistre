@@ -165,17 +165,25 @@ class SettingsLabeledInput extends StatelessWidget {
     required this.focusNode,
     required this.placeholder,
     required this.onSubmitted,
+    this.inputKey,
     this.maxLines = 1,
+    this.obscureText = false,
     this.onChanged,
+    this.errorText,
+    this.hasError = false,
   });
 
   final String label;
   final TextEditingController controller;
   final FocusNode focusNode;
   final String placeholder;
+  final Key? inputKey;
   final int maxLines;
+  final bool obscureText;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
+  final String? errorText;
+  final bool hasError;
 
   @override
   Widget build(BuildContext context) {
@@ -186,11 +194,15 @@ class SettingsLabeledInput extends StatelessWidget {
         InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
+          key: inputKey,
           controller: controller,
           focusNode: focusNode,
           placeholder: placeholder,
           semanticsLabel: label,
           maxLines: maxLines,
+          obscureText: obscureText,
+          errorText: errorText,
+          hasError: hasError || (errorText != null && errorText!.isNotEmpty),
           onChanged: onChanged,
           onSubmitted: onSubmitted,
         ),

@@ -42,15 +42,13 @@ class AgentToolsSettingsView extends StatefulWidget {
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
-  final TextEditingController _mcpNameCtrl = TextEditingController();
-  final FocusNode _mcpNameFocus = FocusNode();
-  final TextEditingController _mcpUrlCtrl = TextEditingController();
-  final FocusNode _mcpUrlFocus = FocusNode();
+  final SettingsTextFields _mcpFields = SettingsTextFields(2);
 
   String _mcpTransport = 'http';
   bool _registryOpen = false;
   bool _discoveringIdBusy = false;
-  L10nKey? _mcpError;
+  L10nKey? _mcpNameError;
+  L10nKey? _mcpTargetError;
   final Map<String, EngineMcpDiscoveryReport> _mcpReports =
       <String, EngineMcpDiscoveryReport>{};
 
@@ -100,13 +98,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _mcpNameCtrl,
-      _mcpNameFocus,
-      _mcpUrlCtrl,
-      _mcpUrlFocus,
-    ]);
+    _scrollCtrl.dispose();
+    _mcpFields.dispose();
     super.dispose();
   }
 
@@ -157,43 +150,44 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   }
 
   Future<void> _addMcpServer() async {
-    final name = _mcpNameCtrl.text.trim();
-    final endpoint = _mcpUrlCtrl.text.trim();
-    if (name.isEmpty || endpoint.isEmpty) {
-      setState(() => _mcpError = L10nKey.diagValidationInvalidInput);
+    final name = _mcpFields.ctrls[0].text.trim();
+    final endpoint = _mcpFields.ctrls[1].text.trim();
+    final isHttp = _mcpTransport == 'http';
+    final tokens = isHttp
+        ? const <String>[]
+        : (tokenizeCommandArgs(endpoint) ?? const <String>[]);
+    final nameErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
+    final targetErr = isHttp
+        ? (isValidSettingsHttpUrl(endpoint)
+              ? null
+              : L10nKey.settingsAgentInvalidUrl)
+        : (tokens.isEmpty ? L10nKey.settingsAgentMcpInvalidCmd : null);
+    if (nameErr != null || targetErr != null) {
+      setState(() {
+        _mcpNameError = nameErr;
+        _mcpTargetError = targetErr;
+      });
+      _mcpFields.focus[nameErr != null ? 0 : 1].requestFocus();
       return;
     }
-    List<String> tokens = const <String>[];
-    if (_mcpTransport == 'http') {
-      if (!isValidSettingsHttpUrl(endpoint)) {
-        setState(() => _mcpError = L10nKey.settingsAgentInvalidUrl);
-        return;
-      }
-    } else {
-      final parsed = tokenizeCommandArgs(endpoint);
-      if (parsed == null) {
-        setState(() => _mcpError = L10nKey.settingsAgentMcpInvalidCmd);
-        return;
-      }
-      tokens = parsed;
+    if (_mcpNameError != null || _mcpTargetError != null) {
+      setState(() => _mcpNameError = _mcpTargetError = null);
     }
-    if (_mcpError != null) setState(() => _mcpError = null);
-    final id = uniqueSettingsId(
-      'mcp',
-      widget.controller.mcpServers.map((s) => s.id),
-    );
     final cfg = EngineMcpServerConfig(
-      id: id,
+      id: uniqueSettingsId(
+        'mcp',
+        widget.controller.mcpServers.map((s) => s.id),
+      ),
       name: name,
       transport: _mcpTransport,
       command: tokens.isNotEmpty ? tokens.first : '',
       args: tokens.length > 1 ? tokens.sublist(1) : const <String>[],
-      url: _mcpTransport == 'http' ? endpoint : '',
+      url: isHttp ? endpoint : '',
     );
     await widget.controller.addMcpServer(cfg);
     if (mounted) {
-      _mcpNameCtrl.clear();
-      _mcpUrlCtrl.clear();
+      _mcpFields.ctrls[0].clear();
+      _mcpFields.ctrls[1].clear();
     }
   }
 
@@ -549,7 +543,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                           selected: _mcpTransport,
                           onSelected: (v) => setState(() {
                             _mcpTransport = v;
-                            _mcpError = null;
+                            _mcpTargetError = null;
                           }),
                           options: settingsSegmentedOptions<String>(
                             l10n,
@@ -566,31 +560,40 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       ],
                       const SizedBox(height: 12),
                       ...() {
-                        void clearErr(String _) {
-                          if (_mcpError != null)
-                            setState(() => _mcpError = null);
-                        }
-
                         final nameField = SettingsLabeledInput(
                           label: l10n.t(L10nKey.settingsAgentMcpNameLabel),
-                          controller: _mcpNameCtrl,
-                          focusNode: _mcpNameFocus,
+                          controller: _mcpFields.ctrls[0],
+                          focusNode: _mcpFields.focus[0],
                           placeholder: l10n.t(
                             L10nKey.settingsAgentMcpServerPlaceholder,
                           ),
-                          onChanged: clearErr,
+                          errorText: _mcpNameError == null
+                              ? null
+                              : l10n.t(_mcpNameError!),
+                          onChanged: (_) {
+                            if (_mcpNameError != null) {
+                              setState(() => _mcpNameError = null);
+                            }
+                          },
                           onSubmitted: () => unawaited(_addMcpServer()),
                         );
                         final targetField = SettingsLabeledInput(
                           label: _mcpTransport == 'http'
                               ? l10n.t(L10nKey.settingsAgentMcpUrlLabel)
                               : l10n.t(L10nKey.settingsAgentMcpCmdLabel),
-                          controller: _mcpUrlCtrl,
-                          focusNode: _mcpUrlFocus,
+                          controller: _mcpFields.ctrls[1],
+                          focusNode: _mcpFields.focus[1],
                           placeholder: _mcpTransport == 'http'
                               ? l10n.t(L10nKey.placeholderServerUrl)
                               : l10n.t(L10nKey.placeholderMcpCommand),
-                          onChanged: clearErr,
+                          errorText: _mcpTargetError == null
+                              ? null
+                              : l10n.t(_mcpTargetError!),
+                          onChanged: (_) {
+                            if (_mcpTargetError != null) {
+                              setState(() => _mcpTargetError = null);
+                            }
+                          },
                           onSubmitted: () => unawaited(_addMcpServer()),
                         );
                         return narrowMcp
@@ -601,7 +604,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                               ]
                             : <Widget>[
                                 Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Expanded(flex: 2, child: nameField),
                                     const SizedBox(width: 8),
@@ -610,9 +613,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                 ),
                               ];
                       }(),
-                      // Under the fields, so a long label at large text never squeezes them.
-                      if (_mcpError case final err?)
-                        SettingsInlineError(message: l10n.t(err)),
                       const SizedBox(height: 10),
                       Align(
                         alignment: AlignmentDirectional.centerEnd,

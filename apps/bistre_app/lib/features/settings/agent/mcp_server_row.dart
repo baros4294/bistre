@@ -5,11 +5,11 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_confirm_delete.dart';
 import 'mcp_env_editor.dart';
 import 'mcp_token_row.dart';
 
@@ -98,12 +98,11 @@ class McpServerRow extends StatelessWidget {
                   compact: true,
                   onPressed: onDiscover,
                 ),
-                BistreIconButton(
-                  icon: BistreUiIcon.trash,
-                  size: 14,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove),
-                  onPressed: () => unawaited(ctrl.removeMcpServer(server.id)),
+                SettingsConfirmDelete.icon(
+                  resetKey: server.id,
+                  label: l10n.t(L10nKey.settingsAgentMcpRemove),
+                  confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
+                  onConfirmed: () => unawaited(ctrl.removeMcpServer(server.id)),
                 ),
               ],
             ),
