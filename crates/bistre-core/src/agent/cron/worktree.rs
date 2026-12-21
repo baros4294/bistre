@@ -12,6 +12,7 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
@@ -244,15 +245,22 @@ pub async fn create_isolated_cron_worktree(
 /// AND the positive `cron-worktrees/bistre-cron-*` path prefix, keeping the newest `keep`.
 /// Never inspects or prunes manual user worktrees, subagent worktrees, or active runs' worktrees.
 pub async fn prune_completed_cron_worktrees(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     data_dir: &Path,
     keep: usize,
 ) -> BistreResult<usize> {
-    let entries = load_registered_cron_worktrees(storage)?;
-    if entries.is_empty() {
+    let snapshot = crate::off_worker::off_worker(storage, |s| {
+        let entries = load_registered_cron_worktrees(s)?;
+        if entries.is_empty() {
+            return Ok(None);
+        }
+        let active_runs = s.list_agent_runs(None, true, 200)?;
+        Ok(Some((entries, active_runs)))
+    })
+    .await?;
+    let Some((entries, active_runs)) = snapshot else {
         return Ok(0);
-    }
-    let active_runs = storage.list_agent_runs(None, true, 200)?;
+    };
     let active_threads: HashSet<String> = active_runs.iter().map(|r| r.thread_id.clone()).collect();
     let active_paths: HashSet<String> = active_runs
         .iter()
@@ -305,7 +313,12 @@ pub async fn prune_completed_cron_worktrees(
         }
     }
 
-    save_registered_cron_worktrees(storage, &retained)?;
+    if removed > 0 {
+        crate::off_worker::off_worker(storage, move |s| {
+            save_registered_cron_worktrees(s, &retained)
+        })
+        .await?;
+    }
     Ok(removed)
 }
 
