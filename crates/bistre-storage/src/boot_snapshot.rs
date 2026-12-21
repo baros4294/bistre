@@ -5,7 +5,7 @@ use bistre_protocol::{
     AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
     DraftRecord,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::map_sqlite_err;
@@ -19,14 +19,9 @@ const DEFAULT_BOOT_CHECKPOINT_LIMIT: u32 = 50;
 impl StorageHandle {
     /// Loads the entire desktop boot state in ONE pooled reader + ONE `BEGIN DEFERRED` snapshot.
     pub fn load_boot_snapshot(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
-        let conn = self.open_reader()?;
-        conn.execute_batch("BEGIN DEFERRED;")
-            .map_err(map_sqlite_err)?;
-        let result = load_boot_snapshot_in_tx(&conn, node_window_limit);
-        if let Err(err) = conn.execute_batch("COMMIT;") {
-            tracing::warn!(error = %err, "failed to close boot_snapshot read snapshot");
-        }
-        result
+        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |conn| {
+            load_boot_snapshot_in_tx(conn, node_window_limit)
+        })
     }
 }
 
@@ -113,18 +108,18 @@ pub(crate) fn load_draft_on(
     conn: &Connection,
     thread_id: &str,
 ) -> BistreResult<Option<DraftRecord>> {
-    let mut stmt = conn
-        .prepare_cached("SELECT thread_id, text, updated_at_ms FROM drafts WHERE thread_id = ?1")
-        .map_err(map_sqlite_err)?;
-    stmt.query_row([thread_id], |row| {
-        Ok(DraftRecord {
-            thread_id: row.get(0)?,
-            text: row.get(1)?,
-            updated_at_ms: row.get(2)?,
-        })
-    })
-    .optional()
-    .map_err(map_sqlite_err)
+    crate::query_opt(
+        conn,
+        "SELECT thread_id, text, updated_at_ms FROM drafts WHERE thread_id = ?1",
+        [thread_id],
+        |row| {
+            Ok(DraftRecord {
+                thread_id: row.get(0)?,
+                text: row.get(1)?,
+                updated_at_ms: row.get(2)?,
+            })
+        },
+    )
 }
 
 pub(crate) fn load_settings_on(conn: &Connection) -> BistreResult<AppSettings> {
@@ -139,12 +134,12 @@ pub(crate) fn load_settings_on(conn: &Connection) -> BistreResult<AppSettings> {
 }
 
 pub(crate) fn get_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<Option<String>> {
-    let mut stmt = conn
-        .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?;
-    stmt.query_row([key], |row| row.get(0))
-        .optional()
-        .map_err(map_sqlite_err)
+    crate::query_opt(
+        conn,
+        "SELECT value FROM kv_meta WHERE key = ?1",
+        [key],
+        |r| r.get(0),
+    )
 }
 
 pub(crate) fn set_kv_meta_on(conn: &Connection, key: &str, value: &str) -> BistreResult<()> {

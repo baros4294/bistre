@@ -54,7 +54,7 @@ pub(crate) fn collect_thread_artifacts(
         }
     }
     let mut hashes = HashSet::new();
-    match storage.list_attachments(thread_id) {
+    match storage.list_attachment_refs(thread_id) {
         Ok(atts) => {
             for att in atts {
                 if !att.sha256.trim().is_empty() {
@@ -77,12 +77,10 @@ pub(crate) fn collect_thread_artifacts(
             );
         }
     }
-    match storage.list_nodes(thread_id) {
-        Ok(nodes) => {
-            for node in nodes {
-                for att in
-                    crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref())
-                {
+    match storage.list_thread_attachment_meta_jsons(thread_id) {
+        Ok(meta_jsons) => {
+            for meta in meta_jsons {
+                for att in crate::attachments::parse_node_attachments(Some(meta.as_str())) {
                     if !att.blake3_hex.trim().is_empty() {
                         hashes.insert(att.blake3_hex);
                     }
@@ -93,7 +91,7 @@ pub(crate) fn collect_thread_artifacts(
             tracing::warn!(
                 key = err.key.as_key(),
                 thread_id,
-                "failed to list thread nodes before forensic delete"
+                "failed to list thread attachment metadata before forensic delete"
             );
         }
     }
@@ -196,12 +194,12 @@ fn purge_unreferenced_fallback_dirs(
 
 fn collect_live_attachment_hashes(storage: &StorageHandle) -> HashSet<String> {
     let mut live = HashSet::new();
-    let snap = match storage.collect_live_storage_refs() {
+    let snap = match storage.collect_live_attachment_refs() {
         Ok(s) => s,
         Err(err) => {
             tracing::warn!(
                 key = err.key.as_key(),
-                "could not collect live storage refs during forensic cleanup"
+                "could not collect live attachment refs during forensic cleanup"
             );
             return live;
         }

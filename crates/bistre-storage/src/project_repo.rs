@@ -7,8 +7,8 @@ use bistre_protocol::{relativize_under_data_dir, resolve_under_data_dir};
 use rusqlite::Connection;
 
 use super::{
-    BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, OptionalExtension,
-    ProjectRecord, StorageHandle, Uuid, map_sqlite_err, now_unix_ms, params,
+    BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, ProjectRecord, StorageHandle,
+    Uuid, map_sqlite_err, now_unix_ms, params,
 };
 
 pub(crate) fn upsert_workspace_on(
@@ -53,21 +53,14 @@ impl StorageHandle {
     /// Every project, oldest first (the default workspace is not one).
     pub fn list_projects(&self) -> BistreResult<Vec<ProjectRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
-                 WHERE id != ?1 ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![DEFAULT_WORKSPACE_ID], read_project)
-            .map_err(map_sqlite_err)?;
         let data_dir = self.data_dir();
-        rows.map(|row| {
-            row.map(|p| resolve_project_folder(p, data_dir))
-                .map_err(map_sqlite_err)
-        })
-        .collect()
+        crate::query_all(
+            &conn,
+            "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
+             WHERE id != ?1 ORDER BY created_at_ms ASC",
+            params![DEFAULT_WORKSPACE_ID],
+            |row| read_project(row).map(|p| resolve_project_folder(p, data_dir)),
+        )
     }
 
     /// The project `project_id`, or `None` for the default workspace or an unknown id.
@@ -77,14 +70,12 @@ impl StorageHandle {
         }
         let conn = self.open_reader()?;
         let data_dir = self.data_dir();
-        conn.query_row(
+        crate::query_opt(
+            &conn,
             "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
             params![project_id],
-            read_project,
+            |row| read_project(row).map(|p| resolve_project_folder(p, data_dir)),
         )
-        .optional()
-        .map_err(map_sqlite_err)
-        .map(|opt| opt.map(|p| resolve_project_folder(p, data_dir)))
     }
 
     /// Creates the project (empty id) or updates it; the caller has validated the fields.

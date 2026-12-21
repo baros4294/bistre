@@ -522,10 +522,9 @@ pub(crate) fn undo_compaction(
     thread_id: &str,
     compaction_node_id: &str,
 ) -> BistreResult<()> {
-    let nodes = storage.list_nodes(thread_id)?;
-    let is_summary = nodes
-        .iter()
-        .any(|n| n.id == compaction_node_id && n.role == NodeRole::CompactionSummary);
+    let is_summary = storage
+        .get_node(thread_id, compaction_node_id)?
+        .is_some_and(|n| n.role == NodeRole::CompactionSummary);
     if !is_summary {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageNotFound,

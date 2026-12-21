@@ -410,7 +410,7 @@ fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageR
     .collect();
     let node_meta_jsons = collect_non_empty_strings(
         conn,
-        "SELECT provider_meta_json FROM nodes WHERE provider_meta_json IS NOT NULL",
+        "SELECT provider_meta_json FROM nodes WHERE provider_meta_json LIKE '%\"attachments\"%'",
     )?;
     let steering_attachments_jsons = collect_non_empty_strings(
         conn,

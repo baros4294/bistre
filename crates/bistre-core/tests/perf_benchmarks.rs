@@ -454,3 +454,186 @@ fn bench_grounding_and_compaction_scaling() {
         "comp_ratio={comp_ratio:.2}x"
     );
 }
+
+fn seed_2000_node_attachment_thread(
+    storage: &StorageHandle,
+) -> Result<(String, Vec<NodeRecord>), Box<dyn std::error::Error>> {
+    let mut nodes = Vec::with_capacity(2_000);
+    let mut prev: Option<String> = None;
+    let body_pad = "x".repeat(2_048);
+    for i in 0..2_000_usize {
+        let oid = format!("t2k-n-{i:04}");
+        let role = match i % 3 {
+            0 => NodeRole::User,
+            1 => NodeRole::Assistant,
+            _ => NodeRole::Tool,
+        };
+        let meta = if i % 700 == 0 {
+            Some(format!(
+                r#"{{"attachments":[{{"id":"a-{i}","name":"doc-{i}.pdf","mime_type":"application/pdf","size_bytes":262144,"blake3_hex":"{:016x}","blob_rel_path":"attachments/{:016x}.pdf","extracted_text":null,"inline_text":false}}]}}"#,
+                i + 1,
+                i + 1
+            ))
+        } else {
+            Some(r#"{"usage":{"input_tokens":120,"output_tokens":64}}"#.to_owned())
+        };
+        nodes.push(ImportedNodeInput {
+            old_id: oid.clone(),
+            parent_old_id: prev,
+            role,
+            content: format!("Turn {i}: {body_pad}"),
+            provider_meta_json: meta,
+        });
+        prev = Some(oid);
+    }
+    storage.import_threads_atomic(vec![ImportedThreadInput {
+        title: "Long 2000".to_owned(),
+        mode: ThreadMode::Act,
+        topic: "general".to_owned(),
+        is_pinned: false,
+        active_head_old_id: prev,
+        nodes,
+    }])?;
+    let tid = storage
+        .list_threads(None)?
+        .first()
+        .ok_or("missing seeded thread")?
+        .id
+        .clone();
+    let big_text = "extracted document text ".repeat(10_922);
+    for idx in 0..3_usize {
+        storage.save_attachment(
+            tid.clone(),
+            None,
+            "document".to_owned(),
+            format!("doc-{idx}.pdf"),
+            "application/pdf".to_owned(),
+            u64::try_from(big_text.len()).unwrap_or(0),
+            format!("{:016x}", idx + 100),
+            format!("attachments/{:016x}.pdf", idx + 100),
+            big_text.clone(),
+        )?;
+    }
+    let all_nodes = storage.list_nodes(&tid)?;
+    Ok((tid, all_nodes))
+}
+
+fn measure_projection_bytes(
+    storage: &StorageHandle,
+    tid: &str,
+    target_id: &str,
+    all_nodes: &[NodeRecord],
+) -> Result<[usize; 5], Box<dyn std::error::Error>> {
+    let base_node_bytes: usize = all_nodes
+        .iter()
+        .map(|r| r.content.len() + r.provider_meta_json.as_deref().map_or(0, str::len))
+        .sum();
+    let single = storage
+        .get_node(tid, target_id)?
+        .ok_or("missing get_node")?;
+    let opt_node_bytes =
+        single.content.len() + single.provider_meta_json.as_deref().map_or(0, str::len);
+    let base_att_bytes: usize = storage
+        .list_attachments(tid)?
+        .iter()
+        .map(|a| a.sha256.len() + a.storage_rel_path.len() + a.extracted_text.len())
+        .sum();
+    let opt_att_bytes: usize = storage
+        .list_attachment_refs(tid)?
+        .iter()
+        .map(|a| a.sha256.len() + a.storage_rel_path.len())
+        .sum();
+    let opt_meta_bytes: usize = storage
+        .list_thread_attachment_meta_jsons(tid)?
+        .iter()
+        .map(String::len)
+        .sum();
+    Ok([
+        base_node_bytes,
+        opt_node_bytes,
+        base_att_bytes,
+        opt_att_bytes,
+        opt_meta_bytes,
+    ])
+}
+
+#[test]
+fn bench_targeted_node_lookup_and_projections() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("targeted_2000.sqlite"))?;
+    let (tid, all_nodes) = seed_2000_node_attachment_thread(&storage)?;
+    let target_id = all_nodes
+        .get(1_500)
+        .ok_or("missing target node")?
+        .id
+        .clone();
+    let mask_ids: Vec<String> = all_nodes
+        .iter()
+        .step_by(125)
+        .take(16)
+        .map(|n| n.id.clone())
+        .collect();
+    let mask_refs: Vec<&str> = mask_ids.iter().map(String::as_str).collect();
+    let [base_node_b, opt_node_b, base_att_b, opt_att_b, opt_meta_b] =
+        measure_projection_bytes(&storage, &tid, &target_id, &all_nodes)?;
+
+    let n = iters(30, 5);
+    let (mut base_node_us, mut opt_node_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    let (mut opt_roles_us, mut base_att_us, mut opt_att_us) = (
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+    );
+    let (mut opt_meta_us, mut opt_live_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
+
+    for _ in 0..n {
+        let t0 = Instant::now();
+        assert!(storage.list_nodes(&tid)?.iter().any(|r| r.id == target_id));
+        base_node_us.push(t0.elapsed().as_micros());
+        let t1 = Instant::now();
+        assert!(storage.get_node(&tid, &target_id)?.is_some());
+        opt_node_us.push(t1.elapsed().as_micros());
+        let t2 = Instant::now();
+        assert_eq!(
+            storage.get_node_roles(&tid, &mask_refs)?.len(),
+            mask_refs.len()
+        );
+        opt_roles_us.push(t2.elapsed().as_micros());
+        let t3 = Instant::now();
+        assert_eq!(storage.list_attachments(&tid)?.len(), 3);
+        base_att_us.push(t3.elapsed().as_micros());
+        let t4 = Instant::now();
+        assert_eq!(storage.list_attachment_refs(&tid)?.len(), 3);
+        opt_att_us.push(t4.elapsed().as_micros());
+        let t5 = Instant::now();
+        assert_eq!(storage.list_thread_attachment_meta_jsons(&tid)?.len(), 3);
+        opt_meta_us.push(t5.elapsed().as_micros());
+        let t6 = Instant::now();
+        assert_eq!(
+            storage
+                .collect_live_attachment_refs()?
+                .node_meta_jsons
+                .len(),
+            3
+        );
+        opt_live_us.push(t6.elapsed().as_micros());
+    }
+
+    report_ms("baseline_list_nodes_2000", &base_node_us);
+    report_ms("targeted_get_node_2000", &opt_node_us);
+    report_ms("targeted_get_node_roles_16_of_2000", &opt_roles_us);
+    report_ms("baseline_list_attachments_3x256k", &base_att_us);
+    report_ms("targeted_list_attachment_refs_3", &opt_att_us);
+    report_ms(
+        "targeted_list_thread_attachment_meta_jsons_2000",
+        &opt_meta_us,
+    );
+    report_ms("targeted_collect_live_attachment_refs_2000", &opt_live_us);
+    emit_line(&format!(
+        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B list_attachments={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
+    ));
+    assert!(opt_node_b * 100 < base_node_b);
+    assert!(opt_att_b * 100 < base_att_b);
+    assert!(opt_meta_b * 100 < base_node_b);
+    Ok(())
+}

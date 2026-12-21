@@ -90,6 +90,13 @@ pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> Bist
     Ok(())
 }
 
+/// Lightweight attachment hash and storage path reference without `extracted_text`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentRef {
+    pub sha256: String,
+    pub storage_rel_path: String,
+}
+
 impl StorageHandle {
     /// Stores a pre-edit workspace file snapshot (`workspace_checkpoints`) for instant 1-click Rewind.
     #[expect(
@@ -239,6 +246,24 @@ impl StorageHandle {
              FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
             [thread_id],
             map_attachment_row,
+        )
+    }
+
+    /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
+    /// `extracted_text`.
+    pub fn list_attachment_refs(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRef>> {
+        let conn = self.open_reader()?;
+        crate::query_all(
+            &conn,
+            "SELECT sha256, storage_rel_path
+             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            [thread_id],
+            |row| {
+                Ok(AttachmentRef {
+                    sha256: row.get(0)?,
+                    storage_rel_path: row.get(1)?,
+                })
+            },
         )
     }
 
