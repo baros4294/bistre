@@ -8,9 +8,10 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/power_guard_host.dart' show AndroidTermuxStatus;
+import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
+import '../shell/settings_rows.dart';
 
 /// Optional Android Termux Bridge settings card.
 class AndroidTermuxBridgeCard extends StatelessWidget {
@@ -90,8 +91,8 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
                 const BistreIcon.accent(BistreUiIcon.code),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.settingsAgentTermuxTitle),
+                  child: SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsAgentTermuxTitle),
                     role: InkTextRole.titleMedium,
                   ),
                 ),
@@ -118,3 +119,55 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
     );
   }
 }
+
+/// Android background readiness, battery, and notification permission rows.
+List<Widget> buildAndroidPowerSettingsRows(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) => <Widget>[
+  SettingsToggleRow(
+    anchorKey: 'agent.android_keep_ready',
+    label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
+    description: l10n.t(L10nKey.settingsSleepAndroidKeepReadyDesc),
+    value: ctrl.androidKeepReadyInBackground,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    onChanged: (v) => unawaited(ctrl.setAndroidKeepReadyInBackground(v)),
+  ),
+  BistreSettingRow(
+    anchorKey: 'agent.android_battery',
+    label: l10n.t(L10nKey.settingsSleepAndroidBattery),
+    trailing: ctrl.powerStatus.androidBatteryUnrestricted
+        ? BistreStatusNote(label: l10n.t(L10nKey.settingsSleepAndroidBatteryOk))
+        : EngravedButton(
+            label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
+            compact: true,
+            onPressed: () =>
+                unawaited(ctrl.requestAndroidBatteryUnrestricted()),
+          ),
+  ),
+  for (final (show, labelKey, btnKey, onTap)
+      in <(bool, L10nKey, L10nKey, VoidCallback)>[
+        (
+          !ctrl.androidPowerState.notificationsEnabled,
+          L10nKey.settingsSleepAndroidNotifications,
+          L10nKey.settingsSleepAndroidNotificationsAllow,
+          () => unawaited(ctrl.requestAndroidNotificationPermission()),
+        ),
+        (
+          ctrl.androidPowerState.backgroundRestricted ||
+              ctrl.androidPowerState.isStandbyRestricted,
+          L10nKey.settingsSleepAndroidBgRestricted,
+          L10nKey.settingsSleepAndroidOpenAppInfo,
+          () => unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
+        ),
+      ])
+    if (show)
+      BistreSettingRow(
+        label: l10n.t(labelKey),
+        trailing: EngravedButton(
+          label: l10n.t(btnKey),
+          compact: true,
+          onPressed: onTap,
+        ),
+      ),
+];

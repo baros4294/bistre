@@ -2,15 +2,22 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/folio_async_panel.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/feed/feed_search_results.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gallery_harness.dart';
+import '../support/recording_stub_gateway.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -40,166 +47,7 @@ void main() {
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
 
-  testWidgets(
-    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
-    (tester) async {
-      final first = Completer<EngineContextBreakdown>();
-      final second = Completer<EngineContextBreakdown>();
-      final seen = <String>[];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
-          final draft = (call.named['draft'] as String?) ?? '';
-          if (draft.isEmpty) {
-            return const EngineContextBreakdown(
-              totalSent: 500,
-              limitTokens: 100000,
-            );
-          }
-          seen.add(draft);
-          if (draft == 'first') return first.future;
-          if (draft == 'second') return second.future;
-          return const EngineContextBreakdown(
-            totalSent: 700,
-            limitTokens: 100000,
-          );
-        });
-      await seedConversation(gw, title: 'Draft Cost', messages: 1);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      final focus = FocusNode();
-      addTearDown(() async {
-        focus.dispose();
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
-      await pumpFresh(
-        tester,
-        FolioComposer(controller: ctrl, focusNode: focus),
-        size: const Size(1280, 800),
-        settle: true,
-      );
-      final input = find.byType(EditableText);
-      await tester.enterText(input, 'ignored');
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.enterText(input, 'first');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seen, const <String>['first']);
-      await tester.enterText(input, 'second');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seen, const <String>['first', 'second']);
-      second.complete(
-        const EngineContextBreakdown(
-          totalSent: 900,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 9000,
-        ),
-      );
-      await pumpFrames(tester);
-      first.complete(
-        const EngineContextBreakdown(
-          totalSent: 600,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 1000,
-        ),
-      );
-      await pumpFrames(tester);
-      expect(ctrl.contextBreakdown.value.totalSent, 900);
-      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
-    },
-  );
-
-  testWidgets(
-    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
-      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
-      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final fmts = <String>[];
-      mockHostChannel(tester, (call) {
-        if (call.method != 'saveLocalFile') return null;
-        final name =
-            ((call.arguments as Map?)?['defaultName'] as String?) ?? '';
-        return name.endsWith('.json') ? jsonPath : csvPath;
-      });
-      const breakdown = EngineWalletSpendBreakdown(
-        totalRequests: 3,
-        totalInputTokens: 460,
-        totalOutputTokens: 290,
-        totalCostMicros: 6500,
-        byModel: [
-          EngineSpendBreakdownRow(
-            key: 'test-chat-model',
-            requests: 3,
-            inputTokens: 460,
-            outputTokens: 290,
-            costMicros: 6500,
-          ),
-        ],
-        byDay: [
-          EngineDailySpendRow(
-            dayUtc: '2026-01-01',
-            requests: 2,
-            inputTokens: 160,
-            outputTokens: 90,
-            costMicros: 2000,
-          ),
-          EngineDailySpendRow(
-            dayUtc: '2026-01-02',
-            requests: 1,
-            inputTokens: 300,
-            outputTokens: 200,
-            costMicros: 4500,
-          ),
-        ],
-      );
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>(
-          'getWalletSpendBreakdown',
-          (_) => breakdown,
-        )
-        ..on<String>('exportWalletLedger', (call) {
-          final fmt = call.arg(1)! as String;
-          fmts.add(fmt);
-          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
-      await pumpFresh(
-        tester,
-        BudgetSafetySettingsView(controller: ctrl),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('spend_daily_strip')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('2026-01-01'), findsOneWidget);
-      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
-        final prevId = ctrl.toast.value?.id;
-        await tester.tap(find.byKey(ValueKey<String>(keyName)));
-        for (var i = 0; i < 200; i++) {
-          await tester.pump();
-          final msg = ctrl.toast.value;
-          if (msg != null &&
-              msg.id != prevId &&
-              msg.key == L10nKey.toastExported)
-            break;
-          await tester.runAsync(() => Future<void>(() {}));
-        }
-        await tester.pumpAndSettle();
-      }
-      expect(fmts, const ['csv', 'json']);
-      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
-      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
-      expect(tester.takeException(), isNull);
-    },
-  );
+  _registerAsyncPanelTests();
 }
 
 Future<({int frames, int streamedLen, int expectedLen})> _probe(
@@ -447,5 +295,436 @@ _thinkingToolProbe(WidgetTester tester) async {
     expectedThinkingLen: thinking.length,
     answerLen: answerLen,
     expectedAnswerLen: answer.length,
+  );
+}
+
+const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
+  totalRequests: 4,
+  totalInputTokens: 1500,
+  totalOutputTokens: 500,
+  totalCostMicros: 1250000,
+  byModel: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'test-reasoning-model',
+      requests: 1,
+      inputTokens: 900,
+      outputTokens: 300,
+      costMicros: 900000,
+    ),
+    EngineSpendBreakdownRow(
+      key: 'test-chat-model',
+      requests: 3,
+      inputTokens: 600,
+      outputTokens: 200,
+      costMicros: 350000,
+    ),
+  ],
+  byProvider: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'openai',
+      requests: 4,
+      inputTokens: 1500,
+      outputTokens: 500,
+      costMicros: 1250000,
+    ),
+  ],
+  byPurpose: <EnginePurposeUsage>[
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.chat,
+      requests: 3,
+      costMicros: 1100000,
+      inputTokens: 1300,
+      outputTokens: 450,
+    ),
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.title,
+      requests: 1,
+      costMicros: 150000,
+      inputTokens: 200,
+      outputTokens: 50,
+    ),
+  ],
+);
+
+void _registerAsyncPanelTests() {
+  test('AsyncPanelState exposes tri-state predicates and dataOrNull', () {
+    const loading = AsyncPanelState<int>.loading();
+    const refreshing = AsyncPanelState<int>.refreshing(7);
+    const ready = AsyncPanelState<int>.ready(42);
+    const empty = AsyncPanelState<int>.empty();
+    final err = AsyncPanelState<int>.error(StateError('boom'));
+    expect(
+      (loading.isLoading, loading.isBusy, loading.dataOrNull),
+      (true, true, null),
+    );
+    expect(
+      (refreshing.isRefreshing, refreshing.isBusy, refreshing.dataOrNull),
+      (true, true, 7),
+    );
+    expect(
+      (ready.dataOrNull, ready.isBusy, empty.dataOrNull),
+      (42, false, null),
+    );
+    expect((err.hasError, err.dataOrNull), (true, null));
+  });
+
+  testWidgets(
+    'FolioAsyncPanel renders skeleton, refresh bar, error retry, and stops shimmer on reduce motion',
+    (tester) async {
+      var retried = 0;
+      AsyncPanelState<String> state = const AsyncPanelState<String>.loading();
+      late StateSetter rebuild;
+
+      final l10n = await pumpFresh(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return FolioAsyncPanel<String>(
+              state: state,
+              reduceMotionOverride: true,
+              emptyAnnouncement: 'Nothing here',
+              onRetry: () => retried++,
+              emptyBuilder: (_) => const InkText('Nothing here'),
+              builder: (_, data) => InkText(data),
+            );
+          },
+        ),
+        settle: true,
+      );
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.byType(BistreLiveStatus), findsOneWidget);
+      expect(find.text('Nothing here'), findsNothing);
+
+      rebuild(() => state = const AsyncPanelState<String>.refreshing('Prior'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('Prior'), findsOneWidget);
+
+      rebuild(() => state = AsyncPanelState<String>.error(StateError('fail')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pump();
+      expect(retried, 1);
+
+      rebuild(() => state = const AsyncPanelState<String>.empty());
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing here'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection shows neutral -- badge and skeletons during delayed load, refreshes on range switch, and ignores stale responses',
+    (tester) async {
+      final initial = Completer<EngineWalletSpendBreakdown>();
+      final todayReq = Completer<EngineWalletSpendBreakdown>();
+      final weekReq = Completer<EngineWalletSpendBreakdown>();
+      var callCount = 0;
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          callCount++;
+          if (callCount == 1) return initial.future;
+          if (callCount == 2) return todayReq.future;
+          return weekReq.future;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_async');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+      );
+      await tester.pump();
+
+      final badge = tester.widget<WaxSealBadge>(
+        find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      initial.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioSkeletonRows), findsNothing);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('spend_range_today')));
+      await tester.pump();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('spend_range_7d')));
+      await tester.pump();
+      weekReq.complete(EngineWalletSpendBreakdown.empty);
+      await tester.pumpAndSettle();
+      todayReq.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection surfaces errors with inline Retry and recovers',
+    (tester) async {
+      var fail = true;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          if (fail) throw StateError('storage unavailable');
+          return _kSampleBreakdown;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_retry');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+        settle: true,
+      );
+
+      final badge = tester.widget<WaxSealBadge>(
+        find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      fail = false;
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pumpAndSettle();
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+      expect(find.text(r'$1.25'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab shows skeletons while pending, empty after both settle, and recovers on Retry',
+    (t) async {
+      var filesCompleter = Completer<List<EngineChatFile>>()
+        ..complete(const []);
+      var cpsCompleter = Completer<List<EngineCheckpoint>>()
+        ..complete(const []);
+      var failFiles = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineChatFile>>('listChatFiles', (_) {
+          if (failFiles) return Future<List<EngineChatFile>>.error('io_err');
+          return filesCompleter.future;
+        })
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => cpsCompleter.future,
+        );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_studio_files_async');
+
+      filesCompleter = Completer<List<EngineChatFile>>();
+      cpsCompleter = Completer<List<EngineCheckpoint>>();
+      final l10n = await pumpFresh(
+        t,
+        SizedBox(
+          width: 340,
+          height: 520,
+          child: ListenableBuilder(
+            listenable: ctrl,
+            builder: (_, _) => ChatFilesTab(controller: ctrl),
+          ),
+        ),
+      );
+      await t.pump();
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      cpsCompleter.complete(const <EngineCheckpoint>[]);
+      await t.pump();
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      filesCompleter.complete(const <EngineChatFile>[]);
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+
+      failFiles = true;
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await ctrl.refreshChatFiles();
+      await t.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.commonRetry)), findsOneWidget);
+
+      failFiles = false;
+      filesCompleter = Completer<List<EngineChatFile>>()..complete(const []);
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await t.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'FolioMessageFeed search shows skeletons during debounce/FTS5, explicit no-matches, and inline Retry on error',
+    (t) async {
+      var searchCompleter = Completer<List<EngineSearchHit>>();
+      var failSearch = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineSearchHit>>('searchNodes', (_) {
+          if (failSearch) return Future<List<EngineSearchHit>>.error('fts_err');
+          return searchCompleter.future;
+        });
+
+      await withShell(t, gw: gw, (h) async {
+        final c = h.controller;
+        final tid = c.activeThread!.id;
+        final noMatches = h.l10n.t(
+          L10nKey.shellSearchResults,
+          const <String, Object?>{'count': 0},
+        );
+
+        unawaited(c.updateSearch('wal'));
+        await t.pump();
+        expect(find.byType(FeedSearchResultsList), findsOneWidget);
+        expect(find.byType(FolioSkeletonRows), findsOneWidget);
+        expect(find.text(noMatches), findsNothing);
+
+        await t.pump(ThreadStore.searchDebounce);
+        expect(find.byType(FolioSkeletonRows), findsOneWidget);
+
+        searchCompleter.complete(const <EngineSearchHit>[]);
+        await t.pumpAndSettle();
+        expect(find.byType(FolioSkeletonRows), findsNothing);
+        expect(find.text(noMatches), findsAtLeastNWidgets(1));
+
+        failSearch = true;
+        unawaited(c.updateSearch('wal-err'));
+        await t.pump(ThreadStore.searchDebounce);
+        await t.pumpAndSettle();
+        expect(find.byType(BistreStatusMark), findsOneWidget);
+        expect(find.text(h.t(L10nKey.commonRetry)), findsOneWidget);
+
+        failSearch = false;
+        searchCompleter = Completer<List<EngineSearchHit>>()
+          ..complete(<EngineSearchHit>[
+            EngineSearchHit(
+              nodeId: 'n-1',
+              threadId: tid,
+              role: 'assistant',
+              snippet: 'Matched WAL checkpoint note',
+              createdAtMs: 1700000000000,
+            ),
+          ]);
+        await t.tap(find.text(h.t(L10nKey.commonRetry)));
+        await t.pump(ThreadStore.searchDebounce);
+        await t.pumpAndSettle();
+        expect(find.text('Matched WAL checkpoint note'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
+      final sep = Platform.pathSeparator;
+      final csvPath = '${dir.path}${sep}ledger.csv',
+          jsonPath = '${dir.path}${sep}ledger.json';
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final fmts = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method != 'saveLocalFile') return null;
+        final name = '${(call.arguments as Map?)?['defaultName'] ?? ''}';
+        return name.endsWith('.json') ? jsonPath : csvPath;
+      });
+      EngineDailySpendRow day(String d, int r, int c) => EngineDailySpendRow(
+        dayUtc: d,
+        requests: r,
+        inputTokens: 160,
+        outputTokens: 90,
+        costMicros: c,
+      );
+      final breakdown = EngineWalletSpendBreakdown(
+        totalRequests: 3,
+        totalInputTokens: 460,
+        totalOutputTokens: 290,
+        totalCostMicros: 6500,
+        byModel: _kSampleBreakdown.byModel,
+        byDay: [day('2026-01-01', 2, 2000), day('2026-01-02', 1, 4500)],
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>(
+          'getWalletSpendBreakdown',
+          (_) => breakdown,
+        )
+        ..on<String>('exportWalletLedger', (call) {
+          final fmt = call.arg(1)! as String;
+          fmts.add(fmt);
+          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
+      await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('spend_daily_strip')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('2026-01-01'), findsOneWidget);
+      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
+        final prevId = ctrl.toast.value?.id;
+        await tester.tap(find.byKey(ValueKey<String>(keyName)));
+        for (var i = 0; i < 200; i++) {
+          await tester.pump();
+          final m = ctrl.toast.value;
+          if (m != null && m.id != prevId && m.key == L10nKey.toastExported) {
+            break;
+          }
+          await tester.runAsync(() => Future<void>(() {}));
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(fmts, const ['csv', 'json']);
+      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
+      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
+      expect(tester.takeException(), isNull);
+    },
   );
 }

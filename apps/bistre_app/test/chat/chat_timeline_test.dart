@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
@@ -11,6 +14,7 @@ import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -632,6 +636,60 @@ void main() {
       open.value = true;
       await t.pumpAndSettle();
       expect(builds, 1);
+    },
+  );
+
+  testWidgets(
+    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    (tester) async {
+      final first = Completer<EngineContextBreakdown>(),
+          second = Completer<EngineContextBreakdown>();
+      final seen = <String>[];
+      EngineContextBreakdown bd(int sent, [int? cost]) =>
+          EngineContextBreakdown(
+            totalSent: sent,
+            limitTokens: 100000,
+            estimatedRequestCostMicros: cost,
+          );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
+          final draft = (call.named['draft'] as String?) ?? '';
+          if (draft.isEmpty) return bd(500);
+          seen.add(draft);
+          return draft == 'first'
+              ? first.future
+              : (draft == 'second' ? second.future : bd(700));
+        });
+      await seedConversation(gw, title: 'Draft Cost', messages: 1);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final focus = FocusNode();
+      addTearDown(() async {
+        focus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+      await pumpFresh(
+        tester,
+        FolioComposer(controller: ctrl, focusNode: focus),
+        size: const Size(1280, 800),
+        settle: true,
+      );
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'ignored');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(input, 'first');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seen, const <String>['first']);
+      await tester.enterText(input, 'second');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seen, const <String>['first', 'second']);
+      second.complete(bd(900, 9000));
+      await pumpFrames(tester);
+      first.complete(bd(600, 1000));
+      await pumpFrames(tester);
+      expect(ctrl.contextBreakdown.value.totalSent, 900);
+      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
     },
   );
 }

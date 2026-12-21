@@ -433,6 +433,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             child: InkText(
               l10n.t(L10nKey.appTitle),
               role: InkTextRole.titleMedium,
+              isHeader: true,
             ),
           ),
           BistreIconButton(
@@ -536,21 +537,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
               10,
               4,
             ),
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            child: sidebarSectionHeader(theme, l10n.t(labelKey)),
           ),
           ChatListProjectsHeader() => Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
             child: Row(
               children: [
                 Expanded(
-                  child: InkText(
+                  child: sidebarSectionHeader(
+                    theme,
                     l10n.t(L10nKey.settingsTabProjects),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                 ),
                 BistreIconButton(

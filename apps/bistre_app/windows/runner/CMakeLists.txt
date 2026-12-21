@@ -16,6 +16,7 @@ add_executable(${BINARY_NAME} WIN32
   "host_media.cpp"
   "host_speech.cpp"
   "main.cpp"
+  "quick_ask_window.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "win_vsync_fix.cpp"

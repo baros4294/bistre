@@ -48,16 +48,10 @@ class ImageMediaOptions {
         moderation: _optStr(json['moderation']),
       );
 
-  final String? aspectRatio;
-  final String? resolution;
-  final String? quality;
-  final String? outputFormat;
-  final String? background;
-  final int? count;
-  final int? seed;
-  final String? negativePrompt;
+  final String? aspectRatio, resolution, quality, outputFormat, background;
+  final String? negativePrompt, moderation;
+  final int? count, seed;
   final bool? watermark;
-  final String? moderation;
 
   bool get isEmpty => toJson().isEmpty;
 
@@ -149,15 +143,9 @@ class VideoMediaOptions {
         watermark: _optBool(json['watermark']),
       );
 
-  final String? aspectRatio;
-  final String? resolution;
-  final int? durationS;
-  final bool? generateAudio;
-  final bool? cameraFixed;
-  final int? fps;
-  final int? seed;
-  final String? negativePrompt;
-  final bool? watermark;
+  final String? aspectRatio, resolution, negativePrompt;
+  final int? durationS, fps, seed;
+  final bool? generateAudio, cameraFixed, watermark;
 
   bool get isEmpty => toJson().isEmpty;
 

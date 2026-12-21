@@ -592,8 +592,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            InkText(
-                              p.name,
+                            SettingsPageHeader(
+                              title: p.name,
                               role: InkTextRole.titleMedium,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
