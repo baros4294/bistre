@@ -163,7 +163,7 @@ class _FolioComposerState extends State<FolioComposer> {
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_syncDraftIfEpochChanged);
+    widget.controller.threadStore.addListener(_syncDraftIfEpochChanged);
     widget.focusNode.addListener(_onFocusChanged);
     _syncDraftIfEpochChanged();
     _textController.addListener(_onComposerTextChanged);
@@ -172,7 +172,7 @@ class _FolioComposerState extends State<FolioComposer> {
   @override
   void dispose() {
     _imeGuard.reset();
-    widget.controller.removeListener(_syncDraftIfEpochChanged);
+    widget.controller.threadStore.removeListener(_syncDraftIfEpochChanged);
     widget.focusNode.removeListener(_onFocusChanged);
     _textController.removeListener(_onComposerTextChanged);
     unawaited(widget.controller.flushPendingDraft());

@@ -83,6 +83,47 @@ class ThreadStore extends ChangeNotifier {
     threadLiveRevision.value = (threadId: threadId, rev: ++_liveRevSeq);
   }
 
+  /// Active visible branch from root to leaf based on [selectedChildIndex].
+  List<EngineNode> get visibleBranchNodes {
+    if (nodes.isEmpty) return const <EngineNode>[];
+    if (identical(visibleBranchForNodes, nodes) &&
+        visibleBranchForVersion == branchSelectionVersion) {
+      return visibleBranchCache;
+    }
+    final byParent = childrenByParent;
+    final result = <EngineNode>[];
+    String? currentParent;
+    final visited = <String>{};
+    while (true) {
+      final parentKey = currentParent ?? '__root__';
+      final siblings = byParent[parentKey];
+      if (siblings == null || siblings.isEmpty) break;
+      final selected =
+          (selectedChildIndex[parentKey] ?? defaultChildIndex(parentKey)).clamp(
+            0,
+            siblings.length - 1,
+          );
+      final chosen = siblings[selected];
+      if (!visited.add(chosen.id)) break;
+      result.add(chosen);
+      currentParent = chosen.id;
+    }
+    visibleBranchForNodes = nodes;
+    visibleBranchForVersion = branchSelectionVersion;
+    return visibleBranchCache = List<EngineNode>.unmodifiable(result);
+  }
+
+  void syncActiveThreadFromList() {
+    final activeId = activeThread?.id;
+    if (activeId == null) return;
+    final refreshed = threads.where((t) => t.id == activeId).firstOrNull;
+    if (refreshed != null) activeThread = refreshed;
+  }
+
+  void replaceActiveIfMatch(EngineThread updated) {
+    if (activeThread?.id == updated.id) activeThread = updated;
+  }
+
   void ensureOpenTab(String threadId) {
     if (openTabIds.contains(threadId)) return;
     openTabIds.add(threadId);

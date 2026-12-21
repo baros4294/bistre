@@ -30,13 +30,13 @@ mixin FolioStudioMixin on FolioControllerBase {
     prefs.sessionTreeOpen = true;
     prefs.sessionTreePromptsOnly = onlyUserPrompts;
     prefs.commandPaletteOpen = false;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void closeSessionTree() {
     if (!prefs.sessionTreeOpen) return;
     prefs.sessionTreeOpen = false;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   /// Selects every ancestor branch index needed so `targetNodeId` appears on the active visible branch.
@@ -61,7 +61,7 @@ mixin FolioStudioMixin on FolioControllerBase {
       }
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
     }
-    notify();
+    notify(StoreMask.threadCtx);
   }
 
   /// Attaches a file to the target thread's composer, capping images at 4 (`A-095`).
@@ -69,16 +69,17 @@ mixin FolioStudioMixin on FolioControllerBase {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.addAttachmentFor(tid, item, maxAttachments: 12, maxImages: 4);
     PastedFileStaging.markAttachedFor(this, item.path);
-    notify();
+    notify(StoreMask.media);
   }
 
   void removeAttachment(String id, {String? threadId}) {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.removeAttachmentFor(tid, id);
-    notify();
+    notify(StoreMask.media);
   }
 
-  void _reconcileStagedAttachments() {
+  @override
+  void reconcileStagedAttachments() {
     PastedFileStaging.reconcileOwner(
       this,
       () => media.attachmentsByThread.values
@@ -91,15 +92,9 @@ mixin FolioStudioMixin on FolioControllerBase {
   }
 
   @override
-  void notify() {
-    _reconcileStagedAttachments();
-    super.notify();
-  }
-
-  @override
   void cleanupThreadState(String threadId) {
     super.cleanupThreadState(threadId);
-    _reconcileStagedAttachments();
+    reconcileStagedAttachments();
   }
 
   @override
@@ -201,11 +196,16 @@ mixin FolioStudioMixin on FolioControllerBase {
       noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
       return false;
     }
-    return runOr(
-      () => _stageAndAttachPasted('$imageFileName.$ext', bytes, targetThreadId),
-      false,
-      threadId: targetThreadId,
-    );
+    try {
+      return await _stageAndAttachPasted(
+        '$imageFileName.$ext',
+        bytes,
+        targetThreadId,
+      );
+    } catch (e) {
+      fail(e, threadId: targetThreadId);
+      return false;
+    }
   }
 
   /// Stages pasted bytes in Bistre's private owner-only temp directory and attaches the file.
@@ -261,14 +261,20 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) => runGuarded(() async {
-    final size = await File(path).length();
-    if (session.disposed) return;
-    if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
-  }, nonFatalTag: 'attachment_size');
+  }) async {
+    try {
+      final size = await File(path).length();
+      if (session.disposed) return;
+      if (media.updateAttachmentSizeFor(threadId, id, size)) {
+        notify(StoreMask.media);
+      }
+    } catch (e) {
+      noteNonFatal('attachment_size', e);
+    }
+  }
 
-  Future<(String, String)> loadProviderOverrides(String providerId) => runOr(
-    () async {
+  Future<(String, String)> loadProviderOverrides(String providerId) async {
+    try {
       final raw = await gateway.getKvMeta('provider.overrides:$providerId');
       if (raw == null || raw.trim().isEmpty) return ('', '');
       final decoded = jsonDecode(raw);
@@ -278,17 +284,17 @@ mixin FolioStudioMixin on FolioControllerBase {
           decoded['body_json'] as String? ?? '',
         );
       }
-      return ('', '');
-    },
-    ('', ''),
-    nonFatalTag: 'provider_overrides_load',
-  );
+    } catch (e) {
+      noteNonFatal('provider_overrides_load', e);
+    }
+    return ('', '');
+  }
 
   Future<void> saveProviderOverrides({
     required String providerId,
     required String headersJson,
     required String bodyJson,
-  }) => runGuarded(() async {
+  }) => guardVoid(() async {
     // Rust validates both fields and binds the headers to the provider's origin.
     await gateway.saveProviderOverrides(
       providerId: providerId,
@@ -296,7 +302,7 @@ mixin FolioStudioMixin on FolioControllerBase {
       bodyJson: bodyJson,
     );
     showToast(L10nKey.toastSettingsSaved);
-    notify();
+    notify(StoreMask.catalog);
   });
 
   // --- Memory, Progressive Skills & Scheduled Automations ---
@@ -307,23 +313,31 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() => runGuarded(() async {
-    catalog.memoryEntries = await gateway.listMemoryEntries();
-    catalog.cronJobs = await gateway.listCronJobs();
-    catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
-        ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
-        : const <EngineSkillIndex>[];
-    notify();
-  }, nonFatalTag: 'memory_cron_skills_refresh');
+  Future<void> refreshMemorySkillsAndCron() async {
+    try {
+      catalog.memoryEntries = await gateway.listMemoryEntries();
+      catalog.cronJobs = await gateway.listCronJobs();
+      if (threadStore.workspaceRootPath.isNotEmpty) {
+        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
+          threadStore.workspaceRootPath,
+        );
+      } else {
+        catalog.discoveredSkills = const <EngineSkillIndex>[];
+      }
+      notify(StoreMask.catalog);
+    } catch (e) {
+      noteNonFatal('memory_cron_skills_refresh', e);
+    }
+  }
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
     L10nKey? toast,
-  }) => runGuarded(() async {
+  }) => guardVoid(() async {
     await action();
     catalog.memoryEntries = await gateway.listMemoryEntries();
     if (toast != null) showToast(toast);
-    notify();
+    notify(StoreMask.catalog);
   });
 
   Future<void> addMemoryEntry({
@@ -361,19 +375,23 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   Future<String> loadSkillBody(String skillPath) async {
     if (threadStore.workspaceRootPath.isEmpty) return '';
-    return runOr(
-      () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
-      '',
-      nonFatalTag: 'skill_body',
-    );
+    try {
+      return await gateway.loadSkillBody(
+        threadStore.workspaceRootPath,
+        skillPath,
+      );
+    } catch (e) {
+      noteNonFatal('skill_body', e);
+      return '';
+    }
   }
 
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
-      runGuarded(() async {
+      guardVoid(() async {
         await action();
         catalog.cronJobs = await gateway.listCronJobs();
         if (toast != null) showToast(toast);
-        notify();
+        notify(StoreMask.catalog);
       });
 
   Future<void> createCronJob({
@@ -479,9 +497,9 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshPromptInspector() async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    await runGuarded(() async {
+    await guardVoid(() async {
       await _loadInspectedRequest(active.id);
-      notify();
+      notify(StoreMask.thread);
     });
   }
 

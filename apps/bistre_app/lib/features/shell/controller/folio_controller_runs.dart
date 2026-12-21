@@ -57,17 +57,19 @@ mixin FolioRunsMixin on FolioControllerBase {
     final run = interruptedRun;
     if (run == null) return;
     session.dismissedInterruptions.add(run.id);
-    notify();
+    notify(StoreMask.sessionComposer);
   }
 
   /// Try again on an interrupted reply: asks for the reply to the last message once more.
   Future<void> retryInterruptedRun() async {
     final run = interruptedRun;
-    final lastUser = lastVisibleByRole('user');
+    final lastUser = visibleBranchNodes.reversed
+        .where((n) => n.role == 'user')
+        .firstOrNull;
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
-    notify();
-    await runGuarded(
+    notify(StoreMask.sessionComposer);
+    await guardVoid(
       () => gateway.regenerateReply(
         threadId: run.threadId,
         userNodeId: lastUser.id,
@@ -142,24 +144,26 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> markThreadViewed(String threadId) => runOr(
-    () async {
+  Future<void> markThreadViewed(String threadId) async {
+    try {
       final rev = await gateway.threadHistoryRev(threadId);
       await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-    },
-    null,
-    nonFatalTag: 'thread_viewed',
-  );
+    } catch (e) {
+      noteNonFatal('thread_viewed', e);
+    }
+  }
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final entries = await runOr<List<EngineUnreadDoneEntry>?>(
-      gateway.listUnreadDoneSummary,
-      null,
-      nonFatalTag: 'unread_restore',
-    );
-    if (entries == null || session.disposed) return;
+    final List<EngineUnreadDoneEntry> entries;
+    try {
+      entries = await gateway.listUnreadDoneSummary();
+    } catch (e) {
+      noteNonFatal('unread_restore', e);
+      return;
+    }
+    if (session.disposed) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -169,7 +173,7 @@ mixin FolioRunsMixin on FolioControllerBase {
         added = true;
       }
     }
-    if (added && !session.disposed) notify();
+    if (added) notify(StoreMask.session | StoreMask.sidebarRun);
   }
 
   /// Returns whether [threadId]'s live run ended with this event.
@@ -180,7 +184,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   }) {
     final live = session.liveRuns[threadId];
     if (live == null || (nodeId.isNotEmpty && live != nodeId)) return false;
-    session.endLiveRun(threadId);
+    _endLiveRun(threadId);
     if (threadId == threadStore.activeThread?.id) {
       unawaited(markThreadViewed(threadId));
     } else if (!cancelled) {
@@ -189,25 +193,16 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
-  Future<void> cancelStreamingFor(String threadId) async {
-    if (session.disposed) return;
+  void _endLiveRun(String threadId) {
     session.startingRuns.remove(threadId);
-    if (session.eventStreamDisconnected) session.endLiveRun(threadId);
-    notify();
-    try {
-      await gateway.cancelActiveRun(threadId);
-    } catch (e) {
-      session.endLiveRun(threadId);
-      fail(e, threadId: threadId);
-    }
+    session.liveRuns.remove(threadId);
+    session.backgroundTurns.remove(threadId);
+    session.clearBackoffFor(threadId);
+    session.markThreadApprovalsResolved(threadId);
+    if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
 
-  Future<void> cancelStreaming() async {
-    final tid = threadStore.activeThread?.id;
-    if (tid != null) await cancelStreamingFor(tid);
-  }
-
+  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -234,7 +229,7 @@ mixin FolioRunsMixin on FolioControllerBase {
             })
             .catchError((Object e) => noteNonFatal('reconnect_steering', e)),
     ]);
-    if (!session.disposed) notify();
+    notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }
 
   /// A chat whose `RunFinished` was lost (lagged events) is checked against core's run
@@ -248,20 +243,24 @@ mixin FolioRunsMixin on FolioControllerBase {
           threadId,
     ];
     for (final threadId in stale) {
-      session.endLiveRun(threadId);
+      _endLiveRun(threadId);
     }
-    if (stale.isNotEmpty) notify();
+    if (stale.isNotEmpty) {
+      notify(StoreMask.run);
+    }
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final waiting = await runOr<List<BistreEvent>?>(
-      gateway.pendingToolApprovals,
-      null,
-      nonFatalTag: 'pending_approvals',
-    );
-    if (waiting == null || session.disposed) return;
+    final List<BistreEvent> waiting;
+    try {
+      waiting = await gateway.pendingToolApprovals();
+    } catch (e) {
+      noteNonFatal('pending_approvals', e);
+      return;
+    }
+    if (session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
           session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
@@ -274,11 +273,11 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {
     if (session.bootState != BootState.ready) return;
-    await runOr(
-      () => gateway.notifyPowerEvent('app_resumed'),
-      null,
-      nonFatalTag: 'app_resumed',
-    );
+    try {
+      await gateway.notifyPowerEvent('app_resumed');
+    } catch (e) {
+      noteNonFatal('app_resumed', e);
+    }
     await reconcileLiveRuns();
     await restorePendingApprovals();
     if (BistrePowerGuardHost.isAndroid) {
@@ -344,7 +343,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       if (list.length > kMaxToolActivitiesPerThread) list.removeAt(0);
     }
     session.toolActivitiesByThread[entry.threadId] = list;
-    notify();
+    notify(StoreMask.session | StoreMask.feed | StoreMask.sidebarRun);
     // A run that starts or stops waiting for an approval changes whether locks are held.
     if (entry.status == 'awaiting_approval' || idx >= 0) {
       unawaited(syncAndroidService());
@@ -391,7 +390,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       threadStore.selectedChildIndex.remove('__root__');
       threadStore.branchSelectionVersion++;
       if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
-      notify();
+      notify(StoreMask.thread);
     } catch (e) {
       noteNonFatal('reveal_node_window', e);
     }
@@ -414,7 +413,7 @@ mixin FolioRunsMixin on FolioControllerBase {
           !threadStore.nodes.any((n) => n.id == committed.id)) {
         threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
       }
-      notify();
+      notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
     } catch (e) {
       fail(e, threadId: tid);
@@ -464,16 +463,14 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    await runOr(
-      () async {
-        session.powerStatus = await gateway.setAndroidPowerState(
-          fgsActive: state.fgsActive,
-          batteryUnrestricted: state.batteryUnrestricted,
-        );
-        notify();
-      },
-      null,
-      nonFatalTag: 'android_fgs_sync',
-    );
+    try {
+      session.powerStatus = await gateway.setAndroidPowerState(
+        fgsActive: state.fgsActive,
+        batteryUnrestricted: state.batteryUnrestricted,
+      );
+      notify(StoreMask.session);
+    } catch (e) {
+      noteNonFatal('android_fgs_sync', e);
+    }
   }
 }

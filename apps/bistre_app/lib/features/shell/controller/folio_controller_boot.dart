@@ -24,7 +24,7 @@ mixin FolioBootMixin on FolioControllerBase {
     final dir = session.bootDataDir;
     if (dir == null) return;
     session.bootState = BootState.loading;
-    notifyListeners();
+    notify(StoreMask.session);
     await bootstrap(dir);
   }
 
@@ -83,7 +83,7 @@ mixin FolioBootMixin on FolioControllerBase {
             ? 'event_stream_closed'
             : FolioControllerBase.extractDiagDetail(error),
       );
-      notifyListeners();
+      notify(StoreMask.sessionComposer);
       return;
     }
     final attempt =
@@ -115,7 +115,7 @@ mixin FolioBootMixin on FolioControllerBase {
     if (!session.safeMode) return;
     session.safeMode = false;
     unawaited(prefs.hydrateCustomFonts());
-    notifyListeners();
+    notify(StoreMask.session | StoreMask.prefsAppearance);
   }
 
   Future<void> bootstrap(String dataDir, {bool deferPostBoot = false}) async {
@@ -180,7 +180,9 @@ mixin FolioBootMixin on FolioControllerBase {
       session.lastDiagnosticReason = null;
       session.bootState = BootState.ready;
       if (!session.safeMode) CrashRecorder.clearStartupCrashes(dataDir);
-      notifyListeners();
+      notify(
+        StoreMask.threadSwitch | StoreMask.provider | StoreMask.prefsAppearance,
+      );
       _schedulePostFirstPaint(
         firstThread.id,
         threadStore.threadGeneration,
@@ -195,7 +197,7 @@ mixin FolioBootMixin on FolioControllerBase {
       session.postBootDeferred = false;
       session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
       session.bootState = BootState.failed;
-      notifyListeners();
+      notify(StoreMask.sessionComposer);
     }
   }
 
@@ -296,7 +298,10 @@ mixin FolioBootMixin on FolioControllerBase {
         });
       }
       if (!session.disposed && changed) {
-        notifyListeners();
+        notify(
+          StoreMask.catalog |
+              (runs.isNotEmpty || bgTasks.isNotEmpty ? StoreMask.session : 0),
+        );
       }
     } catch (e) {
       debugPrint('Bistre: post-boot metadata hydration skipped: $e');

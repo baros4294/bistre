@@ -103,7 +103,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (willAutoTitle) threadStore.manuallyRenamedThreads.remove(active.id);
     // Start Android foreground service eagerly while the Activity is still visible.
     unawaited(syncAndroidService());
-    notify();
+    notify(StoreMask.run);
     try {
       final parentId = visible.isEmpty ? null : visible.last.id;
       final committed = fileAttachments.isNotEmpty
@@ -161,7 +161,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return false;
       threadStore.threads = updatedThreads;
       session.health = health;
-      notify();
+      notify(StoreMask.thread | StoreMask.session | StoreMask.media);
       return true;
     } catch (e) {
       session.startingRuns.remove(active.id);
@@ -180,7 +180,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
-    notify();
+    notify(StoreMask.run);
     try {
       final committed = await gateway.editUserNodeAndStream(
         threadId: tid,
@@ -198,7 +198,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.branchSelectionVersion++;
         threadStore.branchGeneration++;
       }
-      notify();
+      notify(StoreMask.threadCtx);
       return true;
     } catch (e) {
       session.startingRuns.remove(tid);
@@ -214,7 +214,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     bool respectManualRename = false,
   }) async {
     if (!session.chatState.generatingTitleThreads.add(threadId)) return;
-    notify();
+    notify(StoreMask.thread | StoreMask.session);
     try {
       final updated = await gateway.generateThreadTitle(threadId);
       if (session.disposed) return;
@@ -243,7 +243,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     } finally {
       session.chatState.generatingTitleThreads.remove(threadId);
-      if (!session.disposed) notify();
+      if (!session.disposed) {
+        notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
+      }
     }
   }
 
@@ -282,7 +284,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       catalog.walletDailySpendMicros = spend;
       showToast(L10nKey.toastTranslated);
-      notify();
+      notify(StoreMask.thread | StoreMask.sessionComposer | StoreMask.catalog);
     } catch (e) {
       fail(e, threadId: tid);
     }
@@ -300,7 +302,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await activateThread(fork);
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
-      notify();
+      notify(StoreMask.threadSwitch);
     } catch (e) {
       fail(e, threadId: tid);
     }
@@ -327,54 +329,69 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }
     if (session.disposed) return;
     showToast(toast);
-    notify();
+    notify(StoreMask.thread | (refreshStorage ? StoreMask.catalog : 0));
   }
 
-  Future<void> _runBranchMutation(
-    Future<void> Function(String tid) op, {
-    required L10nKey toast,
-    bool refreshStorage = false,
-  }) async {
+  /// `/rewind`: removes the last message the user sent with everything after it.
+  Future<void> rewindLastTurn() async {
     final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
+    final lastUser = visibleBranchNodes.reversed
+        .where((n) => n.role == 'user')
+        .firstOrNull;
+    if (tid == null || lastUser == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
     try {
-      await op(tid);
+      await gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id);
       await _finishBranchMutation(
         tid: tid,
         gen: gen,
         bGen: bGen,
-        toast: toast,
-        refreshStorage: refreshStorage,
+        toast: L10nKey.toastNodeDeleted,
       );
     } catch (e) {
       fail(e, threadId: tid);
     }
   }
 
-  /// `/rewind`: removes the last message the user sent with everything after it.
-  Future<void> rewindLastTurn() async {
-    final lastUser = lastVisibleByRole('user');
-    if (lastUser == null) return;
-    await _runBranchMutation(
-      (tid) => gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id),
-      toast: L10nKey.toastNodeDeleted,
-    );
+  /// Deletes every message of the open chat and keeps the chat.
+  Future<void> clearActiveMessages() async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    final gen = threadStore.threadGeneration;
+    final bGen = threadStore.branchGeneration;
+    try {
+      await gateway.clearThreadMessages(tid);
+      await _finishBranchMutation(
+        tid: tid,
+        gen: gen,
+        bGen: bGen,
+        toast: L10nKey.toastMessagesCleared,
+        refreshStorage: true,
+      );
+    } catch (e) {
+      fail(e, threadId: tid);
+    }
   }
 
-  /// Deletes every message of the open chat and keeps the chat.
-  Future<void> clearActiveMessages() => _runBranchMutation(
-    gateway.clearThreadMessages,
-    toast: L10nKey.toastMessagesCleared,
-    refreshStorage: true,
-  );
-
-  Future<void> deleteMessageNode(String nodeId) => _runBranchMutation(
-    (tid) => gateway.deleteNode(threadId: tid, nodeId: nodeId),
-    toast: L10nKey.toastNodeDeleted,
-    refreshStorage: true,
-  );
+  Future<void> deleteMessageNode(String nodeId) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    final gen = threadStore.threadGeneration;
+    final bGen = threadStore.branchGeneration;
+    try {
+      await gateway.deleteNode(threadId: tid, nodeId: nodeId);
+      await _finishBranchMutation(
+        tid: tid,
+        gen: gen,
+        bGen: bGen,
+        toast: L10nKey.toastNodeDeleted,
+        refreshStorage: true,
+      );
+    } catch (e) {
+      fail(e, threadId: tid);
+    }
+  }
 
   /// Regenerates [assistantNode]; a non-empty [guidance] is the direction the new reply
   /// follows (`/guide`).
@@ -389,7 +406,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
-    notify();
+    notify(StoreMask.run);
     try {
       if (guidance.isEmpty) {
         await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
@@ -429,7 +446,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null || isThreadStreaming(tid)) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
-    notify();
+    notify(StoreMask.run);
     try {
       await gateway.continueTurn(
         threadId: tid,
@@ -447,7 +464,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null || isThreadStreaming(tid)) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
-    notify();
+    notify(StoreMask.run);
     try {
       await gateway.regenerateReply(threadId: tid, userNodeId: userNode.id);
     } catch (e) {
@@ -460,11 +477,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
   /// whose price is unknown under a spending cap, then retries the last message.
   Future<void> allowUnpricedOnceAndRetry() async {
     final tid = threadStore.activeThread?.id;
-    final lastUser = lastVisibleByRole('user');
+    final lastUser = visibleBranchNodes.reversed
+        .where((n) => n.role == 'user')
+        .firstOrNull;
     if (tid == null || lastUser == null) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
-    notify();
+    notify(StoreMask.run);
     try {
       await gateway.allowUnpricedOnce(tid);
       if (session.disposed) return;
@@ -473,6 +492,23 @@ mixin FolioThreadsMixin on FolioControllerBase {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
     }
+  }
+
+  @override
+  Future<void> cancelStreamingFor(String threadId) async {
+    if (session.disposed) return;
+    session.startingRuns.remove(threadId);
+    notify(StoreMask.run);
+    try {
+      await gateway.cancelActiveRun(threadId);
+    } catch (e) {
+      fail(e, threadId: threadId);
+    }
+  }
+
+  Future<void> cancelStreaming() async {
+    final tid = threadStore.activeThread?.id;
+    if (tid != null) await cancelStreamingFor(tid);
   }
 
   Future<void> updateSearch(String query) async {
@@ -487,16 +523,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
     // Debounce keystrokes; only the newest query may publish results.
     await Future<void>.delayed(ThreadStore.searchDebounce);
     if (seq != threadStore.searchSeq || session.disposed) return;
-    try {
+    await guardVoid(() async {
       final hits = await gateway.searchNodes(
         trimmed,
         threadId: search.allThreads ? null : tid,
       );
       if (seq != threadStore.searchSeq || session.disposed) return;
       search.update(hits: hits);
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---
@@ -551,7 +585,12 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }
   }
 
-  Future<void> loadThreadKvExtras(String threadId, int generation) async {
+  @override
+  Future<int> loadThreadKvExtras(
+    String threadId,
+    int generation, {
+    bool notifyOnComplete = true,
+  }) async {
     final startVersion = ++threadStore.threadExtrasVersion;
     try {
       final rawPins = await gateway.getKvMeta('thread_pinned_nodes:$threadId');
@@ -559,10 +598,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
       final rawPrefill = await gateway.getKvMeta(
         'thread_reply_prefill:$threadId',
       );
-      if (generation != threadStore.threadGeneration ||
-          startVersion != threadStore.threadExtrasVersion ||
-          session.disposed) {
-        return;
+      if (!isStillOn(threadId, generation) ||
+          startVersion != threadStore.threadExtrasVersion) {
+        return 0;
       }
       final pins = <String>{};
       if (rawPins != null && rawPins.trim().isNotEmpty) {
@@ -577,19 +615,20 @@ mixin FolioThreadsMixin on FolioControllerBase {
       threadStore.pinnedNodesCache = pins.isEmpty
           ? const <EngineNode>[]
           : await gateway.listPinnedNodes(threadId);
-      if (generation != threadStore.threadGeneration ||
-          startVersion != threadStore.threadExtrasVersion ||
-          session.disposed) {
-        return;
+      if (!isStillOn(threadId, generation) ||
+          startVersion != threadStore.threadExtrasVersion) {
+        return 0;
       }
       threadStore.replyPrefill = rawPrefill ?? '';
       threadStore.activeChatSpendLimitMicros =
           rawLimit != null && rawLimit.trim().isNotEmpty
           ? int.tryParse(rawLimit.trim())
           : null;
-      notify();
+      if (notifyOnComplete) notify(StoreMask.thread);
+      return StoreMask.thread;
     } catch (e) {
       noteNonFatal('thread_kv_extras_load', e);
+      return 0;
     }
   }
 
@@ -604,7 +643,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
             .catchError((Object e) => noteNonFatal('save_reply_prefill', e)),
       );
     }
-    notify();
+    notify(StoreMask.thread);
   }
 
   Future<void> togglePinNode(String nodeId) async {
@@ -628,7 +667,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ];
       }
     }
-    notify();
+    notify(StoreMask.thread);
     try {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
@@ -642,19 +681,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
 
   void togglePinnedPanel() {
     prefs.pinnedPanelOpen = !prefs.pinnedPanelOpen;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void closePinnedPanel() {
     if (!prefs.pinnedPanelOpen) return;
     prefs.pinnedPanelOpen = false;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   Future<void> setProfileAvatarPath(String path) async {
     final clean = path.trim();
     prefs.profileAvatarPath = clean;
-    notify();
+    notify(StoreMask.prefs);
     await updateSettings(prefs.settings.copyWith(userAvatarPath: clean));
     showToast(L10nKey.toastSettingsSaved);
   }
@@ -663,7 +702,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final tid = threadStore.activeThread?.id;
     threadStore.threadExtrasVersion++;
     threadStore.activeChatSpendLimitMicros = micros;
-    notify();
+    notify(StoreMask.thread);
     if (tid == null) return;
     try {
       await gateway.setKvMeta(
@@ -689,7 +728,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final next = Map<String, String>.from(threadStore.toolPermissions);
     next[toolId] = mode;
     threadStore.toolPermissions = next;
-    notify();
+    notify(StoreMask.thread);
     try {
       await gateway.setKvMeta('agent.tool_permissions', jsonEncode(next));
     } catch (e) {
@@ -721,30 +760,30 @@ mixin FolioThreadsMixin on FolioControllerBase {
 
   void openAttachmentPreview(ComposerAttachment attachment) {
     media.previewingAttachment = attachment;
-    notify();
+    notify(StoreMask.media);
   }
 
   void closeAttachmentPreview() {
     if (media.previewingAttachment == null) return;
     media.previewingAttachment = null;
-    notify();
+    notify(StoreMask.media);
   }
 
   void openTurnDetails(EngineNode node) {
     media.inspectingTurnNode = node;
-    notify();
+    notify(StoreMask.media);
   }
 
   void closeTurnDetails() {
     if (media.inspectingTurnNode == null) return;
     media.inspectingTurnNode = null;
-    notify();
+    notify(StoreMask.media);
   }
 
   void clearHighlightedSetting() {
     if (prefs.highlightedSettingKey == null) return;
     prefs.highlightedSettingKey = null;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   /// The workspace's top-level entries for the `@` menu, as last read.
@@ -785,7 +824,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       threadStore.workspaceEntries = found;
       threadStore.workspaceEntriesRoot = root;
       threadStore.workspaceEntriesLoading = null;
-      notify();
+      notify(StoreMask.thread);
     }();
   }
 
@@ -794,58 +833,48 @@ mixin FolioThreadsMixin on FolioControllerBase {
     threadStore.workspaceRootPath = clean;
     threadStore.workspaceEntriesRoot = null;
     threadStore.workspaceEntries = const <(String, bool)>[];
-    try {
+    await guardVoid(() async {
       // The folder's name on the Tools chip and in Settings is the confirmation.
       await gateway.setKvMeta('agent.workspace_root', clean);
       unawaited(refreshWorkspaceHooks());
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      notify(StoreMask.thread);
+    });
   }
 
   Future<void> setWebSearchEndpoint(String url) async {
     final clean = url.trim();
     catalog.webSearchEndpoint = clean;
-    try {
+    await guardVoid(() async {
       await gateway.setKvMeta('agent.web_search', clean);
       showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      notify(StoreMask.catalog);
+    });
   }
 
   /// The Thinking chip shows the level, so saving it needs no toast.
-  Future<void> setReasoningEffort(String effort) async {
-    await updateSettings(
-      prefs.settings.copyWith(reasoningEffort: effort),
-      quiet: true,
-    );
-  }
+  Future<void> setReasoningEffort(String effort) => updateSettings(
+    prefs.settings.copyWith(reasoningEffort: effort),
+    quiet: true,
+  );
 
-  Future<void> setTermuxBridgeEnabled(bool enabled) async {
-    await updateSettings(prefs.settings.copyWith(termuxBridgeEnabled: enabled));
-  }
+  Future<void> setTermuxBridgeEnabled(bool enabled) =>
+      updateSettings(prefs.settings.copyWith(termuxBridgeEnabled: enabled));
 
   Future<void> setActiveThreadMode(String mode) async {
     final active = threadStore.activeThread;
     final normalized = mode == 'plan' ? 'plan' : 'act';
     if (active == null || active.mode == normalized) return;
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: active.id,
         mode: normalized,
       );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       // The mode belongs to the chat it was set on; another chat may be open by now.
-      if (threadStore.activeThread?.id == updated.id) {
-        threadStore.activeThread = updated;
-      }
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      threadStore
+        ..threads = withoutPendingDeletes(await gateway.listThreads())
+        ..replaceActiveIfMatch(updated);
+      notify(StoreMask.thread);
+    });
   }
 
   /// The context breakdown with [draft] counted as the next message (the ring's popover).
@@ -865,7 +894,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.compactThread(
         threadId: active.id,
         keepRecentTurns: keepRecentTurns,
@@ -873,10 +902,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
       );
       await reloadActiveNodes(active.id);
       session.lastDiagnosticKey = null;
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      notify(StoreMask.thread | StoreMask.sessionComposer);
+    });
   }
 
   /// Saves the user's own text for a summary of the open chat. Returns whether it saved.
@@ -891,7 +918,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       );
       await reloadActiveNodes(active.id);
       session.lastDiagnosticKey = null;
-      notify();
+      notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
     } catch (e) {
       fail(e);
@@ -909,7 +936,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       );
       await reloadActiveNodes(active.id);
       showToast(L10nKey.toastNodeDeleted);
-      notify();
+      notify(StoreMask.thread);
     } catch (e) {
       fail(e);
     }
