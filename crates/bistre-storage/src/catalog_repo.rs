@@ -2,6 +2,8 @@
 
 use rusqlite::Connection;
 
+use crate::thread_repo::exec_cached;
+
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
     DEFAULT_TOPIC, DEFAULT_WORKSPACE_ID, DiagnosticKey, KV_APP_SETTINGS_KEY, ProviderDialect,
@@ -381,14 +383,6 @@ impl StorageHandle {
         })
     }
 
-    /// Inserts or replaces an assistant by `id` (used by settings bundle import).
-    pub fn upsert_assistant_record(
-        &self,
-        assistant: AssistantRecord,
-    ) -> BistreResult<AssistantRecord> {
-        self.write(move |conn| upsert_assistant_on(conn, &assistant, now_unix_ms()))
-    }
-
     /// Resets all non-provider user settings to factory defaults in one transaction while
     /// keeping chat history and configured provider profiles/keys intact.
     pub fn reset_user_settings_tables(&self) -> BistreResult<AppSettings> {
@@ -423,8 +417,7 @@ impl StorageHandle {
                 "user.avatar_path",
             ];
             for key in EXACT_KEYS {
-                tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
-                    .map_err(map_sqlite_err)?;
+                exec_cached(tx, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
             }
             for pattern in [
                 "assistant_greeting:%",
@@ -432,27 +425,25 @@ impl StorageHandle {
                 "mcp.tools_cache:%",
                 "mcp.http_era:%",
             ] {
-                tx.execute("DELETE FROM kv_meta WHERE key LIKE ?1", [pattern])
-                    .map_err(map_sqlite_err)?;
+                exec_cached(tx, "DELETE FROM kv_meta WHERE key LIKE ?1", [pattern])?;
             }
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE threads SET assistant_id = ?1",
                 [DEFAULT_ASSISTANT_ID],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute("DELETE FROM assistants", [])
-                .map_err(map_sqlite_err)?;
+            )?;
+            exec_cached(tx, "DELETE FROM assistants", [])?;
             crate::schema::ensure_default_assistant_if_empty(tx)?;
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE threads SET workspace_id = ?1",
                 [DEFAULT_WORKSPACE_ID],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute(
+            )?;
+            exec_cached(
+                tx,
                 "DELETE FROM workspaces WHERE id != ?1",
                 [DEFAULT_WORKSPACE_ID],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             for table in ["memory_entries", "cron_jobs"] {
                 tx.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(map_sqlite_err)?;

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
@@ -10,7 +9,6 @@ import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.d
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/daily_spend_strip.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -297,94 +295,6 @@ void main() {
   });
 
   testWidgets(
-    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
-      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
-      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
-      addTearDown(() => dir.deleteSync(recursive: true));
-
-      final requestedFormats = <String>[];
-      mockHostChannel(tester, (call) {
-        if (call.method == 'saveLocalFile') {
-          final args = call.arguments as Map<Object?, Object?>?;
-          final name = args?['defaultName'] as String? ?? '';
-          return name.endsWith('.json') ? jsonPath : csvPath;
-        }
-        return null;
-      });
-
-      const dailyBreakdown = EngineWalletSpendBreakdown(
-        totalRequests: 3,
-        totalInputTokens: 460,
-        totalOutputTokens: 290,
-        totalCostMicros: 6500,
-        byModel: <EngineSpendBreakdownRow>[
-          EngineSpendBreakdownRow(
-            key: 'test-chat-model',
-            requests: 3,
-            inputTokens: 460,
-            outputTokens: 290,
-            costMicros: 6500,
-          ),
-        ],
-        byProvider: <EngineSpendBreakdownRow>[],
-        byPurpose: <EnginePurposeUsage>[],
-        byDay: <EngineDailySpendRow>[
-          EngineDailySpendRow(
-            dayUtc: '2026-01-01',
-            requests: 2,
-            inputTokens: 160,
-            outputTokens: 90,
-            costMicros: 2000,
-          ),
-          EngineDailySpendRow(
-            dayUtc: '2026-01-02',
-            requests: 1,
-            inputTokens: 300,
-            outputTokens: 200,
-            costMicros: 4500,
-          ),
-        ],
-      );
-
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>(
-          'getWalletSpendBreakdown',
-          (_) => dailyBreakdown,
-        )
-        ..on<String>('exportWalletLedger', (call) {
-          final fmt = call.arg(1)! as String;
-          requestedFormats.add(fmt);
-          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
-
-      await pumpFresh(
-        tester,
-        BudgetSafetySettingsView(controller: ctrl),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      expect(find.byType(DailySpendStrip), findsOneWidget);
-      expect(find.textContaining('2026-01-01'), findsOneWidget);
-
-      await _exportAndWait(tester, ctrl, 'spend_export_csv');
-      await _exportAndWait(tester, ctrl, 'spend_export_json');
-
-      expect(requestedFormats, const <String>['csv', 'json']);
-      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
-      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'ComposerNotice daily cap block bumps walletDailyCeilingMicros and retries',
     (tester) async {
       final (gw, ctrl, userNodeId) = await _bootedBudgetChat(
@@ -508,6 +418,23 @@ void main() {
       await _tapAndSettle(tester, _k('wallet_bump_open_settings'));
       expect(ctrl.settingsOpen, isTrue);
       expect(ctrl.settingsTab, SettingsTab.trust);
+    },
+  );
+
+  test(
+    'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
+    () {
+      expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
+        isTrue,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'desktopNotifySound': false,
+        }).desktopNotifySound,
+        isFalse,
+      );
     },
   );
 
@@ -663,24 +590,6 @@ const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
 
 Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _exportAndWait(
-  WidgetTester tester,
-  FolioController ctrl,
-  String keyName,
-) async {
-  final prevId = ctrl.toast.value?.id;
-  await tester.tap(_k(keyName));
-  for (var i = 0; i < 200; i++) {
-    await tester.pump();
-    final msg = ctrl.toast.value;
-    if (msg != null && msg.id != prevId && msg.key == L10nKey.toastExported) {
-      break;
-    }
-    await tester.runAsync(() => Future<void>(() {}));
-  }
   await tester.pumpAndSettle();
 }
 

@@ -19,17 +19,6 @@ class ParsedWebSearchHit {
   final String url;
 }
 
-/// Decodes tool call `argumentsJson` into a map, returning empty on invalid JSON.
-Map<String, Object?> decodeToolArgsMap(String raw) {
-  if (raw.trim().isEmpty) return const <String, Object?>{};
-  try {
-    final v = jsonDecode(raw);
-    return v is Map<String, Object?> ? v : const <String, Object?>{};
-  } on FormatException {
-    return const <String, Object?>{};
-  }
-}
-
 /// Short basename of a workspace path (for compact summaries).
 String shortBasename(String path) {
   final clean = path.trim();
@@ -278,7 +267,7 @@ String consequenceHeaderLabel({
 
   for (final t in tools) {
     final lower = t.toolName.toLowerCase();
-    final args = decodeToolArgsMap(t.argumentsJson);
+    final args = memoizedDecodeToolArgs(t.id, t.argumentsJson);
     if (isEditTool(lower)) {
       final base = shortBasename(
         (args['path'] ?? args['from'] ?? '').toString(),
@@ -320,22 +309,13 @@ String consequenceHeaderLabel({
               : L10nKey.chatActivityReadsCount,
           <String, Object?>{'count': useFileNoun ? fileCount : readCount},
         ),
-      if (searchCount > 0)
-        l10n.t(L10nKey.chatActivitySearchesCount, <String, Object?>{
-          'count': searchCount,
-        }),
-      if (webCount > 0)
-        l10n.t(L10nKey.chatActivityWebSearchesCount, <String, Object?>{
-          'count': webCount,
-        }),
-      if (skillCount > 0)
-        l10n.t(L10nKey.chatActivitySkillsCount, <String, Object?>{
-          'count': skillCount,
-        }),
-      if (agentCount > 0)
-        l10n.t(L10nKey.chatActivityAgentsCount, <String, Object?>{
-          'count': agentCount,
-        }),
+      for (final (n, key) in <(int, L10nKey)>[
+        (searchCount, L10nKey.chatActivitySearchesCount),
+        (webCount, L10nKey.chatActivityWebSearchesCount),
+        (skillCount, L10nKey.chatActivitySkillsCount),
+        (agentCount, L10nKey.chatActivityAgentsCount),
+      ])
+        if (n > 0) l10n.t(key, <String, Object?>{'count': n}),
     ];
   }
 
@@ -367,7 +347,10 @@ String consequenceHeaderLabel({
           });
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (leadOtherTool != null) {
-    final args = decodeToolArgsMap(leadOtherTool.argumentsJson);
+    final args = memoizedDecodeToolArgs(
+      leadOtherTool.id,
+      leadOtherTool.argumentsJson,
+    );
     final label = humanToolName(leadOtherTool.toolName, l10n, args: args);
     final target = extractToolTarget(leadOtherTool, args);
     lead = target.isEmpty ? label : '$label $target';
@@ -416,38 +399,35 @@ String? synthesizePendingEditDiff(String toolName, Map<String, Object?> args) {
     }
   }
 
+  bool writePair(Map<String, Object?> m, {bool includeContent = false}) {
+    final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
+        .toString();
+    final newStr =
+        (m['new_string'] ??
+                m['new_text'] ??
+                m['new'] ??
+                (includeContent ? m['content'] : null) ??
+                '')
+            .toString();
+    if (oldStr.isNotEmpty) writeLines('-', oldStr);
+    if (newStr.isNotEmpty) writeLines('+', newStr);
+    return oldStr.isNotEmpty || newStr.isNotEmpty;
+  }
+
   if (lower == 'fs_multi_edit' || args['edits'] is List) {
     final edits = args['edits'];
     if (edits is List && edits.isNotEmpty) {
       for (var i = 0; i < edits.length; i++) {
         final item = edits[i];
         if (item is! Map<String, Object?>) continue;
-        final oldStr =
-            (item['old_string'] ?? item['old_text'] ?? item['old'] ?? '')
-                .toString();
-        final newStr =
-            (item['new_string'] ?? item['new_text'] ?? item['new'] ?? '')
-                .toString();
         buf.writeln('@@ edit ${i + 1} @@');
-        if (oldStr.isNotEmpty) writeLines('-', oldStr);
-        if (newStr.isNotEmpty) writeLines('+', newStr);
+        writePair(item);
       }
       return buf.toString().trimRight();
     }
   }
 
-  final oldStr = (args['old_string'] ?? args['old_text'] ?? args['old'] ?? '')
-      .toString();
-  final newStr =
-      (args['new_string'] ??
-              args['new_text'] ??
-              args['new'] ??
-              args['content'] ??
-              '')
-          .toString();
-  if (oldStr.isEmpty && newStr.isEmpty) return null;
-  if (oldStr.isNotEmpty) writeLines('-', oldStr);
-  if (newStr.isNotEmpty) writeLines('+', newStr);
+  if (!writePair(args, includeContent: true)) return null;
   return buf.toString().trimRight();
 }
 
@@ -555,4 +535,22 @@ List<ParsedWebSearchHit> parseWebSearchResults(String outputText) {
     }
   }
   return hits;
+}
+
+/// Collects a run of consecutive completed tool steps starting at [start] whose
+/// tool names satisfy [match].
+List<ToolActivityEntry> takeCompletedToolGroup(
+  List<TurnTimelineStep> steps,
+  int start,
+  bool Function(String toolName) match,
+) {
+  final group = <ToolActivityEntry>[];
+  for (var j = start; j < steps.length; j++) {
+    final candidate = steps[j];
+    if (candidate is! ToolTimelineStep) break;
+    final entry = candidate.entry;
+    if (entry.status != 'completed' || !match(entry.toolName)) break;
+    group.add(entry);
+  }
+  return group;
 }

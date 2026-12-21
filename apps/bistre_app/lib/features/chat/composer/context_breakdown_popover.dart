@@ -309,7 +309,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             ),
           ),
         const SizedBox(height: BistreSpacing.s8),
-        ..._buildFooter(theme, l10n, b),
+        ..._buildFooter(l10n, b),
       ],
     );
   }
@@ -426,29 +426,29 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
               ),
       ),
     );
-    return Semantics(
-      container: true,
-      excludeSemantics: true,
-      label: l10n.t(L10nKey.chatContextRowSemantics, {
-        'label': r.l,
-        'tokens': r.t,
-        'percent': r.p,
-      }),
-      button: r.tap != null,
-      child: r.tap == null
-          ? content
-          : BistreInteractive(
-              onTap: r.tap,
-              builder: (_, _, _) => ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 40),
-                child: content,
-              ),
+    final rowLabel = l10n.t(L10nKey.chatContextRowSemantics, {
+      'label': r.l,
+      'tokens': r.t,
+      'percent': r.p,
+    });
+    return r.tap == null
+        ? Semantics(
+            container: true,
+            excludeSemantics: true,
+            label: rowLabel,
+            child: content,
+          )
+        : BistreInteractive(
+            onTap: r.tap,
+            semanticsLabel: rowLabel,
+            builder: (_, _, _) => ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: ExcludeSemantics(child: content),
             ),
-    );
+          );
   }
 
   List<Widget> _buildFooter(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineContextBreakdown b,
   ) {
@@ -464,10 +464,9 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
     final rtl = l10n.textDirection == TextDirection.rtl;
     String usd(int m) => formatMicrosUsd(m, showSubCent: true, isolateLtr: rtl);
-    final est = b.estimatedRequestCostMicros;
     final estimate = InkText(
       l10n.joinMeta([
-        if (est != null)
+        if (b.estimatedRequestCostMicros case final est?)
           l10n.t(L10nKey.chatContextEstRequestCost, {'cost': usd(est)}),
         if (widget.sessionSpendMicros > 0)
           l10n.t(L10nKey.chatContextSessionCost, {

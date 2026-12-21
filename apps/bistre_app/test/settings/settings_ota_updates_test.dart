@@ -1,13 +1,17 @@
+import 'dart:io';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/daily_spend_strip.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -221,19 +225,30 @@ void main() {
         );
         expect(c.settings.walletDailyCeilingMicros, 25000000);
 
-        await t.enterText(inputs.at(1), '4.50');
-        await tapVisible(t, applies.at(1));
-        expect(c.activeChatSpendLimitMicros, 4500000);
-        await t.enterText(inputs.at(1), '99.00');
-        await t.pump();
-        await c.setActiveChatSpendLimitMicros(2000000);
-        await t.pumpAndSettle();
-        expect(t.widget<EditableText>(inputs.at(1)).controller.text, '2.00');
-
         final maskSwitch = switchByLabel(s.t(L10nKey.settingsTrustMaskTitles));
         expect(c.settings.maskWindowTitleAndNotifications, isFalse);
         await tapScrolled(t, maskSwitch);
         expect(c.settings.maskWindowTitleAndNotifications, isTrue);
+
+        c.closeSettings();
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        final chatLimitInput = find
+            .descendant(of: drawer, matching: find.byType(EditableText))
+            .at(1);
+        final chatApply = find.descendant(
+          of: drawer,
+          matching: find.text(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(chatLimitInput, '4.50');
+        await tapVisible(t, chatApply);
+        expect(c.activeChatSpendLimitMicros, 4500000);
+        await t.enterText(chatLimitInput, '99.00');
+        await t.pump();
+        await c.setActiveChatSpendLimitMicros(2000000);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(chatLimitInput).controller.text, '2.00');
       });
     },
   );
@@ -469,4 +484,105 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
+      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
+      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final requestedFormats = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method == 'saveLocalFile') {
+          final args = call.arguments as Map<Object?, Object?>?;
+          final name = args?['defaultName'] as String? ?? '';
+          return name.endsWith('.json') ? jsonPath : csvPath;
+        }
+        return null;
+      });
+
+      const dailyBreakdown = EngineWalletSpendBreakdown(
+        totalRequests: 3,
+        totalInputTokens: 460,
+        totalOutputTokens: 290,
+        totalCostMicros: 6500,
+        byModel: <EngineSpendBreakdownRow>[
+          EngineSpendBreakdownRow(
+            key: 'test-chat-model',
+            requests: 3,
+            inputTokens: 460,
+            outputTokens: 290,
+            costMicros: 6500,
+          ),
+        ],
+        byProvider: <EngineSpendBreakdownRow>[],
+        byPurpose: <EnginePurposeUsage>[],
+        byDay: <EngineDailySpendRow>[
+          EngineDailySpendRow(
+            dayUtc: '2026-01-01',
+            requests: 2,
+            inputTokens: 160,
+            outputTokens: 90,
+            costMicros: 2000,
+          ),
+          EngineDailySpendRow(
+            dayUtc: '2026-01-02',
+            requests: 1,
+            inputTokens: 300,
+            outputTokens: 200,
+            costMicros: 4500,
+          ),
+        ],
+      );
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>(
+          'getWalletSpendBreakdown',
+          (_) => dailyBreakdown,
+        )
+        ..on<String>('exportWalletLedger', (call) {
+          final fmt = call.arg(1)! as String;
+          requestedFormats.add(fmt);
+          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
+
+      await pumpFresh(
+        tester,
+        BudgetSafetySettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(find.byType(DailySpendStrip), findsOneWidget);
+      expect(find.textContaining('2026-01-01'), findsOneWidget);
+
+      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
+        final prevId = ctrl.toast.value?.id;
+        await tester.tap(find.byKey(ValueKey<String>(keyName)));
+        for (var i = 0; i < 200; i++) {
+          await tester.pump();
+          final msg = ctrl.toast.value;
+          if (msg != null &&
+              msg.id != prevId &&
+              msg.key == L10nKey.toastExported) {
+            break;
+          }
+          await tester.runAsync(() => Future<void>(() {}));
+        }
+        await tester.pumpAndSettle();
+      }
+
+      expect(requestedFormats, const <String>['csv', 'json']);
+      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
+      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

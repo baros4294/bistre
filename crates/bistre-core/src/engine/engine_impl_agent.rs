@@ -198,16 +198,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn export_wallet_ledger(
-        &self,
-        since_unix_ms: i64,
-        format: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.export_wallet_ledger(since_unix_ms, &format)
-        }))
-    }
-
     pub fn save_provider_overrides(
         &self,
         provider_id: String,

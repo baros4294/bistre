@@ -1,13 +1,13 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
-import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -513,133 +514,156 @@ void main() {
     },
   );
 
-  testWidgets(
-    'ContextGaugeRing and ContextBreakdownPanel render pre-send cost when priced',
-    (tester) async {
-      await pumpFresh(
-        tester,
-        const ContextGaugeRing(
-          usage: EngineContextBreakdown(
-            categories: <EngineContextCategory>[
-              EngineContextCategory(kind: 'messages', tokens: 2000, count: 2),
-            ],
-            totalSent: 2000,
-            limitTokens: 100000,
-            estimatedRequestCostMicros: 4200,
+  group('InkChip built-in HoverHint and overlay scoping', () {
+    setUp(HoverHint.resetOverlaySuppression);
+    tearDown(HoverHint.resetOverlaySuppression);
+
+    testWidgets(
+      'InkChip shows fallback/custom tooltip on hover and touch long press without firing onSelected',
+      (tester) async {
+        var taps = 0;
+        await pumpFresh(
+          tester,
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkChip(
+                  label: 'Adaptive',
+                  semanticsLabel: 'Adaptive thinking mode',
+                  selected: false,
+                  onSelected: () => taps++,
+                ),
+                const SizedBox(height: 16),
+                InkChip(
+                  label: 'OAuth 2.1',
+                  tooltip: 'Sign in with an OAuth 2.1 token',
+                  selected: true,
+                  onSelected: () => taps++,
+                ),
+              ],
+            ),
           ),
-        ),
-      );
-      expect(find.textContaining(r'$0.0042'), findsOneWidget);
+          size: const Size(800, 600),
+        );
 
-      await pumpFresh(
-        tester,
-        const ContextGaugeRing(
-          usage: EngineContextBreakdown(totalSent: 2000, limitTokens: 100000),
-        ),
-      );
-      expect(find.textContaining(r'$'), findsNothing);
+        final mouse = await createMouseAtOrigin(tester);
+        await mouse.moveTo(tester.getCenter(find.text('Adaptive')));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pumpAndSettle();
+        expect(find.text('Adaptive thinking mode'), findsOneWidget);
 
-      final l10n = await pumpFresh(
-        tester,
-        ContextBreakdownPanel(
-          breakdown: const EngineContextBreakdown(
-            categories: <EngineContextCategory>[
-              EngineContextCategory(kind: 'messages', tokens: 1200, count: 2),
-              EngineContextCategory(kind: 'draft', tokens: 300),
-            ],
-            totalSent: 1500,
-            limitTokens: 128000,
-            estimatedRequestCostMicros: 3500,
+        final oauthBox = tester.getRect(find.text('OAuth 2.1'));
+        final touch = await tester.startGesture(oauthBox.center);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Sign in with an OAuth 2.1 token'), findsOneWidget);
+        expect(
+          tester.getRect(find.text('Sign in with an OAuth 2.1 token')).bottom,
+          lessThan(oauthBox.top),
+        );
+        await touch.up();
+        await tester.pump();
+        expect(taps, 0);
+        await tester.tapAt(const Offset(16, 16));
+        await tester.pump();
+        expect(find.text('Sign in with an OAuth 2.1 token'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Popover chip reveals hint while underlying trigger stays suppressed and Escape closes hint first',
+      (tester) async {
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BistreIconButton(
+                  icon: BistreUiIcon.search,
+                  semanticsLabel: 'Underlying action',
+                  onPressed: () {},
+                ),
+                const SizedBox(width: 16),
+                ThinkingControl(value: 'xhigh', onChanged: (_) {}),
+              ],
+            ),
           ),
-          limitTokens: 128000,
-          sessionSpendMicros: 25000,
-          uploadedFilesCount: 0,
-          onClose: () {},
-        ),
-      );
-      expect(
-        find.textContaining(
-          l10n.t(L10nKey.chatContextEstRequestCost, {'cost': r'$0.0035'}),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining(
-          l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.02'}),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
+          size: const Size(1280, 760),
+          settle: true,
+        );
 
-  testWidgets(
-    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
-    (tester) async {
-      final firstCompleter = Completer<EngineContextBreakdown>();
-      final secondCompleter = Completer<EngineContextBreakdown>();
-      final seenDrafts = <String>[];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
-          final draft = (call.named['draft'] as String?) ?? '';
-          if (draft.isEmpty) {
-            return const EngineContextBreakdown(
-              totalSent: 500,
-              limitTokens: 100000,
-            );
-          }
-          seenDrafts.add(draft);
-          if (draft == 'first') return firstCompleter.future;
-          if (draft == 'second') return secondCompleter.future;
-          return const EngineContextBreakdown(
-            totalSent: 700,
-            limitTokens: 100000,
-          );
-        });
-      await seedConversation(gw, title: 'Draft Cost', messages: 1);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      final focus = FocusNode();
-      addTearDown(() async {
-        focus.dispose();
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+        final trigger = tester.getCenter(find.byType(ThinkingControl));
+        final behind = tester.getCenter(find.byType(BistreIconButton));
+        final mouse = await createMouseAtOrigin(tester);
+        await tester.tapAt(trigger);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreSlider), findsOneWidget);
 
-      await pumpFresh(
-        tester,
-        FolioComposer(controller: ctrl, focusNode: focus),
-        size: const Size(1280, 800),
-        settle: true,
-      );
-      final input = find.byType(EditableText);
-      await tester.enterText(input, 'ignored');
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.enterText(input, 'first');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seenDrafts, const <String>['first']);
+        await mouse.moveTo(behind);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Underlying action'), findsNothing);
 
-      await tester.enterText(input, 'second');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seenDrafts, const <String>['first', 'second']);
+        final chip = find.widgetWithText(
+          InkChip,
+          l10n.t(L10nKey.chatEffortAdaptive),
+        );
+        await mouse.moveTo(tester.getCenter(chip));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pumpAndSettle();
+        final hint = l10n.t(L10nKey.chatEffortAdaptiveHint);
+        expect(find.text(hint), findsOneWidget);
 
-      secondCompleter.complete(
-        const EngineContextBreakdown(
-          totalSent: 900,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 9000,
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.text(hint), findsNothing);
+        expect(find.byType(BistreSlider), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreSlider), findsNothing);
+
+        await mouse.moveTo(behind);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Underlying action'), findsNothing);
+        await mouse.moveTo(behind + const Offset(8, 0));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
+        expect(find.text('Underlying action'), findsOneWidget);
+      },
+    );
+
+    test('Chip tooltip copy across en, vi, and ar avoids tautology', () {
+      final l10n = loadShellCatalogs();
+      const pairs = <(L10nKey, L10nKey)>[
+        (L10nKey.chatEffortAdaptive, L10nKey.chatEffortAdaptiveHint),
+        (
+          L10nKey.settingsAgentMcpAuthBearer,
+          L10nKey.settingsAgentMcpAuthBearerHint,
         ),
-      );
-      await pumpFrames(tester);
-      firstCompleter.complete(
-        const EngineContextBreakdown(
-          totalSent: 600,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 1000,
+        (
+          L10nKey.settingsAgentMcpAuthOauth,
+          L10nKey.settingsAgentMcpAuthOauthHint,
         ),
-      );
-      await pumpFrames(tester);
-      expect(ctrl.contextBreakdown.value.totalSent, 900);
-      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
-    },
-  );
+        (L10nKey.usageScopeLastRequest, L10nKey.usageScopeLastRequestHint),
+        (L10nKey.chatNavPromptsOnly, L10nKey.chatNavPromptsOnlyHint),
+        (L10nKey.chatSearchThreadScope, L10nKey.chatSearchThreadScopeHint),
+        (L10nKey.chatSearchAllScope, L10nKey.chatSearchAllScopeHint),
+        (L10nKey.chatSvgPreview, L10nKey.chatSvgPreviewHint),
+        (L10nKey.chatSvgSource, L10nKey.chatSvgSourceHint),
+        (
+          L10nKey.providerSetupLocalOption,
+          L10nKey.providerSetupLocalOptionHint,
+        ),
+      ];
+      for (final locale in const ['en', 'vi', 'ar']) {
+        l10n.setLocale(locale);
+        for (final (labelKey, hintKey) in pairs) {
+          final hint = l10n.t(hintKey).trim().toLowerCase();
+          expect(hint, isNotEmpty);
+          expect(hint, isNot(l10n.t(labelKey).trim().toLowerCase()));
+        }
+      }
+    });
+  });
 }

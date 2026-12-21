@@ -125,13 +125,16 @@ impl StorageHandle {
             ));
         }
         self.write_tx(move |tx| {
-            tx.execute(
+            crate::thread_repo::exec_cached(
+                tx,
                 "UPDATE threads SET workspace_id = ?1 WHERE workspace_id = ?2",
                 params![DEFAULT_WORKSPACE_ID, project_id],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute("DELETE FROM workspaces WHERE id = ?1", params![project_id])
-                .map_err(map_sqlite_err)?;
+            )?;
+            crate::thread_repo::exec_cached(
+                tx,
+                "DELETE FROM workspaces WHERE id = ?1",
+                params![project_id],
+            )?;
             Ok(())
         })
     }
@@ -153,13 +156,12 @@ impl StorageHandle {
             if !known {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            let changed = tx
-                .execute(
-                    "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
-                    params![target, thread_id],
-                )
-                .map_err(map_sqlite_err)?;
-            if changed == 0 {
+            if crate::thread_repo::exec_cached(
+                tx,
+                "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
+                params![target, thread_id],
+            )? == 0
+            {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             Ok(())

@@ -159,16 +159,13 @@ fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestRe
         "hi".to_owned(),
         None,
     )?;
-    let att = storage.save_attachment(
-        thread.id.clone(),
-        Some(u1.id.clone()),
-        "file".to_owned(),
-        "doc.txt".to_owned(),
-        "text/plain".to_owned(),
-        12,
-        "sha".to_owned(),
-        "attachments/doc.txt".to_owned(),
-        String::new(),
+    let att_id = super::seed_attachment_row(
+        &storage,
+        &thread.id,
+        Some(&u1.id),
+        "sha",
+        "attachments/doc.txt",
+        "",
     )?;
     let a1 = storage.append_node(
         thread.id.clone(),
@@ -182,7 +179,7 @@ fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestRe
                 "cost_micros": 750,
                 "input_tokens": 100,
                 "output_tokens": 50,
-                "attachments": [{ "id": att.id }]
+                "attachments": [{ "id": att_id }]
             })
             .to_string(),
         ),
@@ -190,19 +187,19 @@ fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestRe
 
     // Fork rebinds both node IDs and attachment IDs inside provider_meta_json.
     let forked = storage.fork_thread(&thread.id, &a1.id, &[])?;
-    let forked_atts = storage.list_attachments(&forked.id)?;
+    let forked_atts = super::list_attachment_ids_and_nodes(&storage, &forked.id)?;
     let forked_nodes = storage.list_nodes(&forked.id)?;
-    let new_att_id = &forked_atts.first().ok_or("missing forked attachment")?.id;
+    let new_att_id = &forked_atts.first().ok_or("missing forked attachment")?.0;
     let forked_meta = forked_nodes
         .get(1)
         .and_then(|n| n.provider_meta_json.as_deref())
         .unwrap_or("");
-    assert_ne!(new_att_id, &att.id);
-    assert!(forked_meta.contains(new_att_id) && !forked_meta.contains(&att.id));
+    assert_ne!(new_att_id, &att_id);
+    assert!(forked_meta.contains(new_att_id) && !forked_meta.contains(&att_id));
 
     // delete_node cascades attachments for that node.
     storage.delete_node(thread.id.clone(), u1.id)?;
-    assert_eq!(storage.list_attachments(&thread.id)?, Vec::new());
+    assert_eq!(storage.list_attachment_refs(&thread.id)?, Vec::new());
 
     // list_agent_runs hydrates agent_run_chunks consistently with get_agent_run.
     let run = storage.create_agent_run(CreateAgentRunParams {
@@ -463,5 +460,31 @@ fn atomic_recovery_handles_replay_safe_steps_and_orphaned_cron_jobs() -> TestRes
         |r| r.get(0),
     )?;
     assert_eq!(active_left, 0);
+    Ok(())
+}
+
+#[test]
+fn test_support_legacy_attachment_helpers_seed_and_sum_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("legacy-helper.sqlite"))?;
+    let thread = storage.create_thread(None, "legacy-helper-test", ThreadMode::Act, None, None)?;
+
+    assert_eq!(
+        storage.read_legacy_attachments_bytes_for_test(&thread.id)?,
+        (0, 0)
+    );
+
+    storage.seed_legacy_attachment_for_test(&thread.id, "aaaa", "bbb", "ccccc")?;
+    storage.seed_legacy_attachment_for_test(&thread.id, "dddddd", "ee", "fffffff")?;
+
+    assert_eq!(
+        storage.read_legacy_attachments_bytes_for_test(&thread.id)?,
+        (2, 27)
+    );
+    let refs = storage.list_attachment_refs(&thread.id)?;
+    assert_eq!(refs.len(), 2);
+    assert_eq!(refs.first().map(|r| r.sha256.as_str()), Some("aaaa"));
+    assert_eq!(refs.get(1).map(|r| r.storage_rel_path.as_str()), Some("ee"));
     Ok(())
 }

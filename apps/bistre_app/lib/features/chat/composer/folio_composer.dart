@@ -819,48 +819,47 @@ class _FolioComposerState extends State<FolioComposer> {
                                   vertical: 7,
                                 ),
                                 child: ComposerTrayPillScope(
-                                  child: Wrap(
-                                    alignment: WrapAlignment.spaceBetween,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 6,
-                                    runSpacing: 6,
+                                  child: Row(
                                     children: [
-                                      Wrap(
-                                        spacing: 4,
-                                        runSpacing: 6,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          attachButton(),
-                                          ComposerFolderButton(
-                                            controller: ctrl,
-                                          ),
-                                          if (BistreDesktopHost.canCaptureMic)
-                                            liveButton(true),
-                                          Padding(
-                                            padding:
-                                                const EdgeInsetsDirectional.symmetric(
-                                                  horizontal: 2,
+                                      Expanded(
+                                        child: Wrap(
+                                          spacing: 4,
+                                          runSpacing: 6,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            attachButton(),
+                                            ComposerFolderButton(
+                                              controller: ctrl,
+                                            ),
+                                            if (BistreDesktopHost.canCaptureMic)
+                                              liveButton(true),
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsetsDirectional.symmetric(
+                                                    horizontal: 2,
+                                                  ),
+                                              child: SizedBox(
+                                                width: 1,
+                                                height: 16,
+                                                child: ColoredBox(
+                                                  color: theme.borderHairline,
                                                 ),
-                                            child: SizedBox(
-                                              width: 1,
-                                              height: 16,
-                                              child: ColoredBox(
-                                                color: theme.borderHairline,
                                               ),
                                             ),
-                                          ),
-                                          ComposerToolsControl(
-                                            controller: ctrl,
-                                          ),
-                                          ...buildComposerModelControls(
-                                            ctrl,
-                                            info,
-                                            compact: true,
-                                          ),
-                                        ],
+                                            ComposerToolsControl(
+                                              controller: ctrl,
+                                              compact: true,
+                                            ),
+                                            ...buildComposerModelControls(
+                                              ctrl,
+                                              info,
+                                              compact: true,
+                                            ),
+                                          ],
+                                        ),
                                       ),
+                                      const SizedBox(width: 6),
                                       gaugeFor(true),
                                     ],
                                   ),

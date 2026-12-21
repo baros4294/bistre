@@ -16,9 +16,8 @@ use bistre_protocol::{
 pub use bistre_protocol::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
-use crate::durability::map_sqlite_err;
 use crate::thread_repo::{THREAD_SELECT, map_node_row};
 use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
@@ -139,33 +138,14 @@ impl StorageHandle {
         }
         let mut by_id: HashMap<String, (i64, NodeRecord)> =
             HashMap::with_capacity(pinned_ids.len());
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM nodes WHERE thread_id = ?1 AND id = ?2",
-            )
-            .map_err(map_sqlite_err)?;
         for node_id in pinned_ids {
-            let found = stmt
-                .query_row(params![thread_id, &node_id], |row| {
-                    let rowid: i64 = row.get(0)?;
-                    let role_raw: String = row.get(4)?;
-                    Ok((
-                        rowid,
-                        NodeRecord {
-                            id: row.get(1)?,
-                            thread_id: row.get(2)?,
-                            parent_id: row.get(3)?,
-                            role: NodeRole::parse(&role_raw),
-                            content: row.get(5)?,
-                            provider_meta_json: row.get(6)?,
-                            created_at_ms: row.get(7)?,
-                        },
-                    ))
-                })
-                .optional()
-                .map_err(map_sqlite_err)?;
-            if let Some((rowid, node)) = found {
+            if let Some((rowid, node)) = crate::query_opt(
+                &conn,
+                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid
+                 FROM nodes WHERE thread_id = ?1 AND id = ?2",
+                params![thread_id, &node_id],
+                |row| Ok((row.get(7)?, map_node_row(row)?)),
+            )? {
                 by_id.insert(node.id.clone(), (rowid, node));
             }
         }
@@ -241,14 +221,7 @@ impl StorageHandle {
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
     /// `background_tasks` inside a single consistent SQLite read snapshot (`A-125`).
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
-        let conn = self.open_reader()?;
-        conn.execute_batch("BEGIN DEFERRED;")
-            .map_err(map_sqlite_err)?;
-        let result = collect_live_refs_in_snapshot(&conn);
-        if let Err(err) = conn.execute_batch("COMMIT;") {
-            tracing::warn!(error = %err, "failed to end live-refs read snapshot");
-        }
-        result
+        crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
     }
 }
 
@@ -384,37 +357,31 @@ fn load_pinned_ids(conn: &Connection, thread_id: &str) -> BistreResult<Vec<Strin
     Ok(out)
 }
 
-fn collect_non_empty_strings(conn: &Connection, sql: &str) -> BistreResult<Vec<String>> {
-    crate::query_all(conn, sql, [], |row| row.get::<_, String>(0))
+pub(crate) fn collect_non_empty_strings<C: FromIterator<String>>(
+    conn: &Connection,
+    sql: &str,
+) -> BistreResult<C> {
+    Ok(
+        crate::query_all(conn, sql, [], |row| row.get::<_, String>(0))?
+            .into_iter()
+            .collect(),
+    )
 }
 
 fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageRefSnapshot> {
-    let attachment_rel_paths = collect_non_empty_strings(
-        conn,
-        "SELECT storage_rel_path FROM attachments WHERE storage_rel_path != ''",
-    )?
-    .into_iter()
-    .collect();
-    let node_meta_jsons = collect_non_empty_strings(
-        conn,
-        "SELECT provider_meta_json FROM nodes WHERE provider_meta_json LIKE '%\"attachments\"%'",
-    )?;
-    let steering_attachments_jsons = collect_non_empty_strings(
-        conn,
-        "SELECT attachments_json FROM steering_queue
-         WHERE status != 'cancelled' AND attachments_json != '' AND attachments_json != '[]'",
-    )?;
-    let background_overflow_paths = collect_non_empty_strings(
-        conn,
-        "SELECT output_overflow_path FROM background_tasks
-         WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
-    )?
-    .into_iter()
-    .collect();
+    let live_att = crate::schema_v20::collect_live_attachment_refs_on(conn)?;
     Ok(LiveStorageRefSnapshot {
-        attachment_rel_paths,
-        node_meta_jsons,
-        steering_attachments_jsons,
-        background_overflow_paths,
+        attachment_rel_paths: live_att.attachment_rel_paths,
+        node_meta_jsons: live_att.node_meta_jsons,
+        steering_attachments_jsons: collect_non_empty_strings(
+            conn,
+            "SELECT attachments_json FROM steering_queue
+             WHERE status != 'cancelled' AND attachments_json != '' AND attachments_json != '[]'",
+        )?,
+        background_overflow_paths: collect_non_empty_strings(
+            conn,
+            "SELECT output_overflow_path FROM background_tasks
+             WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
+        )?,
     })
 }

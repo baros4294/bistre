@@ -20,18 +20,15 @@ class DailySpendStrip extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final rtl = l10n.textDirection == TextDirection.rtl;
-    var maxCost = 0;
-    for (final day in days) {
-      if (day.costMicros > maxCost) maxCost = day.costMicros;
-    }
-    final firstDay = days.first.dayUtc;
-    final lastDay = days.last.dayUtc;
+    final maxCost = days.fold<int>(
+      0,
+      (m, d) => d.costMicros > m ? d.costMicros : m,
+    );
+    String iso(String s) => rtl ? l10n.isolateLtr(s) : s;
+    final firstDay = days.first.dayUtc, lastDay = days.last.dayUtc;
     final rangeCaption = firstDay == lastDay
-        ? (rtl ? l10n.isolateLtr(firstDay) : firstDay)
-        : l10n.joinMeta([
-            rtl ? l10n.isolateLtr(firstDay) : firstDay,
-            rtl ? l10n.isolateLtr(lastDay) : lastDay,
-          ]);
+        ? iso(firstDay)
+        : l10n.joinMeta([iso(firstDay), iso(lastDay)]);
 
     return Padding(
       key: const ValueKey<String>('spend_daily_strip'),

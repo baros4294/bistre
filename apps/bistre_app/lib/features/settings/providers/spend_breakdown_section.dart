@@ -175,80 +175,92 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     ];
   }
 
+  Widget _filterChip(
+    BistreLocalizationController l10n, {
+    required String keyName,
+    required L10nKey labelKey,
+    required L10nKey hintKey,
+    required String hintParam,
+    required bool selected,
+    required VoidCallback onSelected,
+  }) {
+    final label = l10n.t(labelKey);
+    return InkChip(
+      key: ValueKey<String>(keyName),
+      label: label,
+      tooltip: l10n.t(hintKey, {hintParam: label}),
+      selected: selected,
+      onSelected: onSelected,
+    );
+  }
+
   Widget _buildFilters(
     BistreLocalizationController l10n,
     String totalCostLabel,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final r in SpendBreakdownRange.values)
-                  InkChip(
-                    key: ValueKey<String>(r.keyName),
-                    label: l10n.t(r.label),
-                    selected: _range == r,
-                    onSelected: () => _selectRange(r),
-                  ),
-              ],
-            ),
+  ) {
+    Widget chipRow(List<Widget> children, {bool spread = false}) => Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: spread
+          ? WrapCrossAlignment.center
+          : WrapCrossAlignment.start,
+      alignment: spread ? WrapAlignment.spaceBetween : WrapAlignment.start,
+      children: children,
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          chipRow(spread: true, [
+            chipRow([
+              for (final r in SpendBreakdownRange.values)
+                _filterChip(
+                  l10n,
+                  keyName: r.keyName,
+                  labelKey: r.label,
+                  hintKey: L10nKey.settingsBudgetBreakdownRangeHint,
+                  hintParam: 'range',
+                  selected: _range == r,
+                  onSelected: () => _selectRange(r),
+                ),
+            ]),
             WaxSealBadge(
               key: const ValueKey<String>('spend_breakdown_total_badge'),
               label: totalCostLabel,
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final g in SpendBreakdownGrouping.values)
-                  InkChip(
-                    key: ValueKey<String>(g.keyName),
-                    label: l10n.t(g.label),
-                    selected: _group == g,
-                    onSelected: () => setState(() => _group = g),
-                  ),
-              ],
-            ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final (fmt, label) in const [
-                  ('csv', L10nKey.settingsBudgetExportCsv),
-                  ('json', L10nKey.settingsBudgetExportJson),
-                ])
-                  EngravedButton(
-                    key: ValueKey<String>('spend_export_$fmt'),
-                    label: l10n.t(label),
-                    compact: true,
-                    onPressed: () => unawaited(_exportLedger(fmt)),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
+          ]),
+          const SizedBox(height: 8),
+          chipRow(spread: true, [
+            chipRow([
+              for (final g in SpendBreakdownGrouping.values)
+                _filterChip(
+                  l10n,
+                  keyName: g.keyName,
+                  labelKey: g.label,
+                  hintKey: L10nKey.settingsBudgetBreakdownGroupHint,
+                  hintParam: 'group',
+                  selected: _group == g,
+                  onSelected: () => setState(() => _group = g),
+                ),
+            ]),
+            chipRow([
+              for (final (fmt, label) in const [
+                ('csv', L10nKey.settingsBudgetExportCsv),
+                ('json', L10nKey.settingsBudgetExportJson),
+              ])
+                EngravedButton(
+                  key: ValueKey<String>('spend_export_$fmt'),
+                  label: l10n.t(label),
+                  compact: true,
+                  onPressed: () => unawaited(_exportLedger(fmt)),
+                ),
+            ]),
+          ]),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

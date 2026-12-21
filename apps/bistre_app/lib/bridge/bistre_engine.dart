@@ -28,7 +28,7 @@ typedef FrbEngineGateway = FrbBistreEngineGateway;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin
+    with FrbSyncRpcMixin, FrbWalletRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -580,23 +580,6 @@ class FrbBistreEngineGateway
   Future<EngineSettings> saveSettings(EngineSettings settings) =>
       _settings('save_settings', [settings.toJson()]);
   @override
-  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
-  @override
-  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since) =>
-      _list('wallet_usage_by_purpose', EnginePurposeUsage.fromJson, [
-        since.toUtc().millisecondsSinceEpoch,
-      ]);
-  @override
-  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since) =>
-      _obj('wallet_spend_breakdown', EngineWalletSpendBreakdown.fromJson, [
-        since?.toUtc().millisecondsSinceEpoch ?? 0,
-      ]);
-  @override
-  Future<String> exportWalletLedger(DateTime? since, String format) => _str(
-    'export_wallet_ledger',
-    [since?.toUtc().millisecondsSinceEpoch ?? 0, format],
-  );
-  @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
       _obj('check_for_updates', EngineUpdateCheck.fromJson, [feedUrlOverride]);
   @override
@@ -925,9 +908,6 @@ class FrbBistreEngineGateway
   @override
   Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary() =>
       _list('list_unread_done_summary', EngineUnreadDoneEntry.fromJson);
-  @override
-  Future<int> getThreadSpendMicros(String threadId) =>
-      _int('thread_spend_micros', [threadId]);
   @override
   Future<int> threadHistoryRev(String threadId) =>
       _int('thread_history_rev', [threadId]);

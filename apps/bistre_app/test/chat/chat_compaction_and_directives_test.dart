@@ -1,5 +1,17 @@
+import 'dart:async';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -8,6 +20,61 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+
+const MediaQueryData _composerBaseMedia = MediaQueryData(
+  size: Size(1000, 800),
+  padding: EdgeInsets.only(top: 24, bottom: 16),
+);
+
+MediaQueryData _unrelatedMedia(MediaQueryData base) => base.copyWith(
+  platformBrightness: Brightness.dark,
+  highContrast: true,
+  invertColors: true,
+);
+
+Widget _composerMqHost(
+  MediaQueryData data,
+  BistreLocalizationController l10n,
+  Widget child,
+) => MediaQuery(
+  data: data,
+  child: Directionality(
+    textDirection: TextDirection.ltr,
+    child: BistreLocalizations(
+      controller: l10n,
+      child: BistreTheme(data: BistreThemeData.warmSepia, child: child),
+    ),
+  ),
+);
+
+List<Widget> _trackRebuilds() {
+  final rebuilt = <Widget>[];
+  final prev = debugOnRebuildDirtyWidget;
+  debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+    rebuilt.add(e.widget);
+    prev?.call(e, builtOnce);
+  };
+  addTearDown(() => debugOnRebuildDirtyWidget = prev);
+  return rebuilt;
+}
+
+Future<FolioController> _bootTestController(
+  BistreLocalizationController l10n,
+) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  final ctrl = FolioController(
+    gateway: gw,
+    defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
+    onLocaleSynced: l10n.setLocale,
+    isDevEnvironment: true,
+  );
+  await ctrl.bootstrap('memory');
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  return ctrl;
+}
 
 void main() {
   testWidgets('/goal, /btw, /summarize, goal-check note, and Turn details', (
@@ -234,6 +301,265 @@ void main() {
           );
         }
       });
+    },
+  );
+
+  testWidgets('ModelPickerPopover ignores unrelated MediaQuery changes', (
+    tester,
+  ) async {
+    final l10n = loadShellCatalogs();
+    final ctrl = await _bootTestController(l10n);
+    final link = LayerLink();
+    final child = Overlay(
+      initialEntries: [
+        OverlayEntry(
+          builder: (_) => Stack(
+            children: [
+              CompositedTransformTarget(
+                link: link,
+                child: const SizedBox(width: 240, height: 40),
+              ),
+              ModelPickerPopover(
+                controller: ctrl,
+                link: link,
+                onDismiss: () {},
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_composerMqHost(_composerBaseMedia, l10n, child));
+    await tester.pumpAndSettle();
+
+    final rebuilt = _trackRebuilds();
+    await tester.pumpWidget(
+      _composerMqHost(_unrelatedMedia(_composerBaseMedia), l10n, child),
+    );
+    expect(rebuilt.whereType<ModelPickerPopover>(), isEmpty);
+
+    rebuilt.clear();
+    await tester.pumpWidget(
+      _composerMqHost(
+        _composerBaseMedia.copyWith(size: const Size(900, 640)),
+        l10n,
+        child,
+      ),
+    );
+    expect(rebuilt.whereType<ModelPickerPopover>(), isNotEmpty);
+  });
+
+  testWidgets('ComposerTriggerMenu ignores unrelated MediaQuery changes', (
+    tester,
+  ) async {
+    final l10n = loadShellCatalogs();
+    final child = ComposerTriggerMenu(
+      title: 'Commands',
+      items: const [
+        ComposerTriggerItem(
+          token: '/goal',
+          label: '/goal',
+          description: 'Set a thread goal',
+          icon: BistreUiIcon.think,
+        ),
+      ],
+      selectedIndex: 0,
+      onSelect: (_) {},
+      onHoverIndex: (_) {},
+      reduceMotionOverride: true,
+    );
+
+    await tester.pumpWidget(_composerMqHost(_composerBaseMedia, l10n, child));
+    await tester.pumpAndSettle();
+
+    final rebuilt = _trackRebuilds();
+    await tester.pumpWidget(
+      _composerMqHost(_unrelatedMedia(_composerBaseMedia), l10n, child),
+    );
+    expect(rebuilt.whereType<ComposerTriggerMenu>(), isEmpty);
+
+    rebuilt.clear();
+    await tester.pumpWidget(
+      _composerMqHost(
+        _composerBaseMedia.copyWith(
+          viewInsets: const EdgeInsets.only(bottom: 200),
+        ),
+        l10n,
+        child,
+      ),
+    );
+    expect(rebuilt.whereType<ComposerTriggerMenu>(), isNotEmpty);
+  });
+
+  testWidgets(
+    'ComposerAsides side answer ignores unrelated MediaQuery changes and reacts to textScaler',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final ctrl = await _bootTestController(l10n);
+      ctrl.session.chatState
+        ..sideQuestion = 'Why keep WAL synchronous = FULL?'
+        ..sideAnswer = 'Prevents frame loss on abrupt power loss.';
+
+      final child = Align(
+        alignment: Alignment.bottomCenter,
+        child: ComposerAsides(controller: ctrl),
+      );
+
+      await tester.pumpWidget(_composerMqHost(_composerBaseMedia, l10n, child));
+      await tester.pumpAndSettle();
+
+      final rebuilt = _trackRebuilds();
+      await tester.pumpWidget(
+        _composerMqHost(_unrelatedMedia(_composerBaseMedia), l10n, child),
+      );
+      expect(
+        rebuilt.where((w) => w.runtimeType.toString() == '_SideAnswerCard'),
+        isEmpty,
+      );
+
+      rebuilt.clear();
+      await tester.pumpWidget(
+        _composerMqHost(
+          _composerBaseMedia.copyWith(textScaler: const TextScaler.linear(1.5)),
+          l10n,
+          child,
+        ),
+      );
+      expect(
+        rebuilt.where((w) => w.runtimeType.toString() == '_SideAnswerCard'),
+        isNotEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing and ContextBreakdownPanel render pre-send cost when priced',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 2000, count: 2),
+            ],
+            totalSent: 2000,
+            limitTokens: 100000,
+            estimatedRequestCostMicros: 4200,
+          ),
+        ),
+      );
+      expect(find.textContaining(r'$0.0042'), findsOneWidget);
+
+      await pumpFresh(
+        tester,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(totalSent: 2000, limitTokens: 100000),
+        ),
+      );
+      expect(find.textContaining(r'$'), findsNothing);
+
+      final l10n = await pumpFresh(
+        tester,
+        ContextBreakdownPanel(
+          breakdown: const EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 1200, count: 2),
+              EngineContextCategory(kind: 'draft', tokens: 300),
+            ],
+            totalSent: 1500,
+            limitTokens: 128000,
+            estimatedRequestCostMicros: 3500,
+          ),
+          limitTokens: 128000,
+          sessionSpendMicros: 25000,
+          uploadedFilesCount: 0,
+          onClose: () {},
+        ),
+      );
+      expect(
+        find.textContaining(
+          l10n.t(L10nKey.chatContextEstRequestCost, {'cost': r'$0.0035'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.02'}),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    (tester) async {
+      final firstCompleter = Completer<EngineContextBreakdown>();
+      final secondCompleter = Completer<EngineContextBreakdown>();
+      final seenDrafts = <String>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
+          final draft = (call.named['draft'] as String?) ?? '';
+          if (draft.isEmpty) {
+            return const EngineContextBreakdown(
+              totalSent: 500,
+              limitTokens: 100000,
+            );
+          }
+          seenDrafts.add(draft);
+          if (draft == 'first') return firstCompleter.future;
+          if (draft == 'second') return secondCompleter.future;
+          return const EngineContextBreakdown(
+            totalSent: 700,
+            limitTokens: 100000,
+          );
+        });
+      await seedConversation(gw, title: 'Draft Cost', messages: 1);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final focus = FocusNode();
+      addTearDown(() async {
+        focus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+
+      await pumpFresh(
+        tester,
+        FolioComposer(controller: ctrl, focusNode: focus),
+        size: const Size(1280, 800),
+        settle: true,
+      );
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'ignored');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(input, 'first');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seenDrafts, const <String>['first']);
+
+      await tester.enterText(input, 'second');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seenDrafts, const <String>['first', 'second']);
+
+      secondCompleter.complete(
+        const EngineContextBreakdown(
+          totalSent: 900,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 9000,
+        ),
+      );
+      await pumpFrames(tester);
+      firstCompleter.complete(
+        const EngineContextBreakdown(
+          totalSent: 600,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 1000,
+        ),
+      );
+      await pumpFrames(tester);
+      expect(ctrl.contextBreakdown.value.totalSent, 900);
+      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
     },
   );
 }

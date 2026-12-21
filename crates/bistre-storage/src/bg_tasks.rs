@@ -5,6 +5,9 @@ use rusqlite::params;
 
 use crate::{StorageHandle, map_sqlite_err};
 
+const BG_TASK_SELECT: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, \
+    exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks";
+
 /// v13 -> v14 (additive): durable `background_tasks` table linked to `threads`.
 pub(crate) const SCHEMA_V14_BG_TASKS_SQL: &str = r"
 CREATE TABLE IF NOT EXISTS background_tasks (
@@ -47,10 +50,6 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackgroundTaskRecord> {
         finished_at_ms: row.get(11)?,
     })
 }
-
-const BG_TASK_SELECT: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-            exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-     FROM background_tasks";
 
 impl StorageHandle {
     /// Persists a newly spawned background task row.

@@ -10,6 +10,11 @@ use serde::Serialize;
 
 use super::{StorageHandle, query_all};
 
+const WALLET_BREAKDOWN_COLS: &str = "COUNT(*), COALESCE(SUM(input_tokens), 0), \
+    COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)";
+const WALLET_SETTLED_FILTER: &str =
+    "FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'";
+
 #[derive(Debug, Serialize)]
 struct ExportedLedgerRow {
     id: String,
@@ -39,8 +44,8 @@ impl StorageHandle {
     /// reservations are excluded.
     pub fn wallet_spend_breakdown(&self, since_unix_ms: i64) -> BistreResult<WalletSpendBreakdown> {
         let conn = self.open_reader()?;
-        let by_model = query_grouped_breakdown(&conn, "model_id", since_unix_ms)?;
-        let by_provider = query_grouped_breakdown(&conn, "provider_id", since_unix_ms)?;
+        let by_model = query_breakdown_by(&conn, "model_id", since_unix_ms)?;
+        let by_provider = query_breakdown_by(&conn, "provider_id", since_unix_ms)?;
         // `wallet_usage_by_purpose_on` already orders by `SpendPurpose::ALL`, and `sort_by` is
         // stable, so ties on `(cost, requests)` preserve canonical `SpendPurpose::ALL` order.
         let mut by_purpose = wallet_usage_by_purpose_on(&conn, since_unix_ms)?;
@@ -91,33 +96,18 @@ impl StorageHandle {
     }
 }
 
-fn query_grouped_breakdown(
-    conn: &rusqlite::Connection,
-    column: &str,
-    since_unix_ms: i64,
-) -> BistreResult<Vec<SpendBreakdownRow>> {
-    let sql = format!(
-        "SELECT {column}, COUNT(*), COALESCE(SUM(input_tokens), 0),
-                COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)
-         FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'
-         GROUP BY {column}
-         ORDER BY COALESCE(SUM(cost_micros), 0) DESC, COUNT(*) DESC, {column} ASC"
-    );
-    query_breakdown_rows(conn, &sql, since_unix_ms)
-}
-
 fn query_daily_spend_rows(
     conn: &rusqlite::Connection,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<DailySpendRow>> {
-    let rows = query_breakdown_rows(
+    let rows = query_all(
         conn,
-        "SELECT COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''),
-                COUNT(*), COALESCE(SUM(input_tokens), 0),
-                COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)
-         FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'
-         GROUP BY 1 ORDER BY 1 ASC",
-        since_unix_ms,
+        &format!(
+            "SELECT COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
+             {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY 1 ORDER BY 1 ASC"
+        ),
+        [since_unix_ms],
+        map_breakdown_row,
     )?;
     Ok(rows
         .into_iter()
@@ -195,17 +185,27 @@ fn format_ledger_csv(rows: &[ExportedLedgerRow]) -> BistreResult<String> {
     Ok(out)
 }
 
+fn map_breakdown_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SpendBreakdownRow> {
+    Ok(SpendBreakdownRow {
+        key: row.get(0)?,
+        requests: u64::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+        input_tokens: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+        output_tokens: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+        cost: MoneyMicros::from_micros(row.get(4)?),
+    })
+}
+
 fn wallet_usage_by_purpose_on(
     conn: &rusqlite::Connection,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<PurposeUsage>> {
-    let rows = query_breakdown_rows(
+    let rows = query_all(
         conn,
-        "SELECT purpose, COUNT(*), COALESCE(SUM(input_tokens), 0),
-                COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)
-         FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'
-         GROUP BY purpose",
-        since_unix_ms,
+        &format!(
+            "SELECT purpose, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY purpose"
+        ),
+        [since_unix_ms],
+        map_breakdown_row,
     )?;
     let mut usage = Vec::with_capacity(rows.len());
     for row in rows {
@@ -224,18 +224,19 @@ fn wallet_usage_by_purpose_on(
     Ok(usage)
 }
 
-fn query_breakdown_rows(
+fn query_breakdown_by(
     conn: &rusqlite::Connection,
-    sql: &str,
+    column: &str,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<SpendBreakdownRow>> {
-    query_all(conn, sql, [since_unix_ms], |row| {
-        Ok(SpendBreakdownRow {
-            key: row.get(0)?,
-            requests: u64::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
-            input_tokens: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-            output_tokens: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
-            cost: MoneyMicros::from_micros(row.get(4)?),
-        })
-    })
+    query_all(
+        conn,
+        &format!(
+            "SELECT {column}, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} \
+             GROUP BY {column} \
+             ORDER BY COALESCE(SUM(cost_micros), 0) DESC, COUNT(*) DESC, {column} ASC"
+        ),
+        [since_unix_ms],
+        map_breakdown_row,
+    )
 }
