@@ -166,12 +166,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             'limit': limitStr,
             'percent': contextPercent(used, limit),
           });
-    final estCostMicros = widget.usage.estimatedRequestCostMicros;
-    final parts = <String>[
-      ?shortLabel,
-      if (estCostMicros != null) formatLocalizedUsd(l10n, estCostMicros),
-    ];
-    final displayLabel = parts.isEmpty ? null : l10n.joinMeta(parts);
+    final estCost = widget.usage.estimatedRequestCostMicros;
+    final costLabel = estCost == null
+        ? null
+        : formatLocalizedUsd(l10n, estCost);
+    final displayLabel = shortLabel != null && costLabel != null
+        ? l10n.joinMeta(<String>[shortLabel, costLabel])
+        : shortLabel ?? costLabel;
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
