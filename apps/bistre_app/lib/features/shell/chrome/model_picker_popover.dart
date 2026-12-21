@@ -42,6 +42,7 @@ class ModelPickerPopover extends StatefulWidget {
     required this.link,
     required this.onDismiss,
     this.anchorKey,
+    this.onModelSelected,
   });
 
   final FolioController controller;
@@ -50,6 +51,9 @@ class ModelPickerPopover extends StatefulWidget {
   /// The trigger, so the picker stays inside the window (never past its edge).
   final GlobalKey? anchorKey;
   final VoidCallback onDismiss;
+
+  /// Optional override invoked when a ready model is picked (e.g. switch-and-retry).
+  final void Function(String providerId, String modelId)? onModelSelected;
 
   @override
   State<ModelPickerPopover> createState() => _ModelPickerPopoverState();
@@ -117,7 +121,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   void _selectOption(_ModelOption opt) {
     widget.onDismiss();
     if (!opt.provider.isReady) {
-      widget.controller.openSettings();
+      widget.controller.openSettings(SettingsTab.providers);
+      return;
+    }
+    final onSelected = widget.onModelSelected;
+    if (onSelected != null) {
+      onSelected(opt.provider.id, opt.modelId);
       return;
     }
     unawaited(
@@ -129,6 +138,51 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     );
   }
 
+  Widget _filterButton(
+    String keyName,
+    String menuId,
+    String label,
+    BistreThemeData theme,
+  ) => EngravedButton(
+    key: ValueKey<String>(keyName),
+    label: label,
+    compact: true,
+    trailing: BistreIcon(
+      _openFilterMenu == menuId
+          ? BistreUiIcon.chevronUp
+          : BistreUiIcon.chevronDown,
+      size: 11,
+      color: theme.inkMuted,
+    ),
+    onPressed: () => setState(() {
+      _openFilterMenu = _openFilterMenu == menuId ? '' : menuId;
+    }),
+  );
+
+  Widget _filterDrawer(
+    bool open,
+    String searchKey,
+    List<(String, String)> items,
+    String placeholder,
+    bool Function((String, String)) isSelected,
+    ValueChanged<(String, String)> onSelected,
+  ) => DisclosureReveal(
+    open: open,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(top: 6),
+      child: VerticalFuzzyPicker<(String, String)>(
+        searchFieldKey: ValueKey<String>(searchKey),
+        items: items,
+        maxHeight: 180,
+        searchPlaceholder: placeholder,
+        labelOf: (item) => item.$2,
+        searchFieldsOf: (item) => <String>[item.$2],
+        isSelected: isSelected,
+        onSelected: onSelected,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -139,16 +193,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final anchor = widget.anchorKey?.currentContext ?? context;
 
     final allOptions = _ensureOptionsAndIndex(ctrl);
-    final providerCounts = <(String, String, int)>[];
-    final byProvider = <String, int>{};
-    final providerNames = <String, String>{};
-    for (final opt in allOptions) {
-      byProvider[opt.provider.id] = (byProvider[opt.provider.id] ?? 0) + 1;
-      providerNames[opt.provider.id] = opt.provider.name;
-    }
-    for (final entry in byProvider.entries) {
-      providerCounts.add((entry.key, providerNames[entry.key]!, entry.value));
-    }
+    final providerNames = <String, String>{
+      for (final opt in allOptions) opt.provider.id: opt.provider.name,
+    };
 
     final scoped = _providerFilter.isEmpty
         ? allOptions
@@ -197,7 +244,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       l10n,
       option: opt,
       selected: opt.provider.id == activeProvId && opt.modelId == activeModelId,
-      showProviderBadge: providerCounts.length > 1,
+      showProviderBadge: providerNames.length > 1,
       onSelect: () => _selectOption(opt),
     );
     return BistreAnchoredPopover(
@@ -252,113 +299,64 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             const SizedBox(height: BistreSpacing.s8),
           ],
           // Vertical fuzzy-searchable Provider & Family filter dropdowns.
-          if (providerCounts.length > 1 || vendorCounts.length >= 2) ...[
+          if (providerNames.length > 1 || vendorCounts.length >= 2) ...[
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
-                if (providerCounts.length > 1)
-                  EngravedButton(
-                    key: const ValueKey<String>('model_picker_provider_filter'),
-                    label: l10n.t(
-                      L10nKey.modelsFilterProviderLabel,
-                      <String, Object?>{
-                        'name': _providerFilter.isEmpty
-                            ? l10n.t(L10nKey.chatModelAllProviders)
-                            : (providerNames[_providerFilter] ??
-                                  l10n.t(L10nKey.chatModelAllProviders)),
-                      },
-                    ),
-                    compact: true,
-                    trailing: BistreIcon(
-                      _openFilterMenu == 'provider'
-                          ? BistreUiIcon.chevronUp
-                          : BistreUiIcon.chevronDown,
-                      size: 11,
-                      color: theme.inkMuted,
-                    ),
-                    onPressed: () => setState(() {
-                      _openFilterMenu = _openFilterMenu == 'provider'
-                          ? ''
-                          : 'provider';
+                if (providerNames.length > 1)
+                  _filterButton(
+                    'model_picker_provider_filter',
+                    'provider',
+                    l10n.t(L10nKey.modelsFilterProviderLabel, <String, Object?>{
+                      'name': _providerFilter.isEmpty
+                          ? l10n.t(L10nKey.chatModelAllProviders)
+                          : (providerNames[_providerFilter] ??
+                                l10n.t(L10nKey.chatModelAllProviders)),
                     }),
+                    theme,
                   ),
                 if (vendorCounts.length >= 2)
-                  EngravedButton(
-                    key: const ValueKey<String>('model_picker_family_filter'),
-                    label: l10n.t(
-                      L10nKey.modelsFilterFamilyLabel,
-                      <String, Object?>{
-                        'name': _vendorFilter.isEmpty
-                            ? l10n.t(L10nKey.chatModelAllFamilies)
-                            : _vendorFilter,
-                      },
-                    ),
-                    compact: true,
-                    trailing: BistreIcon(
-                      _openFilterMenu == 'family'
-                          ? BistreUiIcon.chevronUp
-                          : BistreUiIcon.chevronDown,
-                      size: 11,
-                      color: theme.inkMuted,
-                    ),
-                    onPressed: () => setState(() {
-                      _openFilterMenu = _openFilterMenu == 'family'
-                          ? ''
-                          : 'family';
+                  _filterButton(
+                    'model_picker_family_filter',
+                    'family',
+                    l10n.t(L10nKey.modelsFilterFamilyLabel, <String, Object?>{
+                      'name': _vendorFilter.isEmpty
+                          ? l10n.t(L10nKey.chatModelAllFamilies)
+                          : _vendorFilter,
                     }),
+                    theme,
                   ),
               ],
             ),
-            DisclosureReveal(
-              open: _openFilterMenu == 'provider' && providerCounts.length > 1,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(top: 6),
-                child: VerticalFuzzyPicker<(String, String)>(
-                  searchFieldKey: const ValueKey<String>(
-                    'model_picker_provider_search',
-                  ),
-                  items: <(String, String)>[
-                    ('', l10n.t(L10nKey.chatModelAllProviders)),
-                    for (final (id, name, _) in providerCounts) (id, name),
-                  ],
-                  maxHeight: 180,
-                  searchPlaceholder: l10n.t(L10nKey.modelsSearchProviders),
-                  labelOf: (item) => item.$2,
-                  searchFieldsOf: (item) => <String>[item.$2],
-                  isSelected: (item) => _providerFilter == item.$1,
-                  onSelected: (item) => setState(() {
-                    _providerFilter = item.$1;
-                    _vendorFilter = '';
-                    _openFilterMenu = '';
-                  }),
-                ),
-              ),
+            _filterDrawer(
+              _openFilterMenu == 'provider' && providerNames.length > 1,
+              'model_picker_provider_search',
+              <(String, String)>[
+                ('', l10n.t(L10nKey.chatModelAllProviders)),
+                for (final e in providerNames.entries) (e.key, e.value),
+              ],
+              l10n.t(L10nKey.modelsSearchProviders),
+              (item) => _providerFilter == item.$1,
+              (item) => setState(() {
+                _providerFilter = item.$1;
+                _vendorFilter = '';
+                _openFilterMenu = '';
+              }),
             ),
-            DisclosureReveal(
-              open: _openFilterMenu == 'family' && vendorCounts.length >= 2,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(top: 6),
-                child: VerticalFuzzyPicker<(String, String)>(
-                  searchFieldKey: const ValueKey<String>(
-                    'model_picker_family_search',
-                  ),
-                  items: <(String, String)>[
-                    ('', l10n.t(L10nKey.chatModelAllFamilies)),
-                    for (final entry in vendorCounts) (entry.key, entry.key),
-                  ],
-                  maxHeight: 180,
-                  searchPlaceholder: l10n.t(L10nKey.modelsSearchFamilies),
-                  labelOf: (item) => item.$2,
-                  searchFieldsOf: (item) => <String>[item.$2],
-                  isSelected: (item) =>
-                      _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
-                  onSelected: (item) => setState(() {
-                    _vendorFilter = item.$1;
-                    _openFilterMenu = '';
-                  }),
-                ),
-              ),
+            _filterDrawer(
+              _openFilterMenu == 'family' && vendorCounts.length >= 2,
+              'model_picker_family_search',
+              <(String, String)>[
+                ('', l10n.t(L10nKey.chatModelAllFamilies)),
+                for (final entry in vendorCounts) (entry.key, entry.key),
+              ],
+              l10n.t(L10nKey.modelsSearchFamilies),
+              (item) => _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
+              (item) => setState(() {
+                _vendorFilter = item.$1;
+                _openFilterMenu = '';
+              }),
             ),
             const SizedBox(height: BistreSpacing.s8),
           ],
