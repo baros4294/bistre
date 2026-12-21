@@ -818,5 +818,5 @@ mod tests;
 mod approval_flow_tests;
 
 #[cfg(test)]
-#[path = "approval_prefix_tests.rs"]
+#[path = "../tests/approval_prefix_tests.rs"]
 mod approval_prefix_tests;

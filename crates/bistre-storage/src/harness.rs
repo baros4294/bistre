@@ -279,7 +279,7 @@ impl StorageHandle {
         }
         let now = now_unix_ms();
         self.try_write_queued("agent_run_chunks", move |conn| {
-            write_staged_chunks(conn, &batch, now)
+            records::write_staged_chunks(conn, &batch, now)
         })
     }
 
@@ -292,7 +292,7 @@ impl StorageHandle {
             return Ok(());
         }
         let now = now_unix_ms();
-        self.write(move |conn| write_staged_chunks(conn, &batch, now))
+        self.write(move |conn| records::write_staged_chunks(conn, &batch, now))
     }
 
     pub fn update_agent_run(
@@ -312,7 +312,13 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
+            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
+                || patch.status.is_some_and(|st| {
+                    matches!(
+                        st,
+                        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
+                    )
+                });
             let touch_buffers =
                 patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
             let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
@@ -761,38 +767,6 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
         next_run_ms: row.get(10)?,
         last_run_id: row.get(11)?,
         last_status: row.get(12)?,
-    })
-}
-
-fn write_staged_chunks(
-    conn: &mut Connection,
-    batch: &[crate::wal_maintenance::StagedChunkWrite],
-    now: i64,
-) -> BistreResult<()> {
-    crate::run_tx(conn, |tx| {
-        let mut insert_chunk = tx
-            .prepare_cached(
-                "INSERT OR REPLACE INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-            )
-            .map_err(map_sqlite_err)?;
-        let mut touch_run = tx
-            .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
-            .map_err(map_sqlite_err)?;
-        for item in batch {
-            insert_chunk
-                .execute(params![
-                    item.run_id,
-                    item.kind.as_str(),
-                    item.seq,
-                    item.payload,
-                    now
-                ])
-                .map_err(map_sqlite_err)?;
-            touch_run
-                .execute(params![item.run_id, now])
-                .map_err(map_sqlite_err)?;
-        }
-        Ok(())
     })
 }
 

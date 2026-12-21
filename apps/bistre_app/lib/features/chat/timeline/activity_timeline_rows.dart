@@ -61,7 +61,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final e = widget.entry;
+    final w = widget;
+    final e = w.entry;
     final lower = e.toolName.toLowerCase();
     final awaiting = e.status == 'awaiting_approval';
     final failed = e.status == 'failed';
@@ -159,26 +160,38 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           _compactPill(theme, mcpNs),
                           const SizedBox(width: 5),
                         ],
-                        InkText(
-                          label,
-                          role: InkTextRole.captionMeta,
-                          color: failed ? theme.statusErr : theme.inkPrimary,
-                        ),
-                        if (target.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: InkText(
-                              target,
-                              role: InkTextRole.captionMeta,
-                              color: isWebFetch && !failed
-                                  ? theme.accentBrass
-                                  : theme.inkMuted,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: InkText(
+                                  label,
+                                  role: InkTextRole.captionMeta,
+                                  color: failed
+                                      ? theme.statusErr
+                                      : theme.inkPrimary,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (target.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  flex: 3,
+                                  child: InkText(
+                                    target,
+                                    role: InkTextRole.captionMeta,
+                                    color: isWebFetch && !failed
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ] else
-                          const Spacer(),
+                        ),
                         if (matchCount != null) ...[
                           const SizedBox(width: 6),
                           _compactPill(
@@ -436,23 +449,21 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
       ),
     );
-    return DecoratedBox(
+    return Container(
+      padding: padding,
       decoration: BoxDecoration(
         color: theme.bgCanvas,
         borderRadius: BistreRadius.chip,
       ),
-      child: Padding(
-        padding: padding,
-        child: trailing == null
-            ? content
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: content),
-                  trailing,
-                ],
-              ),
-      ),
+      child: trailing == null
+          ? content
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: content),
+                trailing,
+              ],
+            ),
     );
   }
 }
