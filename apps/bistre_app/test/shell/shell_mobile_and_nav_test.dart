@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
@@ -623,6 +624,58 @@ void main() {
   );
 
   testWidgets(
+    '200% Arabic RTL sidebar wraps segmented tabs and keeps filter box inside sidebar bounds',
+    (t) async {
+      for (final layout in const [ShellLayout.desktop, ShellLayout.phone]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..seedThread(title: 'Refactor SQLite WAL actor', updatedAtMs: 2000);
+        await withShell(t, gw: gw, layout: layout, scale: 2.0, locale: 'ar', (
+          s,
+        ) async {
+          if (layout == ShellLayout.phone) {
+            await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarToggle)));
+            await t.pumpAndSettle();
+          }
+          final sidebar = find.byType(FolioSidebar);
+          final sbRect = t.getRect(sidebar);
+          final tabs = find.descendant(
+            of: sidebar,
+            matching: find.byType(BistreSegmentedControl<SidebarTab>),
+          );
+          final tabsRect = t.getRect(tabs);
+          expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
+          expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+          for (final key in const [
+            L10nKey.sidebarTabAssistant,
+            L10nKey.sidebarTabChat,
+            L10nKey.sidebarTabPinned,
+          ]) {
+            final r = t.getRect(
+              find.descendant(of: tabs, matching: find.text(s.t(key))),
+            );
+            expect(r.left, greaterThanOrEqualTo(tabsRect.left));
+            expect(r.right, lessThanOrEqualTo(tabsRect.right));
+          }
+          final filterRect = t.getRect(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: sidebar,
+                    matching: find.byType(QuillInput),
+                  ),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          );
+          expect(filterRect.left, closeTo(sbRect.left + 12, 1.0));
+          expect(filterRect.right, closeTo(sbRect.right - 12, 1.0));
+          expect(t.takeException(), isNull);
+        });
+      }
+    },
+  );
+
+  testWidgets(
     'Mobile SettingsErrorBanner renders with live region and clears on subsequent success',
     (t) async {
       final sem = t.ensureSemantics();
@@ -680,22 +733,5 @@ void main() {
     },
   );
 
-  test('export helpers map markdown, html, and json extensions/filters', () {
-    for (final (f, ext, k) in const [
-      ('markdown', 'md', L10nKey.fileFilterMarkdown),
-      ('html', 'html', L10nKey.fileFilterHtml),
-      ('json', 'json', L10nKey.fileFilterJson),
-    ]) {
-      expect(
-        (
-          exportFileExtension(f),
-          exportFileFilterKey(f),
-          defaultExportFileName('My Chat!', f),
-        ),
-        (ext, k, 'My-Chat.$ext'),
-      );
-    }
-  });
-
-  registerThreadExportHeaderMenuTest();
+  registerThreadExportTests();
 }

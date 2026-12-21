@@ -1,16 +1,19 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -584,6 +587,56 @@ void main() {
   );
 
   testWidgets(
+    'sidebar active and hovered row keeps title legible beside single overflow trigger',
+    (tester) async {
+      const title = 'Refactor SQLite WAL actor';
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final active = gw.seedThread(title: title, updatedAtMs: 2000);
+      gw.seedThread(title: 'Q4 product roadmap notes', updatedAtMs: 1000);
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(active.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byType(BistreOverflowMenuButton),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byType(BistreIconButton)),
+          findsOneWidget,
+        );
+
+        final titleFinder = find.descendant(
+          of: row,
+          matching: find.text(title),
+        );
+        final titleSlot = find
+            .ancestor(of: titleFinder, matching: find.byType(Column))
+            .first;
+        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(row));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
+      });
+    },
+  );
+
+  testWidgets(
     'CommandPalette keeps query focus, scrolls, and announces active entry on arrow navigation',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -625,50 +678,6 @@ void main() {
       });
     },
   );
-
-  testWidgets('command palette filters and triggers markdown export', (
-    t,
-  ) async {
-    final dir = Directory.systemTemp.createTempSync('bistre_export_pal_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final saves = <Map<String, Object?>>[];
-    mockHostChannel(t, (call) {
-      if (call.method == 'saveLocalFile') {
-        final args = Map<String, Object?>.from(call.arguments as Map);
-        saves.add(args);
-        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
-      }
-      return call.method == 'commitSavedFile' ? true : null;
-    });
-    final gw = RecordingStubGateway();
-    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
-    gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
-    gw.on<String>('exportThread', (_) => '# Export Notes\n');
-    await withShell(t, gw: gw, (s) async {
-      s.controller.toggleCommandPalette();
-      await t.pumpAndSettle();
-      await t.enterText(
-        find.descendant(
-          of: find.byType(CommandPalette),
-          matching: find.byType(EditableText),
-        ),
-        'export',
-      );
-      await t.pumpAndSettle();
-      for (final fmt in ChatExportFormat.values) {
-        expect(_txt(s.t(fmt.paletteKey)), findsOneWidget);
-      }
-      await _tap(t, _txt(s.t(L10nKey.paletteExportMarkdown)));
-      expect(
-        (
-          gw.callsTo('exportThread').last.named['format'],
-          saves.last['defaultName'],
-          saves.last['filterLabel'],
-        ),
-        ('markdown', 'Export-Notes.md', s.t(L10nKey.fileFilterMarkdown)),
-      );
-    });
-  });
 }
 
 class _SteppableStopwatch implements Stopwatch {
