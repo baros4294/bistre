@@ -2,6 +2,36 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.7.0
+
+### Encrypted snapshot sync, batch sidebar actions, and faster onboarding
+
+- **Validated restore & encrypted cloud snapshots:** Added validated local SQLite snapshot restore and encrypted WebDAV/S3 snapshot sync (`sync::backend`, `bistre-crypto`), plus atomic Rust batch RPCs and multi-select sidebar selection mode.
+- **First-run setup & provider catalog:** Added an inline first-run quick-setup desk that hides the unready composer until configured, a curated 12-preset provider catalog with keyless local model auto-fetch, automatic text model selection after saving the first API key, and an MCP JSON paste dialog importing `env` and Bearer auth headers.
+- **Wallet Shield & recovery actions:** Added a spend breakdown view in Safety & Budget, inline cap bump, inline model switching, and redacted diagnostic copy in `ComposerNotice`, an event stream supervisor with declarative diagnostic recovery actions, and aligned Flutter heal notice codes with Rust policy.
+- **Settings search, split view, & adaptive chrome:** Added a structured Settings search registry with scroll-to-control and transient highlight, upgraded the split-view secondary pane with a thread switcher, sidebar entry, and Markdown rendering, added adaptive chat header actions with an overflow menu, defaulted syntax highlighting to automatic preset matching, and expanded narrow GFM tables to card width with scroll edge fades.
+
+### Faster streaming, storage (Schema v19-v20), and UI responsiveness
+
+- **Storage & daemon throughput:** Dropped dormant Story Studio tables in Schema v19, added a Schema v20 partial index for node attachments, coalesced per-tool-call SQLite writes into two atomic transactions, added targeted indexed node lookups with lightweight attachment projections, deferred trigram forensic scrub with narrowed read-pool quiesce, and offloaded blocking storage, inspection, and cron SQLite work via `off_worker`.
+- **Engine, media, & IPC fast paths:** Removed double JSON parsing to restore the SSE fast path, added single-pass `ParsedHistory`, streaming wire-meta parsing, and single-pass step preparation with frozen prompt reuse, added bounded concurrent pre-upload and media fallback pipelines, and switched dictation WAV audio to base64 over local IPC.
+- **Lower UI rebuild overhead:** Activated domain-store notifiers with batched deferred thread extras, parallelized FFI reads with in-place thread upserts, memoized filtered/pinned sidebar threads and single-pass project grouping, streamed the thinking rope directly with lazy disclosure and memoized headers, isolated Markdown chunk semantics with cached base styles, and migrated overlay and composer `MediaQuery.of` sites to granular lookups.
+
+### Accessibility (WCAG 2.2), safety undo guards, and layout polish
+
+- **WCAG 2.2 keyboard, focus, & live regions:** Added `BistreLiveStatus` live-region semantics across dynamic UI surfaces, dual-color focus rings and opaque control state tokens, default focus rings in `BistreInteractive`, a shared overlay focus trap with offscreen focus gates, inline focusable links with Markdown semantics and keyboard horizontal scrollers, a hover-focus bridge on `HoverHint` and `BistreAnchoredPopover`, Settings page headers with focus transfer, geometric status marks, MCP drill-down row semantics, navigation-key release and state announcements in the shortcut recorder, and required `QuillInput` `semanticsLabel` with inline validation errors across shared forms.
+- **Safe deletion & responsive sizing:** Deferred message deletion behind an undo toast with hover/focus pause and extend controls, added 20-second undo toasts and two-press confirm guards for destructive actions, fixed failed KV save rollbacks and media image error toasts, and added height-aware compact layouts, deferred non-urgent update banners, text-scaled anchored popovers, and responsive context breakdown rows.
+
+### Security hardening and Android runtime modernization
+
+- **Sandboxing & URL/OAuth guards:** Hardened direct-argv shell allowlist flag and subcommand validation, blocked all `.git` directory internals and nested `.git` gitfiles in workspace tools, canonicalized URLs with backslash-authority fixes in host guards, restricted MCP OAuth loopback endpoints to loopback servers, and removed unreachable interactive MCP OAuth and deprecated `web_tools_enabled` / `allow_unpriced_media_once` paths.
+- **Android runtime:** Migrated `MainActivity` to `FlutterFragmentActivity` with host-owned launchers, inlined obsolete pre-API-29 SDK checks, and removed seven dead `MethodChannel` handlers.
+
+### Engineering toolchain, release integrity, and CI gates
+
+- **Release integrity & packaging validation:** Added SBOM SHA-256 checksums and Sigstore attestations to release builds, made draft release creation idempotent with upload retries, and added `appstreamcli` metainfo validation to `packaging-validate`.
+- **Faster guards & CI automation:** Retired duplicated Dart static-gate modules in favor of `bistre-lint-ast`, locked scripts, packaging, and CodeQL in the policy gate, migrated `policy-gate` and `dependabot-automerge` to `workflow_run`, scoped PR mutation testing with target caching and parallel workers, added Android Gradle unit tests (`just test-android`), and updated `sync-goldens` to open a pull request on `main`.
+
 ## v2.6.0
 
 ### Faster startup, smaller binaries, and 120 Hz streaming UI
