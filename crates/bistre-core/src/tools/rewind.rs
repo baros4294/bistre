@@ -173,7 +173,8 @@ fn build_file_plans(
     thread_id: &str,
     target: &RewindTarget,
 ) -> BistreResult<(Vec<FilePlan>, u32)> {
-    let all = storage.list_checkpoints_metadata_asc(thread_id, MAX_REWIND_CHECKPOINTS)?;
+    let mut all = storage.list_checkpoints_metadata(thread_id, MAX_REWIND_CHECKPOINTS)?;
+    all.sort_by(|a, b| (a.created_at_ms, &a.id).cmp(&(b.created_at_ms, &b.id)));
     let selected_indices = match target {
         RewindTarget::Turn { node_id } => {
             select_turn_checkpoint_indices(storage, thread_id, node_id, &all)?

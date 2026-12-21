@@ -119,8 +119,69 @@ pub(crate) fn run(
             let (root, rel) = resolve(roots, raw)?;
             list(&root, &open_root(&root)?, &rel)?
         }
-        "write" | "fs_write" => run_fs_write(storage, read_ledger, roots, ids, tool_name, args)?,
-        "fs_multi_edit" => run_fs_multi_edit(storage, read_ledger, roots, ids, tool_name, args)?,
+        "write" | "fs_write" => {
+            let raw = arg("path")?;
+            let (root, rel) = resolve(roots, raw)?;
+            let content = arg("content")?;
+            if content.len() > MAX_WRITE_BYTES {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "write_too_large",
+                ));
+            }
+            let dir = open_root(&root)?;
+            let before = read_existing(&root, &rel)?;
+            if before.is_some() {
+                if !read_ledger.has_read(thread_id, raw) {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::ToolStaleRead,
+                        "read_before_overwrite",
+                    ));
+                }
+                fresh(read_ledger, thread_id, raw, &root, &dir, &rel)?;
+            }
+            let after = write_with_checkpoint(
+                storage,
+                &root,
+                &dir,
+                ids,
+                tool_name,
+                &rel,
+                before.as_deref(),
+                content,
+            )?;
+            read_ledger.record(thread_id, raw, &bytes_blake3(content.as_bytes()));
+            after
+        }
+        "fs_multi_edit" => {
+            let raw = arg("path")?;
+            let (root, rel) = resolve(roots, raw)?;
+            let edits = args
+                .get("edits")
+                .and_then(Value::as_array)
+                .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
+                .ok_or_else(|| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "edits_count")
+                })?;
+            let dir = open_root(&root)?;
+            fresh(read_ledger, thread_id, raw, &root, &dir, &rel)?;
+            let before = read_existing(&root, &rel)?.ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "edit_not_found")
+            })?;
+            let text = apply_edits(&before, edits)?;
+            let after = write_with_checkpoint(
+                storage,
+                &root,
+                &dir,
+                ids,
+                tool_name,
+                &rel,
+                Some(&before),
+                &text,
+            )?;
+            read_ledger.record(thread_id, raw, &bytes_blake3(text.as_bytes()));
+            after
+        }
         "fs_move" => {
             let (raw_from, raw_to) = (arg("from")?, arg("to")?);
             let (root, from) = resolve(roots, raw_from)?;
@@ -158,88 +219,6 @@ pub(crate) fn run(
     }
     out.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     Ok(out)
-}
-
-fn req_arg<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_argument"))
-}
-
-fn run_fs_write(
-    storage: &StorageHandle,
-    read_ledger: &ReadLedger,
-    roots: &[PathBuf],
-    ids: (&str, Option<&str>, Option<&str>),
-    tool_name: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let (raw, content) = (req_arg(args, "path")?, req_arg(args, "content")?);
-    let (root, rel) = resolve(roots, raw)?;
-    if content.len() > MAX_WRITE_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "write_too_large",
-        ));
-    }
-    let dir = open_root(&root)?;
-    let before = read_existing(&root, &rel)?;
-    if before.is_some() {
-        if !read_ledger.has_read(ids.0, raw) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolStaleRead,
-                "read_before_overwrite",
-            ));
-        }
-        fresh(read_ledger, ids.0, raw, &root, &dir, &rel)?;
-    }
-    let after = write_with_checkpoint(
-        storage,
-        &root,
-        &dir,
-        ids,
-        tool_name,
-        &rel,
-        before.as_deref(),
-        content,
-    )?;
-    read_ledger.record(ids.0, raw, &bytes_blake3(content.as_bytes()));
-    Ok(after)
-}
-
-fn run_fs_multi_edit(
-    storage: &StorageHandle,
-    read_ledger: &ReadLedger,
-    roots: &[PathBuf],
-    ids: (&str, Option<&str>, Option<&str>),
-    tool_name: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let raw = req_arg(args, "path")?;
-    let (root, rel) = resolve(roots, raw)?;
-    let edits = args
-        .get("edits")
-        .and_then(Value::as_array)
-        .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "edits_count"))?;
-    let dir = open_root(&root)?;
-    fresh(read_ledger, ids.0, raw, &root, &dir, &rel)?;
-    let before = read_existing(&root, &rel)?.ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::StorageNotFound, "edit_not_found")
-    })?;
-    let text = apply_edits(&before, edits)?;
-    let after = write_with_checkpoint(
-        storage,
-        &root,
-        &dir,
-        ids,
-        tool_name,
-        &rel,
-        Some(&before),
-        &text,
-    )?;
-    read_ledger.record(ids.0, raw, &bytes_blake3(text.as_bytes()));
-    Ok(after)
 }
 
 /// The workspace root a path names and the path inside it; secret files are refused.

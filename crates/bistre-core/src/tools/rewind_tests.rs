@@ -143,7 +143,8 @@ fn seed_two_turn_edits(
 fn records_node_id_and_previews_multi_turn_diffs_without_false_conflicts() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = seed_two_turn_edits(&storage, &ws, &tid)?;
-    let metas = storage.list_checkpoints_metadata_asc(&tid, 50)?;
+    let mut metas = storage.list_checkpoints_metadata(&tid, 50)?;
+    metas.sort_by(|a, b| (a.created_at_ms, &a.id).cmp(&(b.created_at_ms, &b.id)));
     assert_eq!(metas.len(), 6);
     assert_eq!(
         metas.first().and_then(|m| m.node_id.as_deref()),
