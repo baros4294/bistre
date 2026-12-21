@@ -282,3 +282,86 @@ pub(super) async fn transcribe_gemini_audio(
         usage,
     })
 }
+
+fn reserve_voice_spend(
+    storage: &std::sync::Arc<bistre_storage::StorageHandle>,
+    profile: &ProviderProfile,
+    model_id: &str,
+    estimate: Option<bistre_protocol::MoneyMicros>,
+) -> BistreResult<
+    Option<(
+        crate::wallet::SpendReservation,
+        bistre_protocol::MoneyMicros,
+    )>,
+> {
+    if crate::net::is_loopback_url(&profile.base_url) {
+        return Ok(None);
+    }
+    let settings = super::stt_billing::load_wallet_settings(storage)?;
+    if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::WalletPriceUnknown,
+            "price_unknown",
+        ));
+    }
+    let reserved = estimate.unwrap_or(bistre_protocol::MoneyMicros::ZERO);
+    let reservation = crate::wallet::SpendReservation::reserve_with_chat_cap(
+        storage,
+        None,
+        profile.id.clone(),
+        model_id.to_owned(),
+        reserved,
+        settings.wallet_daily_ceiling_micros,
+        crate::engine_runs::utc_day_start_unix_ms(),
+        None,
+        bistre_protocol::SpendPurpose::Voice,
+    )
+    .map_err(super::stt_billing::map_wallet_reserve_err)?;
+    Ok(Some((reservation, reserved)))
+}
+
+/// Reserves Wallet Shield budget for a Live Voice session (`SpendPurpose::Voice`).
+pub(crate) fn reserve_live_voice_billing(
+    storage: &std::sync::Arc<bistre_storage::StorageHandle>,
+    profile: &ProviderProfile,
+    model_id: &str,
+    rates: Option<crate::registry::ModelRates>,
+    system_prompt: &str,
+) -> BistreResult<Option<super::stt_billing::LiveVoiceBilling>> {
+    let sys_tokens = crate::compaction::estimate_tokens_for_model(system_prompt, Some(model_id));
+    let init_usage = UsageMetrics {
+        input_tokens: sys_tokens,
+        ..UsageMetrics::default()
+    };
+    let estimate = rates
+        .as_ref()
+        .and_then(|r| r.cost_for_dialect(profile.dialect, &init_usage));
+    let Some((reservation, reserved)) = reserve_voice_spend(storage, profile, model_id, estimate)?
+    else {
+        return Ok(None);
+    };
+    let daily_ceiling =
+        super::stt_billing::load_wallet_settings(storage)?.wallet_daily_ceiling_micros;
+    Ok(Some(
+        super::stt_billing::LiveVoiceBilling::new(reservation, profile.dialect, rates, sys_tokens)
+            .with_daily_ceiling(std::sync::Arc::clone(storage), daily_ceiling, reserved),
+    ))
+}
+
+/// Reserves Wallet Shield budget for Read Aloud TTS using audio-character/duration rates.
+pub(crate) fn reserve_tts_billing(
+    storage: &std::sync::Arc<bistre_storage::StorageHandle>,
+    profile: &ProviderProfile,
+    model_id: &str,
+    rates: Option<&crate::registry::ModelRates>,
+    input_text: &str,
+) -> BistreResult<
+    Option<(
+        crate::wallet::SpendReservation,
+        bistre_protocol::MoneyMicros,
+    )>,
+> {
+    let estimate =
+        rates.and_then(|r| crate::voice::estimate_tts_cost_micros(profile.dialect, r, input_text));
+    reserve_voice_spend(storage, profile, model_id, estimate)
+}

@@ -358,7 +358,7 @@ pub fn pipe_server_is_current_user(
     unsafe_code,
     reason = "Audited Win32 SetSecurityInfo handle-based owner-only DACL hardening (R2-E2)."
 )]
-pub fn restrict_handle_owner_only(
+pub(crate) fn restrict_handle_owner_only(
     handle: *mut core::ffi::c_void,
     is_dir: bool,
 ) -> BistreResult<()> {

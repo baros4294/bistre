@@ -446,12 +446,22 @@ where
                         if logged.is_empty() {
                             send(&mut writer, cursor, Some(event)).await?;
                         } else {
-                            let ev_json = serde_json::to_string(&event).ok();
+                            let encode_event = |ev: &EngineEvent| match serde_json::to_string(ev) {
+                                Ok(s) => Some(s),
+                                Err(err) => {
+                                    tracing::trace!(
+                                        error = %err,
+                                        "event serialization skipped for cursor match"
+                                    );
+                                    None
+                                }
+                            };
+                            let ev_json = encode_event(&event);
                             let mut matched = false;
                             for record in logged {
                                 if !matched
                                     && ev_json.is_some()
-                                    && serde_json::to_string(&record.event).ok() == ev_json
+                                    && encode_event(&record.event) == ev_json
                                 {
                                     matched = true;
                                 }

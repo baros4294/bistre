@@ -241,7 +241,16 @@ pub(crate) async fn execute_tool_batch(
             continue;
         }
         let resolved_mcp_target = if call.name == "mcp_call" {
-            crate::mcp::agent_dispatch::resolve_mcp_call_target(catalog, &parsed_args).ok()
+            match crate::mcp::agent_dispatch::resolve_mcp_call_target(catalog, &parsed_args) {
+                Ok(target) => Some(target),
+                Err(err) => {
+                    tracing::debug!(
+                        key = err.key.as_key(),
+                        "failed to resolve mcp_call target for policy check"
+                    );
+                    None
+                }
+            }
         } else {
             None
         };

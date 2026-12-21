@@ -140,14 +140,16 @@ pub(crate) fn resolve_dictation_provider(
     Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
 }
 
-fn map_wallet_reserve_err(err: BistreError) -> BistreError {
+pub(super) fn map_wallet_reserve_err(err: BistreError) -> BistreError {
     match err.key {
         DiagnosticKey::WalletCeilingExceeded => err,
         other => BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
     }
 }
 
-fn load_wallet_settings(storage: &StorageHandle) -> BistreResult<bistre_protocol::AppSettings> {
+pub(super) fn load_wallet_settings(
+    storage: &StorageHandle,
+) -> BistreResult<bistre_protocol::AppSettings> {
     storage.load_settings().map_err(|err| {
         BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
     })
@@ -488,77 +490,4 @@ impl Drop for LiveVoiceBilling {
     }
 }
 
-fn reserve_voice_spend(
-    storage: &Arc<StorageHandle>,
-    profile: &ProviderProfile,
-    model_id: &str,
-    estimate: Option<MoneyMicros>,
-) -> BistreResult<Option<(SpendReservation, MoneyMicros)>> {
-    if crate::net::is_loopback_url(&profile.base_url) {
-        return Ok(None);
-    }
-    let settings = load_wallet_settings(storage)?;
-    if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::WalletPriceUnknown,
-            "price_unknown",
-        ));
-    }
-    let reserved = estimate.unwrap_or(MoneyMicros::ZERO);
-    let reservation = SpendReservation::reserve_with_chat_cap(
-        storage,
-        None,
-        profile.id.clone(),
-        model_id.to_owned(),
-        reserved,
-        settings.wallet_daily_ceiling_micros,
-        crate::engine_runs::utc_day_start_unix_ms(),
-        None,
-        SpendPurpose::Voice,
-    )
-    .map_err(map_wallet_reserve_err)?;
-    Ok(Some((reservation, reserved)))
-}
-
-/// Reserves Wallet Shield budget for a Live Voice session (`SpendPurpose::Voice`).
-pub(crate) fn reserve_live_voice_billing(
-    storage: &Arc<StorageHandle>,
-    profile: &ProviderProfile,
-    model_id: &str,
-    rates: Option<ModelRates>,
-    system_prompt: &str,
-) -> BistreResult<Option<LiveVoiceBilling>> {
-    let sys_tokens = crate::compaction::estimate_tokens_for_model(system_prompt, Some(model_id));
-    let init_usage = UsageMetrics {
-        input_tokens: sys_tokens,
-        ..UsageMetrics::default()
-    };
-    let estimate = rates
-        .as_ref()
-        .and_then(|r| r.cost_for_dialect(profile.dialect, &init_usage));
-    let Some((reservation, reserved)) = reserve_voice_spend(storage, profile, model_id, estimate)?
-    else {
-        return Ok(None);
-    };
-    let daily_ceiling = load_wallet_settings(storage)?.wallet_daily_ceiling_micros;
-    Ok(Some(
-        LiveVoiceBilling::new(reservation, profile.dialect, rates, sys_tokens).with_daily_ceiling(
-            Arc::clone(storage),
-            daily_ceiling,
-            reserved,
-        ),
-    ))
-}
-
-/// Reserves Wallet Shield budget for Read Aloud TTS using audio-character/duration rates.
-pub(crate) fn reserve_tts_billing(
-    storage: &Arc<StorageHandle>,
-    profile: &ProviderProfile,
-    model_id: &str,
-    rates: Option<&ModelRates>,
-    input_text: &str,
-) -> BistreResult<Option<(SpendReservation, MoneyMicros)>> {
-    let estimate =
-        rates.and_then(|r| crate::voice::estimate_tts_cost_micros(profile.dialect, r, input_text));
-    reserve_voice_spend(storage, profile, model_id, estimate)
-}
+pub(crate) use super::media_stt_http::{reserve_live_voice_billing, reserve_tts_billing};

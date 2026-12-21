@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn redact_secrets_covers_oauth_params_and_extended_windows_paths() {
-        let raw = r#"oauth access_token=tok_abc123&client_secret=sec_xyz789 path1=D:\Users\Jane Doe\docs\a.txt path2=E:/Users/Jane Doe/repo/b.rs"#;
+        let raw = r"oauth access_token=tok_abc123&client_secret=sec_xyz789 path1=D:\Users\Jane Doe\docs\a.txt path2=E:/Users/Jane Doe/repo/b.rs";
         let out = redact_secrets(raw);
         assert!(!out.contains("tok_abc123"), "{out}");
         assert!(!out.contains("sec_xyz789"), "{out}");

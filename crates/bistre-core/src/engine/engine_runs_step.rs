@@ -242,6 +242,17 @@ impl DurableRun<'_> {
             );
             return (Some(plan), true, tier_chain);
         }
+        let chain = self.resolve_fresh_chain_plan(prov_adv, history, replay_ctx, store_enabled);
+        (None, false, chain)
+    }
+
+    fn resolve_fresh_chain_plan(
+        &mut self,
+        prov_adv: &ProviderAdvancedPrefs,
+        history: &[NodeRecord],
+        replay_ctx: &ReplayContext,
+        store_enabled: bool,
+    ) -> Option<ChainPlan> {
         let disable_chain = core::mem::take(&mut self.disable_chain_next_step);
         let last_asst_ms = history
             .iter()
@@ -250,7 +261,7 @@ impl DurableRun<'_> {
             .map_or(0, |n| n.created_at_ms);
         let filtered = crate::turn_context::history_has_client_filter(self.storage, self.thread_id)
             || crate::goal::has_goal_chain_drift(self.storage, self.thread_id, last_asst_ms);
-        let chain = (!disable_chain && prov_adv.use_stateful_chaining)
+        (!disable_chain && prov_adv.use_stateful_chaining)
             .then(|| {
                 crate::replay_policy::chain_plan_guarded(
                     history,
@@ -259,8 +270,7 @@ impl DurableRun<'_> {
                     filtered,
                 )
             })
-            .flatten();
-        (None, false, chain)
+            .flatten()
     }
 
     fn maybe_precompact(

@@ -132,10 +132,16 @@ fn v19_memory_entries_fts_and_nul_stripping() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("fts_hist_v19.sqlite"))?;
+struct ScopedHistoryFixture {
+    storage: std::sync::Arc<StorageHandle>,
+    t1_id: String,
+    t_priv_id: String,
+}
+
+fn seed_scoped_history_fixture(
+    path: &Path,
+) -> Result<ScopedHistoryFixture, Box<dyn std::error::Error>> {
+    let storage = StorageHandle::open(path.join("fts_hist_v19.sqlite"))?;
     let ws_id = "ws_alpha".to_owned();
     storage.write({
         let id = ws_id.clone();
@@ -150,54 +156,43 @@ fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
             )
         }
     })?;
-    let t1 = storage.create_thread(
-        Some(ws_id.clone()),
-        "Work Thread 1",
-        ThreadMode::Act,
-        None,
-        None,
-    )?;
-    let t2 = storage.create_thread(
-        Some(ws_id.clone()),
-        "Work Thread 2",
-        ThreadMode::Act,
-        None,
-        None,
-    )?;
+    let t1 = storage.create_thread(Some(ws_id.clone()), "Work 1", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(Some(ws_id.clone()), "Work 2", ThreadMode::Act, None, None)?;
     let t_priv = storage.create_thread(
         Some(ws_id),
-        "Private Thread",
+        "Private",
         ThreadMode::Act,
         Some("private"),
         None,
     )?;
-    storage.append_node(
-        t1.id.clone(),
-        None,
-        NodeRole::Assistant,
-        "alpha_token unique_one".to_owned(),
-        None,
-    )?;
-    storage.append_node(
-        t2.id.clone(),
-        None,
-        NodeRole::Assistant,
-        "alpha_token unique_two".to_owned(),
-        None,
-    )?;
-    storage.append_node(
-        t_priv.id.clone(),
-        None,
-        NodeRole::Assistant,
-        "alpha_token secret_private_payload".to_owned(),
-        None,
-    )?;
+    for (tid, body) in [
+        (&t1.id, "alpha_token unique_one"),
+        (&t2.id, "alpha_token unique_two"),
+        (&t_priv.id, "alpha_token secret_private_payload"),
+    ] {
+        storage.append_node(
+            tid.clone(),
+            None,
+            NodeRole::Assistant,
+            body.to_owned(),
+            None,
+        )?;
+    }
+    Ok(ScopedHistoryFixture {
+        storage,
+        t1_id: t1.id,
+        t_priv_id: t_priv.id,
+    })
+}
 
-    // Default scope stays within t1 only.
-    let local_hits = storage.search_nodes_scoped(
+#[test]
+fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
+    let dir = tempdir()?;
+    let fx = seed_scoped_history_fixture(dir.path())?;
+    let local_hits = fx.storage.search_nodes_scoped(
         "alpha_token\0",
         &ScopedHistoryQuery {
-            thread_id: &t1.id,
+            thread_id: &fx.t1_id,
             allow_cross_thread: false,
             workspace_root: Some("/repo/alpha"),
         },
@@ -206,27 +201,31 @@ fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
     assert_eq!(local_hits.len(), 1);
     assert_eq!(
         local_hits.first().map(|h| h.thread_id.as_str()),
-        Some(t1.id.as_str())
+        Some(fx.t1_id.as_str())
     );
-
-    // Cross-thread opt-in finds t1 + t2 in matching workspace, never private threads.
-    let cross_hits = storage.search_nodes_scoped(
+    let cross_hits = fx.storage.search_nodes_scoped(
         "alpha_token",
         &ScopedHistoryQuery {
-            thread_id: &t1.id,
+            thread_id: &fx.t1_id,
             allow_cross_thread: true,
             workspace_root: Some("/repo/alpha"),
         },
         10,
     )?;
     assert_eq!(cross_hits.len(), 2);
-    assert!(cross_hits.iter().all(|h| h.thread_id != t_priv.id));
+    assert!(cross_hits.iter().all(|h| h.thread_id != fx.t_priv_id));
+    fx.storage.shutdown()?;
+    Ok(())
+}
 
-    // Ranked OR fallback when multi-word AND yields zero hits.
-    let or_hits = storage.search_nodes_scoped(
+#[test]
+fn v19_scoped_history_search_falls_back_to_ranked_or() -> TestResult {
+    let dir = tempdir()?;
+    let fx = seed_scoped_history_fixture(dir.path())?;
+    let or_hits = fx.storage.search_nodes_scoped(
         "unique_one nonexistent_term_zzz",
         &ScopedHistoryQuery {
-            thread_id: &t1.id,
+            thread_id: &fx.t1_id,
             allow_cross_thread: false,
             workspace_root: None,
         },
@@ -235,10 +234,9 @@ fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
     assert_eq!(or_hits.len(), 1);
     assert_eq!(
         or_hits.first().map(|h| h.thread_id.as_str()),
-        Some(t1.id.as_str())
+        Some(fx.t1_id.as_str())
     );
-
-    storage.shutdown()?;
+    fx.storage.shutdown()?;
     Ok(())
 }
 

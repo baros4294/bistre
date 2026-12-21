@@ -17,7 +17,7 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
 
-use crate::credentials::{KeyRing, apply_auth_header};
+use crate::credentials::KeyRing;
 
 /// Live tracker of ephemeral uploaded `(dialect, file_id)` pairs for cancellation cleanup.
 pub(crate) type EphemeralUploadTracker = Arc<Mutex<Vec<(ProviderDialect, String)>>>;
@@ -146,78 +146,18 @@ pub(crate) async fn attempt_delete_remote_file_with_options(
     auth_mode: crate::providers::AuthMode,
     custom_headers: &[crate::custom_headers::CustomHeader],
 ) -> DeleteOutcome {
-    if let Err(err) = crate::privacy_policy::require_secure_provider_url(
-        target.base_url,
-        target.allow_insecure_http,
-    ) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            file_id = target.file_id,
-            "ephemeral remote delete blocked by HTTPS policy"
-        );
-        return DeleteOutcome::Unrecoverable;
-    }
-    let mut url = if target.dialect == ProviderDialect::GoogleGemini {
-        let clean_base = target.dialect.api_root(target.base_url);
-        let clean_name = target.file_id.trim_start_matches('/');
-        format!("{clean_base}/v1beta/{clean_name}")
-    } else {
-        format!(
-            "{}/files/{}",
-            target.base_url.trim_end_matches('/'),
-            target.file_id
-        )
-    };
-    let mut headers = reqwest::header::HeaderMap::new();
-    for h in custom_headers {
-        headers.insert(h.name().clone(), h.value().clone());
-    }
-    if target.dialect == ProviderDialect::Anthropic {
-        headers.insert(
-            "anthropic-version",
-            reqwest::header::HeaderValue::from_static(
-                bistre_protocol::dialect::ANTHROPIC_API_VERSION,
-            ),
-        );
-        headers.insert(
-            "anthropic-beta",
-            reqwest::header::HeaderValue::from_static(
-                bistre_protocol::dialect::ANTHROPIC_BETA_FILES,
-            ),
-        );
-    }
-    let auth_res = match auth_mode {
-        crate::providers::AuthMode::Query => {
-            let trimmed_key = target.api_key.trim();
-            if trimmed_key.is_empty() {
-                Err(bistre_protocol::BistreError::new(
-                    bistre_protocol::DiagnosticKey::ProviderAuthFailed,
-                ))
-            } else if let Ok(mut parsed) = reqwest::Url::parse(&url) {
-                parsed.query_pairs_mut().append_pair("key", trimmed_key);
-                url = parsed.to_string();
-                Ok(())
-            } else {
-                Err(bistre_protocol::BistreError::new(
-                    bistre_protocol::DiagnosticKey::InvalidInput,
-                ))
+    let (url, headers) =
+        match super::chat_files::build_remote_delete_request(target, auth_mode, custom_headers) {
+            Ok(req) => req,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    file_id = target.file_id,
+                    "ephemeral remote delete request rejected"
+                );
+                return DeleteOutcome::Unrecoverable;
             }
-        }
-        crate::providers::AuthMode::Bearer => {
-            apply_auth_header(ProviderDialect::CustomOpenAi, target.api_key, &mut headers)
-        }
-        crate::providers::AuthMode::Native => {
-            apply_auth_header(target.dialect, target.api_key, &mut headers)
-        }
-    };
-    if let Err(err) = auth_res {
-        tracing::debug!(
-            key = err.key.as_key(),
-            file_id = target.file_id,
-            "ephemeral remote file auth invalid"
-        );
-        return DeleteOutcome::Unrecoverable;
-    }
+        };
     match client
         .delete(&url)
         .headers(headers)
@@ -461,17 +401,22 @@ pub async fn drain_pending_remote_deletions(
         };
         let adv = crate::provider_prefs::load_provider_advanced(storage, &row.provider_id);
         let wired = adv.speaking(&profile);
-        let api_key = match load_primary_vault_key(vault, &row.provider_id) {
-            Ok(key) => key,
-            Err(()) => {
-                // Vault is locked/unreadable: defer without dropping the row or burning retries (`R2-E14`).
-                continue;
-            }
+        // Vault is locked/unreadable: defer without dropping the row or burning retries (`R2-E14`).
+        let Ok(api_key) = load_primary_vault_key(vault, &row.provider_id) else {
+            continue;
         };
         let custom_headers =
-            crate::provider_prefs::load_provider_overrides(storage, &row.provider_id)
-                .map(|o| o.headers)
-                .unwrap_or_default();
+            match crate::provider_prefs::load_provider_overrides(storage, &row.provider_id) {
+                Ok(o) => o.headers,
+                Err(err) => {
+                    tracing::debug!(
+                        key = err.key.as_key(),
+                        provider_id = %row.provider_id,
+                        "failed to load provider overrides for remote delete"
+                    );
+                    Vec::new()
+                }
+            };
         let target = RemoteDeleteTarget {
             dialect: wired.dialect,
             base_url: wired.base_url.trim_end_matches('/'),

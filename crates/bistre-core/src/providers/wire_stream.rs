@@ -639,6 +639,40 @@ impl StreamState {
         }
     }
 
+    fn capture_openai_reasoning_item(&mut self, item: &Value) {
+        let enc = item
+            .get("encrypted_content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if enc.is_empty() {
+            return;
+        }
+        let id = item
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if self.out.reasoning_blocks.iter().any(|b| {
+            matches!(b, ReasoningBlock::OpenAiReasoning { id: existing, encrypted_content, .. }
+                if (!id.is_empty() && existing == &id) || encrypted_content == &enc)
+        }) {
+            return;
+        }
+        let summary = item
+            .get("summary")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        self.out
+            .reasoning_blocks
+            .push(ReasoningBlock::OpenAiReasoning {
+                id,
+                summary,
+                encrypted_content: enc,
+            });
+    }
+
     fn capture_openai_output_item(
         &mut self,
         item: &Value,
@@ -646,39 +680,7 @@ impl StreamState {
         from_completed: bool,
     ) {
         match item.get("type").and_then(Value::as_str) {
-            Some("reasoning") => {
-                let enc = item
-                    .get("encrypted_content")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                if enc.is_empty() {
-                    return;
-                }
-                let id = item
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                if self.out.reasoning_blocks.iter().any(|b| {
-                    matches!(b, ReasoningBlock::OpenAiReasoning { id: existing, encrypted_content, .. }
-                        if (!id.is_empty() && existing == &id) || encrypted_content == &enc)
-                }) {
-                    return;
-                }
-                let summary = item
-                    .get("summary")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::OpenAiReasoning {
-                        id,
-                        summary,
-                        encrypted_content: enc,
-                    });
-            }
+            Some("reasoning") => self.capture_openai_reasoning_item(item),
             Some("function_call") => {
                 if let Some(status) = item.get("status").and_then(Value::as_str)
                     && status != "completed"

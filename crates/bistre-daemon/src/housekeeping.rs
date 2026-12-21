@@ -8,8 +8,34 @@ use std::time::Duration;
 
 use bistre_core::InProcessEngine;
 use bistre_core::daemon_serve::AttachedApps;
-use bistre_protocol::EngineEvent;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
 use tokio::sync::{Notify, watch};
+
+pub(crate) fn default_data_dir() -> BistreResult<PathBuf> {
+    let env_path = |key: &str| {
+        std::env::var_os(key)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    #[cfg(windows)]
+    if let Some(dir) = env_path("LOCALAPPDATA")
+        .map(|p| p.join("Bistre").join("data"))
+        .or_else(|| env_path("USERPROFILE").map(|p| p.join("AppData\\Local\\Bistre\\data")))
+    {
+        return Ok(dir);
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = env_path("XDG_DATA_HOME")
+        .map(|p| p.join("bistre"))
+        .or_else(|| env_path("HOME").map(|p| p.join(".local/share/bistre")))
+    {
+        return Ok(dir);
+    }
+    Err(BistreError::with_detail(
+        DiagnosticKey::InvalidInput,
+        "daemon_data_dir_unresolved",
+    ))
+}
 
 /// Longest the daemon sleeps before re-reading cron schedules (the app process may edit them).
 pub(crate) const MAX_SCHEDULE_SLEEP: Duration = Duration::from_secs(300);

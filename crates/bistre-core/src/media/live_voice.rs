@@ -8,8 +8,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, ProviderProfile,
-    lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, lock_or_recover,
 };
 use rustls::pki_types::ServerName;
 use rustls_platform_verifier::ConfigVerifierExt as _;
@@ -22,14 +21,13 @@ use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
 use super::live_voice_wire::handle_live_server_json;
+pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
 use super::live_voice_ws::{WsReaderMsg, run_ws_reader, write_ws_frame, ws_handshake};
 use super::media_gen_http::key_attempt_slots;
 use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, resample_pcm16_16k_to_24k};
 use super::stt_billing::LiveVoiceBilling;
-use crate::credentials::{KeyRing, is_key_failover_status};
-use crate::custom_headers::CustomHeader;
+use crate::credentials::is_key_failover_status;
 use crate::events::emit;
-use crate::providers::AuthMode;
 use crate::voice::{
     LIVE_VOICE_CHANNEL_CAP, LiveTarget, live_ws_target_with_auth, voice_or_default,
     wrap_pcm16_as_wav,
@@ -45,24 +43,6 @@ const WS_INBOUND_QUEUE_CAP: usize = 64;
 pub(crate) const STREAM_CHUNK_PCM_BYTES: usize = 9_600;
 /// Hard safety cap on unflushed pending PCM bytes per inbound frame.
 const MAX_PENDING_PCM_BYTES: usize = 256 * 1024;
-
-pub(crate) enum LiveOutbound {
-    PcmChunk(String),
-    Close,
-}
-
-/// Immutable session configuration passed into [`LiveVoiceManager::start_session`].
-pub(crate) struct LiveVoiceSessionConfig {
-    pub provider: ProviderProfile,
-    pub keys: KeyRing,
-    pub model: String,
-    pub voice: String,
-    pub system_prompt: String,
-    pub auth_mode: AuthMode,
-    pub extra_headers: Vec<CustomHeader>,
-    pub allow_insecure_http: bool,
-    pub billing: Option<LiveVoiceBilling>,
-}
 
 struct ActiveLiveSession {
     tx: mpsc::Sender<LiveOutbound>,
@@ -687,11 +667,6 @@ where
                 ).await {
                     break done;
                 }
-                if let Some(b) = billing.as_deref()
-                    && let Err(err) = b.check_daily_ceiling()
-                {
-                    break Err(err);
-                }
             }
             outbound = rx.recv() => {
                 idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
@@ -701,16 +676,16 @@ where
                     Ok(false) => break Ok(()),
                     Err(err) => break Err(err),
                 }
-                if let Some(b) = billing.as_deref()
-                    && let Err(err) = b.check_daily_ceiling()
-                {
-                    break Err(err);
-                }
             }
             () = tokio::time::sleep_until(idle_deadline) => {
                 tracing::debug!(session_id, "live voice session idle timeout reached");
                 break Ok(());
             }
+        }
+        if let Some(b) = billing.as_deref()
+            && let Err(err) = b.check_daily_ceiling()
+        {
+            break Err(err);
         }
     };
     reader_task.abort();

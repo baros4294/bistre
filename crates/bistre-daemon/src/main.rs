@@ -31,10 +31,7 @@ use bistre_core::daemon_launch::WriterLock;
 use bistre_core::daemon_serve::AttachedApps;
 use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRole, SystemPowerEvent, ThreadMode,
-    ensure_private_dir,
-};
+use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
 use housekeeping::spawn_idle_and_cron_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::{Notify, watch};
@@ -490,28 +487,4 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
     }
 }
 
-fn default_data_dir() -> BistreResult<PathBuf> {
-    let env_path = |key: &str| {
-        std::env::var_os(key)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    #[cfg(windows)]
-    if let Some(dir) = env_path("LOCALAPPDATA")
-        .map(|p| p.join("Bistre").join("data"))
-        .or_else(|| env_path("USERPROFILE").map(|p| p.join("AppData\\Local\\Bistre\\data")))
-    {
-        return Ok(dir);
-    }
-    #[cfg(not(windows))]
-    if let Some(dir) = env_path("XDG_DATA_HOME")
-        .map(|p| p.join("bistre"))
-        .or_else(|| env_path("HOME").map(|p| p.join(".local/share/bistre")))
-    {
-        return Ok(dir);
-    }
-    Err(BistreError::with_detail(
-        DiagnosticKey::InvalidInput,
-        "daemon_data_dir_unresolved",
-    ))
-}
+use housekeeping::default_data_dir;

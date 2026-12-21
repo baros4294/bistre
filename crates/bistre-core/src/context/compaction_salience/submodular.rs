@@ -371,7 +371,9 @@ mod tests {
                 suffix.push(ch);
                 n /= 26;
             }
-            lines.push_str(&format!("unique-log-template-alpha-{suffix}-omega\n"));
+            lines.push_str("unique-log-template-alpha-");
+            lines.push_str(&suffix);
+            lines.push_str("-omega\n");
         }
         let node = NodeRecord {
             id: "n1".to_owned(),
