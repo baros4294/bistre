@@ -13,9 +13,9 @@ import '../../shell/controller/folio_controller.dart';
 
 /// Shared removable monospace row used by Workspace Folders and Allowed Shell Command Prefixes.
 Widget buildAgentRemovableListRow(
-  BistreThemeData t, {
-  required BistreUiIcon icon,
-  required String title,
+  BistreThemeData t,
+  BistreUiIcon icon,
+  String title, {
   String? subtitle,
   required String removeLabel,
   required VoidCallback onRemove,
@@ -67,8 +67,7 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = BistreTheme.of(context);
-    final l = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final entries = [
       for (final ws in controller.shellPrefixAllowlist.entries)
         for (final p in ws.value) (ws.key, p),
@@ -91,8 +90,8 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
                     for (final (ws, p) in entries)
                       buildAgentRemovableListRow(
                         t,
-                        icon: BistreUiIcon.terminal,
-                        title: p,
+                        BistreUiIcon.terminal,
+                        p,
                         subtitle: ws,
                         removeLabel: l.t(
                           L10nKey.settingsAgentShellAllowlistRemove,

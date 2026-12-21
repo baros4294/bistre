@@ -79,6 +79,7 @@ void main() {
         findsOneWidget,
       );
       expect(isControlStacked(t, rRow), isFalse);
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
       await scrollSettingsTo(t, f(L10nKey.settingsAgentMcpDiscover));
       expect(f(L10nKey.settingsAgentMcpDiscover), findsOneWidget);
       expect(f(L10nKey.providerActionLoadModels), findsNothing);
@@ -90,6 +91,7 @@ void main() {
         isFalse,
       );
 
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'agent');
       final wRow = _k('tool_perm_row_web_search');
       await scrollSettingsTo(t, wRow);
       await tapSettled(t, _in(wRow, f(L10nKey.settingsAgentPermOff)));
@@ -123,6 +125,12 @@ void main() {
         s.t(L10nKey.settingsAgentPermOff),
       );
       expect(s.controller.toolPermissions['web_search'], 'off');
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.agent,
+        sectionKey: 'mcp',
+      );
       await scrollSettingsTo(t, _k('agent_unattended_policy_dropdown'));
       expect(_k('agent_unattended_policy_dropdown'), findsOneWidget);
       final ph = _k('agent_phone_use_row');
@@ -187,7 +195,12 @@ void main() {
       }
 
       await withShell(t, gw: wireMcpRegistryErrorGateway(), (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
         await tapScrolled(
           t,
           find.widgetWithText(
@@ -471,7 +484,7 @@ void main() {
       try {
         await withShell(t, (s) async {
           await openSettingsTab(t, s.controller, SettingsTab.agent);
-          const tools = <(String, L10nKey)>[
+          for (final (toolId, nameKey) in const <(String, L10nKey)>[
             ('read_file', L10nKey.settingsAgentToolReadFile),
             ('edit_file', L10nKey.settingsAgentToolEditFile),
             ('grep', L10nKey.settingsAgentToolGrep),
@@ -481,8 +494,7 @@ void main() {
             ('web_search', L10nKey.settingsAgentWebSearch),
             ('mcp', L10nKey.settingsAgentToolMcp),
             ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
-          ];
-          for (final (toolId, nameKey) in tools) {
+          ]) {
             final row = _k('tool_perm_row_$toolId');
             await scrollSettingsTo(t, row);
             final seg = _in(row, find.byType(BistreSegmentedControl<String>));
@@ -490,6 +502,12 @@ void main() {
             expect(t.getSemantics(seg).label, s.t(nameKey));
           }
 
+          await openSettingsTab(
+            t,
+            s.controller,
+            SettingsTab.agent,
+            sectionKey: 'mcp',
+          );
           final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
           final transportSeg = find.byWidgetPredicate(
             (w) =>
@@ -515,7 +533,12 @@ void main() {
         await s.controller.addMcpServer(
           kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
         );
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
         final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
         await scrollSettingsTo(t, editBtn);
         await tapSettled(t, editBtn);
@@ -549,51 +572,33 @@ void main() {
         size: const Size(860, 1800),
         settle: true,
       );
-      final nameIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpNameLabel),
+      await tapSettled(
+        tester,
+        find.text(l.t(L10nKey.settingsSubtabAgentMcpRuntime)),
       );
-      final urlIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpUrlLabel),
+      Finder qIn(String label) => find.byWidgetPredicate(
+        (w) => w is QuillInput && w.semanticsLabel == label,
       );
-      final mcpAdd = find.widgetWithText(
-        EngravedButton,
-        l.t(L10nKey.settingsAgentMcpAdd),
-      );
+      Finder eBtn(String label) => find.widgetWithText(EngravedButton, label);
+      final nameIn = qIn(l.t(L10nKey.settingsAgentMcpNameLabel));
+      final urlIn = qIn(l.t(L10nKey.settingsAgentMcpUrlLabel));
+      final mcpAdd = eBtn(l.t(L10nKey.settingsAgentMcpAdd));
       await tester.ensureVisible(mcpAdd);
-      await _tapAndSettle(tester, mcpAdd);
+      await tapSettled(tester, mcpAdd);
       expect(tester.widget<QuillInput>(nameIn).errorText, isNotNull);
       expect(tester.widget<QuillInput>(urlIn).errorText, isNotNull);
-      // Switching transport clears inline MCP errors.
-      await _tapAndSettle(
+      await tapSettled(
         tester,
         find.text(l.t(L10nKey.settingsAgentTransportStdio)),
       );
       expect(tester.widget<QuillInput>(nameIn).errorText, isNull);
-      // Import MCP JSON dialog binds inline errorText and clears on edit.
-      final importBtn = find.widgetWithText(
-        EngravedButton,
-        l.t(L10nKey.settingsAgentImportMcpJson),
-      );
-      await tapVisible(tester, importBtn);
-      final dlgInput = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l.t(L10nKey.settingsAgentImportMcpJson),
-      );
-      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
-      await _tapAndSettle(
-        tester,
-        find.widgetWithText(
-          EngravedButton,
-          l.t(L10nKey.settingsAgentMcpImportAction),
-        ),
-      );
+      await tapVisible(tester, eBtn(l.t(L10nKey.settingsAgentImportMcpJson)));
+      final dlgInput = qIn(l.t(L10nKey.settingsAgentImportMcpJson));
+      final dlgEdit = _in(dlgInput, find.byType(EditableText));
+      await tester.enterText(dlgEdit, '{bad');
+      await tapSettled(tester, eBtn(l.t(L10nKey.settingsAgentMcpImportAction)));
       expect(tester.widget<QuillInput>(dlgInput).errorText, isNotNull);
-      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{}');
+      await tester.enterText(dlgEdit, '{}');
       await tester.pump();
       expect(tester.widget<QuillInput>(dlgInput).errorText, isNull);
 
@@ -603,24 +608,13 @@ void main() {
         size: const Size(860, 1800),
         settle: true,
       );
-      final taskName = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.automationsNameLabel),
-      );
-      final taskPrompt = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.automationsPromptLabel),
-      );
+      final taskName = qIn(l2.t(L10nKey.automationsNameLabel));
+      final taskPrompt = qIn(l2.t(L10nKey.automationsPromptLabel));
       await tester.enterText(
         _in(taskName, find.byType(EditableText)),
         'Morning',
       );
-      await _tapAndSettle(
-        tester,
-        find.widgetWithText(EngravedButton, l2.t(L10nKey.automationsAddAction)),
-      );
+      await tapSettled(tester, eBtn(l2.t(L10nKey.automationsAddAction)));
       expect(tester.widget<QuillInput>(taskPrompt).errorText, isNotNull);
       await tester.enterText(
         _in(taskPrompt, find.byType(EditableText)),

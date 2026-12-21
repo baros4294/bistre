@@ -26,16 +26,23 @@ Widget buildAppearancePreferencesExtraSliver(
   final theme = BistreTheme.of(context);
   final l10n = BistreLocalizations.of(context);
   final p = ctrl.uiPrefs;
+  final json = p.toJson();
 
   final sections = <(L10nKey, List<WidgetBuilder>)>[
-    (L10nKey.settingsPrefsDisplayHeading, _displayRowBuilders(l10n, ctrl, p)),
+    (
+      L10nKey.settingsPrefsDisplayHeading,
+      _displayRowBuilders(l10n, ctrl, p, json),
+    ),
     (
       L10nKey.settingsPrefsRenderingHeading,
-      _renderingRowBuilders(theme, l10n, ctrl, p),
+      _renderingRowBuilders(theme, l10n, ctrl, p, json),
     ),
-    (L10nKey.settingsPrefsBehaviorHeading, _behaviorRowBuilders(l10n, ctrl, p)),
+    (
+      L10nKey.settingsPrefsBehaviorHeading,
+      _toggleRows(l10n, ctrl, json, _kBehaviorToggles),
+    ),
     if (Platform.isWindows || Platform.isLinux || Platform.isAndroid)
-      (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, p)),
+      (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, json)),
   ];
 
   return SliverMainAxisGroup(
@@ -52,10 +59,10 @@ Widget buildAppearancePreferencesExtraSliver(
   );
 }
 
-WidgetBuilder _toggleRow(
+WidgetBuilder _toggleBuilder(
   BistreLocalizationController l10n,
   FolioController ctrl,
-  UiDisplayPrefs p,
+  Map<String, Object?> json,
   String anchorKey,
   L10nKey key,
   String field, {
@@ -65,148 +72,57 @@ WidgetBuilder _toggleRow(
     (_) => SettingsToggleRow(
       anchorKey: anchorKey,
       label: l10n.t(key),
-      value: p.flag(field),
+      value: json[field] as bool,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       bottom: bottom,
       onChanged: (v) {
         sideEffect?.call(v);
-        unawaited(ctrl.saveUiPrefs(p.withFlag(field, v), quiet: true));
+        unawaited(
+          ctrl.saveUiPrefs(
+            UiDisplayPrefs.fromJson({...json, field: v}),
+            quiet: true,
+          ),
+        );
       },
     );
 
-List<WidgetBuilder> _prefToggles(
+List<WidgetBuilder> _toggleRows(
   BistreLocalizationController l10n,
   FolioController ctrl,
-  UiDisplayPrefs p,
+  Map<String, Object?> json,
   List<(String, L10nKey, String)> specs,
-) => <WidgetBuilder>[
-  for (final (suffix, key, field) in specs)
-    _toggleRow(l10n, ctrl, p, 'appearance.prefs.$suffix', key, field),
+) => [
+  for (final (a, k, f) in specs)
+    _toggleBuilder(l10n, ctrl, json, 'appearance.prefs.$a', k, f),
 ];
 
-List<WidgetBuilder> _displayRowBuilders(
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  UiDisplayPrefs p,
-) => <WidgetBuilder>[
-  (_) => SettingsDropdownRow<String>(
-    anchorKey: 'appearance.prefs.message_nav',
-    dropdownKey: const ValueKey<String>('prefs_message_nav_dropdown'),
-    label: l10n.t(L10nKey.settingsPrefsMessageNav),
-    selected: p.messageNavVisibility,
-    onSelected: (v) => unawaited(
-      ctrl.saveUiPrefs(p.copyWith(messageNavVisibility: v), quiet: true),
-    ),
-    options: settingsDropdownOptions<String>(l10n, const <(String, L10nKey)>[
-      ('always', L10nKey.settingsPrefsNavAlways),
-      ('while_scrolling', L10nKey.settingsPrefsNavScrolling),
-      ('hidden', L10nKey.settingsPrefsNavHidden),
-    ]),
+const _kDisplayToggles = [
+  ('show_model_icon', L10nKey.settingsPrefsShowModelIcon, 'showModelIcon'),
+  ('show_model_name', L10nKey.settingsPrefsShowModelName, 'showModelName'),
+  (
+    'show_provider_model',
+    L10nKey.settingsPrefsShowProviderModel,
+    'showProviderAfterModel',
   ),
-  ..._prefToggles(l10n, ctrl, p, const [
-    ('show_model_icon', L10nKey.settingsPrefsShowModelIcon, 'showModelIcon'),
-    ('show_model_name', L10nKey.settingsPrefsShowModelName, 'showModelName'),
-    (
-      'show_provider_model',
-      L10nKey.settingsPrefsShowProviderModel,
-      'showProviderAfterModel',
-    ),
-    ('show_thinking', L10nKey.settingsPrefsShowThinking, 'showThinkingCards'),
-    ('show_tools', L10nKey.settingsPrefsShowTools, 'showToolCards'),
-    (
-      'show_chat_dates',
-      L10nKey.settingsPrefsShowChatDates,
-      'showChatListDates',
-    ),
-    (
-      'show_timestamps',
-      L10nKey.settingsPrefsShowTimestamps,
-      'showUserTimestamp',
-    ),
-    ('show_user_name', L10nKey.settingsPrefsShowUserName, 'showUserName'),
-    ('show_sent_files', L10nKey.settingsPrefsShowSentFiles, 'showSentFiles'),
-  ]),
+  ('show_thinking', L10nKey.settingsPrefsShowThinking, 'showThinkingCards'),
+  ('show_tools', L10nKey.settingsPrefsShowTools, 'showToolCards'),
+  ('show_chat_dates', L10nKey.settingsPrefsShowChatDates, 'showChatListDates'),
+  ('show_timestamps', L10nKey.settingsPrefsShowTimestamps, 'showUserTimestamp'),
+  ('show_user_name', L10nKey.settingsPrefsShowUserName, 'showUserName'),
+  ('show_sent_files', L10nKey.settingsPrefsShowSentFiles, 'showSentFiles'),
 ];
 
-List<WidgetBuilder> _renderingRowBuilders(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  UiDisplayPrefs p,
-) => <WidgetBuilder>[
-  ..._prefToggles(l10n, ctrl, p, const [
-    ('render_user_md', L10nKey.settingsPrefsRenderUserMd, 'renderUserMarkdown'),
-    ('render_math', L10nKey.settingsPrefsRenderMath, 'renderMathFormulas'),
-    (
-      'collapse_code',
-      L10nKey.settingsPrefsCollapseCode,
-      'autoCollapseCodeBlocks',
-    ),
-  ]),
-  (_) => _buildSyntaxThemeRow(theme, l10n, ctrl, p),
+const _kRenderingToggles = [
+  ('render_user_md', L10nKey.settingsPrefsRenderUserMd, 'renderUserMarkdown'),
+  ('render_math', L10nKey.settingsPrefsRenderMath, 'renderMathFormulas'),
+  (
+    'collapse_code',
+    L10nKey.settingsPrefsCollapseCode,
+    'autoCollapseCodeBlocks',
+  ),
 ];
 
-Widget _buildSyntaxThemeRow(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  UiDisplayPrefs p,
-) {
-  final activeSyntaxId = theme.isDark
-      ? p.codeSyntaxThemeDark
-      : p.codeSyntaxThemeLight;
-  return BistreSettingRow(
-    anchorKey: 'appearance.prefs.syntax_theme',
-    label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
-    trailing: BistreDropdown<String>(
-      key: const ValueKey<String>('prefs_syntax_theme_dropdown'),
-      semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
-      selected: activeSyntaxId,
-      preferAbove: true,
-      onSelected: (id) => unawaited(
-        ctrl.saveUiPrefs(
-          theme.isDark
-              ? p.copyWith(codeSyntaxThemeDark: id)
-              : p.copyWith(codeSyntaxThemeLight: id),
-          quiet: true,
-        ),
-      ),
-      options: settingsDropdownOptions<String>(l10n, const <(String, L10nKey)>[
-        ('', L10nKey.settingsPrefsSyntaxThemeAuto),
-        ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
-        ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
-        ('espresso_amber', L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
-        ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
-      ]),
-    ),
-    bottom: DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.codeCardSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(10),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Text.rich(
-            highlightCodeSpans(
-              _kCodeSample,
-              theme,
-              syntaxThemeIdOverride: activeSyntaxId,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-List<WidgetBuilder> _behaviorRowBuilders(
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  UiDisplayPrefs p,
-) => _prefToggles(l10n, ctrl, p, const [
+const _kBehaviorToggles = [
   (
     'collapse_thinking',
     L10nKey.settingsPrefsCollapseThinking,
@@ -239,25 +155,115 @@ List<WidgetBuilder> _behaviorRowBuilders(
     L10nKey.settingsPrefsConfirmDelete,
     'confirmBeforeDeletingChat',
   ),
-]);
+];
+
+List<WidgetBuilder> _displayRowBuilders(
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  UiDisplayPrefs p,
+  Map<String, Object?> json,
+) => [
+  (_) => SettingsDropdownRow<String>(
+    anchorKey: 'appearance.prefs.message_nav',
+    dropdownKey: const ValueKey('prefs_message_nav_dropdown'),
+    label: l10n.t(L10nKey.settingsPrefsMessageNav),
+    selected: p.messageNavVisibility,
+    onSelected: (v) => unawaited(
+      ctrl.saveUiPrefs(p.copyWith(messageNavVisibility: v), quiet: true),
+    ),
+    options: settingsDropdownOptions(l10n, const [
+      ('always', L10nKey.settingsPrefsNavAlways),
+      ('while_scrolling', L10nKey.settingsPrefsNavScrolling),
+      ('hidden', L10nKey.settingsPrefsNavHidden),
+    ]),
+  ),
+  ..._toggleRows(l10n, ctrl, json, _kDisplayToggles),
+];
+
+List<WidgetBuilder> _renderingRowBuilders(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  UiDisplayPrefs p,
+  Map<String, Object?> json,
+) => [
+  ..._toggleRows(l10n, ctrl, json, _kRenderingToggles),
+  (_) => _buildSyntaxThemeRow(theme, l10n, ctrl, p),
+];
+
+Widget _buildSyntaxThemeRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  UiDisplayPrefs p,
+) {
+  final activeSyntaxId = theme.isDark
+      ? p.codeSyntaxThemeDark
+      : p.codeSyntaxThemeLight;
+  return BistreSettingRow(
+    anchorKey: 'appearance.prefs.syntax_theme',
+    label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
+    trailing: BistreDropdown<String>(
+      key: const ValueKey('prefs_syntax_theme_dropdown'),
+      semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
+      selected: activeSyntaxId,
+      preferAbove: true,
+      onSelected: (id) => unawaited(
+        ctrl.saveUiPrefs(
+          theme.isDark
+              ? p.copyWith(codeSyntaxThemeDark: id)
+              : p.copyWith(codeSyntaxThemeLight: id),
+          quiet: true,
+        ),
+      ),
+      options: settingsDropdownOptions(l10n, const [
+        ('', L10nKey.settingsPrefsSyntaxThemeAuto),
+        ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
+        ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
+        ('espresso_amber', L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+        ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
+      ]),
+    ),
+    bottom: DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.codeCardSurface,
+        borderRadius: BistreRadius.control,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(10),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Text.rich(
+            highlightCodeSpans(
+              _kCodeSample,
+              theme,
+              syntaxThemeIdOverride: activeSyntaxId,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 List<WidgetBuilder> _desktopRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
-  UiDisplayPrefs p,
-) => <WidgetBuilder>[
-  _toggleRow(
+  Map<String, Object?> json,
+) => [
+  _toggleBuilder(
     l10n,
     ctrl,
-    p,
+    json,
     'appearance.desktop.notify',
     L10nKey.settingsDesktopNotify,
     'desktopNotifyOnComplete',
   ),
-  _toggleRow(
+  _toggleBuilder(
     l10n,
     ctrl,
-    p,
+    json,
     'appearance.desktop.notify_sound',
     L10nKey.settingsDesktopNotifySound,
     'desktopNotifySound',
@@ -271,19 +277,19 @@ List<WidgetBuilder> _desktopRowBuilders(
     ),
   ),
   if (Platform.isWindows || Platform.isLinux) ...[
-    _toggleRow(
+    _toggleBuilder(
       l10n,
       ctrl,
-      p,
+      json,
       'appearance.desktop.run_startup',
       L10nKey.settingsDesktopRunStartup,
       'runOnStartup',
       sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
     ),
-    _toggleRow(
+    _toggleBuilder(
       l10n,
       ctrl,
-      p,
+      json,
       'appearance.desktop.system_tray',
       L10nKey.settingsDesktopSystemTray,
       'systemTrayEnabled',

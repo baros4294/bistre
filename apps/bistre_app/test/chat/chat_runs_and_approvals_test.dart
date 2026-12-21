@@ -287,7 +287,7 @@ void main() {
       await _pump(t);
       expect(notice, findsNothing);
       expect(gw.callsTo('regenerateReply'), isEmpty);
-      s.controller.openSettings(SettingsTab.agent);
+      s.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
       await _pump(t);
       expect(_txt(s, L10nKey.settingsSleepDaemonActive), findsNothing);
     });
@@ -297,7 +297,7 @@ void main() {
         (_) => const EnginePowerGuardStatus(daemonConnected: true),
       );
     await withShell(t, gw: daemonGw, (s) async {
-      s.controller.openSettings(SettingsTab.agent);
+      s.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
       await _pump(t);
       final active = _txt(s, L10nKey.settingsSleepDaemonActive);
       await scrollSettingsTo(t, active);

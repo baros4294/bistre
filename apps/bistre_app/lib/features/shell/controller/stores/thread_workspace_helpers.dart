@@ -118,30 +118,33 @@ Future<void> persistToolPermission(
   );
 }
 
+const String _kShellAllowlistKey = 'agent.shell_prefix_allowlist';
+
 Object? _decodeJson(String? raw) =>
     raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
 /// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
 Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
   try {
+    final g = ctrl.gateway, ts = ctrl.threadStore;
     final (rawRoot, rawSearch, rawPerms, rawAllowlist, rawMcp) = await (
-      ctrl.gateway.getKvMeta('agent.workspace_root'),
-      ctrl.gateway.getKvMeta('agent.web_search'),
-      ctrl.gateway.getKvMeta('agent.tool_permissions'),
-      ctrl.gateway.getKvMeta('agent.shell_prefix_allowlist'),
-      ctrl.gateway.getKvMeta('agent.mcp_servers'),
+      g.getKvMeta('agent.workspace_root'),
+      g.getKvMeta('agent.web_search'),
+      g.getKvMeta('agent.tool_permissions'),
+      g.getKvMeta(_kShellAllowlistKey),
+      g.getKvMeta('agent.mcp_servers'),
     ).wait;
     if (ctrl.session.disposed) return;
-    ctrl.threadStore.workspaceRootPath = rawRoot ?? '';
+    ts.workspaceRootPath = rawRoot ?? '';
     ctrl.catalog.webSearchEndpoint = rawSearch ?? '';
     ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
     if (_decodeJson(rawPerms) case final Map<String, Object?> perms) {
-      ctrl.threadStore.toolPermissions = {
+      ts.toolPermissions = {
         for (final e in perms.entries)
           if (e.value is String) e.key: e.value! as String,
       };
     }
-    ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
+    ts.shellPrefixAllowlist = parseShellPrefixAllowlist(
       _decodeJson(rawAllowlist),
     );
     if (_decodeJson(rawMcp) case final List<Object?> servers) {
@@ -173,7 +176,7 @@ Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) =>
 /// Reloads `agent.shell_prefix_allowlist` from KV storage into [ctrl.threadStore].
 Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) async {
   try {
-    final raw = await ctrl.gateway.getKvMeta('agent.shell_prefix_allowlist');
+    final raw = await ctrl.gateway.getKvMeta(_kShellAllowlistKey);
     if (ctrl.session.disposed) return;
     ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
       _decodeJson(raw),
@@ -190,10 +193,11 @@ Future<void> persistShellPrefixAllowlistUpdate(
   String? workspaceRoot,
   String? prefix,
 }) {
+  final ts = ctrl.threadStore;
   final next = workspaceRoot == null
       ? const <String, List<String>>{}
       : <String, List<String>>{
-          for (final e in ctrl.threadStore.shellPrefixAllowlist.entries)
+          for (final e in ts.shellPrefixAllowlist.entries)
             if (e.key != workspaceRoot)
               e.key: List<String>.from(e.value)
             else if (e.value.where((p) => p != prefix).toList() case final kept
@@ -203,13 +207,9 @@ Future<void> persistShellPrefixAllowlistUpdate(
   return persistOptimistic<Map<String, List<String>>>(
     ctrl,
     next,
-    () => ctrl.threadStore.shellPrefixAllowlist,
-    (v) => ctrl.threadStore.shellPrefixAllowlist = v,
-    () => persistControllerKv(
-      ctrl,
-      'agent.shell_prefix_allowlist',
-      jsonEncode(next),
-    ),
+    () => ts.shellPrefixAllowlist,
+    (v) => ts.shellPrefixAllowlist = v,
+    () => persistControllerKv(ctrl, _kShellAllowlistKey, jsonEncode(next)),
     notifyMask: StoreMask.thread,
   );
 }

@@ -107,27 +107,24 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   bool _can(String d) => widget.onToolApproval != null || _fallback(d) != null;
 
   bool _onKey(KeyEvent event) {
-    final kb = HardwareKeyboard.instance;
-    if (event is! KeyDownEvent ||
-        _blocked() ||
-        kb.isControlPressed ||
-        kb.isAltPressed ||
-        kb.isMetaPressed) {
+    if (event is! KeyDownEvent || _blocked()) return false;
+    final kb = HardwareKeyboard.instance, k = event.logicalKey;
+    if (kb.isControlPressed || kb.isAltPressed || kb.isMetaPressed) {
       return false;
     }
-    final k = event.logicalKey;
+    final sh = kb.isShiftPressed;
     final enter =
         k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
-    if (enter && !kb.isShiftPressed && _can('approve_once')) {
+    if (enter && !sh && _can('approve_once')) {
       unawaited(_send('approve_once'));
     } else if (k == LogicalKeyboardKey.tab &&
-        kb.isShiftPressed &&
+        sh &&
         _can('approve_for_thread')) {
       unawaited(_send('approve_for_thread'));
-    } else if (k == LogicalKeyboardKey.tab && !kb.isShiftPressed) {
+    } else if (k == LogicalKeyboardKey.tab && !sh) {
       _toggleComment();
     } else if (k == LogicalKeyboardKey.escape && _can('deny')) {
-      unawaited(_sendDeny());
+      _deny();
     } else {
       return false;
     }
@@ -144,14 +141,11 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     }
   }
 
-  Future<void> _send(
-    String decision, {
-    String? feedback,
-    bool saveAllowlist = false,
-  }) async {
+  Future<void> _send(String d, [String? feedback, bool save = false]) async {
     if (_submitting) return;
     setState(() => _submitting = true);
-    (decision == 'deny' || decision == 'stop'
+    final fb = feedback?.trim();
+    (d == 'deny' || d == 'stop'
         ? BistreHaptics.boundary
         : BistreHaptics.confirm)();
     try {
@@ -159,11 +153,11 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       await (r != null
           ? r(
               widget.entry.id,
-              decision,
-              feedback: feedback,
-              saveAllowlist: saveAllowlist,
+              d,
+              feedback: fb == null || fb.isEmpty ? null : fb,
+              saveAllowlist: save,
             )
-          : _fallback(decision)?.call(widget.entry.id));
+          : _fallback(d)?.call(widget.entry.id));
     } catch (err, st) {
       FlutterError.reportError(FlutterErrorDetails(exception: err, stack: st));
     } finally {
@@ -171,17 +165,13 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     }
   }
 
-  Future<void> _sendDeny() {
-    final fb = _feedbackCtrl.text.trim();
-    return _send('deny', feedback: fb.isEmpty ? null : fb);
-  }
+  void _deny() => unawaited(_send('deny', _feedbackCtrl.text));
 
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final prefix = widget.entry.allowlistPrefix?.trim() ?? '';
-    void go(String d, {bool save = false}) =>
-        unawaited(_send(d, saveAllowlist: save));
+    void go(String d, [bool save = false]) => unawaited(_send(d, null, save));
     Widget b(String label, VoidCallback tap, [String? hint, int style = 0]) =>
         EngravedButton(
           label: label,
@@ -190,10 +180,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           compact: true,
           trailing: widget.isActiveApproval && hint != null
               ? Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
+                  padding: const EdgeInsetsDirectional.fromSTEB(4, 1, 4, 1),
                   decoration: BoxDecoration(
                     color: t.bgSurface,
                     borderRadius: BistreRadius.chip,
@@ -229,11 +216,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             if (prefix.isNotEmpty && widget.onToolApproval != null)
               b(
                 l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': prefix}),
-                () => go('approve_once', save: true),
+                () => go('approve_once', true),
               ),
             k(L10nKey.toolComment, _toggleComment, 'Tab'),
-            if (_can('deny'))
-              k(L10nKey.toolDeny, () => unawaited(_sendDeny()), 'Esc'),
+            if (_can('deny')) k(L10nKey.toolDeny, _deny, 'Esc'),
             if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
           ],
         ),
@@ -245,7 +231,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
             semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
             maxLines: 2,
-            onSubmitted: () => unawaited(_sendDeny()),
+            onSubmitted: _deny,
           ),
         ],
       ],

@@ -279,7 +279,7 @@ impl StorageHandle {
         }
         let now = now_unix_ms();
         self.try_write_queued("agent_run_chunks", move |conn| {
-            records::write_staged_chunks(conn, &batch, now)
+            crate::wal_maintenance::write_staged_chunks(conn, &batch, now)
         })
     }
 
@@ -292,7 +292,7 @@ impl StorageHandle {
             return Ok(());
         }
         let now = now_unix_ms();
-        self.write(move |conn| records::write_staged_chunks(conn, &batch, now))
+        self.write(move |conn| crate::wal_maintenance::write_staged_chunks(conn, &batch, now))
     }
 
     pub fn update_agent_run(
