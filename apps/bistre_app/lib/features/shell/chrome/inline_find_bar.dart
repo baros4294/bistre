@@ -77,23 +77,20 @@ class InlineFindBar extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: 180,
-                  maxWidth: (MediaQuery.sizeOf(context).width - 64).clamp(
-                    180.0,
-                    360.0,
-                  ),
-                ),
-                child: QuillInput(
-                  controller: textController,
-                  focusNode: focusNode,
-                  placeholder: hint,
-                  semanticsLabel: hint,
-                  maxLines: 1,
-                  submitOnEnter: false,
-                  onSubmitted: () => unawaited(controller.stepInlineFind(1)),
-                  onChanged: (q) => unawaited(controller.updateSearch(q)),
+              QuillInput(
+                controller: textController,
+                focusNode: focusNode,
+                placeholder: hint,
+                semanticsLabel: hint,
+                maxLines: 1,
+                submitOnEnter: false,
+                onSubmitted: () => unawaited(controller.stepInlineFind(1)),
+                onChanged: (q) => unawaited(controller.updateSearch(q)),
+              ).constrain(
+                minWidth: 180,
+                maxWidth: (MediaQuery.sizeOf(context).width - 64).clamp(
+                  180.0,
+                  360.0,
                 ),
               ),
               if (statusText.isNotEmpty)

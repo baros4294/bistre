@@ -6,6 +6,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
@@ -19,7 +20,14 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'draft_cost_test_cases.dart';
+
+Finder _composerEditable() => find.descendant(
+  of: find.byKey(const Key('composer_input')),
+  matching: find.byType(EditableText),
+);
+
+TextEditingController _composerController(WidgetTester t) =>
+    t.widget<EditableText>(_composerEditable()).controller;
 
 (bool, String) _liveState(WidgetTester t, Finder finder) {
   final node = t.getSemantics(finder);
@@ -319,6 +327,54 @@ void main() {
       });
     },
   );
+
+  testWidgets('/ slash menu filters prompts and keeps /plan ranked first', (
+    t,
+  ) async {
+    await withShell(t, (s) async {
+      for (final p in const <EnginePromptTemplate>[
+        EnginePromptTemplate(
+          title: 'Plan Review',
+          body: 'Review this architecture plan carefully.',
+          tags: <String>['planning'],
+        ),
+        EnginePromptTemplate(
+          title: 'Bug Triage',
+          body: 'Find root cause for intermittent timeout.',
+          tags: <String>['debug'],
+        ),
+      ]) {
+        await s.controller.savePromptTemplate(p, showSavedToast: false);
+      }
+      await t.tap(_composerEditable());
+      await t.enterText(_composerEditable(), '/plan');
+      await t.pumpAndSettle();
+      final menu = t.widget<ComposerTriggerMenu>(
+        find.byType(ComposerTriggerMenu),
+      );
+      expect(menu.items.first.token, '/plan');
+      expect(menu.items.any((i) => i.label == 'Plan Review'), isTrue);
+
+      await t.enterText(_composerEditable(), '/debug');
+      await t.pumpAndSettle();
+      expect(find.text('Bug Triage'), findsOneWidget);
+
+      await t.enterText(_composerEditable(), '/timeout');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Bug Triage'));
+      await t.pumpAndSettle();
+      expect(
+        _composerController(t).text,
+        'Find root cause for intermittent timeout.',
+      );
+      final triage = s.controller.userPromptTemplates.firstWhere(
+        (p) => p.title == 'Bug Triage',
+      );
+      expect(triage.usageCount, 1);
+      await t.pump(const Duration(milliseconds: 500));
+      expect(s.gateway.calls.any((c) => c.method == 'saveDraft'), isTrue);
+    });
+  });
 
   testWidgets('ModelPickerPopover ignores unrelated MediaQuery changes', (
     tester,
@@ -656,5 +712,4 @@ void main() {
       }
     },
   );
-  registerDraftCostTests();
 }

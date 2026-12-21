@@ -2,6 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -62,6 +63,71 @@ void registerTurnRewindTests() {
         await _settle(t);
         final third = gw.callsTo('executeRewind').last;
         expect(third.args['mode'], EngineRewindMode.conversationOnly);
+      });
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab Rewind button opens diff confirmation sheet instead of immediate rewind',
+    (t) async {
+      final gw = seedTripGateway(twoTurns: true)
+        ..on<EngineRewindPreview>(
+          'previewRewind',
+          (_) => const EngineRewindPreview(
+            files: <EngineRewindFilePreview>[
+              EngineRewindFilePreview(
+                filePath: 'src/app.dart',
+                action: EngineRewindFileAction.restore,
+                diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1 +1 @@\n-new\n+old\n',
+              ),
+            ],
+          ),
+        )
+        ..on<EngineRewindResult>(
+          'executeRewind',
+          (_) =>
+              const EngineRewindResult(restoredFiles: <String>['src/app.dart']),
+        )
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => const <EngineCheckpoint>[
+            EngineCheckpoint(
+              id: 'cp-42',
+              threadId: 'thread-1',
+              filePath: 'src/app.dart',
+              preHashBlake3: 'aaa',
+              postHashBlake3: 'bbb',
+              createdAtMs: 100,
+              preImageBytes: 12,
+            ),
+          ],
+        );
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.selectThread(gw.threads.first.id);
+        await s.controller.refreshCheckpoints();
+        s.controller.toggleStudioPane();
+        await pumpFrames(t, 12);
+        expect(find.byType(ChatFilesTab), findsOneWidget);
+        final btn = find
+            .widgetWithText(EngravedButton, s.t(L10nKey.toolRewind))
+            .first;
+        await t.ensureVisible(btn);
+        await t.tap(btn);
+        await pumpFrames(t, 8);
+        expect(gw.callsTo('rewindCheckpoint'), isEmpty);
+        expect(gw.callsTo('executeRewind'), isEmpty);
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
+        await t.tap(
+          find.byKey(const ValueKey<String>('rewind_confirm_code_only')),
+        );
+        await pumpFrames(t, 8);
+        final call = gw.callsTo('executeRewind').single;
+        expect(call.args['mode'], EngineRewindMode.codeOnly);
+        expect(
+          (call.args['target']! as EngineRewindTarget).checkpointId,
+          'cp-42',
+        );
       });
     },
   );

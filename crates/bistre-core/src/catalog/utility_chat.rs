@@ -70,10 +70,6 @@ fn invalid(detail: &'static str) -> BistreError {
 pub(crate) fn append_partial_utility_output(slot: &std::sync::Mutex<String>, chunk: &str) {
     const MAX_PARTIAL_BYTES: usize = 4_096;
     let mut buf = bistre_protocol::lock_or_recover(slot, "utility_partial");
-    let rem = MAX_PARTIAL_BYTES.saturating_sub(buf.len());
-    if rem == 0 {
-        return;
-    }
     for ch in chunk.chars() {
         if buf.len().saturating_add(ch.len_utf8()) > MAX_PARTIAL_BYTES {
             break;
@@ -191,8 +187,8 @@ impl InProcessEngine {
         thread_id: Option<&str>,
     ) -> BistreResult<(ProviderProfile, KeyRing, String, ProviderAdvancedPrefs)> {
         let tid = thread_id.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let (_, thread, assistant) =
-            crate::context_breakdown::load_thread_and_assistant(&self.storage, tid)?;
+        let (thread, assistant) =
+            crate::engine::engine_queries::get_thread_and_assistant(&self.storage, tid)?;
         let (provider, keys, model, _) =
             self.resolve_execution_target(settings, &thread, assistant.as_ref())?;
         let adv = load_provider_advanced(&self.storage, &provider.id);

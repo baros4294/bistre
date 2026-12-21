@@ -198,22 +198,19 @@ class ProviderFieldRow extends StatelessWidget {
     final invalid = hasError || (err != null && err.isNotEmpty);
     return BistreSettingRow(
       label: label,
-      trailing: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: textScaledWidth(context, 148)),
-        child: QuillInput(
-          controller: ctrl,
-          focusNode: focus,
-          placeholder: placeholder,
-          semanticsLabel: label,
-          errorText: err,
-          maxLines: 1,
-          compact: true,
-          submitOnEnter: false,
-          hasError: invalid,
-          onChanged: onChanged,
-          onSubmitted: () {},
-        ),
-      ),
+      trailing: QuillInput(
+        controller: ctrl,
+        focusNode: focus,
+        placeholder: placeholder,
+        semanticsLabel: label,
+        errorText: err,
+        maxLines: 1,
+        compact: true,
+        submitOnEnter: false,
+        hasError: invalid,
+        onChanged: onChanged,
+        onSubmitted: () {},
+      ).constrain(maxWidth: textScaledWidth(context, 148)),
     );
   }
 }
@@ -307,9 +304,8 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
     return BistreSettingsSection(
       title: l10n.t(L10nKey.providerImportTitle),
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: Column(
+        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SettingsInputActionBar(

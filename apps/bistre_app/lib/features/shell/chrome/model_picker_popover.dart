@@ -164,9 +164,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     ValueChanged<(String, String)> onSelected,
   ) => DisclosureReveal(
     open: open,
-    child: Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: VerticalFuzzyPicker<(String, String)>(
+    child: (const EdgeInsetsDirectional.only(top: 6)).pad(
+      VerticalFuzzyPicker<(String, String)>(
         searchFieldKey: ValueKey(searchKey),
         items: items,
         maxHeight: 180,
@@ -255,21 +254,19 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           if (allOptions.length > 4 || hasActiveFilter) ...[
             Row(
               children: [
-                Expanded(
-                  child: QuillInput(
-                    controller: _queryCtrl,
-                    focusNode: _queryFocus,
-                    placeholder: l10n.t(L10nKey.chatModelSearch),
-                    semanticsLabel: l10n.t(L10nKey.chatModelSearch),
-                    maxLines: 1,
-                    compact: true,
-                    submitOnEnter: false,
-                    onSubmitted: () {
-                      if (filtered.isNotEmpty) _selectOption(filtered.first);
-                    },
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
+                QuillInput(
+                  controller: _queryCtrl,
+                  focusNode: _queryFocus,
+                  placeholder: l10n.t(L10nKey.chatModelSearch),
+                  semanticsLabel: l10n.t(L10nKey.chatModelSearch),
+                  maxLines: 1,
+                  compact: true,
+                  submitOnEnter: false,
+                  onSubmitted: () {
+                    if (filtered.isNotEmpty) _selectOption(filtered.first);
+                  },
+                  onChanged: (_) => setState(() {}),
+                ).exp,
                 if (hasActiveFilter) ...[
                   const SizedBox(width: 6),
                   BistreIconButton.close(
@@ -366,21 +363,16 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               debounce: BistreLiveStatus.defaultDebounce,
             )
           else
-            Flexible(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 280),
-                child: ScrollEdgeFade(
-                  fadeColor: theme.bgElevated,
-                  child: ListView.separated(
-                    shrinkWrap: filtered.length <= 6,
-                    padding: EdgeInsetsDirectional.zero,
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 4),
-                    itemBuilder: (context, i) => buildRow(filtered[i]),
-                  ),
-                ),
+            ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.separated(
+                shrinkWrap: filtered.length <= 6,
+                padding: EdgeInsetsDirectional.zero,
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 4),
+                itemBuilder: (context, i) => buildRow(filtered[i]),
               ),
-            ),
+            ).constrain(maxHeight: 280).flexible,
           const SizedBox(height: BistreSpacing.s8),
           const FolioDivider(),
           const SizedBox(height: BistreSpacing.s4),
@@ -437,72 +429,62 @@ class _ModelOptionRow extends StatelessWidget {
             })
           : option.modelId,
       onTap: onSelect,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentBrass.withValues(alpha: 0.12)
-              : hovered
-              ? theme.hoverTint
-              : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.xy(10, 7),
-          child: Row(
+      builder: (_, hovered, _) => bistrePanel(
+        selected
+            ? theme.accentBrass.withValues(alpha: 0.12)
+            : hovered
+            ? theme.hoverTint
+            : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.xy(10, 7).pad(
+          Row(
             crossAxisAlignment: hasBadges
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [
-              Padding(
-                padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-                child: providerLabIcon(p, modelId: option.modelId, size: 15),
-              ),
+              BistreSpacing.only(t: hasBadges ? 2.5 : 0)
+                  .pad(providerLabIcon(p, modelId: option.modelId, size: 15)),
               const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText.compact(
-                      option.modelId,
-                      color: selected ? theme.accentBrass : theme.inkPrimary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (hasBadges)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(top: 3),
-                        child: Wrap(
-                          spacing: 5,
-                          runSpacing: 4,
-                          children: [
-                            if (showProviderName)
-                              _ModelBadge(
-                                label: p.name,
-                                color: theme.inkSecondary,
-                              ),
-                            if (p.isLocal)
-                              _ModelBadge(
-                                label: l10n.t(L10nKey.chatModelLocal),
-                                color: theme.statusOk,
-                              ),
-                            if (storesReplies)
-                              _ModelBadge(
-                                label: l10n.t(L10nKey.chatModelStored),
-                                color: theme.statusWarn,
-                              ),
-                          ],
-                        ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText.compact(
+                    option.modelId,
+                    color: selected ? theme.accentBrass : theme.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (hasBadges)
+                    (const EdgeInsetsDirectional.only(top: 3)).pad(
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          if (showProviderName)
+                            _ModelBadge(
+                              label: p.name,
+                              color: theme.inkSecondary,
+                            ),
+                          if (p.isLocal)
+                            _ModelBadge(
+                              label: l10n.t(L10nKey.chatModelLocal),
+                              color: theme.statusOk,
+                            ),
+                          if (storesReplies)
+                            _ModelBadge(
+                              label: l10n.t(L10nKey.chatModelStored),
+                              color: theme.statusWarn,
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                ],
+              ).exp,
               if (selected) ...[
                 const SizedBox(width: 6),
-                Padding(
-                  padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-                  child: const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                ),
+                BistreSpacing.only(t: hasBadges ? 3.5 : 0)
+                    .pad(const BistreIcon.accent(BistreUiIcon.check, size: 13)),
               ],
             ],
           ),
@@ -520,15 +502,12 @@ class _ModelBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: bistreBox(
-        color: color.withValues(alpha: 0.11),
-        borderColor: color,
-        radius: BistreRadius.chip,
-      ),
-      child: Padding(
-        padding: BistreSpacing.xy(5, 1),
-        child: InkText.caption(
+    return bistrePanel(
+      color.withValues(alpha: 0.11),
+      radius: BistreRadius.chip,
+      border: color,
+      child: BistreSpacing.xy(5, 1).pad(
+        InkText.caption(
           label,
           color: color,
           maxLines: 1,

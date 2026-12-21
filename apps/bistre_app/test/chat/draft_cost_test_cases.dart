@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -123,6 +125,90 @@ void registerDraftCostTests() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
+      final sep = Platform.pathSeparator;
+      final csvPath = '${dir.path}${sep}ledger.csv',
+          jsonPath = '${dir.path}${sep}ledger.json';
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final fmts = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method != 'saveLocalFile') return null;
+        final name = '${(call.arguments as Map?)?['defaultName'] ?? ''}';
+        return name.endsWith('.json') ? jsonPath : csvPath;
+      });
+      EngineDailySpendRow day(String d, int r, int c) => EngineDailySpendRow(
+        dayUtc: d,
+        requests: r,
+        inputTokens: 160,
+        outputTokens: 90,
+        costMicros: c,
+      );
+      final breakdown = EngineWalletSpendBreakdown(
+        totalRequests: 3,
+        totalInputTokens: 460,
+        totalOutputTokens: 290,
+        totalCostMicros: 6500,
+        byModel: const <EngineSpendBreakdownRow>[
+          EngineSpendBreakdownRow(
+            key: 'test-reasoning-model',
+            requests: 1,
+            inputTokens: 900,
+            outputTokens: 300,
+            costMicros: 900000,
+          ),
+        ],
+        byDay: [day('2026-01-01', 2, 2000), day('2026-01-02', 1, 4500)],
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>(
+          'getWalletSpendBreakdown',
+          (_) => breakdown,
+        )
+        ..on<String>('exportWalletLedger', (call) {
+          final fmt = call.arg(1)! as String;
+          fmts.add(fmt);
+          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
+      await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('spend_daily_strip')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('2026-01-01'), findsOneWidget);
+      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
+        final prevId = ctrl.toast.value?.id;
+        await tester.tap(find.byKey(ValueKey<String>(keyName)));
+        for (var i = 0; i < 200; i++) {
+          await tester.pump();
+          final m = ctrl.toast.value;
+          if (m != null && m.id != prevId && m.key == L10nKey.toastExported) {
+            break;
+          }
+          await tester.runAsync(() => Future<void>(() {}));
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(fmts, const ['csv', 'json']);
+      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
+      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -184,20 +184,16 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
               ),
               Row(
                 children: [
-                  Expanded(
-                    child: InkText.caption(
-                      l10n.t(L10nKey.chatThinkingFaster),
-                      singleLine: true,
-                    ),
-                  ),
+                  InkText.caption(
+                    l10n.t(L10nKey.chatThinkingFaster),
+                    singleLine: true,
+                  ).exp,
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: InkText.caption(
-                      l10n.t(L10nKey.chatThinkingThorough),
-                      textAlign: TextAlign.end,
-                      singleLine: true,
-                    ),
-                  ),
+                  InkText.caption(
+                    l10n.t(L10nKey.chatThinkingThorough),
+                    textAlign: TextAlign.end,
+                    singleLine: true,
+                  ).exp,
                 ],
               ),
             ],
@@ -208,17 +204,15 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         const SizedBox(height: BistreSpacing.s4),
         Row(
           children: [
-            Expanded(
-              child: QuillInput(
-                controller: _customCtrl,
-                focusNode: _customFocus,
-                placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
-                maxLines: 1,
-                compact: true,
-                onSubmitted: _applyCustom,
-              ),
-            ),
+            QuillInput(
+              controller: _customCtrl,
+              focusNode: _customFocus,
+              placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+              maxLines: 1,
+              compact: true,
+              onSubmitted: _applyCustom,
+            ).exp,
             const SizedBox(width: BistreSpacing.s8),
             EngravedButton(
               label: l10n.t(L10nKey.chatThinkingCustomApply),
@@ -278,10 +272,9 @@ class _ThinkingControlState extends State<ThinkingControl> {
             : l10n.t(L10nKey.chatThinkingHint),
         active: active,
         expanded: isOpen,
-        leading: BistreIcon(
-          BistreUiIcon.think,
-          size: 14,
-          color: active ? theme.accentBrass : theme.inkSecondary,
+        leading: BistreUiIcon.think.glyph(
+          14,
+          active ? theme.accentBrass : theme.inkSecondary,
         ),
         onPressed: _popover.toggle,
       ),
@@ -308,23 +301,18 @@ class _ThinkingControlState extends State<ThinkingControl> {
         children: [
           Row(
             children: [
-              Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.chatReasoningEffort),
-                  role: InkTextRole.labelStrong,
-                  singleLine: true,
-                ),
-              ),
+              InkText.label(
+                l10n.t(L10nKey.chatReasoningEffort),
+                singleLine: true,
+              ).exp,
               if (explicit) ...[
                 const SizedBox(width: 8),
-                Flexible(
-                  child: InkText.caption(
-                    label,
-                    color: theme.accentBrass,
-                    textAlign: TextAlign.end,
-                    singleLine: true,
-                  ),
-                ),
+                InkText.caption(
+                  label,
+                  color: theme.accentBrass,
+                  textAlign: TextAlign.end,
+                  singleLine: true,
+                ).flexible,
               ],
             ],
           ),

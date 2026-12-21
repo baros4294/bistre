@@ -36,55 +36,46 @@ class BistreModalDialog extends StatelessWidget {
     return FolioModalBackdrop(
       onDismiss: onClose,
       reduceMotionOverride: reduceMotionOverride,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        child: GestureDetector(
+      child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+        GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {},
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: maxWidth,
-              maxHeight: maxHeight ?? double.infinity,
-            ),
-            child: FolioSurface(
-              tone: FolioTone.elevated,
-              borderRadius: BistreRadius.r12,
-              padding: padding,
-              boxShadow: theme.floatingShadow,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
+          child:
+              FolioSurface(
+                tone: FolioTone.elevated,
+                borderRadius: BistreRadius.r12,
+                padding: padding,
+                boxShadow: theme.floatingShadow,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Semantics(
                           header: true,
-                          child: InkText(
-                            title,
-                            role: InkTextRole.titleMedium,
-                            singleLine: true,
-                          ),
-                        ),
-                      ),
-                      if (headerTrailing != null) ...[
+                          child: InkText.title(title, singleLine: true),
+                        ).exp,
+                        if (headerTrailing != null) ...[
+                          const SizedBox(width: BistreSpacing.s8),
+                          headerTrailing!,
+                        ],
                         const SizedBox(width: BistreSpacing.s8),
-                        headerTrailing!,
+                        BistreIconButton.close(
+                          semanticsLabel: closeLabel,
+                          onPressed: onClose,
+                          size: 14,
+                        ),
                       ],
-                      const SizedBox(width: BistreSpacing.s8),
-                      BistreIconButton.close(
-                        semanticsLabel: closeLabel,
-                        onPressed: onClose,
-                        size: 14,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: BistreSpacing.s12),
-                  Flexible(child: child),
-                ],
+                    ),
+                    const SizedBox(height: BistreSpacing.s12),
+                    child.flexible,
+                  ],
+                ),
+              ).constrain(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight ?? double.infinity,
               ),
-            ),
-          ),
         ),
       ),
     );

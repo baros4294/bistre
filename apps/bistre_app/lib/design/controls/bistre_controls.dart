@@ -558,15 +558,11 @@ class _BistreSwitchState extends State<BistreSwitch>
                         ? dualFocusRingShadows(theme)
                         : null,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(2),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      ),
-                    ),
+                  child: (const EdgeInsetsDirectional.all(2)).pad(
+                    Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    ).align(AlignmentDirectional.centerStart),
                   ),
                 );
               },
@@ -704,16 +700,11 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                     child: row(false),
                   );
 
-            return DecoratedBox(
-              decoration: bistreBox(
-                color: theme.bgSurface,
-                borderColor: theme.borderControl,
-                radius: BorderRadius.circular(9),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(3),
-                child: content,
-              ),
+            return bistrePanel(
+              theme.bgSurface,
+              radius: BorderRadius.circular(9),
+              border: theme.borderControl,
+              child: (const EdgeInsetsDirectional.all(3)).pad(content),
             );
           },
         ),
@@ -806,31 +797,26 @@ class _SegmentTile<T> extends StatelessWidget {
           ),
           boxShadow: selected ? theme.cardShadow : null,
         ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Padding(
-            padding: BistreSpacing.xy(9, 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: InkText(
+        child: BistreSpacing.xy(9, 6)
+            .pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (option.leading != null) ...[
+                    option.leading!,
+                    const SizedBox(width: 5),
+                  ],
+                  InkText.caption(
                     option.label,
-                    role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     singleLine: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                  ).flexible,
+                ],
+              ),
+            )
+            .constrain(minHeight: 32),
       ),
     );
   }

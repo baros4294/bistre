@@ -5,7 +5,7 @@
 //! schemas are listed but not sent. Core owns every number; the app maps each closed
 //! [`ContextCategoryKind`] to its own words.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord};
+use bistre_protocol::{BistreResult, MoneyMicros, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -154,25 +154,6 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     totals
 }
 
-pub(crate) fn load_thread_and_assistant(
-    storage: &StorageHandle,
-    thread_id: &str,
-) -> BistreResult<(
-    bistre_protocol::AppSettings,
-    bistre_protocol::ThreadSummary,
-    Option<bistre_protocol::AssistantRecord>,
-)> {
-    let settings = storage.load_settings()?;
-    let thread = storage
-        .get_thread(thread_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let assistant = storage
-        .list_assistants()?
-        .into_iter()
-        .find(|a| a.id == thread.assistant_id);
-    Ok((settings, thread, assistant))
-}
-
 fn assemble_categories(
     history: &[NodeRecord],
     model_ref: Option<&str>,
@@ -209,7 +190,9 @@ pub(crate) fn branch_context_breakdown(
     draft: &str,
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<ContextBreakdown> {
-    let (settings, thread, assistant) = load_thread_and_assistant(storage, thread_id)?;
+    let (thread, assistant) =
+        crate::engine::engine_queries::get_thread_and_assistant(storage, thread_id)?;
+    let settings = storage.load_settings()?;
     let asst = assistant.as_ref();
     let base_prompt = thread
         .system_prompt_override
@@ -447,7 +430,9 @@ impl crate::InProcessEngine {
         thread_id: &str,
         draft: &str,
     ) -> BistreResult<InspectedRequest> {
-        let (settings, thread, assistant) = load_thread_and_assistant(&self.storage, thread_id)?;
+        let settings = self.storage.load_settings()?;
+        let (thread, assistant) =
+            crate::engine::engine_queries::get_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         let prov_adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider.id);

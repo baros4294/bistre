@@ -209,9 +209,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     }
     return Row(
       children: [
-        Expanded(child: leading),
+        leading.exp,
         const SizedBox(width: 12),
-        if (flexTrailing) Flexible(child: trailing) else trailing,
+        if (flexTrailing) trailing.flexible else trailing,
       ],
     );
   }
@@ -308,16 +308,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
             ],
             const SizedBox(height: BistreSpacing.s16),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.shortcutsResetDefaults),
-                onPressed: () {
-                  _cancelRecording();
-                  unawaited(ctrl.resetShortcuts());
-                },
-              ),
-            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.shortcutsResetDefaults),
+              onPressed: () {
+                _cancelRecording();
+                unawaited(ctrl.resetShortcuts());
+              },
+            ).align(AlignmentDirectional.centerStart),
           ],
         );
       },
@@ -361,14 +358,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               stacked: stacked,
               onTap: () => _startRecording(_kQuickEntryId),
             ),
-            Padding(
-              padding: BistreSpacing.steb(
-                BistreSpacing.s16,
-                0,
-                BistreSpacing.s16,
-                14,
-              ),
-              child: Column(
+            BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
@@ -439,9 +430,8 @@ class _ShortcutRow extends StatelessWidget {
       onTap: onTap,
       builder: (_, hovered) => ColoredBox(
         color: recording || hovered ? theme.hoverTint : theme.bgElevated,
-        child: Padding(
-          padding: BistreSpacing.xy(BistreSpacing.s16, 13),
-          child: _ShortcutsSettingsViewState._pairLayout(
+        child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
+          _ShortcutsSettingsViewState._pairLayout(
             stacked: stacked,
             leading: ExcludeSemantics(
               child: InkText.compact(label, color: theme.inkPrimary),
@@ -475,16 +465,16 @@ class _KeycapStrip extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final key in combo.split('+'))
-            DecoratedBox(
-              decoration: bistreBox(
-                color: theme.bgSurface,
-                borderColor: theme.borderHairline,
-                radius: BistreRadius.chip,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(8, 3, 8, 3),
-                child: Text(key, style: style),
-              ),
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.chip,
+              border: theme.borderHairline,
+              child: (const EdgeInsetsDirectional.fromSTEB(
+                8,
+                3,
+                8,
+                3,
+              )).pad(Text(key, style: style)),
             ),
         ],
       ),

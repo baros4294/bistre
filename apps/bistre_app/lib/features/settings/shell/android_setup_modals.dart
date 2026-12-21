@@ -100,14 +100,7 @@ Widget buildSettingsModalDialog(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const FolioDivider(),
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    vertical: BistreSpacing.s12,
-                  ),
-                  child: scroll,
-                ),
-              ),
+              BistreSpacing.symV(BistreSpacing.s12).pad(scroll).flexible,
               const FolioDivider(),
               const SizedBox(height: BistreSpacing.s12),
               footer,
@@ -237,15 +230,12 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: WaxSealBadge(
-                label: badgeLabel,
-                status: status.installed && status.permissionGranted
-                    ? WaxSealStatus.ok
-                    : WaxSealStatus.neutral,
-              ),
-            ),
+            WaxSealBadge(
+              label: badgeLabel,
+              status: status.installed && status.permissionGranted
+                  ? WaxSealStatus.ok
+                  : WaxSealStatus.neutral,
+            ).align(AlignmentDirectional.centerStart),
             const SizedBox(height: BistreSpacing.s12),
             InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),

@@ -47,7 +47,7 @@ class InspectorSliderRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: InkText.caption(label, color: theme.inkSecondary)),
+            InkText.caption(label, color: theme.inkSecondary).exp,
             InkText.caption(displayValue, color: theme.accentBrass),
           ],
         ),
@@ -96,21 +96,18 @@ class InspectorDisclosureSection extends StatelessWidget {
           semanticsLabel: label,
           expanded: open,
           onTap: onToggle,
-          builder: (_, hovered, _) => DecoratedBox(
-            decoration: bistreBox(color: hovered ? theme.hoverTint : null),
-            child: Padding(
-              padding: BistreSpacing.xy(4, 8),
-              child: Row(
+          builder: (_, hovered, _) => bistrePanel(
+            hovered ? theme.hoverTint : null,
+            radius: BistreRadius.control,
+            child: BistreSpacing.xy(4, 8).pad(
+              Row(
                 children: [
-                  Expanded(
-                    child: InkText(
-                      label,
-                      role: InkTextRole.labelStrong,
-                      color: theme.inkPrimary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                  InkText.label(
+                    label,
+                    color: theme.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
                   if (badge != null) ...[
                     const SizedBox(width: 8),
                     InkText.caption(
@@ -133,10 +130,10 @@ class InspectorDisclosureSection extends StatelessWidget {
         DisclosureReveal(
           open: open,
           reduceMotionOverride: reduceMotionOverride,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(top: 10, bottom: 6),
-            child: child,
-          ),
+          child: (const EdgeInsetsDirectional.only(
+            top: 10,
+            bottom: 6,
+          )).pad(child),
         ),
       ],
     );
@@ -212,13 +209,12 @@ class InspectorUsageSpendSection extends StatelessWidget {
         ),
         if (totalCostMicros > 0) ...[
           const SizedBox(height: 2),
-          InkText(
+          InkText.label(
             formatMicrosUsd(
               totalCostMicros,
               showSubCent: true,
               isolateLtr: l10n.textDirection == TextDirection.rtl,
             ),
-            role: InkTextRole.labelStrong,
             color: theme.accentBrass,
           ),
         ],
@@ -350,10 +346,9 @@ Widget buildInspectorProjectDropdown(
       BistreDropdownOption<String>(
         value: p.id,
         label: p.name,
-        leading: BistreIcon(
-          BistreUiIcon.folder,
-          size: 13,
-          color: selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+        leading: BistreUiIcon.folder.glyph(
+          13,
+          selectedId == p.id ? theme.accentBrass : theme.inkMuted,
         ),
       ),
   ];

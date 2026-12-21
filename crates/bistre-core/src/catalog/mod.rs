@@ -1,4 +1,5 @@
 pub(crate) mod projects;
+pub(crate) mod prompts;
 pub(crate) mod registry;
 pub(crate) mod registry_parse;
 pub(crate) mod settings_bundle;

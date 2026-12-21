@@ -218,15 +218,12 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: InkText(
-                            u.modelId.isNotEmpty
-                                ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                                : l10n.t(L10nKey.shellRoleAssistant),
-                            role: InkTextRole.labelStrong,
-                            singleLine: true,
-                          ),
-                        ),
+                        InkText.label(
+                          u.modelId.isNotEmpty
+                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                              : l10n.t(L10nKey.shellRoleAssistant),
+                          singleLine: true,
+                        ).exp,
                         BistreIconButton.close(
                           size: 11,
                           dimension: 24,
@@ -294,19 +291,14 @@ Widget _detailRow(
   bool accent = false,
 }) => Row(
   children: [
-    Expanded(child: InkText.caption(label, color: theme.inkSecondary)),
+    InkText.caption(label, color: theme.inkSecondary).exp,
     const SizedBox(width: 8),
-    Flexible(
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: InkText.caption(
-          value,
-          color: accent ? theme.accentBrass : theme.inkPrimary,
-          textAlign: TextAlign.end,
-          singleLine: true,
-        ),
-      ),
-    ),
+    InkText.caption(
+      value,
+      color: accent ? theme.accentBrass : theme.inkPrimary,
+      textAlign: TextAlign.end,
+      singleLine: true,
+    ).align(AlignmentDirectional.centerEnd).flexible,
   ],
 );
 

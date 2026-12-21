@@ -50,11 +50,7 @@ impl StorageHandle {
         // `wallet_usage_by_purpose_on` already orders by `SpendPurpose::ALL`, and `sort_by` is
         // stable, so ties on `(cost, requests)` preserve canonical `SpendPurpose::ALL` order.
         let mut by_purpose = wallet_usage_by_purpose_on(&conn, since_unix_ms)?;
-        by_purpose.sort_by(|a, b| {
-            b.cost
-                .cmp(&a.cost)
-                .then_with(|| b.requests.cmp(&a.requests))
-        });
+        by_purpose.sort_by_key(|a| std::cmp::Reverse((a.cost, a.requests)));
         let by_day = query_daily_spend_rows(&conn, since_unix_ms)?;
         let (mut total_requests, mut total_in, mut total_out, mut total_cost) =
             (0_u64, 0_u64, 0_u64, 0_i64);
@@ -90,13 +86,12 @@ impl StorageHandle {
             }
         };
         let rows = query_settled_ledger_rows(&*self.open_reader()?, since_unix_ms)?;
-        if is_json {
-            serde_json::to_string_pretty(&rows).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json")
-            })
-        } else {
-            format_ledger_csv(&rows)
+        if !is_json {
+            return format_ledger_csv(&rows);
         }
+        serde_json::to_string_pretty(&rows).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json")
+        })
     }
 }
 

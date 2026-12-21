@@ -66,45 +66,36 @@ class CompactTabBadge extends StatelessWidget {
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
-          builder: (_, hovered, focused) => ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: active
-                    ? theme.accentBrass.withValues(alpha: 0.16)
-                    : (hovered ? theme.hoverTint : theme.bgSurface),
-                borderRadius: BistreRadius.chip,
-                border: Border.all(
-                  color: focused || active
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: focused ? 1.8 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (active) ...[
-                      StreamingPulseDot(
-                        color: theme.accentBrass,
-                        size: 6,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    InkText(
-                      count.toString(),
-                      role: InkTextRole.labelStrong,
-                      color: active ? theme.accentBrass : theme.inkPrimary,
+          builder: (_, hovered, focused) => bistrePanel(
+            active
+                ? theme.accentBrass.withValues(alpha: 0.16)
+                : (hovered ? theme.hoverTint : theme.bgSurface),
+            radius: BistreRadius.chip,
+            border: focused || active
+                ? theme.accentBrass
+                : theme.borderHairline,
+            borderWidth: focused ? 1.8 : 1,
+            child: BistreSpacing.sym(6).pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (active) ...[
+                    StreamingPulseDot(
+                      color: theme.accentBrass,
+                      size: 6,
+                      reduceMotionOverride: reduceMotionOverride,
                     ),
+                    const SizedBox(width: 4),
                   ],
-                ),
+                  InkText.label(
+                    count.toString(),
+                    color: active ? theme.accentBrass : theme.inkPrimary,
+                  ),
+                ],
               ),
             ),
-          ),
+          ).constrain(minWidth: 32, minHeight: 32),
         ),
       ),
     );
@@ -129,39 +120,36 @@ class BootFailedPage extends StatelessWidget {
         : null;
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      l10n.t(L10nKey.bootFailed),
-                      role: InkTextRole.titleMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                    if (detail != null) ...[
-                      const SizedBox(height: BistreSpacing.s8),
-                      InkText.caption(detail, textAlign: TextAlign.center),
-                    ],
+      child: (const EdgeInsetsDirectional.all(BistreSpacing.s24).pad(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText(
+                    l10n.t(L10nKey.bootFailed),
+                    role: InkTextRole.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (detail != null) ...[
+                    const SizedBox(height: BistreSpacing.s8),
+                    InkText.caption(detail, textAlign: TextAlign.center),
                   ],
-                ),
+                ],
               ),
-              const SizedBox(height: BistreSpacing.s16),
-              EngravedButton(
-                label: l10n.t(L10nKey.bootTryAgain),
-                primary: true,
-                onPressed: onRetry,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: BistreSpacing.s16),
+            EngravedButton(
+              label: l10n.t(L10nKey.bootTryAgain),
+              primary: true,
+              onPressed: onRetry,
+            ),
+          ],
         ),
-      ),
+      )).centered,
     );
   }
 }
@@ -198,15 +186,12 @@ class HeaderPressable extends StatelessWidget {
         cursor: onPressed != null ? cursor : MouseCursor.defer,
         focusBorderRadius: BistreRadius.r6,
         onTap: onPressed,
-        builder: (_, _, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 24),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: child,
-          ),
-        ),
+        builder: (_, _, _) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: child,
+        ).constrain(minHeight: 24),
       ),
     );
   }
@@ -358,27 +343,25 @@ class HeaderTitleRow extends StatelessWidget {
               unawaited(controller.renameThread(thread.id, next));
             }
           },
-          displayBuilder: (context, startEditing, focusNode) => Flexible(
-            child: TapTargetExpander(
-              minSize: minTapTarget,
-              child: HeaderPressable(
-                focusNode: focusNode,
-                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-                cursor: SystemMouseCursors.text,
-                onPressed: thread != null ? startEditing : null,
-                child: OwnDirection(
-                  text: thread?.title ?? '',
-                  child: InkText(
-                    thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                    role: InkTextRole.titleMedium,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+          displayBuilder: (context, startEditing, focusNode) =>
+              TapTargetExpander(
+                minSize: minTapTarget,
+                child: HeaderPressable(
+                  focusNode: focusNode,
+                  semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+                  cursor: SystemMouseCursors.text,
+                  onPressed: thread != null ? startEditing : null,
+                  child: OwnDirection(
+                    text: thread?.title ?? '',
+                    child: InkText(
+                      thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                      role: InkTextRole.titleMedium,
+                      singleLine: true,
+                      softWrap: false,
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
+              ).flexible,
         ),
         if (!compact && thread != null && hasMessages) ...[
           const SizedBox(width: 2),
@@ -437,10 +420,10 @@ class ShellChatColumn extends StatelessWidget {
         children: [
           Expanded(flex: centerEmpty ? 2 : 1, child: feed),
           if (!hideComposer)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-              child: SingleChildScrollView(reverse: true, child: composer),
-            ),
+            SingleChildScrollView(
+              reverse: true,
+              child: composer,
+            ).constrain(maxHeight: constraints.maxHeight),
           if (centerEmpty) const Spacer(flex: 3),
         ],
       ),

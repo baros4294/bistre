@@ -87,6 +87,10 @@ enum BistreUiIcon {
     volume || sidebar || reply || rewind || exportIcon => true,
     _ => false,
   };
+
+  /// Shorthand for `BistreIcon(this, size: size, color: color)`.
+  BistreIcon glyph([double size = 16, Color? color]) =>
+      BistreIcon(this, size: size, color: color);
 }
 
 /// Renders one of Bistre's bespoke `.vec` UI icons tinted cleanly to the active ink color.
@@ -536,23 +540,17 @@ class LabIcon extends StatelessWidget {
               // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
               color: entry.isMonochromeBrand ? theme.inkPrimary : null,
             )
-          : BistreIcon(
-              BistreUiIcon.server,
-              size: size,
-              color: theme.inkSecondary,
-            );
+          : BistreUiIcon.server.glyph(size, theme.inkSecondary);
     }
 
     if (!framed) return mark;
 
     return SizedBox.square(
       dimension: size + 12,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgElevated,
-          borderColor: theme.borderHairline,
-          radius: BorderRadius.circular(8),
-        ),
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(8),
+        border: theme.borderHairline,
         child: Center(child: mark),
       ),
     );

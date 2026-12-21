@@ -113,9 +113,9 @@ const int kMaxToolActivitiesPerThread = 200;
 
 /// A saved system prompt, named by its first line.
 class PromptPreset {
-  const PromptPreset({required this.name, required this.text});
+  const PromptPreset({required this.name, required this.text, this.id = ''});
 
-  final String name, text;
+  final String id, name, text;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
@@ -151,9 +151,13 @@ class FolioLibraryState {
   final AsyncLoadSlot checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
+  List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false, wipePending = false, installingSkill = false;
+  bool loaded = false,
+      promptsLoaded = false,
+      wipePending = false,
+      installingSkill = false;
 }
 
 /// What the Android foreground service should do.

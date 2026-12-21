@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_status_mark.dart';
@@ -7,6 +6,7 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -45,6 +45,72 @@ void main() {
     expect(result.thinkingLen, result.expectedThinkingLen);
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
+
+  testWidgets('variable fill dialog previews, substitutes, and honors IME', (
+    t,
+  ) async {
+    final composerEd = find.descendant(
+      of: find.byKey(const Key('composer_input')),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await s.controller.savePromptTemplate(
+        const EnginePromptTemplate(
+          title: 'Explain Topic',
+          body: 'Explain {{topic}} for {{audience|beginners}} clearly.',
+          tags: <String>['learn'],
+        ),
+        showSavedToast: false,
+      );
+      await t.tap(composerEd);
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('prompt_variable_fill_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Explain  for beginners clearly.'), findsOneWidget);
+
+      final topicField = find.descendant(
+        of: find.byKey(const Key('prompt_var_input_topic')),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(topicField, 'B-trees');
+      await t.pump();
+      expect(
+        find.text('Explain B-trees for beginners clearly.'),
+        findsOneWidget,
+      );
+
+      final composerCtrl = t.widget<EditableText>(composerEd).controller;
+      composerCtrl.value = const TextEditingValue(
+        text: '/explain',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 0, end: 8),
+      );
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(composerCtrl.text, '/explain');
+
+      composerCtrl.value = const TextEditingValue(
+        text: '/ex',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      await t.enterText(topicField, 'B-trees');
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<EditableText>(composerEd).controller.text,
+        'Explain B-trees for beginners clearly.',
+      );
+    });
+  });
 
   _registerAsyncPanelTests();
 }
@@ -588,81 +654,6 @@ void _registerAsyncPanelTests() {
       await t.pumpAndSettle();
       expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
       expect(t.takeException(), isNull);
-    },
-  );
-  testWidgets(
-    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
-      final sep = Platform.pathSeparator;
-      final csvPath = '${dir.path}${sep}ledger.csv',
-          jsonPath = '${dir.path}${sep}ledger.json';
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final fmts = <String>[];
-      mockHostChannel(tester, (call) {
-        if (call.method != 'saveLocalFile') return null;
-        final name = '${(call.arguments as Map?)?['defaultName'] ?? ''}';
-        return name.endsWith('.json') ? jsonPath : csvPath;
-      });
-      EngineDailySpendRow day(String d, int r, int c) => EngineDailySpendRow(
-        dayUtc: d,
-        requests: r,
-        inputTokens: 160,
-        outputTokens: 90,
-        costMicros: c,
-      );
-      final breakdown = EngineWalletSpendBreakdown(
-        totalRequests: 3,
-        totalInputTokens: 460,
-        totalOutputTokens: 290,
-        totalCostMicros: 6500,
-        byModel: _kSampleBreakdown.byModel,
-        byDay: [day('2026-01-01', 2, 2000), day('2026-01-02', 1, 4500)],
-      );
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>(
-          'getWalletSpendBreakdown',
-          (_) => breakdown,
-        )
-        ..on<String>('exportWalletLedger', (call) {
-          final fmt = call.arg(1)! as String;
-          fmts.add(fmt);
-          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
-      await pumpFresh(
-        tester,
-        SpendBreakdownSection(controller: ctrl),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('spend_daily_strip')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('2026-01-01'), findsOneWidget);
-      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
-        final prevId = ctrl.toast.value?.id;
-        await tester.tap(find.byKey(ValueKey<String>(keyName)));
-        for (var i = 0; i < 200; i++) {
-          await tester.pump();
-          final m = ctrl.toast.value;
-          if (m != null && m.id != prevId && m.key == L10nKey.toastExported) {
-            break;
-          }
-          await tester.runAsync(() => Future<void>(() {}));
-        }
-        await tester.pumpAndSettle();
-      }
-      expect(fmts, const ['csv', 'json']);
-      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
-      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
-      expect(tester.takeException(), isNull);
     },
   );
 }

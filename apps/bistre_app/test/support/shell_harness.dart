@@ -55,13 +55,8 @@ class ShellHarness {
     DateTime Function()? clock,
     bool settle = true,
   }) async {
-    tester.view.physicalSize = layout.size;
-    tester.view.devicePixelRatio = 1.0;
-    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    configureTestView(tester, layout.size, textScale: textScale);
     BistreFontManager.debugSystemFontsOverride ??= const <LocalFontEntry>[];
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
     final l10n = loadShellCatalogs();
     final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
@@ -99,6 +94,27 @@ class ShellHarness {
   }
 }
 
+void configureTestView(
+  WidgetTester tester,
+  Size size, {
+  double textScale = 1.0,
+  double viewInsetBottom = 0.0,
+  bool registerTearDown = true,
+}) {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1.0
+    ..viewInsets = viewInsetBottom > 0
+        ? FakeViewPadding(bottom: viewInsetBottom)
+        : FakeViewPadding.zero;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  if (registerTearDown) {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
+}
+
 /// Pumps [child] inside themed `MediaQuery` + `Directionality` + `BistreLocalizations` + `Overlay`.
 Future<BistreLocalizationController> pumpThemed(
   WidgetTester tester,
@@ -112,12 +128,7 @@ Future<BistreLocalizationController> pumpThemed(
   bool withOverlay = true,
   bool settle = false,
 }) async {
-  tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1.0;
-  tester.platformDispatcher.textScaleFactorTestValue = textScale;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  configureTestView(tester, size, textScale: textScale);
   final l10n = loadShellCatalogs()..setLocale(locale);
   final body = withOverlay
       ? Overlay(
@@ -162,33 +173,25 @@ Map<String, BistreLocaleCatalog>? _cachedShellCatalogs;
 /// `assets/l10n/$code.bistre-l10n.json`, falling back to `l10n/catalog/`).
 BistreLocalizationController loadShellCatalogs() {
   final cached = _cachedShellCatalogs;
-  if (cached != null) {
-    return BistreLocalizationController(catalogs: cached);
-  }
-  final minifiedRoot = Directory('assets/l10n').existsSync()
-      ? Directory('assets/l10n')
-      : Directory('apps/bistre_app/assets/l10n').existsSync()
-      ? Directory('apps/bistre_app/assets/l10n')
-      : null;
-  final fallbackRoot = Directory('../../l10n/catalog').existsSync()
-      ? Directory('../../l10n/catalog')
-      : Directory('l10n/catalog');
-  final catalogs = <String, BistreLocaleCatalog>{};
-  for (final code in const <String>['en', 'vi', 'ar']) {
-    final minFile = minifiedRoot == null
-        ? null
-        : File('${minifiedRoot.path}/$code.bistre-l10n.json');
-    final file = minFile != null && minFile.existsSync()
-        ? minFile
-        : File('${fallbackRoot.path}/$code.bistre-l10n.json');
-    catalogs[code] = BistreLocaleCatalog.fromJsonString(
-      file.readAsStringSync(),
-    );
-  }
-  _cachedShellCatalogs = Map<String, BistreLocaleCatalog>.unmodifiable(
-    catalogs,
+  if (cached != null) return BistreLocalizationController(catalogs: cached);
+  const roots = [
+    'assets/l10n',
+    'apps/bistre_app/assets/l10n',
+    '../../l10n/catalog',
+    'l10n/catalog',
+  ];
+  final catalogs = <String, BistreLocaleCatalog>{
+    for (final code in const ['en', 'vi', 'ar'])
+      code: BistreLocaleCatalog.fromJsonString(
+        roots
+            .map((r) => File('$r/$code.bistre-l10n.json'))
+            .firstWhere((f) => f.existsSync())
+            .readAsStringSync(),
+      ),
+  };
+  return BistreLocalizationController(
+    catalogs: _cachedShellCatalogs = Map.unmodifiable(catalogs),
   );
-  return BistreLocalizationController(catalogs: _cachedShellCatalogs!);
 }
 
 /// Scrolls the active vertical page scrollable (excluding text-field internals) until [finder]

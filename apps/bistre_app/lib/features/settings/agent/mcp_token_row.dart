@@ -127,10 +127,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpToken),
-          role: InkTextRole.labelStrong,
-        ),
+        InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
         const SizedBox(height: 2),
         InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
         const SizedBox(height: 6),

@@ -11,11 +11,8 @@ use super::{
     opt_i64_to_u32, params,
 };
 
-const PROVIDER_SELECT: &str = "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin,
-    use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms FROM providers";
-const ASSISTANT_SELECT: &str = "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code,
-    icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli,
-    is_builtin, created_at_ms FROM assistants";
+const PROVIDER_SELECT: &str = "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms FROM providers";
+const ASSISTANT_SELECT: &str = "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms FROM assistants";
 
 pub(crate) fn list_providers_on(conn: &Connection) -> BistreResult<Vec<ProviderProfile>> {
     crate::query_all(
@@ -59,24 +56,7 @@ pub(crate) fn upsert_assistant_on(
         normalized.created_at_ms = now;
     }
     conn.execute(
-        "INSERT INTO assistants (
-            id, name, role_subtitle, system_prompt, default_mode, badge_code,
-            icon_slug, default_provider_id, default_model_id,
-            temperature_milli, max_output_tokens, top_p_milli,
-            is_builtin, created_at_ms
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-         ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            role_subtitle = excluded.role_subtitle,
-            system_prompt = excluded.system_prompt,
-            default_mode = excluded.default_mode,
-            badge_code = excluded.badge_code,
-            icon_slug = excluded.icon_slug,
-            default_provider_id = excluded.default_provider_id,
-            default_model_id = excluded.default_model_id,
-            temperature_milli = excluded.temperature_milli,
-            max_output_tokens = excluded.max_output_tokens,
-            top_p_milli = excluded.top_p_milli",
+        "INSERT INTO assistants ( id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(id) DO UPDATE SET name = excluded.name, role_subtitle = excluded.role_subtitle, system_prompt = excluded.system_prompt, default_mode = excluded.default_mode, badge_code = excluded.badge_code, icon_slug = excluded.icon_slug, default_provider_id = excluded.default_provider_id, default_model_id = excluded.default_model_id, temperature_milli = excluded.temperature_milli, max_output_tokens = excluded.max_output_tokens, top_p_milli = excluded.top_p_milli",
         params![
             normalized.id,
             normalized.name,
@@ -146,10 +126,7 @@ impl StorageHandle {
 
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled,
-                                        is_builtin, use_server_state_cache, icon_slug, custom_icon_path,
-                                        created_at_ms, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, '', 1, 0, 0, ?6, ?7, ?8, ?8)",
+                "INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, '', 1, 0, 0, ?6, ?7, ?8, ?8)",
                 params![
                     id,
                     clean_name,
@@ -200,10 +177,7 @@ impl StorageHandle {
 
             let updated = apply_provider_patch(existing, patch, now)?;
             tx.execute(
-                "UPDATE providers
-                 SET name = ?1, base_url = ?2, default_model = ?3, key_hint = ?4, is_enabled = ?5,
-                     use_server_state_cache = ?6, icon_slug = ?7, custom_icon_path = ?8, updated_at_ms = ?9
-                 WHERE id = ?10",
+                "UPDATE providers SET name = ?1, base_url = ?2, default_model = ?3, key_hint = ?4, is_enabled = ?5, use_server_state_cache = ?6, icon_slug = ?7, custom_icon_path = ?8, updated_at_ms = ?9 WHERE id = ?10",
                 params![
                     updated.name,
                     updated.base_url,
@@ -265,11 +239,7 @@ impl StorageHandle {
 
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                                         icon_slug, default_provider_id, default_model_id,
-                                         temperature_milli, max_output_tokens, top_p_milli,
-                                         is_builtin, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', '', '', NULL, NULL, NULL, 0, ?7)",
+                "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', '', '', NULL, NULL, NULL, 0, ?7)",
                 params![
                     id,
                     clean_name,
@@ -318,11 +288,7 @@ impl StorageHandle {
 
             let updated = apply_assistant_patch(existing, patch)?;
             tx.execute(
-                "UPDATE assistants
-                 SET name = ?1, role_subtitle = ?2, system_prompt = ?3, default_mode = ?4, badge_code = ?5,
-                     icon_slug = ?6, default_provider_id = ?7, default_model_id = ?8,
-                     temperature_milli = ?9, max_output_tokens = ?10, top_p_milli = ?11
-                 WHERE id = ?12",
+                "UPDATE assistants SET name = ?1, role_subtitle = ?2, system_prompt = ?3, default_mode = ?4, badge_code = ?5, icon_slug = ?6, default_provider_id = ?7, default_model_id = ?8, temperature_milli = ?9, max_output_tokens = ?10, top_p_milli = ?11 WHERE id = ?12",
                 params![
                     updated.name,
                     updated.role_subtitle,

@@ -14,6 +14,7 @@ use crate::{
     ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
     ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    catalog::prompts::EnginePromptClient,
     chat_files::ChatFile,
     context_breakdown::{ContextBreakdown, InspectedRequest},
     engine_grounding::NodeGrounding,
@@ -24,6 +25,8 @@ use crate::{
     ota_install::StagedInstall,
     raw_exchange::RawExchange,
     skills::SkillIndexEntry,
+    sync::engine_ops::EngineSyncClient,
+    tools::engine_ops::EngineRewindClient,
 };
 
 /// Unified engine boundary implemented by:
@@ -32,10 +35,7 @@ use crate::{
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
 pub trait EngineClient:
-    crate::sync::engine_ops::EngineSyncClient
-    + crate::tools::engine_ops::EngineRewindClient
-    + Send
-    + Sync
+    EngineSyncClient + EnginePromptClient + EngineRewindClient + Send + Sync
 {
     fn health(&self) -> EngineFuture<'_, AppHealthSnapshot>;
     fn boot_snapshot(&self, node_window_limit: usize) -> EngineFuture<'_, BootSnapshot>;

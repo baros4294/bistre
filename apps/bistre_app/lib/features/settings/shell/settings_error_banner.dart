@@ -24,10 +24,12 @@ class SettingsErrorBanner extends StatelessWidget {
     bool safeArea = false,
   }) {
     if (!shows(ctrl)) return const SizedBox.shrink();
-    final inner = Padding(
-      padding: BistreSpacing.steb(horizontal, BistreSpacing.s12, horizontal, 0),
-      child: SettingsErrorBanner(controller: ctrl),
-    );
+    final inner = BistreSpacing.steb(
+      horizontal,
+      BistreSpacing.s12,
+      horizontal,
+      0,
+    ).pad(SettingsErrorBanner(controller: ctrl));
     return safeArea
         ? BistreSafeArea(top: false, bottom: false, child: inner)
         : inner;
@@ -38,7 +40,7 @@ class SettingsErrorBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (shows(ctrl)) padded(ctrl, horizontal: BistreSpacing.s16),
-          Expanded(child: child),
+          child.exp,
         ],
       );
 

@@ -300,19 +300,15 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       BistreSettingsSection(
         title: l10n.t(L10nKey.chatReasoningEffort),
         children: [
-          Padding(
-            padding: BistreSpacing.xy(BistreSpacing.s16, 14),
-            child: Column(
+          BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (isExplicitThinkingValue(_cfg.defaultThinkingEffort)) ...[
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: InkText.caption(
-                      thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
-                      color: theme.accentBrass,
-                    ),
-                  ),
+                  InkText.caption(
+                    thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
+                    color: theme.accentBrass,
+                  ).align(AlignmentDirectional.centerEnd),
                   const SizedBox(height: 6),
                 ],
                 ThinkingEffortPicker(
@@ -338,23 +334,20 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             focusNode: widget.bodyFocus,
             placeholder: l10n.t(L10nKey.providerExtraBodyPlaceholder),
             maxLines: 3,
-            bottomExtra: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.threadSave),
-                primary: true,
-                compact: true,
-                onPressed: !loaded
-                    ? null
-                    : () => unawaited(
-                        ctrl.saveProviderOverrides(
-                          providerId: p.id,
-                          headersJson: widget.headersCtrl.text,
-                          bodyJson: widget.bodyCtrl.text,
-                        ),
+            bottomExtra: EngravedButton(
+              label: l10n.t(L10nKey.threadSave),
+              primary: true,
+              compact: true,
+              onPressed: !loaded
+                  ? null
+                  : () => unawaited(
+                      ctrl.saveProviderOverrides(
+                        providerId: p.id,
+                        headersJson: widget.headersCtrl.text,
+                        bodyJson: widget.bodyCtrl.text,
                       ),
-              ),
-            ),
+                    ),
+            ).align(AlignmentDirectional.centerEnd),
           ),
         ],
       ),
@@ -635,17 +628,13 @@ class _ProviderModelConfigSubpageState
                 _priceLabels[i],
                 L10nKey.placeholderPricePerMillion,
               ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: EngravedButton(
-                  label: l10n.t(L10nKey.threadSave),
-                  primary: true,
-                  compact: true,
-                  onPressed: widget.configLoaded ? _save : null,
-                ),
-              ),
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              EngravedButton(
+                label: l10n.t(L10nKey.threadSave),
+                primary: true,
+                compact: true,
+                onPressed: widget.configLoaded ? _save : null,
+              ).align(AlignmentDirectional.centerEnd),
             ),
           ],
         ),

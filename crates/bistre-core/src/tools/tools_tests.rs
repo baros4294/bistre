@@ -1,6 +1,7 @@
 //! Unit tests for `tools.rs`.
 
 use super::*;
+use serde_json::json;
 use std::collections::HashSet;
 use tempfile::tempdir;
 

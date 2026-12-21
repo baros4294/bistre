@@ -139,8 +139,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       }
     }
 
-    Widget padded(Widget child) =>
-        Padding(padding: BistreSpacing.xy(14, 12), child: child);
+    Widget padded(Widget child) => BistreSpacing.xy(14, 12).pad(child);
     Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
         count == 0
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
@@ -188,14 +187,12 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 if (i > 0) const SizedBox(height: 6),
                 Row(
                   children: [
-                    Expanded(
-                      child: InkText.compact(
-                        steering[i].content,
-                        color: theme.inkPrimary,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    InkText.compact(
+                      steering[i].content,
+                      color: theme.inkPrimary,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ).exp,
                     BistreIconButton.close(
                       size: 12,
                       dimension: 28,
@@ -252,65 +249,56 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       ),
     ];
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 328.0),
-      ),
-      child: ColoredBox(
-        color: theme.bgSurface,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: BistreSpacing.steb(14, 10, 8, 10),
-              child: Row(
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.server, size: 15),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.studioTitle),
-                      role: InkTextRole.labelStrong,
-                      color: theme.inkPrimary,
-                      isHeader: true,
-                    ),
-                  ),
-                  BistreIconButton.close(
-                    size: 14,
-                    dimension: 30,
-                    semanticsLabel: l10n.t(L10nKey.shellClose),
-                    onPressed: ctrl.toggleStudioPane,
-                  ),
-                ],
-              ),
-            ),
-            const FolioDivider(),
-            Expanded(
-              child: ScrollEdgeFade.singleChild(
-                fadeColor: theme.bgSurface,
-                padding: const EdgeInsetsDirectional.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < sections.length; i++) ...[
-                      if (i > 0) const FolioDivider(),
-                      sections[i],
-                    ],
-                  ],
+    return ColoredBox(
+      color: theme.bgSurface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BistreSpacing.steb(14, 10, 8, 10).pad(
+            Row(
+              children: [
+                const BistreIcon.accent(BistreUiIcon.server, size: 15),
+                const SizedBox(width: 8),
+                InkText.label(
+                  l10n.t(L10nKey.studioTitle),
+                  color: theme.inkPrimary,
+                  isHeader: true,
+                ).exp,
+                BistreIconButton.close(
+                  size: 14,
+                  dimension: 30,
+                  semanticsLabel: l10n.t(L10nKey.shellClose),
+                  onPressed: ctrl.toggleStudioPane,
                 ),
-              ),
+              ],
             ),
-            if (showFooter) ...[
-              const FolioDivider(),
-              _KeepAwakeFooter(
-                isAwake: isAwake,
-                needsBatteryAction: needsBatteryAction,
-                controller: ctrl,
-              ),
-            ],
+          ),
+          const FolioDivider(),
+          ScrollEdgeFade.singleChild(
+            fadeColor: theme.bgSurface,
+            padding: const EdgeInsetsDirectional.only(bottom: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < sections.length; i++) ...[
+                  if (i > 0) const FolioDivider(),
+                  sections[i],
+                ],
+              ],
+            ),
+          ).exp,
+          if (showFooter) ...[
+            const FolioDivider(),
+            _KeepAwakeFooter(
+              isAwake: isAwake,
+              needsBatteryAction: needsBatteryAction,
+              controller: ctrl,
+            ),
           ],
-        ),
+        ],
       ),
+    ).constrain(
+      maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 328.0),
     );
   }
 }
@@ -330,27 +318,22 @@ class _NextRequestSectionBody extends StatelessWidget {
       return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
     }
     if (req == null) {
-      return Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: EngravedButton(
-          label: l10n.t(L10nKey.chatTurnRawRequest),
-          compact: true,
-          onPressed: () => unawaited(controller.refreshPromptInspector()),
-        ),
-      );
+      return EngravedButton(
+        label: l10n.t(L10nKey.chatTurnRawRequest),
+        compact: true,
+        onPressed: () => unawaited(controller.refreshPromptInspector()),
+      ).align(AlignmentDirectional.centerStart);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Expanded(
-              child: InkText.caption(
-                '${req.method} ${req.model}',
-                color: theme.inkSecondary,
-                singleLine: true,
-              ),
-            ),
+            InkText.caption(
+              '${req.method} ${req.model}',
+              color: theme.inkSecondary,
+              singleLine: true,
+            ).exp,
             BistreIconButton(
               icon: BistreUiIcon.copy,
               size: 13,
@@ -370,21 +353,18 @@ class _NextRequestSectionBody extends StatelessWidget {
         const SizedBox(height: 4),
         InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 240),
-          child: ColoredBox(
-            color: theme.bgCanvas,
-            child: ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgCanvas,
-              padding: const EdgeInsetsDirectional.all(8),
-              child: InkText(
-                req.bodyJson,
-                role: InkTextRole.codeBlock,
-                color: theme.inkSecondary,
-              ),
+        ColoredBox(
+          color: theme.bgCanvas,
+          child: ScrollEdgeFade.singleChild(
+            fadeColor: theme.bgCanvas,
+            padding: const EdgeInsetsDirectional.all(8),
+            child: InkText(
+              req.bodyJson,
+              role: InkTextRole.codeBlock,
+              color: theme.inkSecondary,
             ),
           ),
-        ),
+        ).constrain(maxHeight: 240),
       ],
     );
   }
@@ -404,25 +384,21 @@ class _KeepAwakeFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 12, 8),
-      child: Row(
+    return (const EdgeInsetsDirectional.fromSTEB(14, 8, 12, 8)).pad(
+      Row(
         children: [
-          BistreIcon(
-            BistreUiIcon.awake,
-            size: 13,
-            color: isAwake ? theme.accentBrass : theme.inkMuted,
+          BistreUiIcon.awake.glyph(
+            13,
+            isAwake ? theme.accentBrass : theme.inkMuted,
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: InkText.caption(
-              isAwake
-                  ? l10n.t(L10nKey.studioPowerActive)
-                  : l10n.t(L10nKey.studioPowerGuardTitle),
-              color: theme.inkSecondary,
-              singleLine: true,
-            ),
-          ),
+          InkText.caption(
+            isAwake
+                ? l10n.t(L10nKey.studioPowerActive)
+                : l10n.t(L10nKey.studioPowerGuardTitle),
+            color: theme.inkSecondary,
+            singleLine: true,
+          ).exp,
           if (needsBatteryAction) ...[
             const SizedBox(width: 8),
             EngravedButton(
@@ -465,52 +441,46 @@ class GroundingSourceRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 2),
-            child: citationIndex != null
+          (const EdgeInsetsDirectional.only(top: 2)).pad(
+            citationIndex != null
                 ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
                 : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText(
-                  source.title.isEmpty ? source.url : source.title,
-                  role: InkTextRole.labelStrong,
-                  maxLines: 2,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkText(
+                source.title.isEmpty ? source.url : source.title,
+                role: InkTextRole.labelStrong,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Row(
+                children: [
+                  InkText.caption(source.host, singleLine: true).flexible,
+                  if (turnNumber != null) ...[
+                    const SizedBox(width: 6),
+                    InkText.caption(
+                      l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
+                        'turn': turnNumber,
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+              if (cited != null && cited.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                InkText.compact(
+                  cited,
+                  color: theme.inkSecondary,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
-                Row(
-                  children: [
-                    Flexible(
-                      child: InkText.caption(source.host, singleLine: true),
-                    ),
-                    if (turnNumber != null) ...[
-                      const SizedBox(width: 6),
-                      InkText.caption(
-                        l10n.t(L10nKey.chatSourcesTurnLabel, {
-                          'turn': turnNumber,
-                        }),
-                      ),
-                    ],
-                  ],
-                ),
-                if (cited != null && cited.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  InkText(
-                    cited,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkSecondary,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
               ],
-            ),
-          ),
+            ],
+          ).exp,
           BistreIconButton(
             icon: BistreUiIcon.globe,
             size: 13,

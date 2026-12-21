@@ -16,6 +16,8 @@ import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
 import 'context_gauge_ring.dart';
 import 'media_options_control.dart';
+import 'prompt_library_ops.dart';
+import 'prompt_template_variables.dart';
 import 'thinking_control.dart';
 
 export 'composer_slash_commands.dart'
@@ -183,43 +185,38 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: theme.statusWarn.withValues(alpha: 0.5)),
-      ),
-      child: Padding(
-        padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
-        child: Row(
+    return bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.surface,
+      border: theme.statusWarn.withValues(alpha: 0.5),
+      child: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6).pad(
+        Row(
           children: [
-            BistreIcon(BistreUiIcon.refresh, size: 13, color: theme.statusWarn),
+            BistreUiIcon.refresh.glyph(13, theme.statusWarn),
             const SizedBox(width: BistreSpacing.s8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkText.caption(
+                  widget.attempt == null
+                      ? l10n.t(L10nKey.chatBackoffNotice, {
+                          'duration': l10n.formatDuration(_seconds * 1000),
+                        })
+                      : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
+                          'duration': l10n.formatDuration(_seconds * 1000),
+                          'attempt': widget.attempt,
+                        }),
+                  color: theme.inkSecondary,
+                ),
+                if (widget.reasonDetail != null &&
+                    widget.reasonDetail!.trim().isNotEmpty)
                   InkText.caption(
-                    widget.attempt == null
-                        ? l10n.t(L10nKey.chatBackoffNotice, {
-                            'duration': l10n.formatDuration(_seconds * 1000),
-                          })
-                        : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
-                            'duration': l10n.formatDuration(_seconds * 1000),
-                            'attempt': widget.attempt,
-                          }),
-                    color: theme.inkSecondary,
+                    l10n.tRawKey(widget.reasonDetail!),
+                    singleLine: true,
                   ),
-                  if (widget.reasonDetail != null &&
-                      widget.reasonDetail!.trim().isNotEmpty)
-                    InkText.caption(
-                      l10n.tRawKey(widget.reasonDetail!),
-                      singleLine: true,
-                    ),
-                ],
-              ),
-            ),
+              ],
+            ).exp,
             EngravedButton(
               label: l10n.t(L10nKey.chatActionRetryNow),
               compact: true,
@@ -455,7 +452,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
             ),
         ];
-  return q.isEmpty
+  final filtered = q.isEmpty
       ? items
       : items
             .where(
@@ -464,6 +461,21 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
                   i.description.toLowerCase().contains(q),
             )
             .toList();
+  if (prefix != '/') return filtered;
+  if (q.isNotEmpty) {
+    final exactToken = '/$q';
+    filtered.sort((a, b) {
+      final aExact = a.token.toLowerCase() == exactToken ? 0 : 1;
+      final bExact = b.token.toLowerCase() == exactToken ? 0 : 1;
+      return aExact.compareTo(bExact);
+    });
+  }
+  final promptItems = buildPromptTriggerItems(
+    query: query,
+    l10n: l10n,
+    prompts: ctrl.userPromptTemplates,
+  );
+  return <ComposerTriggerItem>[...filtered, ...promptItems];
 }
 
 /// The composer chips the active model's catalog entry calls for. Each shows for what the

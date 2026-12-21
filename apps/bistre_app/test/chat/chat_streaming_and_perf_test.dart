@@ -20,6 +20,7 @@ import '../support/chat_fixtures.dart';
 import '../support/gallery_harness.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'draft_cost_test_cases.dart';
 
 const _unicodeWs =
     '\t\n\x0B\x0C\r \u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF';
@@ -638,6 +639,7 @@ void main() {
       expect(triggerNode.hasFocus, isTrue);
     },
   );
+  registerDraftCostTests();
 }
 
 ToolExecutionUpdatedEvent _toolExecEvent(

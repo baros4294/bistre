@@ -108,6 +108,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
         "health"
             | "boot_snapshot"
             | "list_projects"
+            | "list_prompt_templates"
             | "list_providers"
             | "get_provider_api_keys"
             | "lookup_model_catalog_info"

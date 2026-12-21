@@ -20,19 +20,6 @@ use bistre_protocol::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine::engine_failover::{FailoverSlot, activate_failover};
-use crate::engine_grounding::NodeGrounding;
-use crate::goal::ThreadGoal;
-use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
-use crate::ipc_pool::{IpcMuxPool, MuxCallError};
-use crate::ipc_relaunch::{
-    FailoverHook, FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events,
-    subscribe_events,
-};
-use crate::mcp_registry::McpRegistryPage;
-use crate::raw_exchange::RawExchange;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -40,8 +27,24 @@ use crate::{
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
-    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp,
-    ota_install, skills,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine::engine_failover::{FailoverSlot, activate_failover},
+    engine_grounding::NodeGrounding,
+    goal::ThreadGoal,
+    hooks,
+    ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT},
+    ipc_pool::{IpcMuxPool, MuxCallError},
+    ipc_relaunch::{
+        FailoverHook, FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events,
+        subscribe_events,
+    },
+    mcp,
+    mcp_registry::McpRegistryPage,
+    ota_install,
+    raw_exchange::RawExchange,
+    skills,
 };
 pub(crate) use bistre_ipc_client::{DaemonRelauncher, SUBSCRIBE_EVENTS};
 
@@ -470,9 +473,7 @@ macro_rules! sync_rpc_dispatch {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
-                _ => {
-                    crate::tools::engine_ops::dispatch_rewind_rpc(engine, method, params).await
-                }
+                _ => crate::catalog::prompts::dispatch_prompt_rpc(engine, method, params).await,
             }
         }
     };
@@ -598,7 +599,7 @@ impl LocalIpcEngine {
             .read()
             .await
             .as_ref()
-            .map(|(engine, _)| Arc::clone(engine))
+            .map(|(e, _)| Arc::clone(e))
     }
 
     async fn try_failover(&self) -> Option<Arc<crate::InProcessEngine>> {
@@ -709,6 +710,10 @@ impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
     crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
 }
 
+impl crate::catalog::prompts::EnginePromptClient for LocalIpcEngine {
+    crate::catalog::prompts::with_prompt_rpc_table!(rpc_client_methods);
+}
+
 impl crate::tools::engine_ops::EngineRewindClient for LocalIpcEngine {
     crate::tools::engine_ops::with_rewind_rpc_table!(rpc_client_methods);
 }
@@ -761,8 +766,10 @@ impl EngineClient for LocalIpcEngine {
         wav_bytes: Vec<u8>,
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
-            let encoded = (to_base64(&wav_bytes),);
-            match self.call_rpc_or_failover(BYTE_METHODS[2], &encoded).await? {
+            match self
+                .call_rpc_or_failover(BYTE_METHODS[2], &(to_base64(&wav_bytes),))
+                .await?
+            {
                 Ok(text) => Ok(text),
                 Err(local) => local.transcribe_dictation_audio(wav_bytes).await,
             }
