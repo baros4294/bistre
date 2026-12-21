@@ -561,3 +561,21 @@ fn mcp_session_debug_redacts_bearer_token_and_session_id() {
         "missing marker: {rendered}"
     );
 }
+
+#[test]
+fn json_rpc_error_emits_mcp_request_failed_diagnostic_key() -> Result<(), Box<dyn std::error::Error>>
+{
+    let err = json_rpc_result(json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": { "code": -32001, "message": "tool crashed" }
+    }))
+    .err()
+    .ok_or("json-rpc error payload must fail")?;
+    assert_eq!(err.key, DiagnosticKey::McpRequestFailed);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("mcp_rpc_error_-32001;reason=tool crashed")
+    );
+    Ok(())
+}

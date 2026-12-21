@@ -27,6 +27,19 @@ enum SettingsTab {
 /// First-load progress of the shell.
 enum BootState { loading, ready, failed }
 
+/// Structured failure captured during manual MCP discovery in Settings > Agent.
+typedef McpDiscoveryFailure = ({
+  String diagnosticKey,
+  String? detail,
+  String? reason,
+});
+
+/// Result of a manual MCP server discovery attempt (report or scoped failure).
+typedef McpDiscoveryOutcome = ({
+  EngineMcpDiscoveryReport? report,
+  McpDiscoveryFailure? failure,
+});
+
 /// What a chat's run is doing, as the sidebar shows it.
 enum ThreadRunState { idle, running, awaitingApproval, doneUnread, failed }
 
@@ -333,11 +346,15 @@ extension FolioControllerGuardExt on FolioControllerBase {
     }
   }
 
-  Future<T> guardOr<T>(T fallback, Future<T> Function() action) async {
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    String? threadId,
+  }) async {
     try {
       return await action();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: threadId);
       return fallback;
     }
   }

@@ -278,7 +278,7 @@ async fn listen_loop(
 }
 
 fn listen_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
 }
 
 /// What one stream message means: `None` to keep reading.

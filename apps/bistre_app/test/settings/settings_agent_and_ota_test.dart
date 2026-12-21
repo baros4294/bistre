@@ -419,6 +419,138 @@ void main() {
       expect(ctrl.settingsTab, SettingsTab.trust);
     },
   );
+
+  testWidgets(
+    'ComposerNotice routes diag.mcp.request_failed to agent.mcp without Switch model',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'MCP Notice');
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.selectThread(thread.id);
+        ctrl.session.setDiagnosticFor(null, 'diag.mcp.request_failed');
+        ctrl.notify();
+        await t.pump();
+
+        final notice = find.byType(ComposerNotice);
+        final mcpBtn = _in(
+          notice,
+          find.widgetWithText(EngravedButton, s.t(L10nKey.chatFixMcpServers)),
+        );
+        expect(mcpBtn, findsOneWidget);
+        expect(
+          _in(
+            notice,
+            find.widgetWithText(
+              EngravedButton,
+              s.t(L10nKey.chatFixSwitchModel),
+            ),
+          ),
+          findsNothing,
+        );
+
+        await t.tap(mcpBtn);
+        expect(ctrl.settingsOpen, isTrue);
+        expect(ctrl.settingsTab, SettingsTab.agent);
+        expect(ctrl.prefs.pendingSettingsAnchorKey, 'agent.mcp');
+        await t.pump();
+      });
+    },
+  );
+
+  testWidgets(
+    'Settings > Agent shows inline MCP discovery error with Retry and redacted Copy details without mutating chat diagnostics',
+    (t) async {
+      final gw = _ScriptedMcpGateway();
+      final writes = mockClipboard(t);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.addMcpServer(
+          const EngineMcpServerConfig(
+            id: 'mcp_docs',
+            name: 'Docs MCP',
+            transport: 'http',
+            url: 'https://user:pass@mcp.example.invalid/rpc',
+          ),
+        );
+        ctrl.session.setDiagnosticFor(null, 'diag.provider.rate_limited');
+        ctrl.notify();
+
+        await openSettingsOn(s, SettingsTab.agent);
+        final agentScroll = _in(
+          find.byType(AgentToolsSettingsView),
+          find.byType(Scrollable),
+        );
+        final discoverBtn = find.widgetWithText(
+          EngravedButton,
+          s.t(L10nKey.settingsAgentMcpDiscover),
+        );
+        await t.scrollUntilVisible(
+          discoverBtn,
+          300,
+          scrollable: agentScroll.first,
+        );
+        await t.tap(discoverBtn);
+        await t.pump();
+
+        final errBox = _k('mcp_error_mcp_docs');
+        expect(errBox, findsOneWidget);
+        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+
+        final copyBtn = _in(
+          errBox,
+          find.widgetWithText(EngravedButton, s.t(L10nKey.chatFixCopyDetails)),
+        );
+        await t.ensureVisible(copyBtn);
+        await t.tap(copyBtn);
+        await t.pump();
+        final copied = writes.last;
+        expect(copied, contains('diagnostic=diag.mcp.request_failed'));
+        expect(copied, contains('[REDACTED]'));
+        expect(copied, isNot(contains('sk-proj-secret1234567890')));
+        expect(copied, isNot(contains('user:pass@')));
+
+        gw.failNextDiscover = false;
+        await t.tap(
+          _in(
+            errBox,
+            find.widgetWithText(
+              EngravedButton,
+              s.t(L10nKey.settingsAgentMcpRetry),
+            ),
+          ),
+        );
+        await t.pump();
+        expect(gw.discoverCalls, 2);
+        expect(errBox, findsNothing);
+        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+      });
+    },
+  );
+}
+
+class _ScriptedMcpGateway extends RecordingStubGateway {
+  _ScriptedMcpGateway() : super(seedConnectedOpenAi: true);
+
+  int discoverCalls = 0;
+  bool failNextDiscover = true;
+
+  @override
+  Future<EngineMcpDiscoveryReport> discoverMcpServer(
+    EngineMcpServerConfig server,
+  ) async {
+    discoverCalls++;
+    if (failNextDiscover) {
+      throw StateError(
+        'diag.mcp.request_failed '
+        '(mcp_http_502;reason=bad_gateway bearer sk-proj-secret1234567890)',
+      );
+    }
+    return const EngineMcpDiscoveryReport(
+      negotiatedProtocol: '2026-07-28',
+      toolNames: <String>['search_docs'],
+    );
+  }
 }
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(

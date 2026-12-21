@@ -378,6 +378,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             case BootState.failed:
               return BootFailedPage(
                 diagnosticKey: boot.$2,
+                diagnosticDetail: ctrl.lastDiagnosticDetail,
+                bootDataDir: ctrl.session.bootDataDir,
                 onRetry: () => unawaited(ctrl.retryBootstrap()),
               );
             case BootState.ready:
@@ -492,6 +494,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         listenable: ctrl.stores.header,
         builder: (context, _) {
           final hasCrash = ctrl.pendingCrashReport != null;
+          final inSafeMode = ctrl.safeMode;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -504,6 +507,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 canDockInspector: canDockInspector,
               ),
               FolioTopBanner(
+                key: const Key('shell.safe_mode_banner'),
+                visible: inSafeMode,
+                icon: BistreUiIcon.shield,
+                accentColor: theme.statusWarn,
+                message: l10n.t(L10nKey.shellSafeModeBanner),
+                actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+                actionPrimary: true,
+                onAction: ctrl.exitSafeMode,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+              ),
+              FolioTopBanner(
                 visible: hasCrash,
                 icon: BistreUiIcon.info,
                 message: l10n.t(L10nKey.shellCrashBanner),
@@ -512,7 +526,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 dismissLabel: l10n.t(L10nKey.shellDismiss),
                 onDismiss: ctrl.dismissCrashReport,
               ),
-              UpdateTopBanner(controller: ctrl, suppressed: hasCrash),
+              UpdateTopBanner(
+                controller: ctrl,
+                suppressed: hasCrash || inSafeMode,
+              ),
             ],
           );
         },

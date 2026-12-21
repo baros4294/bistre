@@ -53,6 +53,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   L10nKey? _mcpError;
   final Map<String, EngineMcpDiscoveryReport> _mcpReports =
       <String, EngineMcpDiscoveryReport>{};
+  final Map<String, McpDiscoveryFailure> _mcpFailures =
+      <String, McpDiscoveryFailure>{};
 
   @override
   void initState() {
@@ -199,12 +201,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
 
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
     setState(() => _discoveringIdBusy = true);
-    final report = await widget.controller.discoverMcpServer(server);
+    final outcome = await widget.controller.discoverMcpServer(server);
     if (mounted) {
       setState(() {
         _discoveringIdBusy = false;
-        if (report != null) {
+        if (outcome.report case final report?) {
           _mcpReports[server.id] = report;
+          _mcpFailures.remove(server.id);
+        } else if (outcome.failure case final failure?) {
+          _mcpFailures[server.id] = failure;
         }
       });
     }
@@ -535,6 +540,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                             controller: ctrl,
                             server: srv,
                             report: _mcpReports[srv.id],
+                            failure: _mcpFailures[srv.id],
                             onDiscover: _discoveringIdBusy
                                 ? null
                                 : () => unawaited(_discoverServer(srv)),

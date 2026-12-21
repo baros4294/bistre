@@ -14,22 +14,6 @@ import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'wallet_cap_bump_bar.dart';
 
-enum _NoticeFix {
-  reconnect(L10nKey.chatFixReconnect),
-  providers(L10nKey.settingsTabProviders),
-  retryUser(L10nKey.chatActionRegenerate),
-  retryOrReconcile(L10nKey.chatActionRegenerate),
-  shorten(L10nKey.chatFixShorten),
-  hooks(L10nKey.chatFixReviewHooks),
-  reviewRun(L10nKey.chatFixReviewRun),
-  continueReply(L10nKey.chatActionContinue),
-  allowUnpriced(L10nKey.chatFixAllowUnpricedOnce),
-  trust(L10nKey.chatFixSpendingLimit);
-
-  const _NoticeFix(this.label);
-  final L10nKey label;
-}
-
 /// The compact inline notice above the composer: a status dot, one plain sentence, a compact
 /// action group (primary fix, inline model switch, and redacted diagnostic copy), and dismiss;
 /// announced to screen readers. It shows the last error, or else a reply a restart cut off,
@@ -282,6 +266,68 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     );
   }
 
+  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) =>
+      switch (diag) {
+        'diag.provider.not_configured' ||
+        'diag.provider.pinned_unavailable' ||
+        'diag.provider.model_required' ||
+        'diag.provider.auth_failed' ||
+        'diag.provider.quota_exhausted' ||
+        'diag.provider.reply_refused' ||
+        'diag.provider.body_invalid' ||
+        'diag.provider.headers_invalid' => (
+          L10nKey.settingsTabProviders,
+          SettingsTab.providers,
+          null,
+        ),
+        'diag.crypto.vault_unavailable' => (
+          L10nKey.settingsTabProviders,
+          SettingsTab.providers,
+          'providers.enabled',
+        ),
+        'diag.network.destination_blocked' => (
+          L10nKey.settingsTabProviders,
+          SettingsTab.providers,
+          'providers.base_url',
+        ),
+        'diag.hooks.approval_required' => (
+          L10nKey.chatFixReviewHooks,
+          SettingsTab.agent,
+          null,
+        ),
+        'diag.mcp.request_failed' => (
+          L10nKey.chatFixMcpServers,
+          SettingsTab.agent,
+          'agent.mcp',
+        ),
+        'diag.tool.path_denied' => (
+          L10nKey.chatFixWorkspaceFolders,
+          SettingsTab.agent,
+          'agent.workspace_dir',
+        ),
+        'diag.tool.tier_blocked' || 'diag.tool.approval_required' => (
+          L10nKey.chatFixToolPermissions,
+          SettingsTab.agent,
+          'agent.permissions',
+        ),
+        'diag.storage.disk_full' || 'diag.storage.search_index_corrupt' => (
+          L10nKey.chatFixStorage,
+          SettingsTab.updates,
+          'updates.db_size',
+        ),
+        'diag.sync.conflict' || 'diag.sync.failed' => (
+          L10nKey.chatFixSyncSettings,
+          SettingsTab.updates,
+          'updates.sync',
+        ),
+        'diag.wallet.check_unavailable' => (
+          L10nKey.chatFixSpendingLimit,
+          SettingsTab.trust,
+          null,
+        ),
+        _ => null,
+      };
+
   /// Fixable notices jump straight to the fix via a declarative action table.
   static Widget? _fixFor(
     String diag,
@@ -305,79 +351,66 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (diag == 'diag.wallet.ceiling_exceeded') {
       return WalletCapBumpBar(controller: ctrl, isChatCap: isChatCapBlock);
     }
-    final spec = _diagnosticFixes[diag];
-    if (spec == null) return null;
-    if (spec == _NoticeFix.retryUser &&
-        !ctrl.visibleBranchNodes.any((n) => n.role == 'user')) {
-      return null;
+    if (_settingsLinkFor(diag) case (final label, final tab, final anchor)) {
+      return button(
+        label,
+        () => anchor != null
+            ? ctrl.openSettingsAt(tab, anchorKey: anchor)
+            : ctrl.openSettings(tab),
+      );
     }
-    return button(spec.label, () => _runFix(spec, ctrl, l10n));
-  }
-
-  static void _runFix(
-    _NoticeFix fix,
-    FolioController ctrl,
-    BistreLocalizationController l10n,
-  ) {
-    switch (fix) {
-      case _NoticeFix.reconnect:
-        unawaited(ctrl.reconnectEventStream());
-      case _NoticeFix.providers:
-        ctrl.openSettings(SettingsTab.providers);
-      case _NoticeFix.retryUser || _NoticeFix.retryOrReconcile:
+    return switch (diag) {
+      'diag.daemon.disconnected' || 'diag.daemon.unavailable' => button(
+        L10nKey.chatFixReconnect,
+        () => unawaited(ctrl.reconnectEventStream()),
+      ),
+      'diag.provider.rate_limited' ||
+      'diag.provider.request_failed' ||
+      'diag.network.captive_portal' ||
+      'diag.storage.io_error' => () {
         final lastUser = ctrl.lastVisibleByRole('user');
-        ctrl.clearDiagnostic();
-        unawaited(
-          lastUser != null
-              ? ctrl.regenerateFromUserNode(lastUser)
-              : ctrl.reconcileAfterReconnect(),
-        );
-      case _NoticeFix.shorten:
+        final allowReconcile =
+            diag == 'diag.network.captive_portal' ||
+            diag == 'diag.storage.io_error';
+        if (lastUser == null && !allowReconcile) return null;
+        return button(L10nKey.chatActionRegenerate, () {
+          ctrl.clearDiagnostic();
+          unawaited(
+            lastUser != null
+                ? ctrl.regenerateFromUserNode(lastUser)
+                : ctrl.reconcileAfterReconnect(),
+          );
+        });
+      }(),
+      'diag.provider.context_overflow' => button(L10nKey.chatFixShorten, () {
         ctrl.clearDiagnostic();
         unawaited(ctrl.compactActiveThread());
-      case _NoticeFix.hooks:
-        ctrl.openSettings(SettingsTab.agent);
-      case _NoticeFix.reviewRun:
-        ctrl.openStudioPane();
-      case _NoticeFix.continueReply:
-        ctrl.clearDiagnostic();
-        final last = ctrl.lastVisibleByRole('assistant');
-        unawaited(
-          last != null
-              ? ctrl.continueTurn(last)
-              : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
-        );
-      case _NoticeFix.allowUnpriced:
-        unawaited(ctrl.allowUnpricedOnceAndRetry());
-      case _NoticeFix.trust:
-        ctrl.openSettings(SettingsTab.trust);
-    }
+      }),
+      'diag.run.indeterminate_halt' => button(
+        L10nKey.chatFixReviewRun,
+        ctrl.openStudioPane,
+      ),
+      'diag.run.step_limit_reached' ||
+      'diag.provider.reply_truncated' ||
+      'diag.provider.stream_interrupted' => button(
+        L10nKey.chatActionContinue,
+        () {
+          ctrl.clearDiagnostic();
+          final last = ctrl.lastVisibleByRole('assistant');
+          unawaited(
+            last != null
+                ? ctrl.continueTurn(last)
+                : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
+          );
+        },
+      ),
+      'diag.wallet.price_unknown' => button(
+        L10nKey.chatFixAllowUnpricedOnce,
+        () => unawaited(ctrl.allowUnpricedOnceAndRetry()),
+      ),
+      _ => null,
+    };
   }
-
-  static const Map<String, _NoticeFix> _diagnosticFixes = <String, _NoticeFix>{
-    'diag.daemon.disconnected': _NoticeFix.reconnect,
-    'diag.daemon.unavailable': _NoticeFix.reconnect,
-    'diag.provider.not_configured': _NoticeFix.providers,
-    'diag.provider.pinned_unavailable': _NoticeFix.providers,
-    'diag.provider.model_required': _NoticeFix.providers,
-    'diag.provider.auth_failed': _NoticeFix.providers,
-    'diag.provider.quota_exhausted': _NoticeFix.providers,
-    'diag.provider.reply_refused': _NoticeFix.providers,
-    'diag.provider.body_invalid': _NoticeFix.providers,
-    'diag.provider.headers_invalid': _NoticeFix.providers,
-    'diag.provider.rate_limited': _NoticeFix.retryUser,
-    'diag.provider.request_failed': _NoticeFix.retryUser,
-    'diag.network.captive_portal': _NoticeFix.retryOrReconcile,
-    'diag.storage.io_error': _NoticeFix.retryOrReconcile,
-    'diag.provider.context_overflow': _NoticeFix.shorten,
-    'diag.hooks.approval_required': _NoticeFix.hooks,
-    'diag.run.indeterminate_halt': _NoticeFix.reviewRun,
-    'diag.provider.reply_truncated': _NoticeFix.continueReply,
-    'diag.provider.stream_interrupted': _NoticeFix.continueReply,
-    'diag.wallet.price_unknown': _NoticeFix.allowUnpriced,
-    'diag.wallet.ceiling_exceeded': _NoticeFix.trust,
-    'diag.wallet.check_unavailable': _NoticeFix.trust,
-  };
 
   static final RegExp _kStructuredCodeRe = RegExp(
     r'^(?:diag\.[a-z0-9_.]+|[a-zA-Z0-9]+(?:[_.:/-][a-zA-Z0-9]+)+)$',

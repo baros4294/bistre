@@ -16,6 +16,8 @@ import '../../chat/feed/content_direction.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
 
+export 'boot_failed_page.dart' show BootFailedPage;
+
 /// Formats toast arguments, converting `durationMs` into a localized duration label.
 Map<String, Object?> resolveToastArgs(
   Map<String, Object?>? raw,
@@ -100,65 +102,6 @@ class CompactTabBadge extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class BootFailedPage extends StatelessWidget {
-  const BootFailedPage({super.key, required this.onRetry, this.diagnosticKey});
-
-  final VoidCallback onRetry;
-  final String? diagnosticKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final detail =
-        diagnosticKey != null &&
-            diagnosticKey!.isNotEmpty &&
-            diagnosticKey != L10nKey.bootFailed.key
-        ? l10n.tRawKey(diagnosticKey!)
-        : null;
-    return ColoredBox(
-      color: theme.bgCanvas,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      l10n.t(L10nKey.bootFailed),
-                      role: InkTextRole.titleMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                    if (detail != null) ...[
-                      const SizedBox(height: BistreSpacing.s8),
-                      InkText(
-                        detail,
-                        role: InkTextRole.captionMeta,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: BistreSpacing.s16),
-              EngravedButton(
-                label: l10n.t(L10nKey.bootTryAgain),
-                primary: true,
-                onPressed: onRetry,
-              ),
-            ],
           ),
         ),
       ),

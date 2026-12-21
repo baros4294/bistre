@@ -235,7 +235,7 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
         detail.push_str(&msg);
     }
     Err(BistreError::with_detail(
-        DiagnosticKey::ProviderRequestFailed,
+        DiagnosticKey::McpRequestFailed,
         detail,
     ))
 }
@@ -347,7 +347,7 @@ where
         };
         if round == MAX_MRTR_ROUNDS {
             return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
+                DiagnosticKey::McpRequestFailed,
                 "mcp_mrtr_limit",
             ));
         }

@@ -1,14 +1,21 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -32,6 +39,63 @@ Future<void> _ensureMathFont(WidgetTester tester) async {
   });
   await tester.pump();
 }
+
+const _kUnmappedDiagCases = <(String, L10nKey, SettingsTab, String)>[
+  (
+    'diag.storage.disk_full',
+    L10nKey.chatFixStorage,
+    SettingsTab.updates,
+    'updates.db_size',
+  ),
+  (
+    'diag.storage.search_index_corrupt',
+    L10nKey.chatFixStorage,
+    SettingsTab.updates,
+    'updates.db_size',
+  ),
+  (
+    'diag.crypto.vault_unavailable',
+    L10nKey.settingsTabProviders,
+    SettingsTab.providers,
+    'providers.enabled',
+  ),
+  (
+    'diag.network.destination_blocked',
+    L10nKey.settingsTabProviders,
+    SettingsTab.providers,
+    'providers.base_url',
+  ),
+  (
+    'diag.tool.path_denied',
+    L10nKey.chatFixWorkspaceFolders,
+    SettingsTab.agent,
+    'agent.workspace_dir',
+  ),
+  (
+    'diag.tool.tier_blocked',
+    L10nKey.chatFixToolPermissions,
+    SettingsTab.agent,
+    'agent.permissions',
+  ),
+  (
+    'diag.tool.approval_required',
+    L10nKey.chatFixToolPermissions,
+    SettingsTab.agent,
+    'agent.permissions',
+  ),
+  (
+    'diag.sync.conflict',
+    L10nKey.chatFixSyncSettings,
+    SettingsTab.updates,
+    'updates.sync',
+  ),
+  (
+    'diag.sync.failed',
+    L10nKey.chatFixSyncSettings,
+    SettingsTab.updates,
+    'updates.sync',
+  ),
+];
 
 void main() {
   testWidgets(
@@ -317,6 +381,187 @@ void main() {
           findsOneWidget,
         );
         expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'ComposerNotice maps all 10 previously unmapped actionable diagnostic keys',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Diag Fixes');
+      gw.seedNode(threadId: thread.id, role: 'user', content: 'Hi');
+      gw.seedNode(threadId: thread.id, role: 'assistant', content: 'Partial');
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.selectThread(thread.id);
+        await t.pump();
+        for (final (diagKey, labelKey, expectedTab, expectedAnchor)
+            in _kUnmappedDiagCases) {
+          ctrl.session.setDiagnosticFor(null, diagKey);
+          ctrl.notify();
+          await t.pump();
+          final btn = find.descendant(
+            of: find.byType(ComposerNotice),
+            matching: find.widgetWithText(EngravedButton, s.t(labelKey)),
+          );
+          expect(btn, findsOneWidget, reason: 'missing fix for $diagKey');
+          await t.tap(btn);
+          expect(
+            '${ctrl.settingsOpen}:${ctrl.settingsTab.name}:${ctrl.prefs.pendingSettingsAnchorKey}',
+            'true:${expectedTab.name}:$expectedAnchor',
+            reason: 'wrong settings target for $diagKey',
+          );
+          await t.pump();
+          ctrl.closeSettings();
+          await t.pump();
+        }
+        ctrl.session.setDiagnosticFor(null, 'diag.run.step_limit_reached');
+        ctrl.notify();
+        await t.pump();
+        final continueBtn = find.descendant(
+          of: find.byType(ComposerNotice),
+          matching: find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.chatActionContinue),
+          ),
+        );
+        expect(continueBtn, findsOneWidget);
+        await t.tap(continueBtn);
+        await t.pump();
+        expect(ctrl.lastDiagnosticKey, isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'BootFailedPage offers Try again, redacted Copy details, desktop Open data folder, and support link',
+    (t) async {
+      final tempDir = Directory.systemTemp.createTempSync('bistre_boot_ui_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      CrashRecorder.recordSync(
+        tempDir.path,
+        StateError('boot failed bearer sk-proj-secret1234567890'),
+        StackTrace.current,
+      );
+      final writes = mockClipboard(t);
+      final hostCalls = <(String, Map<Object?, Object?>)>[];
+      final folderOpened = Completer<void>();
+      void recordHostCall(String name, Map<Object?, Object?> args) {
+        hostCalls.add((name, args));
+        if ((name == 'openFolder' || name == 'open_folder') &&
+            !folderOpened.isCompleted) {
+          folderOpened.complete();
+        }
+      }
+
+      mockHostChannel(t, (call) {
+        if (call.arguments is Map<Object?, Object?>) {
+          recordHostCall(call.method, call.arguments as Map<Object?, Object?>);
+        }
+        return true;
+      });
+      BistreDesktopHost.debugLinuxHostCallOverride = (action, args) async {
+        recordHostCall(action, args);
+        return true;
+      };
+      addTearDown(() => BistreDesktopHost.debugLinuxHostCallOverride = null);
+      var retried = false;
+      final l10n = await pumpFresh(
+        t,
+        BootFailedPage(
+          diagnosticKey: 'diag.storage.migration_failed',
+          diagnosticDetail: 'schema_v18',
+          bootDataDir: tempDir.path,
+          isDesktopOverride: true,
+          onRetry: () => retried = true,
+        ),
+      );
+      await t.tap(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootTryAgain)),
+      );
+      await t.tap(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootCopyDetails)),
+      );
+      await t.tap(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
+      );
+      await t.tap(find.text(l10n.t(L10nKey.bootSupportLink)));
+      for (var i = 0; i < 40 && !folderOpened.isCompleted; i++) {
+        await t.runAsync(() => Future<void>.delayed(Duration.zero));
+        await t.pump();
+      }
+
+      expect(retried, isTrue);
+      expect(writes.last, contains('diagnostic=diag.storage.migration_failed'));
+      expect(writes.last, contains('detail=schema_v18'));
+      expect(writes.last, contains('[REDACTED]'));
+      expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
+      expect(
+        hostCalls.any(
+          (c) =>
+              (c.$1 == 'openFolder' || c.$1 == 'open_folder') &&
+              c.$2['path'] == tempDir.path,
+        ),
+        isTrue,
+      );
+      expect(
+        hostCalls.any(
+          (c) =>
+              (c.$1 == 'openWebLink' || c.$1 == 'open_web_link') &&
+              c.$2['url'] == BootFailedPage.supportUrl,
+        ),
+        isTrue,
+      );
+
+      await pumpFresh(
+        t,
+        BootFailedPage(
+          diagnosticKey: 'diag.storage.migration_failed',
+          bootDataDir: tempDir.path,
+          isDesktopOverride: false,
+          onRetry: () {},
+        ),
+      );
+      expect(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'FolioShellScreen shows safe-mode banner after 3 startup crashes and Exit safe mode clears it',
+    (t) async {
+      final tempDir = Directory.systemTemp.createTempSync('bistre_safe_ui_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      for (var i = 0; i < CrashRecorder.safeModeCrashThreshold; i++) {
+        CrashRecorder.recordStartupCrashSync(tempDir.path);
+      }
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.bootstrap(tempDir.path);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(ctrl.safeMode, isTrue);
+        expect(CrashRecorder.isSafeModeActive(tempDir.path), isTrue);
+
+        final banner = find.byKey(const Key('shell.safe_mode_banner'));
+        expect(banner, findsOneWidget);
+        final exitBtn = find.descendant(
+          of: banner,
+          matching: find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.shellSafeModeExit),
+          ),
+        );
+        expect(exitBtn, findsOneWidget);
+        await t.tap(exitBtn);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(ctrl.safeMode, isFalse);
+        expect(CrashRecorder.isSafeModeActive(tempDir.path), isFalse);
       });
     },
   );
