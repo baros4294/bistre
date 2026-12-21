@@ -6,6 +6,8 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
@@ -557,4 +559,35 @@ void main() {
       expect(ctrl.toast.value?.key, L10nKey.toastSettingsReset);
     });
   });
+
+  testWidgets(
+    'Phone 360dp composer tray uses compact tools trigger and pins gauge on the right',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        t.view.physicalSize = const Size(360, 780);
+        await t.pumpAndSettle();
+        await t.tap(find.byType(ComposerTrayToggle));
+        await t.pumpAndSettle();
+
+        final tray = find.byType(ComposerTrayPillScope);
+        final toolsFinder = find.descendant(
+          of: tray,
+          matching: find.byType(ComposerToolsControl),
+        );
+        final gaugeFinder = find.descendant(
+          of: tray,
+          matching: find.byType(ContextGaugeRing),
+        );
+        expect(toolsFinder, findsOneWidget);
+        expect(gaugeFinder, findsOneWidget);
+        expect(t.widget<ComposerToolsControl>(toolsFinder).compact, isTrue);
+
+        final toolsRect = t.getRect(toolsFinder);
+        final gaugeRect = t.getRect(gaugeFinder);
+        expect(gaugeRect.left, greaterThanOrEqualTo(toolsRect.right));
+        expect((gaugeRect.center.dy - toolsRect.center.dy).abs(), lessThan(24));
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
 }

@@ -1,5 +1,6 @@
 package dev.bistre.bistre_app
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
@@ -37,7 +38,9 @@ class AndroidAudioPlayer(
     }
 
     private class RealMediaPlayerHandle : PlayerHandle {
-        private val inner = MediaPlayer()
+        private val inner = MediaPlayer().apply {
+            setAudioAttributes(speechAudioAttributes())
+        }
         override fun setDataSource(path: String) = inner.setDataSource(path)
         override fun setOnPreparedListener(listener: () -> Unit) {
             inner.setOnPreparedListener { listener() }
@@ -90,7 +93,7 @@ class AndroidAudioPlayer(
                 return@execute
             }
             val tmp = runCatching {
-                File.createTempFile("bistre_audio_", ".wav", cache).apply {
+                File.createTempFile("bistre_audio_", detectAudioExtension(bytes), cache).apply {
                     writeBytes(bytes)
                 }
             }.getOrNull()
@@ -213,5 +216,46 @@ class AndroidAudioPlayer(
         val cb = pendingWavResult ?: return
         pendingWavResult = null
         cb.success(ok)
+    }
+
+    companion object {
+        internal fun speechAudioAttributes(): AudioAttributes =
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+
+        internal fun detectAudioExtension(bytes: ByteArray): String {
+            if (bytes.size >= 4) {
+                val b0 = bytes[0].toInt() and 0xFF
+                val b1 = bytes[1].toInt() and 0xFF
+                val b2 = bytes[2].toInt() and 0xFF
+                val b3 = bytes[3].toInt() and 0xFF
+                if (b0 == 'R'.code && b1 == 'I'.code && b2 == 'F'.code && b3 == 'F'.code) {
+                    return ".wav"
+                }
+                if (b0 == 'O'.code && b1 == 'g'.code && b2 == 'g'.code && b3 == 'S'.code) {
+                    return ".ogg"
+                }
+                if (b0 == 'f'.code && b1 == 'L'.code && b2 == 'a'.code && b3 == 'C'.code) {
+                    return ".flac"
+                }
+                if (b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code) {
+                    return ".mp3"
+                }
+                if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) {
+                    return ".mp3"
+                }
+            }
+            if (bytes.size >= 8 &&
+                bytes[4] == 'f'.code.toByte() &&
+                bytes[5] == 't'.code.toByte() &&
+                bytes[6] == 'y'.code.toByte() &&
+                bytes[7] == 'p'.code.toByte()
+            ) {
+                return ".m4a"
+            }
+            return ".wav"
+        }
     }
 }
