@@ -34,7 +34,7 @@ Widget buildAppearancePreferencesExtraSliver(
       _renderingRowBuilders(theme, l10n, ctrl, p),
     ),
     (L10nKey.settingsPrefsBehaviorHeading, _behaviorRowBuilders(l10n, ctrl, p)),
-    if (Platform.isWindows || Platform.isLinux)
+    if (Platform.isWindows || Platform.isLinux || Platform.isAndroid)
       (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, p)),
   ];
 
@@ -327,29 +327,21 @@ List<WidgetBuilder> _desktopRowBuilders(
         ),
       ),
     ),
-    toggle(
-      'appearance.desktop.run_startup',
-      L10nKey.settingsDesktopRunStartup,
-      p.runOnStartup,
-      (v) => p.copyWith(runOnStartup: v),
-      sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
-    ),
-    toggle(
-      'appearance.desktop.system_tray',
-      L10nKey.settingsDesktopSystemTray,
-      p.systemTrayEnabled,
-      (v) => p.copyWith(systemTrayEnabled: v),
-      sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
-    ),
+    if (Platform.isWindows || Platform.isLinux) ...[
+      toggle(
+        'appearance.desktop.run_startup',
+        L10nKey.settingsDesktopRunStartup,
+        p.runOnStartup,
+        (v) => p.copyWith(runOnStartup: v),
+        sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
+      ),
+      toggle(
+        'appearance.desktop.system_tray',
+        L10nKey.settingsDesktopSystemTray,
+        p.systemTrayEnabled,
+        (v) => p.copyWith(systemTrayEnabled: v),
+        sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
+      ),
+    ],
   ];
 }
-
-/// Returns the localized label for an appearance accent preset id.
-String appearanceAccentLabel(BistreLocalizationController l10n, String id) =>
-    switch (id) {
-      'brass' => l10n.t(L10nKey.settingsAppearanceAccentBrass),
-      'pine' => l10n.t(L10nKey.settingsAppearanceAccentPine),
-      'cobalt' => l10n.t(L10nKey.settingsAppearanceAccentCobalt),
-      'plum' => l10n.t(L10nKey.settingsAppearanceAccentPlum),
-      _ => l10n.t(L10nKey.settingsAppearanceAccentWax),
-    };

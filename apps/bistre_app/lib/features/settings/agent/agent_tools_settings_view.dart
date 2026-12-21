@@ -823,7 +823,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             const SizedBox(height: 16),
             AndroidTermuxBridgeCard(
               controller: ctrl,
-              statusLabel: formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
               onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
               onRequestGrant: () => unawaited(_requestTermuxGrant()),
             ),

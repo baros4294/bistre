@@ -7,7 +7,7 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::agent_tools::ToolPermission;
-use crate::tools::{ToolExecutionOutput, compute_unified_diff};
+use crate::tools::ToolExecutionOutput;
 
 const MAX_QUESTION_CHARS: usize = 2_000;
 const MAX_ASK_OPTIONS: usize = 4;
@@ -128,50 +128,14 @@ fn ask_user_schema() -> Value {
     })
 }
 
-/// Dispatches `ask_user` and `diff`.
+/// Dispatches `ask_user`.
 pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
     match tool_name {
         "ask_user" => ask_user(args),
-        "diff" => diff_texts(args),
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "unknown_tool",
         )),
-    }
-}
-
-fn diff_texts(args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let before = args
-        .get("before")
-        .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let after = args
-        .get("after")
-        .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let unified = compute_unified_diff(before, after);
-    Ok(ToolExecutionOutput {
-        tool_name: "diff".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: "computed diff".to_owned(),
-        output_text: unified.clone(),
-        diff_text: Some(unified),
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
-}
-
-/// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
-pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
-    let raw = args.get(key).and_then(Value::as_u64)?;
-    match usize::try_from(raw) {
-        Ok(n) => Some(n),
-        Err(err) => {
-            tracing::debug!(key, %err, "integer argument out of usize range");
-            None
-        }
     }
 }
 

@@ -536,3 +536,21 @@ List<ParsedWebSearchHit> parseWebSearchResults(String outputText) {
   }
   return hits;
 }
+
+/// Collects a run of consecutive completed tool steps starting at [start] whose
+/// tool names satisfy [match].
+List<ToolActivityEntry> takeCompletedToolGroup(
+  List<TurnTimelineStep> steps,
+  int start,
+  bool Function(String toolName) match,
+) {
+  final group = <ToolActivityEntry>[];
+  for (var j = start; j < steps.length; j++) {
+    final candidate = steps[j];
+    if (candidate is! ToolTimelineStep) break;
+    final entry = candidate.entry;
+    if (entry.status != 'completed' || !match(entry.toolName)) break;
+    group.add(entry);
+  }
+  return group;
+}

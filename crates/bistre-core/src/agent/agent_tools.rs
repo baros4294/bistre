@@ -23,7 +23,7 @@ use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
-use crate::tools::{ReadLedger, ToolExecutionOutput, tool_web_fetch};
+use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
@@ -183,6 +183,15 @@ fn normalize_tool_permission_key(raw: &str) -> &str {
     }
 }
 
+fn insert_tool_permission(out: &mut HashMap<String, ToolPermission>, key: &str, raw: &str) {
+    let perm = ToolPermission::parse(raw);
+    out.insert(key.to_owned(), perm);
+    let canonical = normalize_tool_permission_key(key);
+    if canonical != key {
+        out.insert(canonical.to_owned(), perm);
+    }
+}
+
 /// Loads the per-tool permission map. A storage error or a value that is not a JSON object is
 /// an error: the caller then blocks every tool except Tier-0 reads, so a tool the user
 /// turned off never silently comes back.
@@ -204,12 +213,7 @@ pub(crate) fn load_tool_permissions(
     };
     for (k, v) in &map {
         if let Some(s) = v.as_str() {
-            let perm = ToolPermission::parse(s);
-            out.insert(k.clone(), perm);
-            let canonical = normalize_tool_permission_key(k);
-            if canonical != k {
-                out.insert(canonical.to_owned(), perm);
-            }
+            insert_tool_permission(&mut out, k, s);
         }
     }
     Ok(out)
@@ -350,12 +354,7 @@ fn apply_assistant_overrides(
         };
     if let Some(ov) = overrides.as_ref() {
         for (k, v) in &ov.tool_permissions {
-            let perm = ToolPermission::parse(v);
-            permissions.insert(k.clone(), perm);
-            let canonical = normalize_tool_permission_key(k);
-            if canonical != k {
-                permissions.insert(canonical.to_owned(), perm);
-            }
+            insert_tool_permission(permissions, k, v);
         }
     }
     overrides
@@ -687,7 +686,23 @@ async fn dispatch_single_tool(
                 .await
         }
         "agent_memory" => crate::agent_context::run_agent_memory(storage, thread_id, args),
-        "ask_user" | "diff" => crate::utility_tools::dispatch(tool_name, args),
+        "diff" => {
+            let before = crate::agent_context::req_str(args, "before")?;
+            let after = crate::agent_context::req_str(args, "after")?;
+            let unified = compute_unified_diff(before, after);
+            Ok(ToolExecutionOutput {
+                tool_name: "diff".to_owned(),
+                risk_tier: ToolRiskTier::Tier0ReadOnly,
+                ok: true,
+                summary: "computed diff".to_owned(),
+                output_text: unified.clone(),
+                diff_text: Some(unified),
+                checkpoint_id: None,
+                duration_ms: 0,
+                media_attachments: Vec::new(),
+            })
+        }
+        "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {
             crate::history_recall::dispatch(storage, thread_id, tool_name, args)
         }

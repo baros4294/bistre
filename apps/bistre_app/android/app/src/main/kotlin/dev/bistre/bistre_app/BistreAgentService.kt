@@ -280,16 +280,8 @@ class BistreAgentService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.agent_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = getString(R.string.agent_notif_running_single)
-            setShowBadge(false)
-        }
-        nm.createNotificationChannel(channel)
+        ensureAgentChannel(this)
+        ensureCompletionChannel(this)
     }
 
     private fun buildNotification(activeCount: Int, summary: String, keepReady: Boolean): Notification {
@@ -445,6 +437,38 @@ class BistreAgentService : Service() {
         fun stop(context: Context) {
             isRunning = false
             context.stopService(Intent(context, BistreAgentService::class.java))
+        }
+
+        const val COMPLETION_CHANNEL_ID = "bistre_completion_alerts"
+        const val COMPLETION_NOTIFICATION_ID = 4202
+        const val RECOVERY_NOTIFICATION_ID = 4203
+
+        fun ensureAgentChannel(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.agent_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = context.getString(R.string.agent_notif_running_single)
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+
+        fun ensureCompletionChannel(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+            val channel = NotificationChannel(
+                COMPLETION_CHANNEL_ID,
+                context.getString(R.string.agent_completion_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.agent_completion_channel_desc)
+                setShowBadge(true)
+            }
+            nm.createNotificationChannel(channel)
         }
 
         fun scheduleRecoveryWorker(context: Context) {

@@ -16,22 +16,65 @@ import '../shell/android_setup_modals.dart';
 class AndroidTermuxBridgeCard extends StatelessWidget {
   const AndroidTermuxBridgeCard({
     required this.controller,
-    required this.statusLabel,
     required this.onToggle,
     required this.onRequestGrant,
     super.key,
   });
 
   final FolioController controller;
-  final String statusLabel;
   final ValueChanged<bool> onToggle;
   final VoidCallback onRequestGrant;
+
+  static String _formatStatusLabel(
+    BistreLocalizationController l10n,
+    AndroidTermuxStatus status,
+  ) {
+    if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
+    if (!status.permissionGranted) {
+      return l10n.t(L10nKey.settingsAgentTermuxPermission);
+    }
+    return l10n.t(L10nKey.settingsAgentTermuxReady);
+  }
+
+  Widget _buildActions(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    AndroidTermuxStatus status,
+  ) {
+    final statusLabel = _formatStatusLabel(l10n, status);
+    return Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (status.installed && status.permissionGranted)
+          BistreStatusNote(label: statusLabel)
+        else
+          WaxSealBadge(label: statusLabel, status: WaxSealStatus.neutral),
+        if (status.installed &&
+            status.permissionDeclared &&
+            !status.permissionGranted)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsAgentTermuxGrant),
+            primary: true,
+            compact: true,
+            onPressed: onRequestGrant,
+          ),
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAgentTermuxSetup),
+          compact: true,
+          onPressed: () => unawaited(
+            showAndroidTermuxSetupModal(context, controller: controller),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final status = controller.androidTermuxStatus;
     return BistreSettingAnchor(
       anchorKey: 'agent.termux',
       borderRadius: BistreRadius.surface,
@@ -72,54 +115,10 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (status.installed && status.permissionGranted)
-                  BistreStatusNote(label: statusLabel)
-                else
-                  WaxSealBadge(
-                    label: statusLabel,
-                    status: WaxSealStatus.neutral,
-                  ),
-                if (status.installed &&
-                    status.permissionDeclared &&
-                    !status.permissionGranted)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.settingsAgentTermuxGrant),
-                    primary: true,
-                    compact: true,
-                    onPressed: onRequestGrant,
-                  ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsAgentTermuxSetup),
-                  compact: true,
-                  onPressed: () => unawaited(
-                    showAndroidTermuxSetupModal(
-                      context,
-                      controller: controller,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            _buildActions(context, l10n, controller.androidTermuxStatus),
           ],
         ),
       ),
     );
   }
-}
-
-/// Formats the localized status badge label for Android Termux Bridge.
-String formatTermuxBadge(
-  BistreLocalizationController l10n,
-  AndroidTermuxStatus status,
-) {
-  if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
-  if (!status.permissionGranted) {
-    return l10n.t(L10nKey.settingsAgentTermuxPermission);
-  }
-  return l10n.t(L10nKey.settingsAgentTermuxReady);
 }

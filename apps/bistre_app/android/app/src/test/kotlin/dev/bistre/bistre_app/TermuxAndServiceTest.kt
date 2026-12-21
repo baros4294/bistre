@@ -3,6 +3,7 @@ package dev.bistre.bistre_app
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -235,5 +236,26 @@ class TermuxAndServiceTest {
         val workerWhenAttached = TestListenableWorkerBuilder<AgentRecoveryWorker>(app).build()
         val attachedResult = runBlocking { workerWhenAttached.doWork() }
         assertEquals(ListenableWorker.Result.success(), attachedResult)
+    }
+
+    @Test
+    fun agentRecoveryWorkerProvidesForegroundInfoForExpeditedWork() {
+        val worker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app).build()
+        val fgInfo = runBlocking { worker.getForegroundInfo() }
+        assertEquals(BistreAgentService.RECOVERY_NOTIFICATION_ID, fgInfo.notificationId)
+        assertEquals(BistreAgentService.CHANNEL_ID, fgInfo.notification.channelId)
+    }
+
+    @Test
+    fun completionNotificationChannelIsAudibleAndSeparateFromSilentAgentChannel() {
+        BistreAgentService.ensureAgentChannel(app)
+        BistreAgentService.ensureCompletionChannel(app)
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val agentChannel = nm.getNotificationChannel(BistreAgentService.CHANNEL_ID)
+        val completionChannel = nm.getNotificationChannel(BistreAgentService.COMPLETION_CHANNEL_ID)
+        assertNotNull(agentChannel)
+        assertNotNull(completionChannel)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, agentChannel.importance)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, completionChannel.importance)
     }
 }

@@ -10,6 +10,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
+import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
 import '../../settings/agent/mcp_json_import.dart';
 import 'folio_controller_base.dart';
@@ -140,12 +141,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Map<String, Object?>? _decodeKvMap(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final decoded = jsonDecode(raw);
-    return decoded is Map<String, Object?> ? decoded : null;
-  }
-
   Future<void> loadExtendedKvPrefs() async {
     try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
@@ -156,7 +151,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      final dmMap = _decodeKvMap(rawDm);
+      final dmMap = decodeKvJsonMap(rawDm);
       if (dmMap != null) {
         catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
       }
@@ -173,21 +168,15 @@ mixin FolioExtrasMixin on FolioControllerBase {
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      final mediaMap = _decodeKvMap(rawMedia);
+      final mediaMap = decodeKvJsonMap(rawMedia);
       if (mediaMap != null) {
         prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
-      if (rawFolders != null && rawFolders.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawFolders);
-        if (decoded is List<Object?>) {
-          threadStore.workspaceFolders = decoded
-              .whereType<String>()
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty)
-              .toList();
-        }
+      final decodedFolders = decodeKvStringList(rawFolders);
+      if (decodedFolders != null) {
+        threadStore.workspaceFolders = decodedFolders;
       } else if (threadStore.workspaceRootPath.isNotEmpty) {
         threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
@@ -247,7 +236,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
-      final decoded = _decodeKvMap(
+      final decoded = decodeKvJsonMap(
         await gateway.getKvMeta('provider.adv:$providerId'),
       );
       if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);
@@ -418,8 +407,41 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> handleHostActionRequested(HostActionRequestedEvent event) =>
-      executeHostActionRequest(this, event);
+  Future<void> handleHostActionRequested(HostActionRequestedEvent event) async {
+    if (event.requestId.isEmpty) return;
+    Future<void> reply(bool ok, String text, {String? image}) =>
+        gateway.respondHostAction(
+          requestId: event.requestId,
+          ok: ok,
+          outputText: text,
+          imageBase64: image,
+        );
+    Map<String, Object?> parsed;
+    try {
+      final decoded = jsonDecode(event.actionJson);
+      parsed = decoded is Map<String, Object?>
+          ? decoded
+          : const <String, Object?>{};
+    } on FormatException {
+      await reply(false, 'Malformed host action payload.');
+      return;
+    }
+    if (parsed['action'] == 'termux_shell') {
+      final res = await BistrePowerGuardHost.runTermuxShell(
+        command: parsed['command'] as String? ?? '',
+        workDir: parsed['work_dir'] as String?,
+        timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
+      );
+      await reply(res.ok, res.outputText);
+      return;
+    }
+    final res = await BistreDesktopHost.runComputerUseAction(parsed);
+    await reply(
+      res['ok'] as bool? ?? false,
+      res['outputText'] as String? ?? '',
+      image: res['imageBase64'] as String?,
+    );
+  }
 
   /// Restores a chat deleted less than 8 s ago.
   @override
