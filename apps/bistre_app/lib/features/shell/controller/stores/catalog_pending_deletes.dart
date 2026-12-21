@@ -224,6 +224,14 @@ class CatalogPendingDeletes {
     c.notify(StoreMask.provider);
   }
 
+  static Future<void> _writeApiKeys(
+    FolioControllerBase c,
+    String pid,
+    List<String> rem,
+  ) => rem.isEmpty
+      ? c.gateway.clearProviderApiKey(pid)
+      : c.gateway.setProviderApiKey(providerId: pid, apiKey: rem.join('\n'));
+
   Future<void> _finishApiKey(
     FolioControllerBase c,
     String pid, {
@@ -240,12 +248,7 @@ class CatalogPendingDeletes {
     final clearedAll = rem.isEmpty;
     snap.wipe();
     try {
-      await (clearedAll
-          ? c.gateway.clearProviderApiKey(pid)
-          : c.gateway.setProviderApiKey(
-              providerId: pid,
-              apiKey: rem.join('\n'),
-            ));
+      await _writeApiKeys(c, pid, rem);
     } catch (e) {
       reload ? c.fail(e) : c.noteNonFatal('flush_pending_key_delete', e);
       return;
@@ -347,15 +350,7 @@ class CatalogPendingDeletes {
       if (snap != null) {
         final rem = List<String>.of(snap.remaining);
         snap.wipe();
-        await run(
-          'flush_key',
-          () => rem.isEmpty
-              ? c.gateway.clearProviderApiKey(pid)
-              : c.gateway.setProviderApiKey(
-                  providerId: pid,
-                  apiKey: rem.join('\n'),
-                ),
-        );
+        await run('flush_key', () => _writeApiKeys(c, pid, rem));
         rem.clear();
       }
     }

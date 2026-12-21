@@ -193,23 +193,26 @@ mixin FolioMediaMixin on FolioControllerBase {
     }, notifySuccess ? L10nKey.toastExported : null);
   }
 
-  Future<int> importThreadsFromFile(String filePath) async {
+  Future<T> _guardToastOr<T>(T fallback, Future<T> Function() run) async {
     try {
-      final raw = await readFileStringCapped(
-        File(filePath),
-        kMaxImportJsonBytes,
-      );
-      final count = await gateway.importThreadsJson(raw);
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await refreshHealthAndStorageStats(this);
-      showToast(L10nKey.toastImported);
-      notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
-      return count;
+      return await run();
     } catch (e) {
       failControllerWithToast(this, e);
-      return 0;
+      return fallback;
     }
   }
+
+  Future<int> importThreadsFromFile(
+    String filePath,
+  ) => _guardToastOr(0, () async {
+    final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
+    final count = await gateway.importThreadsJson(raw);
+    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+    await refreshHealthAndStorageStats(this);
+    showToast(L10nKey.toastImported);
+    notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
+    return count;
+  });
 
   Future<bool> exportSettingsToFile(
     String filePath, {
@@ -218,16 +221,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) async {
-    try {
-      return await importSettingsJson(
-        await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
-      );
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return false;
-    }
-  }
+  Future<bool> importSettingsFromFile(String filePath) => _guardToastOr(
+    false,
+    () async => importSettingsJson(
+      await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+    ),
+  );
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
   /// immediately without restarting Bistre.
@@ -570,16 +569,21 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> pauseDictation() async {
-    session.chatState.dictationSeq++;
-    session.chatState.dictationPaused = true;
-    media.dictatingActive = false;
+  Future<void> _endDictation({required bool pause}) async {
+    if (pause) session.chatState.dictationSeq++;
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) pending.complete(false);
+    session.chatState.dictationPaused = pause;
+    media.dictatingActive = false;
     _notifyVoice();
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(!pause);
+      if (!pause) return;
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
+
+  Future<void> pauseDictation() => _endDictation(pause: true);
 
   Future<void> resumeDictation() async {
     session.chatState.dictationPaused = false;
@@ -587,21 +591,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     await continueDictationIntoComposer();
   }
 
-  Future<void> stopDictation() async {
-    final pending = session.chatState.dictationFallbackCompleter;
-    session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
-    session.chatState.dictationPaused = false;
-    media.dictatingActive = false;
-    _notifyVoice();
-    await BistreDesktopHost.stopVoiceDictation();
-  }
+  Future<void> stopDictation() => _endDictation(pause: false);
 
   Future<void> continueDictationIntoComposer() async {
     final heard = await dictateVoiceOnce();
@@ -697,20 +687,16 @@ mixin FolioMediaMixin on FolioControllerBase {
     // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
     final supportsRealtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
-    if (!supportsRealtime) {
-      session.chatState.liveVoiceHandsFree = true;
-      media.liveVoiceSessionId = 'hands_free';
-      media.liveVoiceError = null;
-      media.liveVoiceTranscript = '';
-      media.liveVoiceState = 'listening';
-      _notifyVoice();
-      await runHandsFreeVoiceTurn();
-      return;
-    }
-    session.chatState.liveVoiceHandsFree = false;
-    media.liveVoiceConnecting = true;
+    session.chatState.liveVoiceHandsFree = !supportsRealtime;
     media.liveVoiceError = null;
     media.liveVoiceTranscript = '';
+    if (!supportsRealtime) {
+      media.liveVoiceSessionId = 'hands_free';
+      media.liveVoiceState = 'listening';
+      _notifyVoice();
+      return runHandsFreeVoiceTurn();
+    }
+    media.liveVoiceConnecting = true;
     media.liveVoiceState = 'connecting';
     _notifyVoice();
     try {

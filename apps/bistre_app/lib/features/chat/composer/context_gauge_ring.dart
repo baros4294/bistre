@@ -95,16 +95,11 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
   }
 
-  Future<void> _handleToggleMcpTool(
-    String serverId,
-    String toolName,
-    bool enabled,
-  ) async {
-    final toggle = widget.onToggleMcpTool;
-    if (toggle == null) return;
-    await toggle(serverId, toolName, enabled);
-    if (!mounted) return;
-    _refreshWithDraft();
+  Future<void> _handleToggleMcpTool(String sid, String tool, bool on) async {
+    if (widget.onToggleMcpTool case final toggle?) {
+      await toggle(sid, tool, on);
+      if (mounted) _refreshWithDraft();
+    }
   }
 
   void _toggle() {
@@ -132,13 +127,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         : fraction >= 0.75
         ? theme.statusWarn
         : theme.accentBrass;
-    final label = limit == null
-        ? l10n.t(L10nKey.chatContextGaugeUsed, <String, Object?>{
-            'used': l10n.compactCount(used),
-          })
-        : l10n.t(L10nKey.chatContextGaugeOfLimit, <String, Object?>{
-            'used': l10n.compactCount(used),
-            'limit': l10n.compactCount(limit),
+    final usedStr = l10n.compactCount(used);
+    final limitStr = limit == null ? null : l10n.compactCount(limit);
+    final label = limitStr == null
+        ? l10n.t(L10nKey.chatContextGaugeUsed, {'used': usedStr})
+        : l10n.t(L10nKey.chatContextGaugeOfLimit, {
+            'used': usedStr,
+            'limit': limitStr,
           });
     final ring = RepaintBoundary(
       // The fill eases to a new value (DESIGN §6: counters ease, never snap).
@@ -159,51 +154,46 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
       ),
     );
     final shortLabel = (limit == null || limit <= 0)
-        ? (used == 0 ? null : l10n.compactCount(used))
-        : l10n.t(L10nKey.chatContextGaugeShort, <String, Object?>{
-            'used': l10n.compactCount(used),
-            'limit': l10n.compactCount(limit),
+        ? (used == 0 ? null : usedStr)
+        : l10n.t(L10nKey.chatContextGaugeShort, {
+            'used': usedStr,
+            'limit': limitStr,
             'percent': contextPercent(used, limit),
           });
-    return FolioOverlay(
+    return anchoredPopoverTrigger(
       controller: _popover,
+      link: _link,
       overlayBuilder: _buildPopover,
-      child: CompositedTransformTarget(
-        link: _link,
-        child: TapTargetExpander(
-          minSize: minTapTarget,
-          child: HoverHint(
-            message: l10n.t(L10nKey.chatContextOpen),
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _popover.openListenable,
-              builder: (_, isOpen, _) => BistreInteractive(
-                onTap: _toggle,
-                semanticsLabel: label,
-                semanticsHint: l10n.t(L10nKey.chatContextOpen),
-                expanded: isOpen,
-                excludeSemantics: true,
-                pressScale: 0.96,
-                hoverScale: 1.012,
-                builder: (_, hovered, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: hovered ? theme.hoverTint : null,
-                    borderRadius: BistreRadius.control,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ring,
-                      if (widget.showLabel && shortLabel != null) ...[
-                        const SizedBox(width: 6),
-                        InkText(
-                          shortLabel,
-                          role: InkTextRole.captionMeta,
-                          color: hovered ? theme.inkSecondary : theme.inkMuted,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+      builder: (_, isOpen) => TapTargetExpander(
+        minSize: minTapTarget,
+        child: HoverHint(
+          message: l10n.t(L10nKey.chatContextOpen),
+          child: BistreInteractive(
+            onTap: _toggle,
+            semanticsLabel: label,
+            semanticsHint: l10n.t(L10nKey.chatContextOpen),
+            expanded: isOpen,
+            excludeSemantics: true,
+            pressScale: 0.96,
+            hoverScale: 1.012,
+            builder: (_, hovered, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: hovered ? theme.hoverTint : null,
+                borderRadius: BistreRadius.control,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ring,
+                  if (widget.showLabel && shortLabel != null) ...[
+                    const SizedBox(width: 6),
+                    InkText(
+                      shortLabel,
+                      role: InkTextRole.captionMeta,
+                      color: hovered ? theme.inkSecondary : theme.inkMuted,
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -212,31 +202,29 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
   }
 
-  Widget _buildPopover(BuildContext context) {
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      link: _link,
-      onDismiss: _hidePopover,
-      preferredWidth: 360,
-      minWidth: 300,
-      preferredMaxHeight: 420,
-      minAboveBeforeFlip: 260,
-      alignStart: false,
-      scrollable: true,
-      child: ContextBreakdownPanel(
-        breakdown: _withDraft ?? widget.usage,
-        limitTokens: widget.limitTokens,
-        sessionSpendMicros: widget.sessionSpendMicros,
-        uploadedFilesCount: widget.uploadedFilesCount,
-        onClose: _hidePopover,
-        onShorten: widget.onShorten,
-        onOpenPrices: widget.onOpenPrices,
-        onToggleMcpTool: widget.onToggleMcpTool == null
-            ? null
-            : _handleToggleMcpTool,
-      ),
-    );
-  }
+  Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
+    anchorContext: this.context,
+    link: _link,
+    onDismiss: _hidePopover,
+    preferredWidth: 360,
+    minWidth: 300,
+    preferredMaxHeight: 420,
+    minAboveBeforeFlip: 260,
+    alignStart: false,
+    scrollable: true,
+    child: ContextBreakdownPanel(
+      breakdown: _withDraft ?? widget.usage,
+      limitTokens: widget.limitTokens,
+      sessionSpendMicros: widget.sessionSpendMicros,
+      uploadedFilesCount: widget.uploadedFilesCount,
+      onClose: _hidePopover,
+      onShorten: widget.onShorten,
+      onOpenPrices: widget.onOpenPrices,
+      onToggleMcpTool: widget.onToggleMcpTool == null
+          ? null
+          : _handleToggleMcpTool,
+    ),
+  );
 }
 
 class _GaugePainter extends CustomPainter {
@@ -256,29 +244,26 @@ class _GaugePainter extends CustomPainter {
     final rect = Offset.zero & size;
     final arcRect = rect.deflate(stroke / 2);
     final radius = arcRect.width / 2;
-    final trackPaint = Paint()
+    final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..isAntiAlias = true
       ..color = track;
     // Use drawCircle for the full 360-degree track to avoid Impeller/Skia drawArc seam artifacts.
-    canvas.drawCircle(rect.center, radius, trackPaint);
+    canvas.drawCircle(rect.center, radius, paint);
     if (fraction > 0) {
-      final fillPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
+      paint
         ..strokeCap = StrokeCap.round
-        ..isAntiAlias = true
         ..color = fill;
       if (fraction >= 0.999) {
-        canvas.drawCircle(rect.center, radius, fillPaint);
+        canvas.drawCircle(rect.center, radius, paint);
       } else {
         canvas.drawArc(
           arcRect,
           -math.pi / 2,
           math.pi * 2 * fraction,
           false,
-          fillPaint,
+          paint,
         );
       }
     }

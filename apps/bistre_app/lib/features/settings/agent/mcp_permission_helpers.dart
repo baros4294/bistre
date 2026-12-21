@@ -75,11 +75,11 @@ Future<Map<String, List<String>>> loadCachedMcpToolsForServers(
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! List<Object?>) continue;
-      final names = [
+      final names = {
         for (final item in decoded)
-          if (item is Map<String, Object?> && item['name'] is String)
-            (item['name']! as String).trim(),
-      ].where((n) => n.isNotEmpty).toSet().toList()..sort();
+          if (item case {'name': final String n} when n.trim().isNotEmpty)
+            n.trim(),
+      }.toList()..sort();
       if (names.isNotEmpty) result[servers[i].id] = List.unmodifiable(names);
     } on FormatException catch (e) {
       ctrl.noteNonFatal('mcp_tools_cache_decode', e);

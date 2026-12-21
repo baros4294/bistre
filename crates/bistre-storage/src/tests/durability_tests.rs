@@ -668,3 +668,55 @@ fn delete_from_node_and_clear_thread_messages_forensic_scrub() -> TestResult {
     );
     Ok(())
 }
+
+/// Clean restart after `shutdown()` takes the O(1) fast path without running synchronous
+/// `PRAGMA integrity_check` or synchronous `cleanup_orphaned_logs`, and clears
+/// `storage.clean_shutdown` lazily on the first write transaction.
+#[test]
+fn clean_shutdown_fast_path_skips_sync_integrity_and_log_cleanup() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("clean_fast_path.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert_eq!(
+            storage.startup_integrity_mode(),
+            crate::StartupIntegrityMode::FullMigrationCheck
+        );
+        assert!(storage.bootstrap_integrity_verified());
+        storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+
+    let log_dir = dir.path().join("task_logs");
+    std::fs::create_dir_all(&log_dir)?;
+    let orphan_log = log_dir.join("orphan_fast_path.log");
+    bistre_protocol::atomic_write_bytes(&orphan_log, b"orphan")?;
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        reopened.startup_integrity_mode(),
+        crate::StartupIntegrityMode::CleanFastPath
+    );
+    assert!(
+        !reopened.bootstrap_integrity_verified(),
+        "clean restart must defer deep PRAGMA integrity_check off StorageHandle::open"
+    );
+    assert!(
+        std::fs::symlink_metadata(&orphan_log).is_ok(),
+        "clean restart must not run synchronous cleanup_orphaned_logs before returning"
+    );
+    assert_eq!(
+        reopened.get_kv_meta(crate::maintenance::post_boot::KV_CLEAN_SHUTDOWN_KEY)?,
+        Some("1".to_owned()),
+        "read-only cold start must keep storage.clean_shutdown intact without a sync write"
+    );
+
+    reopened.set_kv_meta("test.dirty_trigger".to_owned(), "yes".to_owned())?;
+    assert_eq!(
+        reopened.get_kv_meta(crate::maintenance::post_boot::KV_CLEAN_SHUTDOWN_KEY)?,
+        None,
+        "first write transaction must lazily clear storage.clean_shutdown"
+    );
+    reopened.shutdown()?;
+    Ok(())
+}

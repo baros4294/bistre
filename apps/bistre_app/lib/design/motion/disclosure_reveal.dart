@@ -286,7 +286,7 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
   }
 }
 
-mixin _DisclosureRevealRenderMixin on RenderObject {
+mixin _DisclosureClipMetrics on RenderObject {
   double _factor = 0.0;
   set factor(double value) {
     final next = value.clamp(0.0, 1.0);
@@ -304,7 +304,7 @@ mixin _DisclosureRevealRenderMixin on RenderObject {
 }
 
 class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox
-    with _DisclosureRevealRenderMixin {
+    with _DisclosureClipMetrics {
   _RenderPixelSnappedDisclosureBox({
     required double factor,
     required double dpr,
@@ -412,7 +412,7 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
 }
 
 class _RenderSliverClipReveal extends RenderProxySliver
-    with _DisclosureRevealRenderMixin {
+    with _DisclosureClipMetrics {
   _RenderSliverClipReveal({required double factor, required double dpr}) {
     _factor = factor;
     _dpr = dpr;

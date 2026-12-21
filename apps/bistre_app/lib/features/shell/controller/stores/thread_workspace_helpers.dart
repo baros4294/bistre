@@ -81,7 +81,7 @@ Future<bool> runThreadCompactionMutation(
   final active = ctrl.threadStore.activeThread;
   if (active == null) return false;
   final gen = ctrl.threadStore.threadGeneration;
-  try {
+  return ctrl.guardOr(false, () async {
     await flushPendingNodeDeletes(active.id);
     if (!ctrl.isStillOn(active.id, gen)) return false;
     await action(active.id);
@@ -94,10 +94,7 @@ Future<bool> runThreadCompactionMutation(
           : StoreMask.thread,
     );
     return true;
-  } catch (e) {
-    ctrl.fail(e);
-    return false;
-  }
+  });
 }
 
 /// Persists or clears (`mode == null`) a single tool permission override optimistically in KV storage.
@@ -107,11 +104,7 @@ Future<void> persistToolPermission(
   String? mode,
 ) async {
   final next = Map<String, String>.from(ctrl.threadStore.toolPermissions);
-  if (mode == null) {
-    next.remove(toolId);
-  } else {
-    next[toolId] = mode;
-  }
+  mode == null ? next.remove(toolId) : next[toolId] = mode;
   await persistOptimistic<Map<String, String>>(
     ctrl,
     next,

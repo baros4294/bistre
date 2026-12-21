@@ -15,11 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 /// Callback fired when a user toggles an MCP tool on or off from the context panel.
-typedef ContextMcpToolToggle = Future<void> Function(
-  String serverId,
-  String toolName,
-  bool enabled,
-);
+typedef ContextMcpToolToggle = Future<void> Function(String, String, bool);
 
 Widget _mcpTokenRow(
   BistreThemeData theme,
@@ -115,13 +111,13 @@ Widget buildContextMcpPage(
                     trailing: onToggleTool == null
                         ? null
                         : BistreSwitch(
-                            key: ValueKey<String>(
+                            key: ValueKey(
                               'context_mcp_toggle_${srv.serverId}_${tool.name}',
                             ),
                             value: !tool.disabled,
                             semanticsLabel: tool.name,
-                            onChanged: (enabled) => unawaited(
-                              onToggleTool(srv.serverId, tool.name, enabled),
+                            onChanged: (on) => unawaited(
+                              onToggleTool(srv.serverId, tool.name, on),
                             ),
                           ),
                   ),
