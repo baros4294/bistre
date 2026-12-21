@@ -401,3 +401,70 @@ pub(crate) fn evict_superseded_reads_for_summary<'a>(
         })
         .collect()
 }
+
+pub(super) fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut blobs = Vec::new();
+    for node in nodes {
+        if node.role == NodeRole::Tool {
+            if let Some(path) = read_header_path(&node.content)
+                && !files.iter().any(|f| f == path)
+                && files.len() < 32
+            {
+                files.push(path.to_owned());
+            }
+            for token in node
+                .content
+                .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
+            {
+                if let Some(blob) = token.strip_prefix("blob:")
+                    && !blob.is_empty()
+                    && !blobs.iter().any(|b| b == blob)
+                    && blobs.len() < 16
+                {
+                    blobs.push(blob.to_owned());
+                }
+            }
+        }
+        let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
+        for call in meta.tool_calls {
+            if let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
+                && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
+                && !path.is_empty()
+                && !path.starts_with("blob:")
+                && !files.iter().any(|f| f == path)
+                && files.len() < 32
+            {
+                files.push(path.to_owned());
+            }
+        }
+    }
+    (files, blobs)
+}
+
+pub(super) fn append_provenance_footer(
+    mut body: String,
+    count: usize,
+    span: (&str, &str),
+    touched_files: &[String],
+    blob_refs: &[String],
+    include_recall_hint: bool,
+) -> String {
+    if body.contains("[provenance:") {
+        return body;
+    }
+    let mut parts = vec![format!("covered={count} msgs ({}..{})", span.0, span.1)];
+    if !touched_files.is_empty() {
+        parts.push(format!("files={}", touched_files.join(", ")));
+    }
+    if !blob_refs.is_empty() {
+        parts.push(format!("blobs={}", blob_refs.join(", ")));
+    }
+    if include_recall_hint {
+        parts.push("recall via history_search/history_open".to_owned());
+    }
+    body.push_str("\n\n[provenance: ");
+    body.push_str(&parts.join(" | "));
+    body.push(']');
+    body
+}

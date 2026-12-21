@@ -145,7 +145,7 @@ class UiPrefsStore extends ChangeNotifier {
   }
 
   void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
-    if (raw == null) return;
+    if (raw == null || raw.trim().isEmpty) return;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, Object?>) {
@@ -157,29 +157,27 @@ class UiPrefsStore extends ChangeNotifier {
   }
 
   Future<void> hydrateCustomFonts() async {
-    if (settings.proseFontPath.isNotEmpty) {
-      final loaded = await BistreFontManager.loadFontFromFile(
-        settings.proseFontPath,
-        preferredFamily: settings.proseFontFamily,
-      );
-      loadedProseFontFamily = loaded ?? BistreTypography.fontProse;
-    } else if (settings.proseFontFamily.isNotEmpty) {
-      loadedProseFontFamily = settings.proseFontFamily;
-    } else {
-      loadedProseFontFamily = BistreTypography.fontProse;
+    Future<String> resolve(String path, String family, String fallback) async {
+      if (path.isNotEmpty) {
+        return (await BistreFontManager.loadFontFromFile(
+              path,
+              preferredFamily: family,
+            )) ??
+            fallback;
+      }
+      return family.isNotEmpty ? family : fallback;
     }
 
-    if (settings.monoFontPath.isNotEmpty) {
-      final loaded = await BistreFontManager.loadFontFromFile(
-        settings.monoFontPath,
-        preferredFamily: settings.monoFontFamily,
-      );
-      loadedMonoFontFamily = loaded ?? BistreTypography.fontMono;
-    } else if (settings.monoFontFamily.isNotEmpty) {
-      loadedMonoFontFamily = settings.monoFontFamily;
-    } else {
-      loadedMonoFontFamily = BistreTypography.fontMono;
-    }
+    loadedProseFontFamily = await resolve(
+      settings.proseFontPath,
+      settings.proseFontFamily,
+      BistreTypography.fontProse,
+    );
+    loadedMonoFontFamily = await resolve(
+      settings.monoFontPath,
+      settings.monoFontFamily,
+      BistreTypography.fontMono,
+    );
   }
 
   @override

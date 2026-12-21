@@ -153,14 +153,12 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final List<EngineUnreadDoneEntry> entries;
-    try {
-      entries = await gateway.listUnreadDoneSummary();
-    } catch (e) {
-      noteNonFatal('unread_restore', e);
-      return;
-    }
-    if (session.disposed) return;
+    final entries = await nonFatalOr(
+      'unread_restore',
+      null,
+      gateway.listUnreadDoneSummary,
+    );
+    if (entries == null || session.disposed) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -230,25 +228,22 @@ mixin FolioRunsMixin on FolioControllerBase {
         if (!session.agentRuns.any((r) => r.threadId == threadId && r.isActive))
           threadId,
     ];
+    if (stale.isEmpty) return;
     for (final threadId in stale) {
       session.endLiveRun(threadId);
     }
-    if (stale.isNotEmpty) {
-      notify(StoreMask.run);
-    }
+    notify(StoreMask.run);
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final List<BistreEvent> waiting;
-    try {
-      waiting = await gateway.pendingToolApprovals();
-    } catch (e) {
-      noteNonFatal('pending_approvals', e);
-      return;
-    }
-    if (session.disposed) return;
+    final waiting = await nonFatalOr(
+      'pending_approvals',
+      null,
+      gateway.pendingToolApprovals,
+    );
+    if (waiting == null || session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
           session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {

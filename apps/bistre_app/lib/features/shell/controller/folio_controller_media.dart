@@ -237,19 +237,11 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
-    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
-      prefs.uiPrefs = const UiDisplayPrefs();
-    } else {
-      try {
-        final decoded = jsonDecode(rawUiPrefs);
-        prefs.uiPrefs = decoded is Map<String, Object?>
-            ? UiDisplayPrefs.fromJson(decoded)
-            : const UiDisplayPrefs();
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_reload', e);
-        prefs.uiPrefs = const UiDisplayPrefs();
-      }
-    }
+    prefs.uiPrefs = const UiDisplayPrefs();
+    prefs.applyUiPrefsJson(
+      rawUiPrefs,
+      (e) => noteNonFatal('ui_prefs_reload', e),
+    );
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
     await loadAllAssistantTools();
@@ -608,7 +600,6 @@ mixin FolioMediaMixin on FolioControllerBase {
       pending.complete(true);
       return;
     }
-    session.chatState.dictationSeq++;
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
@@ -663,11 +654,11 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         if (_ttsEpoch != epoch || session.disposed) return;
         if (wavBytes.isNotEmpty) {
-          await BistreDesktopHost.playWavBytes(
+          final played = await BistreDesktopHost.playWavBytes(
             wavBytes,
             waitForCompletion: true,
           );
-          return;
+          if (played) return;
         }
       }
       await _speakWithSystemVoice(nodeId, plain, epoch);
@@ -806,11 +797,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     await BistreDesktopHost.stopMicCapture();
     await BistreDesktopHost.stopAudioPlayback();
     if (sid != null && sid != 'hands_free') {
-      try {
-        await gateway.stopLiveVoiceSession(sid);
-      } catch (e) {
-        noteNonFatal('stop_live_voice', e);
-      }
+      await nonFatalVoid(
+        'stop_live_voice',
+        () => gateway.stopLiveVoiceSession(sid),
+      );
     }
     _notifyVoice();
   }
