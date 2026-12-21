@@ -129,9 +129,7 @@ fn apply_migrations_v9_to_current(
         (10, "v9_to_v10", SCHEMA_V10_PRIVACY_AND_PARENT_SQL),
         (11, "v10_to_v11", SCHEMA_V11_TRIGRAM_SQL),
     ] {
-        if v < target {
-            apply_batch_step(conn, db_path, target, code, sql)?;
-        }
+        apply_batch_step(conn, db_path, target, code, sql)?;
     }
     if v < 12 {
         run_tx_migration(conn, db_path, 12, "v11_to_v12", apply_v12_project_tx)?;
@@ -147,9 +145,7 @@ fn apply_migrations_v9_to_current(
             crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
         ),
     ] {
-        if v < target {
-            apply_batch_step(conn, db_path, target, code, sql)?;
-        }
+        apply_batch_step(conn, db_path, target, code, sql)?;
     }
     crate::schema_v16::apply_if_needed(conn, db_path, v)?;
     crate::schema_v17::apply_if_needed(conn, db_path, v)?;
