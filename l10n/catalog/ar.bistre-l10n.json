@@ -1376,6 +1376,20 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.fix.copy_details": {
+      "message": "نسخ التفاصيل",
+      "context": "Compact button on a failure notice above the composer that copies a redacted diagnostic snippet",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.copy_details_a11y": {
+      "message": "نسخ تفاصيل الخطأ بعد إزالة الأسرار",
+      "context": "Screen-reader label for the Copy details button on a failure notice",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "chat.fix.review_hooks": {
       "message": "مراجعة الخطافات",
       "context": "Button on the hooks notice: opens Agent settings to review the folder's hooks",
@@ -1395,6 +1409,20 @@
       "context": "Button on the spending-limit error that opens the limit setting",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.switch_model": {
+      "message": "تبديل النموذج",
+      "context": "Compact button on a recoverable failure notice that opens the model picker to switch and retry",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.switch_model_a11y": {
+      "message": "تبديل النموذج وإعادة محاولة هذا الرد",
+      "context": "Screen-reader label for the Switch model button on a failure notice",
+      "tone": "concise_action",
+      "max_chars": 64,
       "placeholders": {}
     },
     "chat.goal_check_note": {
