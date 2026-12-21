@@ -21,6 +21,10 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
 
+  bool get rewindMenuOpen => prefs.rewindMenuOpen;
+
+  String? get rewindCheckpointId => prefs.rewindCheckpointId;
+
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
 
@@ -38,6 +42,14 @@ mixin FolioStudioMixin on FolioControllerBase {
   void closeSessionTree() {
     if (!prefs.sessionTreeOpen) return;
     prefs.sessionTreeOpen = false;
+    notify(StoreMask.prefs);
+  }
+
+  void openRewindMenu({String? checkpointId}) {
+    unawaited(refreshCheckpoints());
+    prefs.rewindMenuOpen = true;
+    prefs.rewindCheckpointId = checkpointId;
+    prefs.commandPaletteOpen = false;
     notify(StoreMask.prefs);
   }
 

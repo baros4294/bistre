@@ -46,6 +46,38 @@ impl StorageHandle {
         list_checkpoints_metadata_on(&conn, thread_id, limit)
     }
 
+    /// Lists checkpoint metadata for `thread_id` in chronological order (`created_at_ms ASC, id ASC`)
+    /// without loading `pre_image_blob` bytes.
+    pub fn list_checkpoints_metadata_asc(
+        &self,
+        thread_id: &str,
+        limit: u32,
+    ) -> BistreResult<Vec<CheckpointMetadata>> {
+        let conn = self.open_reader()?;
+        let capped = i64::from(limit.clamp(1, MAX_CHECKPOINT_LIST));
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3,
+                    COALESCE(length(pre_image_blob), 0), created_at_ms
+             FROM workspace_checkpoints WHERE thread_id = ?1
+             ORDER BY created_at_ms ASC, id ASC LIMIT ?2",
+            params![thread_id, capped],
+            |row| {
+                Ok(CheckpointMetadata {
+                    id: row.get(0)?,
+                    thread_id: row.get(1)?,
+                    run_id: row.get(2)?,
+                    node_id: row.get(3)?,
+                    file_path: row.get(4)?,
+                    before_blake3: row.get(5)?,
+                    after_blake3: row.get(6)?,
+                    pre_image_bytes: u64::try_from(row.get::<_, i64>(7)?).unwrap_or(0),
+                    created_at_ms: row.get(8)?,
+                })
+            },
+        )
+    }
+
     /// Loads only the raw pre-image bytes for one checkpoint when Rewind is invoked.
     pub fn get_checkpoint_blob(&self, checkpoint_id: &str) -> BistreResult<Option<Vec<u8>>> {
         let conn = self.open_reader()?;

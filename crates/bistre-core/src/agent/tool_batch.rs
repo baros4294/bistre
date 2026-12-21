@@ -564,6 +564,7 @@ pub(crate) async fn execute_tool_batch(
                             events_tx,
                             thread_id,
                             run_id,
+                            Some(assistant_node_id),
                             call,
                             risk,
                             &parsed_args,

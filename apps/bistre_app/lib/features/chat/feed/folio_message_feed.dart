@@ -691,7 +691,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
     void rewindCheckpoint(String cpId) =>
-        unawaited(ctrl.rewindCheckpoint(cpId));
+        ctrl.openRewindMenu(checkpointId: cpId);
     return CustomScrollView(
       controller: _scrollController,
       // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.

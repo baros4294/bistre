@@ -63,6 +63,27 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'installStagedUpdate': (g, m) => _val(g, m, ''),
   'transcribeDictationAudio': (g, m) => _val(g, m, 'transcribed audio'),
   'rewindCheckpoint': (g, m) => _val(g, m, 'rewound.txt'),
+  'previewRewind': (g, m) => _val(
+    g,
+    m,
+    const EngineRewindPreview(
+      threadId: '',
+      files: <EngineRewindFilePreview>[],
+      totalCheckpoints: 0,
+      hasConflicts: false,
+      activeRunBlocking: false,
+    ),
+  ),
+  'executeRewind': (g, m) => _val(
+    g,
+    m,
+    const EngineRewindResult(
+      restoredFiles: <String>[],
+      skippedFiles: <String>[],
+      safetyCheckpointIds: <String>[],
+      conversationRewound: false,
+    ),
+  ),
   'startLiveVoiceSession': (g, m) => _val(g, m, 'live_stub_1'),
   'askSideQuestion': (g, m) => _val(g, m, 'Side answer'),
   'draftNextMessage': (g, m) => _val(g, m, 'Drafted message'),

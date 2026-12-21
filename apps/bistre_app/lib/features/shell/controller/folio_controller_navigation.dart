@@ -376,6 +376,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
     () => prefs.commandPaletteOpen = false,
   );
 
+  void closeRewindMenu() => _setBoolFlag(prefs.rewindMenuOpen, () {
+    prefs.rewindMenuOpen = false;
+    prefs.rewindCheckpointId = null;
+  });
+
   /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
   void handleEscape() {
     final actions = <(bool, VoidCallback)>[
@@ -383,6 +388,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (media.inspectingTurnNode != null, closeTurnDetails),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
+      (prefs.rewindMenuOpen, closeRewindMenu),
       (prefs.sessionTreeOpen, closeSessionTree),
       (prefs.commandPaletteOpen, closeCommandPalette),
       (prefs.settingsOpen, closeSettings),

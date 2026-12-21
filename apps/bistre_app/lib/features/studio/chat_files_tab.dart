@@ -219,7 +219,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                         size: 12,
                         color: theme.inkSecondary,
                       ),
-                      onPressed: () => unawaited(ctrl.rewindCheckpoint(cp.id)),
+                      onPressed: () => ctrl.openRewindMenu(checkpointId: cp.id),
                     ),
                   ],
                 ),

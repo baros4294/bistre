@@ -212,6 +212,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
       (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
       (ctrl.sessionTreeOpen, ctrl.closeSessionTree),
+      (ctrl.rewindMenuOpen, ctrl.closeRewindMenu),
       (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
       (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
       (ctrl.inspectorOpen, ctrl.toggleInspector),
@@ -350,6 +351,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           ctrl.commandPaletteOpen ||
           ctrl.tabSwitcherOpen ||
           ctrl.sessionTreeOpen ||
+          ctrl.rewindMenuOpen ||
           ctrl.pinnedPanelOpen ||
           ctrl.inspectingTurnNode != null ||
           ctrl.previewingAttachment != null);

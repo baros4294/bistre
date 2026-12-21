@@ -769,6 +769,32 @@ class FrbBistreEngineGateway
     required String checkpointId,
   }) => _str('rewind_checkpoint', [workspaceRoot, checkpointId]);
   @override
+  Future<EngineRewindPreview> previewRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+  }) => _obj('preview_rewind', EngineRewindPreview.fromJson, [
+    threadId,
+    workspaceRoot,
+    target.toJson(),
+  ]);
+  @override
+  Future<EngineRewindResult> executeRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+    required EngineRewindMode mode,
+    List<String> overwriteConflictPaths = const <String>[],
+    List<String> skipPaths = const <String>[],
+  }) => _obj('execute_rewind', EngineRewindResult.fromJson, [
+    threadId,
+    workspaceRoot,
+    target.toJson(),
+    mode.wire,
+    overwriteConflictPaths,
+    skipPaths,
+  ]);
+  @override
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {
     int limit = 50,

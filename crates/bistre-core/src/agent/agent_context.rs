@@ -457,6 +457,7 @@ pub(crate) struct WorkspaceToolRun<'a> {
     pub(crate) roots: &'a [PathBuf],
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: Option<&'a str>,
+    pub(crate) node_id: Option<&'a str>,
     pub(crate) data_dir: Option<&'a Path>,
 }
 
@@ -474,11 +475,12 @@ pub(crate) fn run_workspace_file_tool(
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     let (storage, read_ledger, roots) = (ctx.storage, ctx.read_ledger, ctx.roots);
-    let (thread_id, run_id, data_dir) = (ctx.thread_id, ctx.run_id, ctx.data_dir);
+    let (thread_id, run_id, node_id) = (ctx.thread_id, ctx.run_id, ctx.node_id);
+    let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
     let primary = roots
         .first()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
-    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, thread_id, run_id, n, args);
+    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     match tool_name {
         "read" => {
             let raw_rel = req_str(args, "path")?;
@@ -514,6 +516,7 @@ pub(crate) fn run_workspace_file_tool(
                 root,
                 thread_id,
                 run_id,
+                node_id,
                 rel,
                 target,
                 replacement,

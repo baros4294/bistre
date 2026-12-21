@@ -210,6 +210,19 @@ abstract interface class EngineThreadGateway {
     required String workspaceRoot,
     required String checkpointId,
   });
+  Future<EngineRewindPreview> previewRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+  });
+  Future<EngineRewindResult> executeRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+    required EngineRewindMode mode,
+    List<String> overwriteConflictPaths = const <String>[],
+    List<String> skipPaths = const <String>[],
+  });
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {
     int limit = 50,

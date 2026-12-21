@@ -9,6 +9,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
+import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
@@ -99,6 +100,8 @@ class FolioModalOverlays extends StatelessWidget {
         ctrl.tabSwitcherOpen,
         ctrl.sessionTreeOpen,
         ctrl.sessionTreePromptsOnly,
+        ctrl.rewindMenuOpen,
+        ctrl.rewindCheckpointId,
         ctrl.pinnedPanelOpen,
         ctrl.inspectingTurnNode,
         ctrl.previewingAttachment,
@@ -136,6 +139,12 @@ class FolioModalOverlays extends StatelessWidget {
           controller: ctrl,
           onlyUserPrompts: ctrl.sessionTreePromptsOnly,
           onClose: ctrl.closeSessionTree,
+        ),
+      if (ctrl.rewindMenuOpen)
+        TurnRewindOverlay(
+          controller: ctrl,
+          checkpointId: ctrl.rewindCheckpointId,
+          onClose: ctrl.closeRewindMenu,
         ),
       if (ctrl.pinnedPanelOpen)
         PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),

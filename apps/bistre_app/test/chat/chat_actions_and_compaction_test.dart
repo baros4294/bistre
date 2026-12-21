@@ -3,8 +3,11 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
+import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -479,4 +482,159 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'slash /rewind and double-Esc open TurnRewindOverlay with diff preview and modes',
+    (t) async {
+      final gw = _seedRewindGateway();
+      await _open(t, gw, (s) async {
+        final input = find.byType(EditableText).first;
+        await t.tap(input);
+        await pumpFrames(t);
+        await t.enterText(input, '/rewind');
+        await pumpFrames(t, 4);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _settle(t);
+
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(find.text(s.t(L10nKey.rewindConflictWarning)), findsOneWidget);
+
+        await _tap(t, find.byKey(const ValueKey<String>('rewind_action_both')));
+        await _settle(t);
+        final first = gw.callsTo('executeRewind').single;
+        expect(first.args['mode'], EngineRewindMode.codeAndConversation);
+        expect(first.args['skipPaths'], <String>['src/app.dart']);
+        expect(find.byType(TurnRewindOverlay), findsNothing);
+
+        await t.tap(input);
+        await pumpFrames(t);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await pumpFrames(t, 2);
+        expect(find.byType(TurnRewindOverlay), findsNothing);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _settle(t);
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+
+        await _tap(t, _btn(s.t(L10nKey.rewindConflictOverwrite)));
+        await _tap(
+          t,
+          find.byKey(const ValueKey<String>('rewind_action_code_only')),
+        );
+        await _settle(t);
+        final second = gw.callsTo('executeRewind').last;
+        expect(second.args['mode'], EngineRewindMode.codeOnly);
+        expect(second.args['overwriteConflictPaths'], <String>['src/app.dart']);
+
+        s.controller.openRewindMenu();
+        await _settle(t);
+        await _tap(
+          t,
+          find.byKey(const ValueKey<String>('rewind_action_conversation_only')),
+        );
+        await _settle(t);
+        expect(
+          gw.callsTo('executeRewind').last.args['mode'],
+          EngineRewindMode.conversationOnly,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab Rewind button opens diff confirmation sheet instead of immediate rewind',
+    (t) async {
+      final gw = _seedRewindGateway();
+      gw.on<List<EngineCheckpoint>>(
+        'listCheckpoints',
+        (_) => const <EngineCheckpoint>[
+          EngineCheckpoint(
+            id: 'cp-42',
+            threadId: 'thread-1',
+            filePath: 'src/app.dart',
+            preHashBlake3: 'aaa',
+            postHashBlake3: 'bbb',
+            createdAtMs: 100,
+            preImageBytes: 12,
+          ),
+        ],
+      );
+      await _open(t, gw, (s) async {
+        await s.controller.refreshCheckpoints();
+        await pumpFrames(t, 4);
+        s.controller.toggleStudioPane();
+        await pumpFrames(t, 12);
+        expect(find.byType(ChatFilesTab), findsOneWidget);
+        final rewindBtn = _btn(s.t(L10nKey.toolRewind)).first;
+        await t.ensureVisible(rewindBtn);
+        await pumpFrames(t, 4);
+        await _tap(t, rewindBtn);
+        await _settle(t);
+
+        expect(gw.callsTo('rewindCheckpoint'), isEmpty);
+        expect(gw.callsTo('executeRewind'), isEmpty);
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
+
+        await _tap(
+          t,
+          find.byKey(const ValueKey<String>('rewind_confirm_code_only')),
+        );
+        await _settle(t);
+        final call = gw.callsTo('executeRewind').single;
+        expect(call.args['mode'], EngineRewindMode.codeOnly);
+        expect(
+          (call.args['target']! as EngineRewindTarget).checkpointId,
+          'cp-42',
+        );
+      });
+    },
+  );
+}
+
+const EngineRewindPreview _kRewindPreview = EngineRewindPreview(
+  threadId: 'thread-1',
+  files: <EngineRewindFilePreview>[
+    EngineRewindFilePreview(
+      filePath: 'src/app.dart',
+      action: EngineRewindFileAction.restore,
+      diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
+      isBinary: false,
+      hasExternalConflict: true,
+      currentBlake3: 'ccc',
+      expectedBlake3: 'bbb',
+      targetBlake3: 'aaa',
+      checkpointIds: <String>['cp-1', 'cp-2'],
+    ),
+    EngineRewindFilePreview(
+      filePath: 'src/extra.dart',
+      action: EngineRewindFileAction.delete,
+      diffText: '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
+      isBinary: false,
+      hasExternalConflict: false,
+      currentBlake3: 'ddd',
+      expectedBlake3: 'ddd',
+      targetBlake3: '',
+      checkpointIds: <String>['cp-3'],
+    ),
+  ],
+  totalCheckpoints: 3,
+  hasConflicts: true,
+  activeRunBlocking: false,
+);
+
+RecordingStubGateway _seedRewindGateway() {
+  final gw = seedTripGateway(twoTurns: true);
+  gw.on<EngineRewindPreview>('previewRewind', (_) => _kRewindPreview);
+  gw.on<EngineRewindResult>(
+    'executeRewind',
+    (c) => EngineRewindResult(
+      restoredFiles: const <String>['src/app.dart', 'src/extra.dart'],
+      skippedFiles: (c.args['skipPaths'] as List<Object?>? ?? const <Object?>[])
+          .cast<String>(),
+      safetyCheckpointIds: const <String>['cp-safety-1'],
+      conversationRewound: c.args['mode'] != EngineRewindMode.codeOnly,
+    ),
+  );
+  return gw;
 }

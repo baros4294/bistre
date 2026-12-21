@@ -13,9 +13,9 @@ use std::time::Duration;
 use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, SyncConfigInput, SyncConfigView,
-    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown,
-    lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RewindExecutionResult, RewindMode,
+    RewindPreview, RewindTarget, SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult,
+    SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -430,6 +430,25 @@ macro_rules! sync_rpc_dispatch {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
+                _ => dispatch_rewind_rpc(engine, method, params).await,
+            }
+        }
+    };
+}
+crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
+
+macro_rules! rewind_rpc_dispatch {
+    ($($wait:ident $mutability:ident fn $method:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        async fn dispatch_rewind_rpc(
+            engine: &dyn EngineClient,
+            method: &str,
+            params: serde_json::Value,
+        ) -> BistreResult<serde_json::Value> {
+            match method {
+                $(stringify!($method) => {
+                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    to_payload(&engine.$method($($arg),*).await?)
+                })*
                 _ => Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
                     "unknown_rpc_method",
@@ -438,7 +457,7 @@ macro_rules! sync_rpc_dispatch {
         }
     };
 }
-crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
+crate::engine::engine_impl_rewind::with_rewind_rpc_table!(rewind_rpc_dispatch);
 
 enum RpcCallError {
     /// Failed before opening the pipe/socket: the daemon never saw the request.
@@ -675,6 +694,10 @@ macro_rules! rpc_client_methods {
 
 impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
     crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
+}
+
+impl crate::engine::engine_impl_rewind::EngineRewindClient for LocalIpcEngine {
+    crate::engine::engine_impl_rewind::with_rewind_rpc_table!(rpc_client_methods);
 }
 
 impl EngineClient for LocalIpcEngine {

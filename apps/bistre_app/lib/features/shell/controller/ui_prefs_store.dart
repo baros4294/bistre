@@ -49,6 +49,8 @@ class UiPrefsStore extends ChangeNotifier {
   bool pinnedPanelOpen = false;
   bool sessionTreeOpen = false;
   bool sessionTreePromptsOnly = false;
+  bool rewindMenuOpen = false;
+  String? rewindCheckpointId;
   bool splitViewOpen = false;
   String? splitSecondaryThreadId;
 

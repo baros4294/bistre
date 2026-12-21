@@ -134,6 +134,7 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
             &catalog,
             "t1",
             "r1",
+            None,
             name,
             args,
             None,

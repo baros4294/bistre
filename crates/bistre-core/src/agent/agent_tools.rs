@@ -483,6 +483,7 @@ pub(crate) async fn dispatch_with_progress(
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
+    node_id: Option<&str>,
     call: &StoredToolCall,
     risk: ToolRiskTier,
     args: &Value,
@@ -506,10 +507,75 @@ pub(crate) async fn dispatch_with_progress(
     }
     if call.name != "shell" {
         return dispatch_single_tool(
-            storage, services, catalog, thread_id, run_id, &call.name, args, None,
+            storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
         )
         .await;
     }
+    dispatch_shell_tool(
+        storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk, args,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run context for Android Termux shell execution."
+)]
+async fn dispatch_android_shell(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    helper: &crate::delegate::HelperContext<'_>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    if !storage.load_settings()?.termux_bridge_enabled {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "termux_bridge_disabled",
+        ));
+    }
+    let cmd = args
+        .get("command")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+    let timeout_secs = args
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .unwrap_or(60);
+    services
+        .host_actions
+        .execute_termux_shell(
+            events_tx,
+            helper.cancel_flag,
+            thread_id,
+            run_id,
+            cmd,
+            catalog.workspace_root.as_deref(),
+            timeout_secs,
+        )
+        .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run context for shell dispatch with progress and backgrounding."
+)]
+async fn dispatch_shell_tool(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    helper: &crate::delegate::HelperContext<'_>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    node_id: Option<&str>,
+    call: &StoredToolCall,
+    risk: ToolRiskTier,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
     if !cfg!(target_os = "android") {
         let force_bg = args
             .get("background")
@@ -548,33 +614,10 @@ pub(crate) async fn dispatch_with_progress(
         }
     }
     if cfg!(target_os = "android") {
-        let settings = storage.load_settings()?;
-        if !settings.termux_bridge_enabled {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "termux_bridge_disabled",
-            ));
-        }
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-        let timeout_secs = args
-            .get("timeout_secs")
-            .and_then(Value::as_u64)
-            .unwrap_or(60);
-        return services
-            .host_actions
-            .execute_termux_shell(
-                events_tx,
-                helper.cancel_flag,
-                thread_id,
-                run_id,
-                cmd,
-                catalog.workspace_root.as_deref(),
-                timeout_secs,
-            )
-            .await;
+        return dispatch_android_shell(
+            storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+        )
+        .await;
     }
     let (tx, rx) = tokio::sync::mpsc::channel(crate::shell_progress::SHELL_PROGRESS_QUEUE);
     let target = crate::shell_progress::ShellProgressTarget {
@@ -593,6 +636,7 @@ pub(crate) async fn dispatch_with_progress(
             catalog,
             thread_id,
             run_id,
+            node_id,
             &call.name,
             args,
             Some(tx),
@@ -613,7 +657,7 @@ pub(crate) async fn dispatch_read_only_prefetch(
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     dispatch_single_tool(
-        storage, services, catalog, thread_id, run_id, tool_name, args, None,
+        storage, services, catalog, thread_id, run_id, None, tool_name, args, None,
     )
     .await
 }
@@ -632,6 +676,7 @@ async fn dispatch_single_tool(
     catalog: &ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,
+    node_id: Option<&str>,
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
@@ -750,6 +795,7 @@ async fn dispatch_single_tool(
                 &catalog.workspace_roots,
                 thread_id,
                 Some(run_id),
+                node_id,
                 tool_name,
                 args,
                 progress,
@@ -778,6 +824,7 @@ async fn dispatch_workspace_builtin(
     workspace_roots: &[PathBuf],
     thread_id: &str,
     run_id: Option<&str>,
+    node_id: Option<&str>,
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
@@ -803,6 +850,7 @@ async fn dispatch_workspace_builtin(
     };
     let thread = thread_id.to_owned();
     let run = run_id.map(str::to_owned);
+    let node = node_id.map(str::to_owned);
     let name = tool_name.to_owned();
     let args = args.clone();
     let data_dir = data_dir.map(Path::to_path_buf);
@@ -814,6 +862,7 @@ async fn dispatch_workspace_builtin(
                 roots: &roots,
                 thread_id: &thread,
                 run_id: run.as_deref(),
+                node_id: node.as_deref(),
                 data_dir: data_dir.as_deref(),
             },
             &name,

@@ -8,7 +8,7 @@ use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
     ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent, ThreadSummary, agent,
-    broadcast, compaction, cron, hooks, mcp, skills, tools,
+    broadcast, compaction, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -258,22 +258,6 @@ impl InProcessEngine {
                     image_base64,
                 },
             ))
-        })
-    }
-
-    pub fn rewind_checkpoint(
-        &self,
-        workspace_root: String,
-        checkpoint_id: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let rel_path = tools::tool_rewind_checkpoint(
-                &self.storage,
-                Path::new(&workspace_root),
-                &checkpoint_id,
-            )?;
-            self.read_ledger.invalidate_path(&rel_path);
-            Ok(rel_path)
         })
     }
 
