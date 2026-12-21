@@ -1,10 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
@@ -21,6 +30,22 @@ Finder _ed(String x) =>
 Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
 const _tap = tapVisible;
 const _open = openChatShell;
+
+(bool, String) _liveState(WidgetTester t, Finder finder) {
+  final node = t.getSemantics(finder);
+  return (node.getSemanticsData().flagsCollection.isLiveRegion, node.label);
+}
+
+Future<FolioController> _makeController({RecordingStubGateway? gateway}) async {
+  final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
+  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  await ctrl.bootstrap('memory');
+  return ctrl;
+}
 
 void main() {
   testWidgets('inline edit keepalive and single-pass branch index', (t) async {
@@ -243,6 +268,282 @@ void main() {
             s.t(L10nKey.diagProviderHeadersInvalid),
           ));
         });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'VerticalFuzzyPicker exposes debounced live status on zero matches without moving focus',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 320,
+              child: VerticalFuzzyPicker<String>(
+                items: const <String>['Alpha', 'Beta'],
+                labelOf: (s) => s,
+                searchFieldsOf: (s) => <String>[s],
+                isSelected: (_) => false,
+                onSelected: (_) {},
+                searchPlaceholder: 'Filter items',
+              ),
+            ),
+          ),
+        );
+        final input = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'zzzz_no_match');
+        await t.pump();
+        await t.pump(BistreLiveStatus.defaultDebounce);
+
+        final live = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (true, l10n.t(L10nKey.commonNoMatches)));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ModelPickerPopover exposes debounced live status for disconnected and zero-match queries',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        Widget host(FolioController ctrl) {
+          final link = LayerLink();
+          return Stack(
+            children: [
+              CompositedTransformTarget(
+                link: link,
+                child: const SizedBox(width: 40, height: 24),
+              ),
+              ModelPickerPopover(
+                controller: ctrl,
+                link: link,
+                onDismiss: () {},
+              ),
+            ],
+          );
+        }
+
+        final disconnectedGw = RecordingStubGateway()
+          ..on<List<EngineProvider>>(
+            'listProviders',
+            (_) => const <EngineProvider>[],
+          );
+        final disconnected = await _makeController(gateway: disconnectedGw);
+        final l10n = await pumpFresh(t, host(disconnected));
+        final live = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.providerStatusNotConnected),
+        ));
+
+        final connectedGw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<List<EngineProviderModel>>(
+            'fetchProviderModels',
+            (_) => const <EngineProviderModel>[
+              EngineProviderModel(id: kTestChatModel, displayName: 'Chat 1'),
+              EngineProviderModel(id: kTestMiniModel, displayName: 'Mini 1'),
+              EngineProviderModel(
+                id: kTestReasoningModel,
+                displayName: 'Reason 1',
+              ),
+              EngineProviderModel(id: kTestProModel, displayName: 'Pro 1'),
+              EngineProviderModel(id: kTestLocalModel, displayName: 'Local 1'),
+            ],
+          );
+        final connected = await _makeController(gateway: connectedGw);
+        await connected.fetchModelsForProvider('openai');
+        await pumpFresh(t, host(connected));
+        final searchInput = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(searchInput);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(searchInput, 'zzz1');
+        await t.pump();
+        final firstMsg = l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+          'query': 'zzz1',
+        });
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.enterText(searchInput, 'zzz2');
+        await t.pump(const Duration(milliseconds: 150));
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.pump(BistreLiveStatus.defaultDebounce);
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+            'query': 'zzz2',
+          }),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'SidebarEmptyListState and SidebarBulkActionBar expose live regions immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          const SidebarEmptyListState(
+            icon: BistreUiIcon.pin,
+            emptyText: 'No pinned chats yet',
+          ),
+        );
+        expect(
+          _liveState(
+            t,
+            find.descendant(
+              of: find.byType(SidebarEmptyListState),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, 'No pinned chats yet'),
+        );
+
+        var count = 1;
+        var confirming = false;
+        late StateSetter setHostState;
+        await pumpFresh(
+          t,
+          StatefulBuilder(
+            builder: (_, setState) {
+              setHostState = setState;
+              return Center(
+                child: SizedBox(
+                  width: 320,
+                  child: SidebarBulkActionBar(
+                    selectedCount: count,
+                    allVisibleSelected: false,
+                    allSelectedPinned: false,
+                    isConfirmingDelete: confirming,
+                    hasVisibleThreads: true,
+                    onToggleSelectAll: () {},
+                    onMove: () {},
+                    onTogglePin: () {},
+                    onDelete: () => setState(() => confirming = true),
+                    onCancel: () {},
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+
+        String countLabel(int n) => l10n.t(
+          L10nKey.sidebarBulkSelectedCount,
+          <String, Object?>{'count': n},
+        );
+        final barLive = find.descendant(
+          of: find.byType(SidebarBulkActionBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, barLive.first), (true, countLabel(1)));
+        expect(_liveState(t, barLive.last), (true, ''));
+
+        setHostState(() => count = 2);
+        await t.pump();
+        expect(_liveState(t, barLive.first), (true, countLabel(2)));
+
+        await t.tap(find.text(l10n.t(L10nKey.sidebarBulkDelete)));
+        await t.pump();
+        expect(_liveState(t, barLive.last), (
+          true,
+          l10n.t(L10nKey.threadConfirmDelete),
+        ));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = await seedConversation(gw, title: 'Notes');
+        final ctrl = await _makeController(gateway: gw);
+        await ctrl.selectThread(thread.id);
+        final l10n = await pumpFresh(
+          t,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ChatInspectorDrawer(controller: ctrl),
+          ),
+        );
+        final clearBtn = find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.chatInspectorClearMessages),
+        );
+        final drawerLive = find.descendant(
+          of: find.byType(ChatInspectorDrawer),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, drawerLive), (true, ''));
+        await t.ensureVisible(clearBtn);
+        await t.tap(clearBtn);
+        await t.pump();
+        expect(_liveState(t, drawerLive), (
+          true,
+          l10n.t(L10nKey.chatInspectorClearConfirm),
+        ));
+
+        await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: WalletCapBumpBar(controller: ctrl, isChatCap: false),
+            ),
+          ),
+        );
+        final bumpLive = find.descendant(
+          of: find.byType(WalletCapBumpBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, bumpLive), (true, ''));
+        final input = find.descendant(
+          of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'not-a-number');
+        await t.tap(find.byKey(const ValueKey<String>('wallet_bump_apply')));
+        await t.pump();
+        expect(_liveState(t, bumpLive), (
+          true,
+          l10n.t(L10nKey.settingsBudgetInvalidAmount),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
       } finally {
         sem.dispose();
       }

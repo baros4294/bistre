@@ -9,6 +9,7 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -359,19 +360,18 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ],
           // Bounded scrollable model list.
           if (filtered.isEmpty)
-            Padding(
+            BistreLiveStatus.text(
+              _queryCtrl.text.trim().isEmpty
+                  ? l10n.t(L10nKey.providerStatusNotConnected)
+                  : l10n.t(L10nKey.chatModelNoMatches, {
+                      'query': _queryCtrl.text.trim(),
+                    }),
+              role: InkTextRole.bodyCompact,
+              color: theme.inkMuted,
               padding: const EdgeInsetsDirectional.symmetric(
                 vertical: BistreSpacing.s12,
               ),
-              child: InkText(
-                _queryCtrl.text.trim().isEmpty
-                    ? l10n.t(L10nKey.providerStatusNotConnected)
-                    : l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-                        'query': _queryCtrl.text.trim(),
-                      }),
-                role: InkTextRole.bodyCompact,
-                color: theme.inkMuted,
-              ),
+              debounce: BistreLiveStatus.defaultDebounce,
             )
           else
             Flexible(

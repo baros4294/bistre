@@ -7,6 +7,7 @@ import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -549,6 +550,12 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                                 unawaited(ctrl.clearActiveMessages());
                               }
                             : null,
+                      ),
+                      BistreLiveStatus(
+                        announcement: _confirmClear
+                            ? l10n.t(L10nKey.chatInspectorClearConfirm)
+                            : '',
+                        child: const SizedBox.shrink(),
                       ),
 
                       const SizedBox(height: 20),
