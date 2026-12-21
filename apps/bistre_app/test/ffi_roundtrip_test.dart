@@ -54,6 +54,15 @@ void main() {
     await gateway.deleteAssistant(customAsst.id);
     expect((await gateway.listAssistants()).length, 1);
 
+    final presets = gateway.providerPresets();
+    expect(presets.length, 12);
+    expect(
+      presets.firstWhere((p) => p.name == 'Ollama'),
+      isA<EngineProviderPreset>()
+          .having((p) => p.defaultBaseUrl, 'url', 'http://127.0.0.1:11434/v1')
+          .having((p) => p.requiresApiKey, 'requiresApiKey', isFalse),
+    );
+
     final providers = await gateway.listProviders();
     expect(providers.map((p) => p.id).toSet(), <String>{
       'openai',

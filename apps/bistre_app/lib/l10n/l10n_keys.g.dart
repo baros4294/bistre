@@ -1004,6 +1004,7 @@ enum L10nKey {
   settingsProviderTierStandard('settings.provider.tier_standard'),
   settingsProvidersFileFilterImages('settings.providers.file_filter_images'),
   settingsProvidersSearchIcons('settings.providers.search_icons'),
+  settingsProvidersSearchPresets('settings.providers.search_presets'),
   settingsProvidersSearchProviders('settings.providers.search_providers'),
   settingsSearchEmpty('settings.search.empty'),
   settingsSearchPlaceholder('settings.search.placeholder'),

@@ -16,7 +16,6 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'default_models_settings_view.dart';
 import 'provider_api_keys_section.dart';
-import 'provider_presets.dart';
 import 'provider_share_import.dart';
 import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
@@ -48,7 +47,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   bool _iconPickerOpen = false;
   bool _confirmDelete = false;
   bool _shareWithKey = false;
-  ProviderPreset? _createPreset;
+  EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
   String? _editingModelId;
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
@@ -348,7 +347,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     }
   }
 
-  void _openCreateFlow([ProviderPreset? tpl]) {
+  void _openCreateFlow([EngineProviderPreset? tpl]) {
     setState(() {
       _creating = true;
       _mobileShowingDetail = true;

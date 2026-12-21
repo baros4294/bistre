@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 
+import '../fixtures/provider_presets_fixture.dart';
 import 'fake_context.dart';
 import 'recording_stub_gateway.dart';
 import 'stub_query_defaults.dart';
@@ -71,6 +72,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
   return switch (name) {
     'subscribeEvents' => gw.eventStream,
     'dialectDescriptors' => kTestDialectDescriptors,
+    'providerPresets' => kTestProviderPresets,
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,
     'resolveProviderEndpoint' => resolveTestEndpoint(
       c.arg(0)! as String,
@@ -213,35 +215,6 @@ String _keyHint(String key) => key.isEmpty
     ? ''
     : '••••${key.substring(key.length > 4 ? key.length - 4 : 0)}';
 
-EngineProvider _copyProvider(
-  EngineProvider o,
-  int ts, {
-  String? name,
-  String? baseUrl,
-  String? defaultModel,
-  String? keyHint,
-  bool? hasApiKey,
-  bool? isEnabled,
-  bool? useServerStateCache,
-  String? iconSlug,
-  String? customIconPath,
-}) => EngineProvider(
-  id: o.id,
-  name: name ?? o.name,
-  dialect: o.dialect,
-  baseUrl: baseUrl ?? o.baseUrl,
-  defaultModel: defaultModel ?? o.defaultModel,
-  keyHint: keyHint ?? o.keyHint,
-  hasApiKey: hasApiKey ?? o.hasApiKey,
-  isEnabled: isEnabled ?? o.isEnabled,
-  isBuiltin: o.isBuiltin,
-  useServerStateCache: useServerStateCache ?? o.useServerStateCache,
-  iconSlug: iconSlug ?? o.iconSlug,
-  customIconPath: customIconPath ?? o.customIconPath,
-  createdAtMs: o.createdAtMs,
-  updatedAtMs: ts,
-);
-
 List<EngineThread> _sortedThreads(RecordingStubGateway gw) =>
     List<EngineThread>.of(gw.threads)..sort(
       (a, b) => a.isPinned != b.isPinned
@@ -361,13 +334,17 @@ String _continue(RecordingStubGateway gw, StubCall c) {
 EngineProvider _createProvider(RecordingStubGateway gw, StubCall c) {
   final ts = ++gw.clock;
   final key = (c.named['apiKey'] as String? ?? '').trim();
+  final dialect = c.named['dialect']! as String;
+  final baseUrl = c.named['baseUrl']! as String;
   final p = EngineProvider(
     id: 'provider-${gw.providers.length + 1}',
     name: c.named['name']! as String,
-    dialect: c.named['dialect']! as String,
-    baseUrl: c.named['baseUrl']! as String,
+    dialect: dialect,
+    baseUrl: baseUrl,
     defaultModel: c.named['defaultModel']! as String,
     keyHint: _keyHint(key),
+    isLocal: isLoopbackTestUrl(baseUrl),
+    requiresApiKey: requiresKeyTestEndpoint(dialect, baseUrl),
     hasApiKey: key.isNotEmpty,
     isEnabled: true,
     isBuiltin: false,
@@ -383,7 +360,7 @@ EngineProvider _createProvider(RecordingStubGateway gw, StubCall c) {
 
 EngineProvider _updateProvider(RecordingStubGateway gw, StubCall c) {
   final i = gw.providers.indexWhere((p) => p.id == c.named['providerId']);
-  return gw.providers[i] = _copyProvider(
+  return gw.providers[i] = stubCopyProvider(
     gw.providers[i],
     ++gw.clock,
     name: c.named['name'] as String?,
@@ -404,7 +381,7 @@ EngineProvider _setApiKey(
   final id = has ? c.named['providerId']! as String : c.arg(0)! as String;
   final i = gw.providers.indexWhere((p) => p.id == id);
   final key = has ? (c.named['apiKey'] as String? ?? '').trim() : '';
-  return gw.providers[i] = _copyProvider(
+  return gw.providers[i] = stubCopyProvider(
     gw.providers[i],
     ++gw.clock,
     keyHint: has ? _keyHint(key) : '',

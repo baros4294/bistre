@@ -7138,6 +7138,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.providers.search_presets": {
+      "message": "Tìm mẫu có sẵn",
+      "context": "Placeholder in add-provider preset fuzzy search box",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.providers.search_providers": {
       "message": "Tìm nhà cung cấp",
       "context": "Placeholder in provider sidebar fuzzy search box",

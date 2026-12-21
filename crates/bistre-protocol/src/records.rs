@@ -102,10 +102,11 @@ pub struct ProviderProfile {
 }
 
 impl ProviderProfile {
-    /// Whether requests need a key: always for the Big 3, and for an `OpenAI`-compatible
-    /// provider pointed at `OpenRouter`, which answers every keyless request with `401`.
+    /// Whether requests need a key: always for the Big 3 and curated cloud presets (`OpenRouter`,
+    /// `DeepSeek`, `Groq`, `xAI`, `Mistral`), while local loopback and generic custom endpoints
+    /// may run without one.
     pub fn requires_api_key(&self) -> bool {
-        self.dialect.requires_api_key() || crate::dialect::is_openrouter_base(&self.base_url)
+        crate::requires_api_key_for_endpoint(self.dialect, &self.base_url)
     }
 }
 

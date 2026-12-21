@@ -240,7 +240,7 @@ class ProviderIconRow extends StatelessWidget {
 Widget buildProviderEmptyState(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
-  required void Function(ProviderPreset tpl) onOpenCreate,
+  required void Function(EngineProviderPreset? tpl) onOpenCreate,
   required VoidCallback onOpenImport,
 }) {
   return FolioSurface(
@@ -274,7 +274,7 @@ Widget buildProviderEmptyState(
                 size: 14,
                 color: theme.onAccentWax,
               ),
-              onPressed: () => onOpenCreate(kProviderPresets.first),
+              onPressed: () => onOpenCreate(null),
             ),
             EngravedButton(
               label: l10n.t(L10nKey.providerImportShareCode),
@@ -303,7 +303,7 @@ class ProviderCreatePanel extends StatefulWidget {
   });
 
   final FolioController controller;
-  final ProviderPreset? initialPreset;
+  final EngineProviderPreset? initialPreset;
   final ValueChanged<EngineProvider> onCreated;
   final VoidCallback onCancel;
 
@@ -354,13 +354,17 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     super.dispose();
   }
 
-  void _applyPreset(ProviderPreset? tpl) {
-    _nameCtrl.text = tpl?.name ?? '';
-    _dialect = tpl?.dialect ?? 'custom_openai';
-    _urlCtrl.text =
-        widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '';
+  void _applyPreset(EngineProviderPreset? tpl) {
+    final preset =
+        tpl ?? widget.controller.gateway.providerPresets().firstOrNull;
+    _nameCtrl.text = preset?.name ?? '';
+    _dialect = preset?.dialect ?? 'custom_openai';
+    final presetUrl = preset?.defaultBaseUrl ?? '';
+    _urlCtrl.text = presetUrl.isNotEmpty
+        ? presetUrl
+        : (widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '');
     _modelCtrl.clear();
-    _iconSlug = tpl?.iconSlug ?? 'server';
+    _iconSlug = preset?.iconSlug ?? 'server';
     _keyCtrl.clear();
   }
 
@@ -380,19 +384,11 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
           color: theme.inkSecondary,
         ),
         const SizedBox(height: BistreSpacing.s16),
-        VerticalFuzzyPicker<ProviderPreset>(
-          items: kProviderPresets,
-          maxHeight: 180,
-          showSearch: false,
-          labelOf: (tpl) => tpl.name,
-          searchFieldsOf: (tpl) => <String>[
-            tpl.name,
-            tpl.dialect,
-            tpl.iconSlug,
-          ],
-          leadingOf: (tpl, _) => LabIcon(iconSlug: tpl.iconSlug, size: 18),
-          isSelected: (tpl) =>
-              _iconSlug == tpl.iconSlug && _dialect == tpl.dialect,
+        buildProviderPresetPicker(
+          l10n,
+          ctrl.gateway.providerPresets(),
+          selectedDialect: _dialect,
+          selectedIconSlug: _iconSlug,
           onSelected: (tpl) => setState(() => _applyPreset(tpl)),
         ),
         const SizedBox(height: BistreSpacing.s16),

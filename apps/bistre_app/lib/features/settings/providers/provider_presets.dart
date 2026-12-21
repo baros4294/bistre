@@ -1,29 +1,27 @@
-/// Starter provider presets (strictly the Big 3 + Custom).
-/// Models are never hardcoded; users pick or fetch models dynamically from each provider's live
-/// `/models` endpoint, and any third-party or local server connects through `Custom`.
-library;
+import 'package:flutter/widgets.dart';
 
-/// Starter provider preset (name, API format id, icon). The server URL and endpoint come from
-/// core's dialect descriptor, never from a copy here.
-class ProviderPreset {
-  const ProviderPreset({
-    required this.name,
-    required this.dialect,
-    required this.iconSlug,
-  });
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/vertical_fuzzy_picker.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
 
-  final String name;
-  final String dialect;
-  final String iconSlug;
-}
-
-const List<ProviderPreset> kProviderPresets = <ProviderPreset>[
-  ProviderPreset(name: 'OpenAI', dialect: 'openai', iconSlug: 'openai'),
-  ProviderPreset(
-    name: 'Google Gemini',
-    dialect: 'google_gemini',
-    iconSlug: 'gemini',
-  ),
-  ProviderPreset(name: 'Anthropic', dialect: 'anthropic', iconSlug: 'claude'),
-  ProviderPreset(name: 'Custom', dialect: 'custom_openai', iconSlug: 'server'),
-];
+/// Builds the searchable preset picker backed by core's canonical FFI catalog.
+Widget buildProviderPresetPicker(
+  BistreLocalizationController l10n,
+  List<EngineProviderPreset> presets, {
+  required String selectedDialect,
+  required String selectedIconSlug,
+  required ValueChanged<EngineProviderPreset> onSelected,
+}) => VerticalFuzzyPicker<EngineProviderPreset>(
+  items: presets,
+  maxHeight: 180,
+  searchFieldKey: const ValueKey<String>('provider_preset_search'),
+  searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchPresets),
+  labelOf: (tpl) => tpl.name,
+  searchFieldsOf: (tpl) => <String>[tpl.name, tpl.dialect, tpl.iconSlug],
+  leadingOf: (tpl, _) => LabIcon(iconSlug: tpl.iconSlug, size: 18),
+  isSelected: (tpl) =>
+      selectedIconSlug == tpl.iconSlug && selectedDialect == tpl.dialect,
+  onSelected: onSelected,
+);

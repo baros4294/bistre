@@ -205,7 +205,8 @@ class EngineProvider {
   final bool useServerStateCache;
   final int createdAtMs, updatedAtMs;
 
-  bool get isReady => isEnabled && (!requiresApiKey || hasApiKey);
+  bool get hasCredentials => hasApiKey || !requiresApiKey;
+  bool get isReady => isEnabled && hasCredentials;
 
   static EngineProvider fromJson(Map<String, Object?> m) => EngineProvider(
     id: jsonStr(m, 'id'),

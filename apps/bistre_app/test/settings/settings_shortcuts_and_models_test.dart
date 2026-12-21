@@ -14,7 +14,6 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/default_model_slot_row.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/providers/provider_presets.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
@@ -356,14 +355,8 @@ void main() {
   );
 
   testWidgets(
-    'Big 3+Custom presets and Budget/Assistants/DefaultModels settings views',
+    'Curated provider presets and Budget/Assistants/DefaultModels settings views',
     (t) async {
-      expect(kProviderPresets.map((p) => p.name), [
-        'OpenAI',
-        'Google Gemini',
-        'Anthropic',
-        'Custom',
-      ]);
       final gw0 = wireShareCodeGateway(seedConnectedOpenAi: false);
       final c0 = FolioController(gateway: gw0, defaultThreadTitle: 'New chat');
       addTearDown(() async {
@@ -371,6 +364,11 @@ void main() {
         await gw0.shutdown();
       });
       await c0.bootstrap('/tmp/bistre_test');
+      expect(c0.gateway.providerPresets(), hasLength(12));
+      expect(
+        c0.gateway.providerPresets().map((p) => p.name),
+        containsAll(const ['OpenAI', 'Ollama', 'LM Studio', 'DeepSeek']),
+      );
       final l = await pumpFresh(
         t,
         ProvidersSettingsView(controller: c0),
@@ -384,24 +382,21 @@ void main() {
         'OpenAI',
         'Google Gemini',
         'Anthropic',
-        'Custom',
+        'OpenRouter',
+        'Ollama',
       ]) {
         expect(
           find.descendant(of: panel, matching: find.text(n)),
           findsWidgets,
         );
       }
-      for (final no in const [
-        'Ollama',
-        'OpenRouter',
-        'DeepSeek',
-        'Detect local',
-      ]) {
-        expect(
-          find.descendant(of: panel, matching: find.textContaining(no)),
-          findsNothing,
-        );
-      }
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.textContaining('Detect local'),
+        ),
+        findsNothing,
+      );
 
       final gw = GalleryGateway(connected: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');

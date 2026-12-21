@@ -55,7 +55,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     session.lastDiagnosticKey = null;
     showToast(L10nKey.toastProviderAdded);
     notify();
-    if (created.hasApiKey) unawaited(_maybeAutoFetchModels(created.id));
+    if (created.hasCredentials) unawaited(_maybeAutoFetchModels(created.id));
   }
 
   /// Copies [provider]'s share code; core leaves the key out unless [includeApiKey].
