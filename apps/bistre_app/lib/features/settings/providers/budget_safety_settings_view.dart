@@ -81,8 +81,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       _customAmountCtrl.text = '10.00';
     }
     _lastThreadId = widget.controller.activeThread?.id;
-    final chatCap = widget.controller.activeChatSpendLimitMicros;
-    _lastSyncedChatCap = chatCap;
+    final chatCap = _lastSyncedChatCap =
+        widget.controller.activeChatSpendLimitMicros;
     _chatLimitCtrl.text = chatCap != null
         ? formatMicrosUsd(chatCap, includeSymbol: false)
         : '';
@@ -108,8 +108,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   void _applyCustomAmount() {
     final parsed = FolioController.parseUsdToMicros(_customAmountCtrl.text);
     if (parsed == null || parsed <= 0) {
-      setState(() => _customAmountInvalid = true);
-      return;
+      return setState(() => _customAmountInvalid = true);
     }
     setState(() => _customAmountInvalid = false);
     _customAmountCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
@@ -164,7 +163,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             compact: true,
             onPressed: onApply,
           ),
-          if (extraAction case final action?) action,
+          ?extraAction,
         ],
       ),
       if (invalid)
@@ -224,7 +223,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         : 0.0;
     final spendBadgeLabel = isUnlimited ? spentStr : '$spentStr / $capStr';
 
-    return ScrollEdgeFade(
+    final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
       child: SingleChildScrollView(
         controller: _scrollCtrl,
@@ -292,6 +291,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               title: l10n.t(L10nKey.settingsTrustCeilingHeading),
               children: [
                 SettingsToggleRow(
+                  anchorKey: 'trust.unlimited',
                   label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
                   value: isUnlimited,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -324,6 +324,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 ),
                 if (!isUnlimited)
                   BistreSettingRow(
+                    anchorKey: 'trust.custom_amount',
                     label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                     bottom: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -413,9 +414,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             ),
             const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
+              anchorKey: 'trust.prices',
               title: l10n.t(L10nKey.settingsPricesHeading),
               children: [
                 SettingsToggleRow(
+                  anchorKey: 'trust.prices_auto_refresh',
                   label: l10n.t(L10nKey.settingsPricesAutoRefresh),
                   description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
                   value: s.pricingAutoRefresh,
@@ -438,17 +441,25 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
               children: [
-                for (final (labelKey, hintKey, val, patch)
+                for (final (anchorKey, labelKey, hintKey, val, patch)
                     in <
-                      (L10nKey, L10nKey, bool, EngineSettings Function(bool))
+                      (
+                        String,
+                        L10nKey,
+                        L10nKey,
+                        bool,
+                        EngineSettings Function(bool),
+                      )
                     >[
                       (
+                        'trust.stateless',
                         L10nKey.settingsTrustStateless,
                         L10nKey.settingsTrustStatelessHint,
                         s.providerStatelessDefault,
                         (v) => s.copyWith(providerStatelessDefault: v),
                       ),
                       (
+                        'trust.mask_titles',
                         L10nKey.settingsTrustMaskTitles,
                         L10nKey.settingsTrustMaskTitlesHint,
                         s.maskWindowTitleAndNotifications,
@@ -456,6 +467,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                       ),
                     ])
                   SettingsToggleRow(
+                    anchorKey: anchorKey,
                     label: l10n.t(labelKey),
                     description: l10n.t(hintKey),
                     value: val,
@@ -470,6 +482,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [
                 SettingsDropdownRow<String>(
+                  anchorKey: 'trust.preset',
                   dropdownKey: const ValueKey<String>(
                     'safety_tool_access_dropdown',
                   ),
@@ -487,5 +500,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         ),
       ),
     );
+    return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
   }
 }

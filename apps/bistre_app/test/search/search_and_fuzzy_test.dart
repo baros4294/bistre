@@ -10,7 +10,7 @@ import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -257,22 +257,24 @@ void main() {
     });
 
     test("settings search covers every page's own labels", () {
-      const cases = {
-        'settings.default_models.global_heading': SettingsTab.providers,
-        'automations.title': SettingsTab.agent,
-        'skills.title': SettingsTab.agent,
-        'shortcuts.reset_defaults': SettingsTab.appearance,
-        'settings.language.heading': SettingsTab.appearance,
-        'settings.desktop.system_tray': SettingsTab.appearance,
-        'settings.prefs.show_model_name': SettingsTab.appearance,
-        'settings.provider.advanced_page_title': SettingsTab.providers,
-        'settings.model.context_limit': SettingsTab.providers,
+      const cases = <L10nKey, SettingsTab>{
+        L10nKey.settingsAssistantsDefaultProvider: SettingsTab.providers,
+        L10nKey.automationsTitle: SettingsTab.agent,
+        L10nKey.skillsTitle: SettingsTab.agent,
+        L10nKey.settingsTabShortcuts: SettingsTab.appearance,
+        L10nKey.settingsLanguageHeading: SettingsTab.appearance,
+        L10nKey.settingsDesktopSystemTray: SettingsTab.appearance,
+        L10nKey.settingsPrefsShowModelName: SettingsTab.appearance,
+        L10nKey.providerFieldBaseUrl: SettingsTab.providers,
+        L10nKey.settingsHistoryLimit: SettingsTab.providers,
       };
       for (final e in cases.entries) {
         expect(
-          (settingsSearchPrefixes[e.value] ?? const []).any(e.key.startsWith),
+          kSettingsSearchRegistry.any(
+            (entry) => entry.tab == e.value && entry.labelKey == e.key,
+          ),
           isTrue,
-          reason: e.key,
+          reason: e.key.key,
         );
       }
     });

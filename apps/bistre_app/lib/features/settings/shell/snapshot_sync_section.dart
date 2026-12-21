@@ -196,6 +196,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           controller: ctrl,
           focusNode: focus,
           placeholder: placeholder,
+          semanticsLabel: label,
           obscureText: obscure,
           onChanged: (_) {
             if (!_dirty) setState(() => _dirty = true);
@@ -408,6 +409,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
         : l10n.t(L10nKey.settingsSyncStatusNever);
 
     return BistreSettingsSection(
+      anchorKey: 'updates.sync',
       title: l10n.t(L10nKey.settingsSyncTitle),
       subtitle: l10n.t(L10nKey.settingsSyncSubtitle),
       children: [

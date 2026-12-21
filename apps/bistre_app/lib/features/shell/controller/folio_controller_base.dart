@@ -373,6 +373,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void openSettingsAt(
     SettingsTab tab, {
     String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
     String? settingKey,
   });
   String effectiveWindowTitle({

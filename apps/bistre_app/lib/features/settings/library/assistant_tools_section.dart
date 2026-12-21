@@ -62,6 +62,7 @@ class AssistantToolsSection extends StatelessWidget {
       title: l10n.t(L10nKey.settingsAssistantToolsHeading),
       children: [
         SettingsToggleRow(
+          anchorKey: 'assistants.custom_tools',
           label: l10n.t(L10nKey.settingsAssistantToolsCustomToggle),
           description: l10n.t(L10nKey.settingsAssistantToolsCustomHint),
           value: enabled,

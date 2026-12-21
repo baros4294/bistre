@@ -15,6 +15,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../providers/model_picker_field.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
+import 'assistant_icon_tile.dart';
 import 'assistant_tools_section.dart';
 import 'prompt_presets_row.dart';
 
@@ -115,6 +116,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     }
     if (widget.controller.assistants.isNotEmpty) {
       _loadAssistant(widget.controller.assistants.first);
+      if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
+        _mobileShowingDetail = true;
+      }
     } else {
       _startNew();
       _mobileShowingDetail = true;
@@ -131,6 +135,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
       oldWidget.onRegisterBackHandler?.call(null);
       widget.onRegisterBackHandler?.call(_handleMobileBack);
+    }
+    if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
+      _mobileShowingDetail = true;
     }
   }
 
@@ -152,7 +159,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       ctrl.assistants.where((a) => a.id == _selectedId).firstOrNull;
 
   void _onControllerChanged() {
-    if (!mounted || _creating || _selectedId == null) return;
+    if (!mounted) return;
+    if (widget.controller.prefs.pendingSettingsAnchorKey != null &&
+        !_mobileShowingDetail) {
+      setState(() => _mobileShowingDetail = true);
+    }
+    if (_creating || _selectedId == null) return;
     final list = widget.controller.assistants;
     final current = _selectedAssistant(widget.controller);
     if (current == null && list.isNotEmpty) {
@@ -437,6 +449,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   Widget _milliSliderRow(
     BistreLocalizationController l10n,
     FolioController ctrl, {
+    String? anchorKey,
     required L10nKey labelKey,
     required int? milli,
     required int defaultMilli,
@@ -447,6 +460,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final val = (milli ?? defaultMilli) / 1000.0;
     final label = l10n.t(labelKey);
     return SettingsToggleRow(
+      anchorKey: anchorKey,
       label: label,
       description: milli != null
           ? val.toStringAsFixed(2)
@@ -493,6 +507,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         BistreSettingsSection(
           children: [
             SettingsInputRow(
+              anchorKey: 'assistants.name',
               label: l10n.t(L10nKey.settingsAssistantsNameLabel),
               controller: _ctrl(_AssistantField.name),
               focusNode: _node(_AssistantField.name),
@@ -509,6 +524,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               onSubmitted: () => unawaited(_save()),
             ),
             SettingsInputRow(
+              anchorKey: 'assistants.subtitle',
               label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
               controller: _ctrl(_AssistantField.subtitle),
               focusNode: _node(_AssistantField.subtitle),
@@ -518,6 +534,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               onChanged: (_) => setState(() {}),
             ),
             BistreSettingRow(
+              anchorKey: 'assistants.icon',
               label: l10n.t(L10nKey.settingsAssistantsIconLabel),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -561,8 +578,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             for (final preset in AssistantPresetIcon.values)
-                              _assistantIconTile(
-                                theme,
+                              AssistantIconTile(
                                 semanticsLabel: l10n.t(preset.labelKey),
                                 selected: _iconSlug == preset.storedSlug,
                                 onTap: () =>
@@ -576,8 +592,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                                 ),
                               ),
                             for (final entry in LabIconCatalog.all.take(12))
-                              _assistantIconTile(
-                                theme,
+                              AssistantIconTile(
                                 semanticsLabel: entry.displayName,
                                 selected: _iconSlug == entry.slug,
                                 onTap: () => _selectPresetIcon(entry.slug),
@@ -616,6 +631,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                   : null,
             ),
             SettingsInputRow(
+              anchorKey: 'assistants.instructions',
               label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
               controller: _ctrl(_AssistantField.prompt),
               focusNode: _node(_AssistantField.prompt),
@@ -624,6 +640,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               onChanged: (_) => setState(() {}),
             ),
             BistreSettingRow(
+              anchorKey: 'assistants.presets',
               label: l10n.t(L10nKey.settingsPresetsLabel),
               bottom: PromptPresetsRow(
                 controller: ctrl,
@@ -631,6 +648,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               ),
             ),
             SettingsInputRow(
+              anchorKey: 'assistants.greeting',
               label: l10n.t(L10nKey.settingsAssistantsGreeting),
               description: l10n.t(L10nKey.settingsAssistantsGreetingHint),
               controller: _ctrl(_AssistantField.greeting),
@@ -688,6 +706,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
             _milliSliderRow(
               l10n,
               ctrl,
+              anchorKey: 'assistants.temperature',
               labelKey: L10nKey.settingsAssistantsTemperature,
               milli: _temperatureMilli,
               defaultMilli: 700,
@@ -696,6 +715,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               onChanged: (v) => _temperatureMilli = v,
             ),
             SettingsInputRow(
+              anchorKey: 'assistants.max_tokens',
               label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
               controller: _ctrl(_AssistantField.maxTokens),
               focusNode: _node(_AssistantField.maxTokens),
@@ -710,6 +730,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
             _milliSliderRow(
               l10n,
               ctrl,
+              anchorKey: 'assistants.top_p',
               labelKey: L10nKey.settingsAssistantsTopP,
               milli: _topPMilli,
               defaultMilli: 950,
@@ -791,34 +812,3 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     );
   }
 }
-
-Widget _assistantIconTile(
-  BistreThemeData theme, {
-  required String semanticsLabel,
-  required bool selected,
-  required VoidCallback onTap,
-  required Widget child,
-}) => TapTargetExpander(
-  minSize: minTapTarget,
-  child: SettingsHoverTile(
-    label: semanticsLabel,
-    selected: selected,
-    onTap: onTap,
-    builder: (_, hovered) => SizedBox.square(
-      dimension: 36,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgSurface
-              : (hovered ? theme.hoverTint : theme.bgCanvas),
-          borderRadius: BistreRadius.control,
-          border: Border.all(
-            color: selected ? theme.accentBrass : theme.borderHairline,
-            width: selected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Center(child: child),
-      ),
-    ),
-  ),
-);

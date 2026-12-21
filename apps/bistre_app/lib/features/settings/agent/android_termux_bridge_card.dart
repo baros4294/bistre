@@ -1,0 +1,112 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../design/controls/bistre_controls.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../shell/android_setup_modals.dart';
+
+/// Optional Android Termux Bridge settings card.
+class AndroidTermuxBridgeCard extends StatelessWidget {
+  const AndroidTermuxBridgeCard({
+    required this.controller,
+    required this.statusLabel,
+    required this.onToggle,
+    required this.onRequestGrant,
+    super.key,
+  });
+
+  final FolioController controller;
+  final String statusLabel;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onRequestGrant;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final status = controller.androidTermuxStatus;
+    return BistreSettingAnchor(
+      anchorKey: 'agent.termux',
+      borderRadius: BistreRadius.surface,
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        padding: const EdgeInsetsDirectional.all(18),
+        boxShadow: theme.cardShadow,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                BistreIcon(
+                  BistreUiIcon.code,
+                  size: 16,
+                  color: theme.accentBrass,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: InkText(
+                    l10n.t(L10nKey.settingsAgentTermuxTitle),
+                    role: InkTextRole.titleMedium,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                BistreSwitch(
+                  value: controller.settings.termuxBridgeEnabled,
+                  semanticsLabel: l10n.t(L10nKey.settingsAgentTermuxTitle),
+                  reduceMotionOverride: controller.reduceMotionOverride,
+                  onChanged: onToggle,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            InkText(
+              l10n.t(L10nKey.settingsAgentTermuxDesc),
+              role: InkTextRole.bodyCompact,
+              color: theme.inkSecondary,
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (status.installed && status.permissionGranted)
+                  BistreStatusNote(label: statusLabel)
+                else
+                  WaxSealBadge(
+                    label: statusLabel,
+                    status: WaxSealStatus.neutral,
+                  ),
+                if (status.installed &&
+                    status.permissionDeclared &&
+                    !status.permissionGranted)
+                  EngravedButton(
+                    label: l10n.t(L10nKey.settingsAgentTermuxGrant),
+                    primary: true,
+                    compact: true,
+                    onPressed: onRequestGrant,
+                  ),
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsAgentTermuxSetup),
+                  compact: true,
+                  onPressed: () => unawaited(
+                    showAndroidTermuxSetupModal(
+                      context,
+                      controller: controller,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

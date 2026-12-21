@@ -187,6 +187,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     ];
 
     Widget optionalSlotSection({
+      String? anchorKey,
       required L10nKey titleKey,
       L10nKey? subtitleKey,
       required Key dropdownKey,
@@ -197,6 +198,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required DefaultModelsConfig Function(String pid) patchProvider,
       required DefaultModelsConfig Function(String mid) patchModel,
     }) => BistreSettingsSection(
+      anchorKey: anchorKey,
       title: l10n.t(titleKey),
       subtitle: subtitleKey == null ? null : l10n.t(subtitleKey),
       children: [
@@ -227,6 +229,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           subtitle: l10n.t(L10nKey.settingsDefaultModelsGlobalHint),
           children: [
             BistreSettingRow(
+              anchorKey: 'providers.default_provider',
               label: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
               trailing: providers.isEmpty
                   ? null
@@ -255,6 +258,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     ),
             ),
             BistreSettingRow(
+              anchorKey: 'providers.default_model',
               label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
               bottom: ModelPickerField(
                 controller: ctrl,
@@ -269,6 +273,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             BistreSettingRow(
+              anchorKey: 'providers.thinking_levels',
               label: l10n.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
               description: l10n.t(
                 L10nKey.settingsDefaultModelsThinkingLevelsHint,
@@ -292,6 +297,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               patchModel: (mid) => dm.copyWith(titleModelId: mid),
             ),
             SettingsInputRow(
+              anchorKey: 'providers.title_prompt',
               label: l10n.t(L10nKey.settingsDefaultModelsTitlePrompt),
               controller: _ctrl(_DmSlot.titlePrompt),
               focusNode: _node(_DmSlot.titlePrompt),
@@ -357,6 +363,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               patchModel: (mid) => dm.copyWith(translationModelId: mid),
             ),
             BistreSettingRow(
+              anchorKey: 'providers.target_lang',
               label: l10n.t(L10nKey.settingsDefaultModelsTargetLang),
               bottom: SettingsInputActionBar(
                 controller: _ctrl(_DmSlot.transLang),
@@ -382,6 +389,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
         // 5. Read aloud: a provider speech model, or the system voice.
         optionalSlotSection(
+          anchorKey: 'providers.speech',
           titleKey: L10nKey.settingsDefaultModelsSpeechHeading,
           dropdownKey: const ValueKey<String>(
             'default_models_speech_provider_dropdown',
@@ -397,6 +405,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
         // 6. Speech to text: a provider transcription model, or automatic discovery.
         optionalSlotSection(
+          anchorKey: 'providers.stt',
           titleKey: L10nKey.settingsDefaultModelsSttHeading,
           subtitleKey: L10nKey.settingsDefaultModelsSttHint,
           dropdownKey: const ValueKey<String>(

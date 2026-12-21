@@ -7503,6 +7503,37 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.search.revealed": {
+      "message": "Showing {label}",
+      "context": "Screen-reader live announcement when a settings search result scrolls into view",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "label": {
+          "type": "String",
+          "example": "Code block wrapping"
+        }
+      }
+    },
+    "settings.search.show_less": {
+      "message": "Show fewer",
+      "context": "Collapse extra settings search matches under a tab back to the top 3",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.search.show_more": {
+      "message": "Show {count} more",
+      "context": "Expand remaining settings search matches under a tab beyond the top 3",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
     "settings.sleep.android_battery": {
       "message": "Unrestricted battery (Android)",
       "context": "Android battery optimization exemption row",

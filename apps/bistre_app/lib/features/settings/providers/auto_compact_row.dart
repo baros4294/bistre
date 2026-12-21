@@ -88,6 +88,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
     final label = l10n.t(L10nKey.settingsDefaultModelsAutoCompact);
     final shown = _dragging ?? _saved();
     return BistreSettingRow(
+      anchorKey: 'providers.auto_compact',
       label: label,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -146,6 +147,7 @@ class HistoryLimitRow extends StatelessWidget {
     final ctrl = controller;
     final label = l10n.t(L10nKey.settingsHistoryLimit);
     return BistreSettingRow(
+      anchorKey: 'providers.history_limit',
       label: label,
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
       trailing: BistreDropdown<int>(

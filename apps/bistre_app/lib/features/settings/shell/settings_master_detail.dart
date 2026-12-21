@@ -337,7 +337,30 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
     debugLabel: 'settings_detail_pane',
   );
   FocusNode? _masterReturnFocus;
+  ScrollController? _ownedMaster;
+  ScrollController? _ownedDetail;
+  SettingsAnchorScopeState? _anchorScope;
   bool _lastWide = true;
+
+  ScrollController get _masterCtrl =>
+      widget.masterScrollController ?? (_ownedMaster ??= ScrollController());
+
+  ScrollController get _detailCtrl =>
+      widget.detailScrollController ?? (_ownedDetail ??= ScrollController());
+
+  ScrollController? _activeScrollController() =>
+      _lastWide || widget.showingDetail ? _detailCtrl : _masterCtrl;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextScope = SettingsAnchorScope.maybeOf(context, listen: false);
+    if (!identical(_anchorScope, nextScope)) {
+      _anchorScope?.unregisterScrollController(_activeScrollController);
+      _anchorScope = nextScope;
+      _anchorScope?.registerScrollController(_activeScrollController);
+    }
+  }
 
   @override
   void didUpdateWidget(covariant SettingsMasterDetailPane oldWidget) {
@@ -355,6 +378,9 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
 
   @override
   void dispose() {
+    _anchorScope?.unregisterScrollController(_activeScrollController);
+    _ownedMaster?.dispose();
+    _ownedDetail?.dispose();
     _masterPaneFocus.dispose();
     _detailPaneFocus.dispose();
     super.dispose();
@@ -379,7 +405,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
 
   Widget _scrollPane(
     BuildContext context, {
-    required ScrollController? controller,
+    required ScrollController controller,
     required EdgeInsetsGeometry padding,
     required List<Widget> children,
   }) => ScrollEdgeFade(
@@ -405,7 +431,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           skipTraversal: true,
           child: _scrollPane(
             context,
-            controller: widget.masterScrollController,
+            controller: _masterCtrl,
             padding: wide
                 ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
                 : const EdgeInsetsDirectional.all(BistreSpacing.s16),
@@ -418,7 +444,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           skipTraversal: true,
           child: _scrollPane(
             context,
-            controller: widget.detailScrollController,
+            controller: _detailCtrl,
             padding: wide
                 ? settingsPagePadding(context, top: 22, bottom: 36)
                 : const EdgeInsetsDirectional.all(BistreSpacing.s16),

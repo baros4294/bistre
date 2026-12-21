@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/bistre_settings_anchor.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -119,68 +120,72 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     final showUrlInput =
         _selectedMode == 'searxng' || _selectedMode == 'custom';
 
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(18),
-      boxShadow: theme.cardShadow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LabelControlLayout(
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                BistreIcon(
-                  BistreUiIcon.globe,
-                  size: 16,
-                  color: theme.accentBrass,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: InkText(
-                    l10n.t(L10nKey.settingsAgentWebSearch),
-                    role: InkTextRole.titleMedium,
+    return BistreSettingAnchor(
+      anchorKey: 'agent.web_search',
+      borderRadius: BistreRadius.surface,
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        padding: const EdgeInsetsDirectional.all(18),
+        boxShadow: theme.cardShadow,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LabelControlLayout(
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BistreIcon(
+                    BistreUiIcon.globe,
+                    size: 16,
+                    color: theme.accentBrass,
                   ),
-                ),
-              ],
-            ),
-            control: BistreDropdown<String>(
-              key: const ValueKey<String>('web_search_provider_dropdown'),
-              semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
-              selected: _selectedMode,
-              onSelected: _onModeSelected,
-              options: settingsDropdownOptions<String>(
-                l10n,
-                const <(String, L10nKey)>[
-                  ('off', L10nKey.settingsAppearanceOff),
-                  ('auto', L10nKey.settingsAgentWebFree),
-                  ('searxng', L10nKey.settingsAgentWebSearxng),
-                  ('custom', L10nKey.settingsAgentWebCustom),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: InkText(
+                      l10n.t(L10nKey.settingsAgentWebSearch),
+                      role: InkTextRole.titleMedium,
+                    ),
+                  ),
                 ],
               ),
-            ),
-          ),
-          if (showUrlInput) ...[
-            const SizedBox(height: 10),
-            SettingsInputActionBar(
-              controller: _urlCtrl,
-              focusNode: _urlFocus,
-              placeholder: _selectedMode == 'searxng'
-                  ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
-                  : l10n.t(L10nKey.providerFieldBaseUrl),
-              actionLabel: l10n.t(L10nKey.threadSave),
-              submitOnEnter: true,
-              onChanged: (_) {
-                if (_urlInvalid) setState(() => _urlInvalid = false);
-              },
-              onSubmit: () => unawaited(_saveCurrentUrl()),
-            ),
-            if (_urlInvalid)
-              SettingsInlineError(
-                message: l10n.t(L10nKey.settingsAgentInvalidUrl),
+              control: BistreDropdown<String>(
+                key: const ValueKey<String>('web_search_provider_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
+                selected: _selectedMode,
+                onSelected: _onModeSelected,
+                options: settingsDropdownOptions<String>(
+                  l10n,
+                  const <(String, L10nKey)>[
+                    ('off', L10nKey.settingsAppearanceOff),
+                    ('auto', L10nKey.settingsAgentWebFree),
+                    ('searxng', L10nKey.settingsAgentWebSearxng),
+                    ('custom', L10nKey.settingsAgentWebCustom),
+                  ],
+                ),
               ),
+            ),
+            if (showUrlInput) ...[
+              const SizedBox(height: 10),
+              SettingsInputActionBar(
+                controller: _urlCtrl,
+                focusNode: _urlFocus,
+                placeholder: _selectedMode == 'searxng'
+                    ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
+                    : l10n.t(L10nKey.providerFieldBaseUrl),
+                actionLabel: l10n.t(L10nKey.threadSave),
+                submitOnEnter: true,
+                onChanged: (_) {
+                  if (_urlInvalid) setState(() => _urlInvalid = false);
+                },
+                onSubmit: () => unawaited(_saveCurrentUrl()),
+              ),
+              if (_urlInvalid)
+                SettingsInlineError(
+                  message: l10n.t(L10nKey.settingsAgentInvalidUrl),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
