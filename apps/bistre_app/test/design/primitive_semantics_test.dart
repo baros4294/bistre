@@ -611,4 +611,77 @@ void main() {
       expect(tester.getSize(find.byType(QuillInput)), sizeBefore);
     },
   );
+
+  testWidgets(
+    'BistreSegmentedControl selected tile renders borderControl outline and stronger weight across all presets and high contrast',
+    (tester) async {
+      const options = <BistreSegmentedOption<String>>[
+        BistreSegmentedOption(value: 'a', label: 'Ask'),
+        BistreSegmentedOption(value: 'b', label: 'Allow'),
+      ];
+      for (final preset in BistreThemePreset.presets) {
+        final theme = BistreThemeData.resolve(
+          isDark: preset.theme.isDark,
+          themeId: preset.id,
+          highContrast: true,
+        );
+        expect(theme.cardShadow, isEmpty);
+        expect(
+          BistreAccentOption.contrastRatio(
+            theme.borderControl,
+            theme.bgSurface,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          BistreAccentOption.contrastRatio(
+            theme.borderControl,
+            theme.bgElevated,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: theme,
+              child: Center(
+                child: BistreSegmentedControl<String>(
+                  selected: 'a',
+                  onSelected: (_) {},
+                  options: options,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        BoxDecoration tileBox(String label) =>
+            tester
+                    .widget<DecoratedBox>(
+                      find
+                          .ancestor(
+                            of: find.text(label),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+        final selBox = tileBox('Ask');
+        final unselBox = tileBox('Allow');
+        expect(selBox.color, theme.bgElevated);
+        expect((selBox.border! as Border).top.color, theme.borderControl);
+        expect((unselBox.border! as Border).top.color.a, 0.0);
+        expect(
+          tester.widget<Text>(find.text('Ask')).style!.fontWeight,
+          FontWeight.w600,
+        );
+        expect(
+          tester.widget<Text>(find.text('Allow')).style!.fontWeight,
+          FontWeight.w500,
+        );
+      }
+    },
+  );
 }

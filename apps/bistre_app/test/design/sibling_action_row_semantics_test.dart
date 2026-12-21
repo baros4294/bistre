@@ -623,12 +623,12 @@ void main() {
             locale: locale,
             settle: true,
           );
-          expect(painterOf().focusRingColor, isNull);
+          expect(painterOf().focusHaloColor, isNull);
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
           await tester.pumpAndSettle();
           final p = painterOf();
           expect(p.focusHaloColor, dualFocusHaloColor(theme));
-          expect(p.focusRingColor, theme.accentBrass);
+          expect(p.fillColor, theme.accentBrass);
           final outerR =
               8.0 * p.thumbScale + kDualFocusInnerWidth + kDualFocusOuterWidth;
           final cx = p.thumbCenterXForWidth(220);
