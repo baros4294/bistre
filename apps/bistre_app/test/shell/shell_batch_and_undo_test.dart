@@ -1,14 +1,18 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -616,6 +620,82 @@ void main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'sidebar row overflow popover lists all 6 actions, supports arrow keys, Escape focus restore, and delete confirm',
+    (tester) async {
+      final (gw, _) = seedProjectGateway();
+      final target = gw.seedThread(
+        title: 'WAL Actor Design',
+        updatedAtMs: 5000,
+      );
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.saveUiPrefs(
+          const UiDisplayPrefs(confirmBeforeDeletingChat: true),
+          quiet: true,
+        );
+        await s.controller.selectThread(target.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(target.title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        final trigger = find.descendant(
+          of: row,
+          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+        );
+        final triggerFocus = Focus.of(
+          tester.element(
+            find.descendant(of: trigger, matching: find.byType(Center)),
+          ),
+        );
+        triggerFocus.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BistreAnchoredPopover), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BistreAnchoredPopover),
+            matching: find.byType(ContextMenuRow),
+          ),
+          findsNWidgets(6),
+        );
+
+        final firstFocus = FocusManager.instance.primaryFocus;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, isNot(equals(firstFocus)));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, equals(firstFocus));
+
+        await tester.tap(find.text(s.t(L10nKey.threadDelete)));
+        await tester.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.threadConfirmDelete)), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreAnchoredPopover), findsNothing);
+        expect(triggerFocus.hasFocus, isTrue);
+        expect(s.controller.threads.any((t) => t.id == target.id), isTrue);
+
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.t(L10nKey.threadDelete)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.t(L10nKey.threadConfirmDelete)));
+        await tester.pumpAndSettle();
+        expect(s.controller.threads.any((t) => t.id == target.id), isFalse);
+      });
     },
   );
 }

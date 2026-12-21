@@ -48,13 +48,14 @@ class ChatHeaderActions extends StatelessWidget {
     BistreUiIcon icon,
     L10nKey key,
     VoidCallback onPressed, {
-    bool active = false,
+    bool? active,
     String? shortcutId,
   }) {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
-      active: active,
+      active: active ?? false,
+      toggled: active,
       semanticsLabel: label,
       tooltip: shortcutId == null
           ? null
@@ -156,6 +157,7 @@ class ChatHeaderActions extends StatelessWidget {
   Widget _buildOverflowTrigger(BistreLocalizationController l10n) {
     final label = l10n.t(L10nKey.shellHeaderChatActions);
     return BistreOverflowMenuButton(
+      key: const ValueKey<String>('chat_header_overflow'),
       semanticsLabel: label,
       tooltip: formatHeaderTooltip(
         l10n,

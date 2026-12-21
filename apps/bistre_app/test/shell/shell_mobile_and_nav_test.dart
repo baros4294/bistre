@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
@@ -617,6 +618,71 @@ void main() {
         expect(_txt(s.t(L10nKey.shellCrashBanner)), findsOneWidget);
         expect(t.takeException(), isNull);
       });
+    },
+  );
+
+  testWidgets(
+    '200% Arabic RTL sidebar wraps segmented tabs and keeps filter box inside sidebar bounds',
+    (tester) async {
+      for (final layout in const <ShellLayout>[
+        ShellLayout.desktop,
+        ShellLayout.phone,
+      ]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        gw.seedThread(title: 'Refactor SQLite WAL actor', updatedAtMs: 2000);
+
+        await withShell(
+          tester,
+          gw: gw,
+          layout: layout,
+          scale: 2.0,
+          locale: 'ar',
+          (s) async {
+            if (layout == ShellLayout.phone) {
+              await tester.tap(
+                find.bySemanticsLabel(s.t(L10nKey.sidebarToggle)),
+              );
+              await tester.pumpAndSettle();
+            }
+
+            final sidebar = find.byType(FolioSidebar);
+            final sbRect = tester.getRect(sidebar);
+            final tabs = find.descendant(
+              of: sidebar,
+              matching: find.byType(BistreSegmentedControl<SidebarTab>),
+            );
+            final tabsRect = tester.getRect(tabs);
+            expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
+            expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+
+            for (final key in const <L10nKey>[
+              L10nKey.sidebarTabAssistant,
+              L10nKey.sidebarTabChat,
+              L10nKey.sidebarTabPinned,
+            ]) {
+              final tabRect = tester.getRect(
+                find.descendant(of: tabs, matching: find.text(s.t(key))),
+              );
+              expect(tabRect.left, greaterThanOrEqualTo(tabsRect.left));
+              expect(tabRect.right, lessThanOrEqualTo(tabsRect.right));
+            }
+
+            final filterBox = find
+                .ancestor(
+                  of: find.descendant(
+                    of: sidebar,
+                    matching: find.byType(QuillInput),
+                  ),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first;
+            final filterRect = tester.getRect(filterBox);
+            expect(filterRect.left, closeTo(sbRect.left + 12, 1.0));
+            expect(filterRect.right, closeTo(sbRect.right - 12, 1.0));
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
     },
   );
 }
