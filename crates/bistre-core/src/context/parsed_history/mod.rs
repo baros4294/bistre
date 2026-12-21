@@ -6,15 +6,15 @@ mod parsed_history_tests;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::fmt;
 
 use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect};
 use serde::Deserialize;
-use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::de::{DeserializeOwned, Deserializer};
 use serde_json::value::RawValue;
 
 use crate::replay_policy::{
-    ParsedTurnWireMeta, ReplayContext, StoredToolCall, StoredToolResult, TOOL_CALL_DID_NOT_RUN,
+    ContinuationSegment, ParsedTurnWireMeta, ReasoningBlock, ReplayContext, ServerStateMeta,
+    StoredToolCall, StoredToolResult, TOOL_CALL_DID_NOT_RUN, TurnOriginMeta,
     cross_provider_reasoning_handoff_for_node, latest_compaction_ms, made_before_compaction,
 };
 use crate::tool_call_ids::ToolIdPlan;
@@ -37,58 +37,67 @@ pub(crate) fn parse_turn_wire_meta_count() -> usize {
     PARSE_TURN_WIRE_META_CALLS.with(std::cell::Cell::get)
 }
 
-fn next_decoded<'de, A: MapAccess<'de>, T: DeserializeOwned>(
-    map: &mut A,
-) -> Result<Option<T>, A::Error> {
-    let raw: &'de RawValue = map.next_value()?;
+pub(crate) fn lenient_opt<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    let raw: &'de RawValue = Deserialize::deserialize(deserializer)?;
     Ok(match serde_json::from_str::<T>(raw.get()) {
         Ok(val) => Some(val),
         Err(_) => None,
     })
 }
 
-struct LenientTurnWireMeta(ParsedTurnWireMeta);
+pub(crate) fn lenient_or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    Ok(lenient_opt(deserializer)?.unwrap_or_default())
+}
 
-impl<'de> Deserialize<'de> for LenientTurnWireMeta {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct MetaMapVisitor;
-        impl<'de> Visitor<'de> for MetaMapVisitor {
-            type Value = LenientTurnWireMeta;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a JSON object of turn wire metadata")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut out = ParsedTurnWireMeta::default();
-                while let Some(key) = map.next_key::<Cow<'de, str>>()? {
-                    match key.as_ref() {
-                        "origin" => out.origin = next_decoded(&mut map)?,
-                        "server_state" => out.server_state = next_decoded(&mut map)?,
-                        "reasoning_blocks" => {
-                            out.reasoning_blocks = next_decoded(&mut map)?.unwrap_or_default();
-                        }
-                        "tool_calls" => {
-                            out.tool_calls = next_decoded(&mut map)?.unwrap_or_default();
-                        }
-                        "tool_result" => out.tool_result = next_decoded(&mut map)?,
-                        "thinking_text" => {
-                            out.thinking_text = next_decoded::<_, String>(&mut map)?
-                                .filter(|s| !s.trim().is_empty());
-                        }
-                        "continuation_segments" => {
-                            out.continuation_segments = next_decoded(&mut map)?.unwrap_or_default();
-                        }
-                        "replay_reasoning_content" => {
-                            out.replay_reasoning_content = next_decoded(&mut map)?.unwrap_or(false);
-                        }
-                        _ => {
-                            let _ignored: IgnoredAny = map.next_value()?;
-                        }
-                    }
-                }
-                Ok(LenientTurnWireMeta(out))
-            }
+pub(crate) fn lenient_non_empty_string<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(lenient_opt::<_, String>(deserializer)?.filter(|s| !s.trim().is_empty()))
+}
+
+pub(crate) fn from_json_lenient<T: DeserializeOwned + Default>(raw: &str) -> T {
+    let Ok(val) = serde_json::from_str(raw) else {
+        return T::default();
+    };
+    val
+}
+
+#[derive(Default, Deserialize)]
+struct RawTurnWireMeta {
+    #[serde(default, deserialize_with = "lenient_opt")]
+    origin: Option<TurnOriginMeta>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    server_state: Option<ServerStateMeta>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    reasoning_blocks: Vec<ReasoningBlock>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    tool_calls: Vec<StoredToolCall>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    tool_result: Option<StoredToolResult>,
+    #[serde(default, deserialize_with = "lenient_non_empty_string")]
+    thinking_text: Option<String>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    continuation_segments: Vec<ContinuationSegment>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    replay_reasoning_content: bool,
+}
+
+impl From<RawTurnWireMeta> for ParsedTurnWireMeta {
+    fn from(raw: RawTurnWireMeta) -> Self {
+        Self {
+            origin: raw.origin,
+            server_state: raw.server_state,
+            reasoning_blocks: raw.reasoning_blocks,
+            tool_calls: raw.tool_calls,
+            tool_result: raw.tool_result,
+            thinking_text: raw.thinking_text,
+            continuation_segments: raw.continuation_segments,
+            replay_reasoning_content: raw.replay_reasoning_content,
         }
-        deserializer.deserialize_map(MetaMapVisitor)
     }
 }
 
@@ -99,13 +108,9 @@ pub(crate) fn parse_turn_wire_meta_streaming(meta_json: Option<&str>) -> ParsedT
     #[cfg(test)]
     PARSE_TURN_WIRE_META_CALLS.with(|c| c.set(c.get().saturating_add(1)));
 
-    let Some(raw) = meta_json else {
-        return ParsedTurnWireMeta::default();
-    };
-    match serde_json::from_str::<LenientTurnWireMeta>(raw) {
-        Ok(lenient) => lenient.0,
-        Err(_) => ParsedTurnWireMeta::default(),
-    }
+    meta_json.map_or_else(ParsedTurnWireMeta::default, |raw| {
+        from_json_lenient::<RawTurnWireMeta>(raw).into()
+    })
 }
 
 fn parse_metas(nodes: &[NodeRecord]) -> Vec<ParsedTurnWireMeta> {
