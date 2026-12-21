@@ -382,21 +382,21 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, thread_id, parent_id, role, '', provider_meta_json, created_at_ms
-             FROM nodes WHERE thread_id = ?1 AND provider_meta_json LIKE '%\"attachments\"%'
-             ORDER BY rowid DESC LIMIT ?2",
+            crate::schema_v20::LIST_NODES_WITH_FILES_SQL,
             params![thread_id, cap],
-            map_node_row,
+            |row| {
+                let role_raw: String = row.get(3)?;
+                Ok(NodeRecord {
+                    id: row.get(0)?,
+                    thread_id: row.get(1)?,
+                    parent_id: row.get(2)?,
+                    role: NodeRole::parse(&role_raw),
+                    content: String::new(),
+                    provider_meta_json: row.get(4)?,
+                    created_at_ms: row.get(5)?,
+                })
+            },
         )
-    }
-
-    /// Nodes of `thread_id` needed for web-grounding aggregation, in `rowid ASC` order:
-    /// returns empty immediately (zero `content` reads) when no grounding or web-tool metadata
-    /// exists; otherwise returns grounding-bearing assistant nodes plus full turn spans (with
-    /// lightweight turn boundaries) for turns containing `web_fetch`/`web_search` tool nodes.
-    pub fn list_grounding_candidate_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
-        let conn = self.open_reader()?;
-        crate::grounding_queries::list_grounding_candidate_nodes_on(&conn, thread_id)
     }
 
     /// A page of `thread_id`'s nodes, oldest first: the newest `limit` (1..=500) written before

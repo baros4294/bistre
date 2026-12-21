@@ -10,6 +10,8 @@ use bistre_crypto::snapshot_cipher::{hmac_sha256, hmac_sha256_hex};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::header::{AUTHORIZATION, HOST, HeaderMap, HeaderName, HeaderValue};
 
+use crate::platform::civil_date::civil_from_days;
+
 /// Signed AWS `SigV4` request headers (`host`, `x-amz-content-sha256`, `x-amz-date`, `authorization`).
 pub(crate) fn sign_s3_headers(
     method: &str,
@@ -178,16 +180,7 @@ pub(crate) fn format_amz_timestamps(unix_secs: u64) -> (String, String) {
     let minute = (secs_of_day % 3_600) / 60;
     let second = secs_of_day % 60;
 
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = u64::try_from(z - era * 146_097).unwrap_or(0);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = i64::try_from(yoe).unwrap_or(0) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(month <= 2);
+    let (year, month, day) = civil_from_days(days);
 
     let date_stamp = format!("{year:04}{month:02}{day:02}");
     let amz_date = format!("{date_stamp}T{hour:02}{minute:02}{second:02}Z");

@@ -3,7 +3,19 @@
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
 use rusqlite::{Connection, params};
 
+use crate::StorageHandle;
 use crate::thread_repo::map_node_row;
+
+impl StorageHandle {
+    /// Nodes of `thread_id` needed for web-grounding aggregation, in `rowid ASC` order:
+    /// returns empty immediately (zero `content` reads) when no grounding or web-tool metadata
+    /// exists; otherwise returns grounding-bearing assistant nodes plus full turn spans (with
+    /// lightweight turn boundaries) for turns containing `web_fetch`/`web_search` tool nodes.
+    pub fn list_grounding_candidate_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
+        let conn = self.open_reader()?;
+        list_grounding_candidate_nodes_on(&conn, thread_id)
+    }
+}
 
 /// Metadata-only candidate scan indexed on `idx_nodes_thread_rowid` (omits `content`).
 pub(crate) const GROUNDING_CANDIDATES_SQL: &str = "SELECT rowid, role FROM nodes \
