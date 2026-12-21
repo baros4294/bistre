@@ -1,10 +1,15 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -477,6 +482,171 @@ void main() {
           user.id,
         );
       });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = t.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = await seedConversation(gw, title: 'Notes');
+        final ctrl = FolioController(
+          gateway: gw,
+          defaultThreadTitle: 'New chat',
+        );
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        await ctrl.selectThread(thread.id);
+        final l10n = await pumpFresh(
+          t,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ChatInspectorDrawer(controller: ctrl),
+          ),
+        );
+        final actionsToggle = find.text(
+          l10n.t(L10nKey.chatInspectorConversationActions),
+        );
+        await t.ensureVisible(actionsToggle);
+        await t.tap(actionsToggle);
+        await t.pumpAndSettle();
+
+        final clearBtn = find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.chatInspectorClearMessages),
+        );
+        final drawerLive = find.descendant(
+          of: find.byType(ChatInspectorDrawer),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(drawerLive), (true, ''));
+        await t.ensureVisible(clearBtn);
+        await t.tap(clearBtn);
+        await t.pump();
+        expect(liveState(drawerLive), (
+          true,
+          l10n.t(L10nKey.chatInspectorClearConfirm),
+        ));
+
+        await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: WalletCapBumpBar(controller: ctrl, isChatCap: false),
+            ),
+          ),
+        );
+        final bumpLive = find.descendant(
+          of: find.byType(WalletCapBumpBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(bumpLive), (true, ''));
+        final input = find.descendant(
+          of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'not-a-number');
+        await t.tap(find.byKey(const ValueKey<String>('wallet_bump_apply')));
+        await t.pump();
+        expect(liveState(bumpLive), (
+          true,
+          l10n.t(L10nKey.settingsBudgetInvalidAmount),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ContextBreakdownPanel MCP page toggles tools and updates tokens',
+    (tester) async {
+      var createDisabled = false;
+      final toggleCalls = <(String, String, bool)>[];
+      EngineContextBreakdown currentBreakdown() => EngineContextBreakdown(
+        categories: <EngineContextCategory>[
+          EngineContextCategory(
+            kind: 'mcp_tools',
+            tokens: createDisabled ? 120 : 300,
+            count: createDisabled ? 1 : 2,
+          ),
+        ],
+        totalSent: createDisabled ? 120 : 300,
+        limitTokens: 8000,
+        mcp: <EngineMcpServerUsage>[
+          EngineMcpServerUsage(
+            serverId: 'srv1',
+            label: 'GitHub',
+            tools: <EngineMcpToolUsage>[
+              const EngineMcpToolUsage(
+                name: 'read_issue',
+                tokens: 120,
+                deferred: false,
+              ),
+              EngineMcpToolUsage(
+                name: 'create_issue',
+                tokens: createDisabled ? 0 : 180,
+                deferred: false,
+                disabled: createDisabled,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 320,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ContextBreakdownPanel(
+                breakdown: currentBreakdown(),
+                limitTokens: 8000,
+                sessionSpendMicros: 0,
+                uploadedFilesCount: 0,
+                onClose: () {},
+                onToggleMcpTool: (sid, tool, enabled) async {
+                  toggleCalls.add((sid, tool, enabled));
+                  rebuild(() => createDisabled = !enabled);
+                },
+              );
+            },
+          ),
+        ),
+        size: const Size(360, 900),
+        textScale: 2.0,
+        settle: true,
+      );
+      await tester.tap(find.textContaining('MCP tools'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('300'), findsOneWidget);
+      const toggleKey = ValueKey<String>(
+        'context_mcp_toggle_srv1_create_issue',
+      );
+      await tester.tap(find.byKey(toggleKey));
+      await tester.pumpAndSettle();
+      expect(toggleCalls, [('srv1', 'create_issue', false)]);
+      expect(tester.widget<BistreSwitch>(find.byKey(toggleKey)).value, isFalse);
+      expect(find.textContaining('300'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

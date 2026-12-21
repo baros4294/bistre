@@ -1,12 +1,12 @@
-import 'dart:convert';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
-import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
@@ -14,6 +14,7 @@ import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -488,90 +489,157 @@ void main() {
   });
 
   testWidgets(
-    'Hierarchical MCP permissions persist and render in McpServerRow',
+    'McpRegistryBrowser debounces empty results and announces failures immediately',
     (tester) async {
-      const server = EngineMcpServerConfig(
-        id: 'srv1',
-        name: 'GitHub',
-        transport: 'http',
-        url: 'https://mcp.example.test/github',
-      );
-      final gw = RecordingStubGateway();
-      await gw.setKvMeta(
-        'agent.mcp_servers',
-        jsonEncode(<Map<String, Object?>>[server.toJson()]),
-      );
-      await gw.setKvMeta(
-        'mcp.tools_cache:srv1',
-        jsonEncode(<Map<String, Object?>>[
-          <String, Object?>{'server_id': 'srv1', 'name': 'create_issue'},
-          <String, Object?>{'server_id': 'srv1', 'name': 'read_issue'},
-        ]),
-      );
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(ctrl.dispose);
-      await ctrl.loadAgentWorkspaceConfig();
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
 
-      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
-      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
-
-      await pumpFresh(
-        tester,
-        SizedBox(
-          width: 360,
-          child: AnimatedBuilder(
-            animation: ctrl,
-            builder: (_, _) => McpServerRow(
-              controller: ctrl,
-              server: server,
-              report: null,
-              onDiscover: () {},
+        var shouldFail = false;
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
+            if (shouldFail) throw StateError('diag.network.unreachable');
+            return const EngineMcpRegistryPage(
+              entries: <EngineMcpRegistryEntry>[],
+            );
+          });
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 420,
+              child: McpRegistryBrowser(controller: ctrl),
             ),
           ),
-        ),
-        size: const Size(360, 900),
-        textScale: 2.0,
-        settle: true,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('read_issue'), findsOneWidget);
-      expect(find.text('create_issue'), findsOneWidget);
+        );
+        await tester.pump();
+        final live = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(live), (true, ''));
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
+        ));
 
-      tester
-          .widget<BistreDropdown<String>>(
-            find.byKey(const ValueKey<String>('mcp_server_perm_srv1')),
-          )
-          .onSelected('allow');
-      await tester.pumpAndSettle();
-      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
+        shouldFail = true;
+        final searchInput = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await tester.tap(
+          find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
+        );
+        await tester.pump();
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 
-      tester
-          .widget<BistreDropdown<String>>(
-            find.byKey(
-              const ValueKey<String>('mcp_tool_perm_srv1_create_issue'),
+  testWidgets(
+    'buildProviderSidebarList and SpendBreakdownSection expose debounced live status on empty states',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        final searchCtrl = TextEditingController();
+        final searchFocus = FocusNode();
+        addTearDown(() async {
+          searchCtrl.dispose();
+          searchFocus.dispose();
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Center(
+              child: SizedBox(
+                width: 320,
+                child: buildProviderSidebarList(
+                  theme: BistreTheme.of(context),
+                  l10n: BistreLocalizations.of(context),
+                  ctrl: ctrl,
+                  searchCtrl: searchCtrl,
+                  searchFocus: searchFocus,
+                  creating: false,
+                  subpage: 'list',
+                  selectedId: ctrl.providers.first.id,
+                  phone: false,
+                  onSearchChanged: () => setState(() {}),
+                  onOpenCreate: (_) {},
+                  onOpenImport: () {},
+                  onSelectProvider: (_) {},
+                ),
+              ),
             ),
-          )
-          .onSelected('ask');
-      await tester.pumpAndSettle();
+          ),
+        );
+        final searchInput = find.descendant(
+          of: find.byKey(const ValueKey<String>('providers_sidebar_search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        await tester.enterText(searchInput, 'zzzz_no_match');
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(find.byType(BistreLiveStatus)), (
+          true,
+          l10n.t(L10nKey.commonNoMatches),
+        ));
+        expect(searchFocus.hasFocus, isTrue);
 
-      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
-      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
-      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
-      expect(
-        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
-        'allow',
-      );
-
-      final decoded = jsonDecode(
-        (await gw.getKvMeta('agent.tool_permissions'))!,
-      ) as Map<String, Object?>;
-      expect(decoded['mcp_server:srv1'], 'allow');
-      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
-      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
-      expect(tester.takeException(), isNull);
+        await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: SpendBreakdownSection(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(
+          liveState(
+            find.descendant(
+              of: find.byType(SpendBreakdownSection),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        );
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

@@ -1,13 +1,15 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +19,22 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+
+(bool, String) _liveState(WidgetTester t, Finder finder) {
+  final node = t.getSemantics(finder);
+  return (node.getSemanticsData().flagsCollection.isLiveRegion, node.label);
+}
+
+Future<FolioController> _makeController({RecordingStubGateway? gateway}) async {
+  final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
+  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  await ctrl.bootstrap('memory');
+  return ctrl;
+}
 
 const MediaQueryData _composerBaseMedia = MediaQueryData(
   size: Size(1000, 800),
@@ -431,79 +449,210 @@ void main() {
   );
 
   testWidgets(
-    'ContextBreakdownPanel MCP page toggles tools and updates tokens',
-    (tester) async {
-      var createDisabled = false;
-      final toggleCalls = <(String, String, bool)>[];
-      EngineContextBreakdown currentBreakdown() => EngineContextBreakdown(
-        categories: <EngineContextCategory>[
-          EngineContextCategory(
-            kind: 'mcp_tools',
-            tokens: createDisabled ? 120 : 300,
-            count: createDisabled ? 1 : 2,
-          ),
-        ],
-        totalSent: createDisabled ? 120 : 300,
-        limitTokens: 8000,
-        mcp: <EngineMcpServerUsage>[
-          EngineMcpServerUsage(
-            serverId: 'srv1',
-            label: 'GitHub',
-            tools: <EngineMcpToolUsage>[
-              const EngineMcpToolUsage(
-                name: 'read_issue',
-                tokens: 120,
-                deferred: false,
+    'VerticalFuzzyPicker exposes debounced live status on zero matches without moving focus',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 320,
+              child: VerticalFuzzyPicker<String>(
+                items: const <String>['Alpha', 'Beta'],
+                labelOf: (s) => s,
+                searchFieldsOf: (s) => <String>[s],
+                isSelected: (_) => false,
+                onSelected: (_) {},
+                searchPlaceholder: 'Filter items',
               ),
-              EngineMcpToolUsage(
-                name: 'create_issue',
-                tokens: createDisabled ? 0 : 180,
-                deferred: false,
-                disabled: createDisabled,
+            ),
+          ),
+        );
+        final input = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'zzzz_no_match');
+        await t.pump();
+        await t.pump(BistreLiveStatus.defaultDebounce);
+
+        final live = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (true, l10n.t(L10nKey.commonNoMatches)));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ModelPickerPopover exposes debounced live status for disconnected and zero-match queries',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        Widget host(FolioController ctrl) {
+          final link = LayerLink();
+          return Stack(
+            children: [
+              CompositedTransformTarget(
+                link: link,
+                child: const SizedBox(width: 40, height: 24),
+              ),
+              ModelPickerPopover(
+                controller: ctrl,
+                link: link,
+                onDismiss: () {},
               ),
             ],
-          ),
-        ],
-      );
+          );
+        }
 
-      late StateSetter rebuild;
-      await pumpFresh(
-        tester,
-        SizedBox(
-          width: 320,
-          child: StatefulBuilder(
+        final disconnectedGw = RecordingStubGateway()
+          ..on<List<EngineProvider>>(
+            'listProviders',
+            (_) => const <EngineProvider>[],
+          );
+        final disconnected = await _makeController(gateway: disconnectedGw);
+        final l10n = await pumpFresh(t, host(disconnected));
+        final live = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.providerStatusNotConnected),
+        ));
+
+        final connectedGw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<List<EngineProviderModel>>(
+            'fetchProviderModels',
+            (_) => const <EngineProviderModel>[
+              EngineProviderModel(id: kTestChatModel, displayName: 'Chat 1'),
+              EngineProviderModel(id: kTestMiniModel, displayName: 'Mini 1'),
+              EngineProviderModel(
+                id: kTestReasoningModel,
+                displayName: 'Reason 1',
+              ),
+              EngineProviderModel(id: kTestProModel, displayName: 'Pro 1'),
+              EngineProviderModel(id: kTestLocalModel, displayName: 'Local 1'),
+            ],
+          );
+        final connected = await _makeController(gateway: connectedGw);
+        await connected.fetchModelsForProvider('openai');
+        await pumpFresh(t, host(connected));
+        final searchInput = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(searchInput);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(searchInput, 'zzz1');
+        await t.pump();
+        final firstMsg = l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+          'query': 'zzz1',
+        });
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.enterText(searchInput, 'zzz2');
+        await t.pump(const Duration(milliseconds: 150));
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.pump(BistreLiveStatus.defaultDebounce);
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+            'query': 'zzz2',
+          }),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'SidebarEmptyListState and SidebarBulkActionBar expose live regions immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          const SidebarEmptyListState(
+            icon: BistreUiIcon.pin,
+            emptyText: 'No pinned chats yet',
+          ),
+        );
+        expect(
+          _liveState(
+            t,
+            find.descendant(
+              of: find.byType(SidebarEmptyListState),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, 'No pinned chats yet'),
+        );
+
+        var count = 1;
+        var confirming = false;
+        late StateSetter setHostState;
+        await pumpFresh(
+          t,
+          StatefulBuilder(
             builder: (_, setState) {
-              rebuild = setState;
-              return ContextBreakdownPanel(
-                breakdown: currentBreakdown(),
-                limitTokens: 8000,
-                sessionSpendMicros: 0,
-                uploadedFilesCount: 0,
-                onClose: () {},
-                onToggleMcpTool: (sid, tool, enabled) async {
-                  toggleCalls.add((sid, tool, enabled));
-                  rebuild(() => createDisabled = !enabled);
-                },
+              setHostState = setState;
+              return Center(
+                child: SizedBox(
+                  width: 320,
+                  child: SidebarBulkActionBar(
+                    selectedCount: count,
+                    allVisibleSelected: false,
+                    allSelectedPinned: false,
+                    isConfirmingDelete: confirming,
+                    hasVisibleThreads: true,
+                    onToggleSelectAll: () {},
+                    onMove: () {},
+                    onTogglePin: () {},
+                    onDelete: () => setState(() => confirming = true),
+                    onCancel: () {},
+                  ),
+                ),
               );
             },
           ),
-        ),
-        size: const Size(360, 900),
-        textScale: 2.0,
-        settle: true,
-      );
-      await tester.tap(find.textContaining('MCP tools'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('300'), findsOneWidget);
-      const toggleKey = ValueKey<String>(
-        'context_mcp_toggle_srv1_create_issue',
-      );
-      await tester.tap(find.byKey(toggleKey));
-      await tester.pumpAndSettle();
-      expect(toggleCalls, [('srv1', 'create_issue', false)]);
-      expect(tester.widget<BistreSwitch>(find.byKey(toggleKey)).value, isFalse);
-      expect(find.textContaining('300'), findsNothing);
-      expect(tester.takeException(), isNull);
+        );
+
+        String countLabel(int n) => l10n.t(
+          L10nKey.sidebarBulkSelectedCount,
+          <String, Object?>{'count': n},
+        );
+        final barLive = find.descendant(
+          of: find.byType(SidebarBulkActionBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, barLive.first), (true, countLabel(1)));
+        expect(_liveState(t, barLive.last), (true, ''));
+
+        setHostState(() => count = 2);
+        await t.pump();
+        expect(_liveState(t, barLive.first), (true, countLabel(2)));
+
+        await t.tap(find.text(l10n.t(L10nKey.sidebarBulkDelete)));
+        await t.pump();
+        expect(_liveState(t, barLive.last), (
+          true,
+          l10n.t(L10nKey.threadConfirmDelete),
+        ));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

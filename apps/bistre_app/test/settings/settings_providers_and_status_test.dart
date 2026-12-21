@@ -1,9 +1,14 @@
+import 'dart:convert';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
+import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
+import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
@@ -596,6 +601,94 @@ void main() {
       await t.enterText(_in(priceInput, find.byType(EditableText)), '1.5');
       await t.pump();
       expect(t.widget<QuillInput>(priceInput).errorText, isNull);
+    },
+  );
+
+  testWidgets(
+    'Hierarchical MCP permissions persist and render in McpServerRow',
+    (tester) async {
+      const server = EngineMcpServerConfig(
+        id: 'srv1',
+        name: 'GitHub',
+        transport: 'http',
+        url: 'https://mcp.example.test/github',
+      );
+      final gw = RecordingStubGateway();
+      await gw.setKvMeta(
+        'agent.mcp_servers',
+        jsonEncode(<Map<String, Object?>>[server.toJson()]),
+      );
+      await gw.setKvMeta(
+        'mcp.tools_cache:srv1',
+        jsonEncode(<Map<String, Object?>>[
+          <String, Object?>{'server_id': 'srv1', 'name': 'create_issue'},
+          <String, Object?>{'server_id': 'srv1', 'name': 'read_issue'},
+        ]),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.loadAgentWorkspaceConfig();
+
+      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
+
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 360,
+          child: AnimatedBuilder(
+            animation: ctrl,
+            builder: (_, _) => McpServerRow(
+              controller: ctrl,
+              server: server,
+              report: null,
+              onDiscover: () {},
+            ),
+          ),
+        ),
+        size: const Size(360, 900),
+        textScale: 2.0,
+        settle: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('read_issue'), findsOneWidget);
+      expect(find.text('create_issue'), findsOneWidget);
+
+      tester
+          .widget<BistreDropdown<String>>(
+            find.byKey(const ValueKey<String>('mcp_server_perm_srv1')),
+          )
+          .onSelected('allow');
+      await tester.pumpAndSettle();
+      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
+
+      tester
+          .widget<BistreDropdown<String>>(
+            find.byKey(
+              const ValueKey<String>('mcp_tool_perm_srv1_create_issue'),
+            ),
+          )
+          .onSelected('ask');
+      await tester.pumpAndSettle();
+
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
+      expect(
+        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
+        'allow',
+      );
+
+      final decoded = jsonDecode(
+        (await gw.getKvMeta('agent.tool_permissions'))!,
+      ) as Map<String, Object?>;
+      expect(decoded['mcp_server:srv1'], 'allow');
+      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
+      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
+      expect(tester.takeException(), isNull);
     },
   );
 }
