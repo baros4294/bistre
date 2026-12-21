@@ -31,42 +31,17 @@ use crate::platform::path_policy::{containable_powershell_path, containable_pwsh
 /// Win32 `CREATE_NO_WINDOW` process creation flag.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Environment variables never inherited by tool, hook, MCP, or subagent children.
-pub const SCRUBBED_ENV_VARS: &[&str] = &[
-    "BISTRE_VAULT_PASSPHRASE",
-    "BISTRE_VAULT_KEY",
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "OPENROUTER_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "XAI_API_KEY",
-    "MISTRAL_API_KEY",
-    "GROQ_API_KEY",
-    "COHERE_API_KEY",
-    "PERPLEXITY_API_KEY",
-    "AZURE_OPENAI_API_KEY",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GITLAB_TOKEN",
-    "NPM_TOKEN",
-    "CARGO_REGISTRY_TOKEN",
-    "LD_PRELOAD",
-    "DYLD_INSERT_LIBRARIES",
-];
+const SCRUBBED_ENV_VARS_ARRAY: [&str; 1 + bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS.len()] = {
+    let mut vars = [""; 1 + bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS.len()];
+    if let Some((first, rest)) = vars.split_first_mut() {
+        *first = "BISTRE_VAULT_PASSPHRASE";
+        rest.copy_from_slice(bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS);
+    }
+    vars
+};
 
-const SCRUBBED_ENV_SUFFIXES: &[&str] = &[
-    "_API_KEY",
-    "_SECRET_KEY",
-    "_ACCESS_TOKEN",
-    "_AUTH_TOKEN",
-    "_PASSPHRASE",
-    "_PRIVATE_KEY",
-];
+/// Environment variables never inherited by tool, hook, MCP, or subagent children.
+pub const SCRUBBED_ENV_VARS: &[&str] = &SCRUBBED_ENV_VARS_ARRAY;
 
 /// Removes sensitive Bistre, provider, cloud, and dynamic-linker variables from `cmd`.
 pub(crate) fn scrub_child_env(cmd: &mut Command) {
@@ -75,7 +50,11 @@ pub(crate) fn scrub_child_env(cmd: &mut Command) {
     }
     for (k, _) in std::env::vars_os() {
         let upper = k.to_string_lossy().to_ascii_uppercase();
-        if upper.starts_with("BISTRE_") || SCRUBBED_ENV_SUFFIXES.iter().any(|s| upper.ends_with(s))
+        if upper.starts_with("BISTRE_")
+            || upper.ends_with("_PASSPHRASE")
+            || bistre_crypto::env_scrub::SCRUBBED_ENV_SUFFIXES
+                .iter()
+                .any(|s| upper.ends_with(s))
         {
             cmd.env_remove(&k);
         }
@@ -631,6 +610,19 @@ pub fn validate_web_link(url: &str) -> BistreResult<reqwest::Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrubbed_env_vars_composes_passphrase_with_canonical_crypto_list() {
+        assert_eq!(
+            SCRUBBED_ENV_VARS.len(),
+            1 + bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS.len()
+        );
+        assert_eq!(SCRUBBED_ENV_VARS.first(), Some(&"BISTRE_VAULT_PASSPHRASE"));
+        assert_eq!(
+            SCRUBBED_ENV_VARS.get(1..),
+            Some(bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS)
+        );
+    }
 
     #[test]
     fn clixml_error_stream_decodes_to_plain_text() {
