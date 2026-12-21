@@ -1,5 +1,8 @@
+import 'dart:ui' show Tristate;
+
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
@@ -9,6 +12,7 @@ import 'package:bistre_app/features/settings/shell/settings_search_registry.dart
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -483,4 +487,142 @@ void main() {
     await tester.pumpAndSettle();
     expect(rowFocus.hasPrimaryFocus, isTrue);
   });
+
+  testWidgets(
+    'Settings font picker and provider icon row expose expanded semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          var fontOpen = false;
+          var iconOpen = false;
+          final filterCtrl = TextEditingController();
+          final filterFocus = FocusNode();
+          addTearDown(() {
+            filterCtrl.dispose();
+            filterFocus.dispose();
+          });
+
+          final l10n = await pumpFresh(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) => SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AppearanceFontPickerRow(
+                      controller: shell.controller,
+                      isMono: false,
+                      open: fontOpen,
+                      filterCtrl: filterCtrl,
+                      filterFocus: filterFocus,
+                      filter: '',
+                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
+                      onFilterChanged: (_) {},
+                      onBrowse: () {},
+                    ),
+                    ProviderIconRow(
+                      searchFieldKey: const Key('provider_icon_search'),
+                      iconSlug: '',
+                      open: iconOpen,
+                      onToggle: () => setState(() => iconOpen = !iconOpen),
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            size: const Size(900, 760),
+          );
+
+          final fontBtn = find.descendant(
+            of: find.byType(AppearanceFontPickerRow),
+            matching: find.byType(EngravedButton),
+          );
+          expect(
+            _settingsButtonFlags(tester, fontBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(fontBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _settingsButtonFlags(tester, fontBtn).isExpanded,
+            Tristate.isTrue,
+          );
+
+          final iconBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.providerIconChange),
+          );
+          expect(
+            _settingsButtonFlags(tester, iconBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(iconBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _settingsButtonFlags(tester, iconBtn).isExpanded,
+            Tristate.isTrue,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'SettingsWorkspace searchable sub-items expose selected semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          shell.controller.openSettings();
+          await tester.pumpAndSettle();
+          final l10n = shell.l10n;
+          final searchField = find
+              .descendant(
+                of: find.byType(SettingsWorkspace),
+                matching: find.byType(EditableText),
+              )
+              .first;
+          await tester.enterText(
+            searchField,
+            l10n.t(L10nKey.settingsLanguageHeading),
+          );
+          await tester.pumpAndSettle();
+
+          final subItem = find.byWidgetPredicate(
+            (w) =>
+                w is PressableArea &&
+                w.label == l10n.t(L10nKey.settingsLanguageHeading),
+          );
+          expect(subItem, findsOneWidget);
+          expect(
+            _settingsButtonFlags(tester, subItem).isSelected,
+            Tristate.isFalse,
+          );
+          await tester.tap(subItem);
+          await tester.pumpAndSettle();
+          expect(
+            _settingsButtonFlags(tester, subItem).isSelected,
+            Tristate.isTrue,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+}
+
+SemanticsFlags _settingsButtonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }

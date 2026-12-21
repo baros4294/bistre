@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -5,6 +7,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
@@ -14,6 +17,8 @@ import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -520,6 +525,63 @@ void main() {
         kTestReasoningModel,
       );
       expect(c.settings.activeModelId, kTestLocalModel);
+    },
+  );
+
+  testWidgets(
+    'ModelPickerField chevron exposes expanded semantics on tap and Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          final modelCtrl = TextEditingController();
+          final modelFocus = FocusNode();
+          addTearDown(() {
+            modelCtrl.dispose();
+            modelFocus.dispose();
+          });
+
+          await pumpFresh(
+            tester,
+            ModelPickerField(
+              controller: shell.controller,
+              providerId: shell.controller.providers.first.id,
+              textController: modelCtrl,
+              focusNode: modelFocus,
+              placeholder: 'Select model',
+              semanticsLabel: 'Default model',
+              onSelectedModel: (_) {},
+            ),
+            size: const Size(900, 760),
+          );
+
+          final chevronBtn = iconButtonByLabel('Default model');
+          SemanticsFlags flagsOf(Finder f) => tester
+              .getSemantics(
+                find
+                    .descendant(
+                      of: f,
+                      matching: find.byWidgetPredicate(
+                        (w) => w is Semantics && (w.properties.button ?? false),
+                      ),
+                      matchRoot: true,
+                    )
+                    .first,
+              )
+              .getSemanticsData()
+              .flagsCollection;
+
+          expect(flagsOf(chevronBtn).isExpanded, Tristate.isFalse);
+          await tester.tap(chevronBtn);
+          await tester.pumpAndSettle();
+          expect(flagsOf(chevronBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(flagsOf(chevronBtn).isExpanded, Tristate.isFalse);
+        });
+      } finally {
+        handle.dispose();
+      }
     },
   );
 }

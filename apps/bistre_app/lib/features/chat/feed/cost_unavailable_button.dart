@@ -28,23 +28,18 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return FolioOverlay(
+    return anchoredPopoverTrigger(
       controller: _popover,
+      link: _link,
       overlayBuilder: (ctx) => _buildPopover(ctx, theme, l10n),
-      child: CompositedTransformTarget(
-        link: _link,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _popover.openListenable,
-          builder: (_, open, _) => BistreIconButton(
-            icon: BistreUiIcon.info,
-            size: 12,
-            dimension: 24,
-            color: theme.inkMuted,
-            expanded: open,
-            semanticsLabel: l10n.t(L10nKey.chatCostUnavailableTitle),
-            onPressed: _popover.toggle,
-          ),
-        ),
+      builder: (_, open) => BistreIconButton(
+        icon: BistreUiIcon.info,
+        size: 12,
+        dimension: 24,
+        color: theme.inkMuted,
+        expanded: open,
+        semanticsLabel: l10n.t(L10nKey.chatCostUnavailableTitle),
+        onPressed: _popover.toggle,
       ),
     );
   }
