@@ -85,15 +85,8 @@ pub(crate) const AUTO_COMPACT_MAX_PERCENT: u8 = 95;
 
 /// The share of the context window kept free when a run shortens the chat once a request
 /// would fill `at_percent` of it (Settings), clamped to the allowed range.
-pub(crate) const fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
-    let at = if at_percent < AUTO_COMPACT_MIN_PERCENT {
-        AUTO_COMPACT_MIN_PERCENT
-    } else if at_percent > AUTO_COMPACT_MAX_PERCENT {
-        AUTO_COMPACT_MAX_PERCENT
-    } else {
-        at_percent
-    };
-    100 - at
+pub(crate) fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
+    100 - at_percent.clamp(AUTO_COMPACT_MIN_PERCENT, AUTO_COMPACT_MAX_PERCENT)
 }
 
 /// Returns `true` when estimated tokens cross the configurable compaction reserve threshold
@@ -106,11 +99,7 @@ pub(crate) fn should_auto_compact(
     if context_window_tokens == 0 {
         return false;
     }
-    let clamped_reserve = if reserve_percent > 50 {
-        50
-    } else {
-        reserve_percent
-    };
+    let clamped_reserve = reserve_percent.min(50);
     let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
     estimated_tokens >= active_limit
 }

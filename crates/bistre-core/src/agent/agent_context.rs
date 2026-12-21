@@ -228,10 +228,7 @@ pub(crate) fn append_agent_prompt_context(
             }
             skill_lines.push_str(" (path: ");
             skill_lines.push_str(&sk.path);
-            skill_lines.push_str(
-                ")
-",
-            );
+            skill_lines.push_str(")\n");
         }
         if !skill_lines.is_empty() {
             let bounded = truncate_utf8(

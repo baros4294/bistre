@@ -13,7 +13,8 @@ use serde::de::{DeserializeOwned, Deserializer};
 use serde_json::value::RawValue;
 
 use crate::replay_policy::{
-    ParsedTurnWireMeta, ReplayContext, StoredToolCall, StoredToolResult, TOOL_CALL_DID_NOT_RUN,
+    ContinuationSegment, ParsedTurnWireMeta, ReasoningBlock, ReplayContext, ServerStateMeta,
+    StoredToolCall, StoredToolResult, TOOL_CALL_DID_NOT_RUN, TurnOriginMeta,
     cross_provider_reasoning_handoff_for_node, latest_compaction_ms, made_before_compaction,
 };
 use crate::tool_call_ids::ToolIdPlan;
@@ -65,6 +66,41 @@ pub(crate) fn from_json_lenient<T: DeserializeOwned + Default>(raw: &str) -> T {
     val
 }
 
+#[derive(Default, Deserialize)]
+struct RawTurnWireMeta {
+    #[serde(default, deserialize_with = "lenient_opt")]
+    origin: Option<TurnOriginMeta>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    server_state: Option<ServerStateMeta>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    reasoning_blocks: Vec<ReasoningBlock>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    tool_calls: Vec<StoredToolCall>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    tool_result: Option<StoredToolResult>,
+    #[serde(default, deserialize_with = "lenient_non_empty_string")]
+    thinking_text: Option<String>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    continuation_segments: Vec<ContinuationSegment>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    replay_reasoning_content: bool,
+}
+
+impl From<RawTurnWireMeta> for ParsedTurnWireMeta {
+    fn from(raw: RawTurnWireMeta) -> Self {
+        Self {
+            origin: raw.origin,
+            server_state: raw.server_state,
+            reasoning_blocks: raw.reasoning_blocks,
+            tool_calls: raw.tool_calls,
+            tool_result: raw.tool_result,
+            thinking_text: raw.thinking_text,
+            continuation_segments: raw.continuation_segments,
+            replay_reasoning_content: raw.replay_reasoning_content,
+        }
+    }
+}
+
 /// Deserializes `ParsedTurnWireMeta` directly from `&str` without constructing a
 /// `serde_json::Value` DOM or cloning subtrees.
 #[must_use]
@@ -72,7 +108,9 @@ pub(crate) fn parse_turn_wire_meta_streaming(meta_json: Option<&str>) -> ParsedT
     #[cfg(test)]
     PARSE_TURN_WIRE_META_CALLS.with(|c| c.set(c.get().saturating_add(1)));
 
-    meta_json.map_or_else(ParsedTurnWireMeta::default, from_json_lenient)
+    meta_json.map_or_else(ParsedTurnWireMeta::default, |raw| {
+        from_json_lenient::<RawTurnWireMeta>(raw).into()
+    })
 }
 
 fn parse_metas(nodes: &[NodeRecord]) -> Vec<ParsedTurnWireMeta> {
