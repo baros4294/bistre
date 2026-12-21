@@ -668,9 +668,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     FolioController ctrl,
   ) {
     if (ctrl.searchQuery.isNotEmpty) {
-      return FeedSearchResultsList(
+      return FeedSearchResultsList.forController(
+        controller: ctrl,
         scrollController: _scrollController,
-        hits: ctrl.searchHits,
         onSelectHit: widget.onSelectSearchHit,
       );
     }

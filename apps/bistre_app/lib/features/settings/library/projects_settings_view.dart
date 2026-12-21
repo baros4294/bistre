@@ -41,15 +41,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   final SettingsTextFields _fields = SettingsTextFields(2);
 
   /// The project shown; `''` while a new one is being written.
-  String _selectedId = '';
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  String _folderPath = '';
-  String _syncedName = '';
-  String _syncedInstructions = '';
-  String _syncedFolder = '';
-  bool _nameRequiredError = false;
-  bool _confirmDiscard = false;
+  String _selectedId = '',
+      _folderPath = '',
+      _syncedName = '',
+      _syncedInstructions = '',
+      _syncedFolder = '';
+  bool _mobileShowingDetail = false,
+      _lastWide = true,
+      _nameRequiredError = false,
+      _confirmDiscard = false;
 
   /// The hooks file of the saved project's folder, for review; null when it has none.
   EngineWorkspaceHooksStatus? _hooks;
@@ -305,7 +305,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -456,14 +456,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         ],
         if (!widget.inlineModal) ...[
           const SizedBox(height: BistreSpacing.s16),
-          _buildActionBar(theme, l10n, ctrl),
+          _buildActionBar(l10n, ctrl),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {

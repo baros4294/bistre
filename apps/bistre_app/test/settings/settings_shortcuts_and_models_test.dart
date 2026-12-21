@@ -26,6 +26,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../quick_ask_test_cases.dart';
 import '../support/gallery_gateway.dart';
 import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
@@ -688,4 +689,6 @@ void main() {
       expect(find.text(hint), findsNothing);
     },
   );
+
+  registerQuickAskTests();
 }
