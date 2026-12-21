@@ -570,6 +570,35 @@ void main() {
   );
 
   testWidgets(
+    'shutdownEngine preserves persisted windowBoundsJson over pendingQuietSettings',
+    (t) async {
+      mockHostChannel(t, (call) {
+        if (call.method == 'getWindowBounds') {
+          return <String, Object?>{
+            'x': 12,
+            'y': 24,
+            'width': 1100,
+            'height': 760,
+            'maximized': false,
+          };
+        }
+        return true;
+      });
+      await withShell(t, (s) async {
+        final c = s.controller;
+        final nextSidebar = !c.settings.sidebarOpen;
+        await c.updateSettings(
+          c.settings.copyWith(sidebarOpen: nextSidebar),
+          quiet: true,
+        );
+        await c.shutdownEngine();
+        expect(s.gateway.settings.sidebarOpen, nextSidebar);
+        expect(s.gateway.settings.windowBoundsJson, contains('1100'));
+      });
+    },
+  );
+
+  testWidgets(
     'ProviderQuickSetupCard binds inline errorText, clears on edit/switch, and shows backend error',
     (t) async {
       final gw = RecordingStubGateway()
