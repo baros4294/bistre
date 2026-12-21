@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -11,6 +12,23 @@ import 'folio_controller_base.dart';
 
 /// Shared KV-persistence rollback, error-toast reporting, and keyboard-image
 /// validation helpers used across `FolioController` mixins and the composer.
+Map<String, Object?>? decodeKvJsonMap(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  return decoded is Map<String, Object?> ? decoded : null;
+}
+
+List<String>? decodeKvStringList(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return null;
+  return decoded
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
 void failControllerWithToast(
   FolioControllerBase ctrl,
   Object error, {
@@ -37,6 +55,51 @@ Future<bool> guardControllerBoolToast(
     failControllerWithToast(ctrl, e);
     return false;
   }
+}
+
+Future<T?> guardControllerOrNull<T>(
+  FolioControllerBase ctrl,
+  Future<T?> Function() run,
+) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.fail(e);
+    return null;
+  }
+}
+
+Future<T> runControllerNonFatal<T>(
+  FolioControllerBase ctrl,
+  String tag,
+  Future<T> Function() run,
+  T fallback,
+) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.noteNonFatal(tag, e);
+    return fallback;
+  }
+}
+
+void showExtendableUndoToast(
+  FolioControllerBase ctrl,
+  L10nKey key, {
+  required VoidCallback onUndo,
+  required VoidCallback onExpire,
+}) {
+  if (ctrl.session.disposed) return;
+  ctrl.toast.show(
+    ToastMessage(
+      key,
+      actionKey: L10nKey.toastUndo,
+      onAction: onUndo,
+      onExpire: onExpire,
+      extendable: true,
+    ),
+    ToastMessage.defaultExtensionDuration,
+  );
 }
 
 Future<bool> persistControllerKv(

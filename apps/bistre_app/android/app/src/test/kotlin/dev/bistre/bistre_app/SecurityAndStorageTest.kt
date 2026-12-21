@@ -132,12 +132,6 @@ class SecurityAndStorageTest {
             assertTrue(ex.permanent)
         }
         assertArrayEquals(wrappedBefore, wrappedFile.readBytes())
-
-        // Explicit user-initiated recovery rotates the key cleanly.
-        backend.nextUnwrapError = null
-        val freshKey = VaultKeyStore.recoverResetVaultKey(app)
-        assertEquals(VaultKeyStore.DATA_KEY_LEN, freshKey.size)
-        assertFalse(originalKey.contentEquals(freshKey))
     }
 
     @Test

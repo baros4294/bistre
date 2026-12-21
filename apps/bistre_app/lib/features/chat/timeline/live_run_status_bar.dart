@@ -11,6 +11,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/live_turn_notifier.dart';
 import 'activity_timeline_helpers.dart';
+import 'tool_timeline_view.dart';
 
 /// Leaf-isolated inline live run status mounted beside the assistant title inside
 /// `_StreamingPassageCard`. Shows continuous elapsed time from `runStartedAtMs`, active
@@ -39,9 +40,6 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
 
   Timer? _secondTimer;
   bool _wasStreaming = false;
-  String? _cachedToolId;
-  String? _cachedToolArgsJson;
-  Map<String, Object?> _cachedToolArgs = const <String, Object?>{};
   Duration? _lastWordFrameStamp;
   int _shownWords = -1;
   bool _shownHasAnswer = false;
@@ -76,15 +74,6 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
       _secondTimer!.cancel();
       _secondTimer = null;
     }
-  }
-
-  Map<String, Object?> _memoizedToolArgs(String toolId, String rawJson) {
-    if (_cachedToolId == toolId && _cachedToolArgsJson == rawJson) {
-      return _cachedToolArgs;
-    }
-    _cachedToolId = toolId;
-    _cachedToolArgsJson = rawJson;
-    return _cachedToolArgs = decodeToolArgsMap(rawJson);
   }
 
   @override
@@ -152,7 +141,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               final toolLabel = humanToolName(
                 runningTool.toolName,
                 l10n,
-                args: _memoizedToolArgs(
+                args: memoizedDecodeToolArgs(
                   runningTool.id,
                   runningTool.argumentsJson,
                 ),
@@ -237,13 +226,14 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               return _cachedBody!;
             }
             _cachedBodyKey = bodyKey;
+            final label = InkText(
+              message,
+              role: InkTextRole.captionMeta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
             final inner = widget.compactMetaOnly
-                ? InkText(
-                    message,
-                    role: InkTextRole.captionMeta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  )
+                ? label
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -257,14 +247,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Flexible(
-                        child: InkText(
-                          message,
-                          role: InkTextRole.captionMeta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                      Flexible(child: label),
                     ],
                   );
             return _cachedBody = BistreLiveStatus(
