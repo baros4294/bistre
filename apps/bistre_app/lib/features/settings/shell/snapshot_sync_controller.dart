@@ -71,24 +71,23 @@ class SnapshotSyncController extends ChangeNotifier {
   }
 
   Future<bool> saveConfig(EngineSyncConfigInput input) =>
-      _runBusy<bool>(false, () async {
+      _runBusy(false, () async {
         config = await _folio.gateway.saveSyncConfig(input);
         conflictManifest = null;
         _finishSuccess(L10nKey.toastSyncSaved);
         return true;
       });
 
-  Future<EngineSyncTestResult?> testConnection() =>
-      _runBusy<EngineSyncTestResult?>(null, () async {
-        final result = await _folio.gateway.testSyncConnection();
-        _finishSuccess(L10nKey.toastSyncTestOk);
-        return result;
-      });
+  Future<EngineSyncTestResult?> testConnection() => _runBusy(null, () async {
+    final result = await _folio.gateway.testSyncConnection();
+    _finishSuccess(L10nKey.toastSyncTestOk);
+    return result;
+  });
 
   Future<EngineSyncPushResult?> pushSnapshot({
     String? passphrase,
     bool forceOverwrite = false,
-  }) => _runBusy<EngineSyncPushResult?>(null, () async {
+  }) => _runBusy(null, () async {
     final result = await _folio.gateway.pushSyncSnapshot(
       passphrase: _cleanPassphrase(passphrase),
       forceOverwrite: forceOverwrite,
@@ -104,24 +103,22 @@ class SnapshotSyncController extends ChangeNotifier {
     return result;
   });
 
-  Future<bool> pullSnapshot({String? passphrase}) =>
-      _runBusy<bool>(false, () async {
-        await _folio.gateway.pullSyncSnapshot(
-          passphrase: _cleanPassphrase(passphrase),
-        );
-        conflictManifest = null;
-        await _reloadAfterRestore();
-        _finishSuccess(L10nKey.toastSyncPulled);
-        return true;
-      });
+  Future<bool> pullSnapshot({String? passphrase}) => _runBusy(false, () async {
+    await _folio.gateway.pullSyncSnapshot(
+      passphrase: _cleanPassphrase(passphrase),
+    );
+    conflictManifest = null;
+    await _reloadAfterRestore();
+    _finishSuccess(L10nKey.toastSyncPulled);
+    return true;
+  });
 
-  Future<bool> restoreDatabaseFrom(String srcPath) =>
-      _runBusy<bool>(false, () async {
-        await _folio.gateway.restoreDatabase(srcPath);
-        await _reloadAfterRestore();
-        _finishSuccess(L10nKey.toastDatabaseRestored);
-        return true;
-      }, errorFallback: L10nKey.diagStorageIoError);
+  Future<bool> restoreDatabaseFrom(String srcPath) => _runBusy(false, () async {
+    await _folio.gateway.restoreDatabase(srcPath);
+    await _reloadAfterRestore();
+    _finishSuccess(L10nKey.toastDatabaseRestored);
+    return true;
+  }, errorFallback: L10nKey.diagStorageIoError);
 
   Future<void> _reloadAfterRestore() async {
     final health = await _folio.gateway.getHealth();
@@ -194,9 +191,11 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        tr = BistreLocalizations.of(context).t;
     final ctrl = widget.controller;
+    EngravedButton btn(L10nKey k, VoidCallback? onTap, [Key? key]) =>
+        EngravedButton(key: key, label: tr(k), compact: true, onPressed: onTap);
     return ListenableBuilder(
       listenable: _sync,
       builder: (context, _) {
@@ -204,16 +203,12 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
         return BistreActionBar(
           breakpoint: 520,
           secondary: [
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsStorageBackupDb),
-              compact: true,
-              onPressed: widget.onBackup,
-            ),
-            if (_pendingRestorePath case final p?) ...[
+            btn(L10nKey.settingsStorageBackupDb, widget.onBackup),
+            if (_pendingRestorePath case final restorePath?) ...[
               EngravedButton(
                 key: const Key('storage.restore.confirm'),
-                label: l10n.t(L10nKey.settingsStorageRestoreDbConfirm, {
-                  'name': p.split(RegExp(r'[/\\]')).last,
+                label: tr(L10nKey.settingsStorageRestoreDbConfirm, {
+                  'name': restorePath.split(RegExp(r'[/\\]')).last,
                 }),
                 compact: true,
                 icon: BistreUiIcon.refresh,
@@ -222,26 +217,23 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
                     ? null
                     : () {
                         setState(() => _pendingRestorePath = null);
-                        unawaited(_sync.restoreDatabaseFrom(p));
+                        unawaited(_sync.restoreDatabaseFrom(restorePath));
                       },
               ),
-              EngravedButton(
-                key: const Key('storage.restore.cancel'),
-                label: l10n.t(L10nKey.settingsStorageRestoreDbCancel),
-                compact: true,
-                onPressed: () => setState(() => _pendingRestorePath = null),
+              btn(
+                L10nKey.settingsStorageRestoreDbCancel,
+                () => setState(() => _pendingRestorePath = null),
+                const Key('storage.restore.cancel'),
               ),
             ] else
-              EngravedButton(
-                key: const Key('storage.restore'),
-                label: l10n.t(L10nKey.settingsStorageRestoreDb),
-                compact: true,
-                onPressed: blocked ? null : () => unawaited(_pickRestoreFile()),
+              btn(
+                L10nKey.settingsStorageRestoreDb,
+                blocked ? null : () => unawaited(_pickRestoreFile()),
+                const Key('storage.restore'),
               ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsStorageCleanUnused),
-              compact: true,
-              onPressed: () => unawaited(ctrl.cleanUnusedStorageFiles()),
+            btn(
+              L10nKey.settingsStorageCleanUnused,
+              () => unawaited(ctrl.cleanUnusedStorageFiles()),
             ),
           ],
         );

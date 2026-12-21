@@ -117,57 +117,33 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     );
   }
 
-  Widget _refreshButton(
-    BistreLocalizationController l10n,
-    String targetId,
-    bool refreshing,
-  ) => BistreIconButton(
-    key: const Key('model_picker_refresh'),
-    icon: BistreUiIcon.refresh,
-    size: 13,
-    dimension: 30,
-    semanticsLabel: l10n.t(L10nKey.chatModelRefresh),
-    onPressed: refreshing
-        ? null
-        : () => unawaited(
-            widget.controller.fetchModelsForProvider(
-              targetId,
-              showErrorToast: true,
-            ),
-          ),
-  );
-
-  Widget _filterButton(
-    String keyName,
-    String menuId,
-    String label,
-    BistreThemeData theme,
-  ) => EngravedButton(
-    key: ValueKey(keyName),
-    label: label,
-    compact: true,
-    trailing:
-        (_openFilterMenu == menuId
-                ? BistreUiIcon.chevronUp
-                : BistreUiIcon.chevronDown)
-            .glyph(11, theme.inkMuted),
-    onPressed: () => setState(
-      () => _openFilterMenu = _openFilterMenu == menuId ? '' : menuId,
-    ),
-  );
+  Widget _filterButton(String menuId, String label, BistreThemeData theme) =>
+      EngravedButton(
+        key: ValueKey('model_picker_${menuId}_filter'),
+        label: label,
+        compact: true,
+        trailing:
+            (_openFilterMenu == menuId
+                    ? BistreUiIcon.chevronUp
+                    : BistreUiIcon.chevronDown)
+                .glyph(11, theme.inkMuted),
+        onPressed: () => setState(
+          () => _openFilterMenu = _openFilterMenu == menuId ? '' : menuId,
+        ),
+      );
 
   Widget _filterDrawer(
-    bool open,
-    String searchKey,
+    String menuId,
+    bool enabled,
     List<(String, String)> items,
     String placeholder,
     bool Function((String, String)) isSelected,
     ValueChanged<(String, String)> onSelected,
   ) => DisclosureReveal(
-    open: open,
+    open: _openFilterMenu == menuId && enabled,
     child: BistreSpacing.only(t: 6).pad(
       VerticalFuzzyPicker<(String, String)>(
-        searchFieldKey: ValueKey(searchKey),
+        searchFieldKey: ValueKey('model_picker_${menuId}_search'),
         items: items,
         maxHeight: 180,
         searchPlaceholder: placeholder,
@@ -258,9 +234,23 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               readyProviders.any((p) => p.id == activeProvId))
         ? activeProvId
         : readyProviders.firstOrNull?.id;
-    final isRefreshing =
-        refreshTargetId != null &&
-        ctrl.loadingModelsProviderId == refreshTargetId;
+    final refreshBtn = refreshTargetId == null
+        ? null
+        : BistreIconButton(
+            key: const Key('model_picker_refresh'),
+            icon: BistreUiIcon.refresh,
+            size: 13,
+            dimension: 30,
+            semanticsLabel: tr(L10nKey.chatModelRefresh),
+            onPressed: ctrl.loadingModelsProviderId == refreshTargetId
+                ? null
+                : () => unawaited(
+                    ctrl.fetchModelsForProvider(
+                      refreshTargetId,
+                      showErrorToast: true,
+                    ),
+                  ),
+          );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -292,17 +282,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   }),
                   dimension: 30,
                 ),
-              if (refreshTargetId != null)
-                _refreshButton(l10n, refreshTargetId, isRefreshing),
+              ?refreshBtn,
             ],
           ),
           const SizedBox(height: BistreSpacing.s8),
-        ] else if (refreshTargetId != null && !showFilters) ...[
-          _refreshButton(
-            l10n,
-            refreshTargetId,
-            isRefreshing,
-          ).align(AlignmentDirectional.centerEnd),
+        ] else if (refreshBtn != null && !showFilters) ...[
+          refreshBtn.align(AlignmentDirectional.centerEnd),
           const SizedBox(height: BistreSpacing.s4),
         ],
         if (showFilters) ...[
@@ -314,7 +299,6 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 children: [
                   if (providerNames.length > 1)
                     _filterButton(
-                      'model_picker_provider_filter',
                       'provider',
                       tr(L10nKey.modelsFilterProviderLabel, {
                         'name':
@@ -325,7 +309,6 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     ),
                   if (vendorCounts.length >= 2)
                     _filterButton(
-                      'model_picker_family_filter',
                       'family',
                       tr(L10nKey.modelsFilterFamilyLabel, {
                         'name': _vendorFilter.isEmpty
@@ -336,13 +319,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     ),
                 ],
               ).exp,
-              if (!showSearchRow && refreshTargetId != null)
-                _refreshButton(l10n, refreshTargetId, isRefreshing),
+              if (!showSearchRow) ?refreshBtn,
             ],
           ),
           _filterDrawer(
-            _openFilterMenu == 'provider' && providerNames.length > 1,
-            'model_picker_provider_search',
+            'provider',
+            providerNames.length > 1,
             [
               ('', tr(L10nKey.chatModelAllProviders)),
               for (final e in providerNames.entries) (e.key, e.value),
@@ -355,8 +337,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             }),
           ),
           _filterDrawer(
-            _openFilterMenu == 'family' && vendorCounts.length >= 2,
-            'model_picker_family_search',
+            'family',
+            vendorCounts.length >= 2,
             [
               ('', tr(L10nKey.chatModelAllFamilies)),
               for (final e in vendorCounts) (e.key, e.key),

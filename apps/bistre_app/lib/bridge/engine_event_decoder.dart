@@ -132,6 +132,7 @@ BistreEvent? _decodeAgentEvent(
     toolName: _s(m, 'tool_name'),
     argumentsJson: _s(m, 'arguments_json', '{}'),
     riskTier: _s(m, 'risk_tier', 'tier2_external_side_effect'),
+    allowlistPrefix: m['allowlist_prefix'] as String?,
     eventSeq: seq,
     daemonEpoch: epoch,
   ),

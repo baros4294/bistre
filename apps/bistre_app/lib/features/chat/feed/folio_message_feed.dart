@@ -707,12 +707,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     onCopyCode: ctrl.copyCode,
                     onOpenLink: ctrl.openLink,
                     onQuoteThinking: widget.onReplyToPassage,
-                    onApproveToolOnce: (id) =>
-                        ctrl.respondToolApproval(id, 'approve_once'),
-                    onApproveToolChat: (id) =>
-                        ctrl.respondToolApproval(id, 'approve_for_thread'),
-                    onDenyTool: (id) => ctrl.respondToolApproval(id, 'deny'),
-                    onStopTool: (id) => ctrl.respondToolApproval(id, 'stop'),
+                    onToolApproval: ctrl.respondToolApproval,
                     onRewindCheckpoint: rewindCheckpoint,
                   ),
                 ),

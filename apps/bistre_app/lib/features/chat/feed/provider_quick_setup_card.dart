@@ -204,19 +204,23 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     );
   }
 
-  String _resolveErrorMessage(
-    BistreLocalizationController l10n, {
-    required bool verify,
+  String _errorFor(
+    BistreLocalizationController l10n,
+    bool verify,
     String? localName,
     String? localHost,
-  }) {
+  ) {
     final diag = widget.controller.lastDiagnosticKey;
-    final isConnErr =
-        diag == null ||
-        diag == 'diag.provider.request_failed' ||
-        diag == 'diag.network.unreachable' ||
-        diag == 'diag.network.timeout';
-    if (verify && localName != null && localHost != null && isConnErr) {
+    const connDiags = {
+      null,
+      'diag.provider.request_failed',
+      'diag.network.unreachable',
+      'diag.network.timeout',
+    };
+    if (verify &&
+        localName != null &&
+        localHost != null &&
+        connDiags.contains(diag)) {
       return l10n.t(L10nKey.providerSetupErrorUnreachable, {
         'provider': localName,
         'host': localHost,
@@ -234,28 +238,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   }) async {
     setState(() {
       _saving = true;
-      _fieldError = null;
-      _errorMessage = null;
+      _fieldError = _errorMessage = null;
     });
     final ok = await action();
     if (!mounted) return;
     setState(() {
       _saving = false;
       _verificationFailed = !ok && verify;
-      if (!ok) {
-        _errorMessage = _resolveErrorMessage(
-          l10n,
-          verify: verify,
-          localName: localName,
-          localHost: localHost,
-        );
-      }
+      if (!ok) _errorMessage = _errorFor(l10n, verify, localName, localHost);
     });
   }
 
   Widget _field(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
     int i,
     String keyName,
     L10nKey labelKey,
@@ -264,6 +258,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     String? toggleKey,
     VoidCallback? onToggle,
   }) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final label = l10n.t(labelKey);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -309,8 +305,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (selected != null) {
       return [
         _field(
-          theme,
-          l10n,
           0,
           'quick_setup_api_key_input',
           L10nKey.providerFieldApiKey,
@@ -336,8 +330,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         const SizedBox(height: BistreSpacing.s16),
       ],
       _field(
-        theme,
-        l10n,
         1,
         'quick_setup_server_url_input',
         L10nKey.providerFieldBaseUrl,
@@ -353,8 +345,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       else ...[
         const SizedBox(height: BistreSpacing.s12),
         _field(
-          theme,
-          l10n,
           2,
           'quick_setup_model_input',
           L10nKey.providerFieldModel,
@@ -362,8 +352,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         ),
         const SizedBox(height: BistreSpacing.s12),
         _field(
-          theme,
-          l10n,
           3,
           'quick_setup_custom_api_key_input',
           L10nKey.providerSetupOptionalApiKey,

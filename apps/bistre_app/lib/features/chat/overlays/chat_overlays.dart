@@ -227,28 +227,12 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               ],
               const SizedBox(height: BistreSpacing.s12),
             ],
-            Row(
-              children: [
-                InkText.label(l10n.t(L10nKey.chatTurnRawMetadata)).exp,
-                BistreIconButton(
-                  icon: _showRaw
-                      ? BistreUiIcon.chevronUp
-                      : BistreUiIcon.chevronDown,
-                  size: 14,
-                  expanded: _showRaw,
-                  semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
-                  onPressed: () => setState(() => _showRaw = !_showRaw),
-                ),
-              ],
-            ),
-            DisclosureReveal(
-              open: _showRaw,
-              child: BistreSpacing.only(t: BistreSpacing.s8).pad(
-                FolioSurface(
-                  borderRadius: 8,
-                  child: InkText(pretty, role: InkTextRole.codeBlock),
-                ),
-              ),
+            _foldableCodeBlock(
+              l10n,
+              L10nKey.chatTurnRawMetadata,
+              pretty,
+              _showRaw,
+              () => setState(() => _showRaw = !_showRaw),
             ),
             if (_exchange case final exchange?)
               FutureBuilder<EngineRawExchange?>(
@@ -286,50 +270,11 @@ class _RawExchangeRows extends StatefulWidget {
 class _RawExchangeRowsState extends State<_RawExchangeRows> {
   bool _requestOpen = false, _responseOpen = false;
 
-  Widget _fold(
-    BistreLocalizationController l10n,
-    L10nKey title,
-    String text,
-    bool open,
-    VoidCallback onToggle,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: [
-          InkText.label(l10n.t(title)).exp,
-          BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-            onPressed: () => widget.onCopy(text),
-          ),
-          BistreIconButton(
-            icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-            size: 14,
-            expanded: open,
-            semanticsLabel: l10n.t(title),
-            onPressed: onToggle,
-          ),
-        ],
-      ),
-      DisclosureReveal(
-        open: open,
-        child: BistreSpacing.only(t: BistreSpacing.s8).pad(
-          FolioSurface(
-            borderRadius: 8,
-            child: InkText(text, role: InkTextRole.codeBlock),
-          ),
-        ),
-      ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final exchange = widget.exchange;
-    return BistreSpacing.only(t: BistreSpacing.s12).pad(
+    return (const EdgeInsetsDirectional.only(top: BistreSpacing.s12)).pad(
       widget.loading
           ? const SizedBox.shrink()
           : exchange == null
@@ -337,20 +282,22 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _fold(
+                _foldableCodeBlock(
                   l10n,
                   L10nKey.chatTurnRawRequest,
                   '${exchange.url}\n\n${exchange.requestBody}',
                   _requestOpen,
                   () => setState(() => _requestOpen = !_requestOpen),
+                  onCopy: widget.onCopy,
                 ),
                 const SizedBox(height: BistreSpacing.s8),
-                _fold(
+                _foldableCodeBlock(
                   l10n,
                   L10nKey.chatTurnRawResponse,
                   exchange.response,
                   _responseOpen,
                   () => setState(() => _responseOpen = !_responseOpen),
+                  onCopy: widget.onCopy,
                 ),
                 if (exchange.truncated)
                   BistreSpacing.only(
@@ -361,6 +308,47 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
     );
   }
 }
+
+Widget _foldableCodeBlock(
+  BistreLocalizationController l10n,
+  L10nKey title,
+  String text,
+  bool open,
+  VoidCallback onToggle, {
+  ValueChanged<String>? onCopy,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Row(
+      children: [
+        InkText.label(l10n.t(title)).exp,
+        if (onCopy != null)
+          BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 13,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            onPressed: () => onCopy(text),
+          ),
+        BistreIconButton(
+          icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+          size: 14,
+          expanded: open,
+          semanticsLabel: l10n.t(title),
+          onPressed: onToggle,
+        ),
+      ],
+    ),
+    DisclosureReveal(
+      open: open,
+      child: (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
+        FolioSurface(
+          borderRadius: 8,
+          child: InkText(text, role: InkTextRole.codeBlock),
+        ),
+      ),
+    ),
+  ],
+);
 
 /// Modal previewing a local image or text attachment cleanly with Escape and Android back support.
 /// One action in the file viewer's action row.
@@ -460,38 +448,19 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final maxW = (media.width * 0.92).clamp(280.0, 720.0);
     final att = widget.attachment;
     final actions = <ViewerAction>[
-      if (widget.onPlay case final play?)
-        (label: L10nKey.viewerPlay, icon: BistreUiIcon.volume, onPressed: play),
-      if (widget.onStop case final stop?)
+      for (final (k, i, cb) in [
+        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
+        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
+        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
+        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
+        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
         (
-          label: L10nKey.chatActionStop,
-          icon: BistreUiIcon.stop,
-          onPressed: stop,
+          L10nKey.settingsStorageOpenFolder,
+          BistreUiIcon.folder,
+          widget.onOpenFolder,
         ),
-      if (widget.onCopyPicture case final copy?)
-        (
-          label: L10nKey.viewerCopyPicture,
-          icon: BistreUiIcon.copy,
-          onPressed: copy,
-        ),
-      if (widget.onSaveCopy case final save?)
-        (
-          label: L10nKey.viewerSaveCopy,
-          icon: BistreUiIcon.download,
-          onPressed: save,
-        ),
-      if (widget.onOpenInApp case final open?)
-        (
-          label: L10nKey.viewerOpenApp,
-          icon: BistreUiIcon.exportIcon,
-          onPressed: open,
-        ),
-      if (widget.onOpenFolder case final folder?)
-        (
-          label: L10nKey.settingsStorageOpenFolder,
-          icon: BistreUiIcon.folder,
-          onPressed: folder,
-        ),
+      ])
+        if (cb != null) (label: k, icon: i, onPressed: cb),
     ];
 
     return _overlayModalFrame(
@@ -578,9 +547,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     );
   }
 
-  Widget _note(BistreThemeData theme, String message) =>
-      BistreSpacing.symV(BistreSpacing.s16)
-          .pad(InkText.compact(message, color: theme.inkMuted));
+  Widget _note(BistreThemeData theme, String message) => BistreSpacing.xy(
+    0,
+    BistreSpacing.s16,
+  ).pad(InkText.compact(message, color: theme.inkMuted));
 
   Widget _textPanel(
     BistreThemeData theme,
@@ -620,7 +590,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ],
       ).flexible,
       if (cut)
-        BistreSpacing.only(t: BistreSpacing.s8).pad(
+        (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
           InkText.caption(
             l10n.t(L10nKey.viewerTextCut, {
               'size': l10n.fileSize(kMaxViewerTextBytes),
@@ -659,7 +629,6 @@ Widget _overlayModalFrame(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s12,
         children: [
           Row(
             children: [
@@ -678,9 +647,14 @@ Widget _overlayModalFrame(
               ),
             ],
           ),
+          const SizedBox(height: BistreSpacing.s12),
           const FolioDivider(),
+          const SizedBox(height: BistreSpacing.s12),
           body.flexible,
-          if (footer case final footerWidget?) footerWidget,
+          if (footer case final footerWidget?) ...[
+            const SizedBox(height: BistreSpacing.s12),
+            footerWidget,
+          ],
         ],
       ),
     ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),

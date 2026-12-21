@@ -14,6 +14,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
+import 'tool_approval_controls.dart';
 import 'tool_timeline_view.dart';
 
 export 'disclosure_activity_rows.dart'
@@ -23,12 +24,15 @@ export 'disclosure_activity_rows.dart'
         GroupedActionRow,
         GroupedActionRowState;
 export 'inline_sources_drawer.dart' show ActivityRowTap;
+export 'tool_approval_controls.dart' show ToolApprovalResponder;
 
 /// One borderless tool row along the guide rail.
 class ToolTimelineRow extends StatefulWidget {
   const ToolTimelineRow({
     super.key,
     required this.entry,
+    this.isActiveApproval = true,
+    this.onToolApproval,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -38,6 +42,8 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
+  final bool isActiveApproval;
+  final ToolApprovalResponder? onToolApproval;
   final FutureOr<void> Function(String)? onApproveOnce,
       onApproveChat,
       onDeny,
@@ -49,52 +55,16 @@ class ToolTimelineRow extends StatefulWidget {
 }
 
 class ToolTimelineRowState extends State<ToolTimelineRow> {
-  bool _expanded = false,
-      _showAllSearchHits = false,
-      _submittingDecision = false;
-
-  @override
-  void didUpdateWidget(covariant ToolTimelineRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.id != widget.entry.id ||
-        oldWidget.entry.status != widget.entry.status)
-      _submittingDecision = false;
-  }
-
-  Future<void> _submitDecision(
-    FutureOr<void> Function(String) handler,
-    String id, {
-    bool boundary = false,
-  }) async {
-    if (_submittingDecision) return;
-    setState(() => _submittingDecision = true);
-    boundary ? BistreHaptics.boundary() : BistreHaptics.confirm();
-    try {
-      await handler(id);
-    } catch (e, st) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: e,
-          stack: st,
-          library: 'activity_timeline_rows',
-        ),
-      );
-    } finally {
-      if (mounted && _submittingDecision)
-        setState(() => _submittingDecision = false);
-    }
-  }
+  bool _expanded = false, _showAllSearchHits = false;
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final w = widget;
-    final e = w.entry;
-    final lower = e.toolName.toLowerCase();
-    final awaiting = e.status == 'awaiting_approval';
-    final failed = e.status == 'failed';
-    final running = e.status == 'running';
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final e = widget.entry, lower = e.toolName.toLowerCase();
+    final awaiting = e.status == 'awaiting_approval',
+        failed = e.status == 'failed',
+        running = e.status == 'running';
     final args = memoizedDecodeToolArgs(
       e.id,
       e.argumentsJson.trim().isNotEmpty
@@ -103,9 +73,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     );
     final label = humanToolName(e.toolName, l10n, args: args);
     final mcpNs = mcpServerNamespace(e.toolName);
-    final target = extractToolTarget(e, args);
-    final cleanOutput = e.outputText.trim();
-
+    final target = extractToolTarget(e, args),
+        cleanOutput = e.outputText.trim();
     final rawDiff = e.diffText?.trim() ?? '';
     final effectiveDiff = rawDiff.isNotEmpty
         ? rawDiff
@@ -114,22 +83,18 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final diffCounts = hasDiff
         ? memoizedDiffLineCounts(e.id, effectiveDiff)
         : null;
-
     final fullShellCmd = isShellTool(lower)
         ? (args['command'] as String? ?? '').trim()
         : '';
-
-    final isSearchList = isSearchOrListTool(lower);
+    final isSearchList = isSearchOrListTool(lower),
+        isWebSearch = lower == 'web_search',
+        isWebFetch = lower == 'web_fetch';
     final matchCount = isSearchList && !failed && !running
         ? countMatchLines(e.toolName, cleanOutput)
         : null;
-
-    final isWebSearch = lower == 'web_search';
     final searchHits = isWebSearch
         ? memoizedToolOutput(e.id, cleanOutput, parseWebSearchResults)
         : const <ParsedWebSearchHit>[];
-
-    final isWebFetch = lower == 'web_fetch';
     final fetchUrl = isWebFetch ? (args['url'] as String? ?? '').trim() : '';
 
     // Glob/Grep/List stay clean non-expandable rows with match pills (unless failed).
@@ -277,29 +242,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             _monoScrollBox(theme, clipText(cleanOutput, 1200)),
           if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
             const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final (k, cb, pri, dest, bnd) in [
-                (L10nKey.toolApproveOnce, w.onApproveOnce, true, false, false),
-                (L10nKey.toolApproveChat, w.onApproveChat, false, false, false),
-                (L10nKey.toolDeny, w.onDeny, false, false, true),
-                (L10nKey.toolStop, w.onStop, false, true, true),
-              ])
-                if (cb != null)
-                  EngravedButton(
-                    label: l10n.t(k),
-                    primary: pri,
-                    destructive: dest,
-                    compact: true,
-                    onPressed: _submittingDecision
-                        ? null
-                        : () => unawaited(
-                            _submitDecision(cb, e.id, boundary: bnd),
-                          ),
-                  ),
-            ],
+          ToolApprovalControls(
+            entry: e,
+            isActiveApproval: widget.isActiveApproval,
+            onToolApproval: widget.onToolApproval,
+            onApproveOnce: widget.onApproveOnce,
+            onApproveChat: widget.onApproveChat,
+            onDeny: widget.onDeny,
+            onStop: widget.onStop,
           ),
         ] else if (_expanded && canExpand) ...[
           const SizedBox(height: 4),
@@ -393,12 +343,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         InkText.caption(
           l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
           color: theme.statusOk,
+          singleLine: true,
         ),
       if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
         InkText.caption(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
           color: theme.statusErr,
+          singleLine: true,
         ),
     ],
   );

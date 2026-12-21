@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'approval_controls_test_cases.dart';
 
 void main() {
   testWidgets(
@@ -690,4 +691,6 @@ void main() {
       expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
     },
   );
+
+  registerApprovalControlsTests();
 }

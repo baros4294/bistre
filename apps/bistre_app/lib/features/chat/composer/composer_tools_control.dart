@@ -89,13 +89,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
-          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool)
+            if (hasActiveTool) ...[
+              const SizedBox(width: 4),
               SizedBox.square(
                 dimension: 6,
                 child: DecoratedBox(
@@ -105,6 +105,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   ),
                 ),
               ),
+            ],
           ],
         ),
         onPressed: () {
@@ -126,9 +127,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final asst = ctrl.activeAssistant;
     final hasOverride = ctrl.activeAssistantHasToolOverrides;
 
-    final maxPopoverHeight = (MediaQuery.sizeOf(context).height * 0.72).clamp(
-      240.0,
-      560.0,
+    final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
+    const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
+    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
+      children: [
+        a.exp,
+        if (gap > 0) SizedBox(width: gap),
+        b,
+      ],
     );
     return BistreAnchoredPopover(
       anchorContext: this.context,
@@ -136,31 +142,28 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       onDismiss: _hidePopover,
       preferredWidth: 412,
       minWidth: 340,
-      preferredMaxHeight: maxPopoverHeight,
+      preferredMaxHeight: maxH,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       scrollable: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              InkText.label(l10n.t(L10nKey.chatToolsTitle)).exp,
-              BistreIconButton(
-                icon: BistreUiIcon.settings,
-                size: 13,
-                dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsTitle),
-                onPressed: () {
-                  _hidePopover();
-                  ctrl.openSettings(SettingsTab.agent);
-                },
-              ),
-            ],
+          row(
+            InkText.label(l10n.t(L10nKey.chatToolsTitle)),
+            BistreIconButton(
+              icon: BistreUiIcon.settings,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: l10n.t(L10nKey.settingsTitle),
+              onPressed: () {
+                _hidePopover();
+                ctrl.openSettings(SettingsTab.agent);
+              },
+            ),
+            gap: 0,
           ),
-          const SizedBox(height: BistreSpacing.s8),
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s8),
+          ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
             InkText.caption(
@@ -182,134 +185,113 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
-            Row(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText.caption(
-                      l10n.t(L10nKey.chatPersistentMode),
-                      color: theme.inkPrimary,
-                    ),
-                    const SizedBox(height: 2),
-                    InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
-                  ],
-                ).exp,
-                const SizedBox(width: 8),
-                BistreSwitch(
-                  value: ctrl.isPersistentMode,
-                  semanticsLabel: l10n.t(L10nKey.chatPersistentMode),
-                  onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
-                ),
-              ],
+            row(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText.caption(
+                    l10n.t(L10nKey.chatPersistentMode),
+                    color: theme.inkPrimary,
+                  ),
+                  const SizedBox(height: 2),
+                  InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
+                ],
+              ),
+              BistreSwitch(
+                value: ctrl.isPersistentMode,
+                semanticsLabel: l10n.t(L10nKey.chatPersistentMode),
+                onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
+              ),
             ),
-            const SizedBox(height: BistreSpacing.s8),
-            const FolioDivider(),
-            const SizedBox(height: BistreSpacing.s8),
+            ...div,
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
-          Row(
-            children: [
-              InkText.caption(
-                l10n.t(L10nKey.settingsTrustPresetHeading),
-                color: theme.inkSecondary,
-              ).exp,
-              const SizedBox(width: 8),
-              BistreDropdown(
-                key: const ValueKey('composer_tool_access_dropdown'),
-                semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
-                selected: normalizeTrustPreset(effectivePreset),
-                onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
-                options: trustPresetOptions(l10n),
-              ),
-            ],
+          row(
+            InkText.caption(
+              l10n.t(L10nKey.settingsTrustPresetHeading),
+              color: theme.inkSecondary,
+            ),
+            BistreDropdown(
+              key: const ValueKey('composer_tool_access_dropdown'),
+              semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
+              selected: normalizeTrustPreset(effectivePreset),
+              onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
+              options: trustPresetOptions(l10n),
+            ),
           ),
           if (hasOverride && asst != null) ...[
             const SizedBox(height: 6),
-            Row(
-              children: [
-                InkText.caption(
-                  l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
-                    'assistant': asst.name,
-                  }),
-                  color: theme.accentBrass,
-                ).exp,
-                const SizedBox(width: 8),
-                EngravedButton(
-                  label: l10n.t(L10nKey.chatToolsResetToGlobal),
-                  compact: true,
-                  onPressed: () => unawaited(
-                    ctrl.saveAssistantTools(asst.id, AssistantToolConfig.empty),
-                  ),
+            row(
+              InkText.caption(
+                l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
+                  'assistant': asst.name,
+                }),
+                color: theme.accentBrass,
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.chatToolsResetToGlobal),
+                compact: true,
+                onPressed: () => unawaited(
+                  ctrl.saveAssistantTools(asst.id, AssistantToolConfig.empty),
                 ),
-              ],
+              ),
             ),
           ],
           const SizedBox(height: 5),
           InkText.caption(l10n.t(trustPresetDescriptionKey(effectivePreset))),
-          const SizedBox(height: BistreSpacing.s8),
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s8),
+          ...div,
           // 3. Workspace folder with native OS folder picker
-          Row(
-            children: [
-              _statusRow(
-                theme,
-                icon: BistreUiIcon.folder,
-                label: l10n.t(L10nKey.chatToolsWorkspace),
-                // No "Off" caption; the empty detail and the button say it.
-                detail: workspace.isNotEmpty ? workspace : null,
-                active: workspace.isNotEmpty,
-              ).exp,
-              const SizedBox(width: 6),
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentChooseFolder),
-                compact: true,
-                onPressed: () => unawaited(
-                  chooseChatFolder(
-                    ctrl,
-                    l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                    add: false,
-                  ),
+          row(
+            _StatusRow(
+              icon: BistreUiIcon.folder,
+              label: l10n.t(L10nKey.chatToolsWorkspace),
+              // No "Off" caption; the empty detail and the button say it.
+              detail: workspace.isNotEmpty ? workspace : null,
+              active: workspace.isNotEmpty,
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentChooseFolder),
+              compact: true,
+              onPressed: () => unawaited(
+                chooseChatFolder(
+                  ctrl,
+                  l10n.t(L10nKey.settingsAgentWorkspaceDir),
+                  add: false,
                 ),
               ),
-            ],
+            ),
+            gap: 6,
           ),
           const SizedBox(height: BistreSpacing.s8),
           // 4. Web search toggle (keyless Free default or configured endpoint)
-          Row(
-            children: [
-              _statusRow(
-                theme,
-                icon: BistreUiIcon.globe,
-                label: l10n.t(L10nKey.chatToolsWebSearch),
-                muted: toolsOff,
-                detail: toolsOff && webSearch.isNotEmpty
-                    ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
-                    : webSearch.isNotEmpty
-                    ? (webSearch == 'auto' || webSearch == 'duckduckgo'
-                          ? l10n.t(L10nKey.settingsAgentWebFree)
-                          : webSearch.startsWith('searxng:')
-                          ? webSearch.substring('searxng:'.length)
-                          : webSearch)
-                    : null,
-                active: !toolsOff && webSearch.isNotEmpty,
-              ).exp,
-              const SizedBox(width: 6),
-              BistreSwitch(
-                value: webSearch.isNotEmpty,
-                semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (on) => unawaited(
-                  ctrl.setEffectiveWebSearchEndpoint(on ? 'auto' : ''),
-                ),
+          row(
+            _StatusRow(
+              icon: BistreUiIcon.globe,
+              label: l10n.t(L10nKey.chatToolsWebSearch),
+              muted: toolsOff,
+              detail: toolsOff && webSearch.isNotEmpty
+                  ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
+                  : webSearch.isNotEmpty
+                  ? (webSearch == 'auto' || webSearch == 'duckduckgo'
+                        ? l10n.t(L10nKey.settingsAgentWebFree)
+                        : webSearch.startsWith('searxng:')
+                        ? webSearch.substring('searxng:'.length)
+                        : webSearch)
+                  : null,
+              active: !toolsOff && webSearch.isNotEmpty,
+            ),
+            BistreSwitch(
+              value: webSearch.isNotEmpty,
+              semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              onChanged: (on) => unawaited(
+                ctrl.setEffectiveWebSearchEndpoint(on ? 'auto' : ''),
               ),
-            ],
+            ),
+            gap: 6,
           ),
-          const SizedBox(height: BistreSpacing.s8),
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s8),
+          ...div,
           InkText.caption(
             l10n.t(L10nKey.chatToolsPrefillLabel),
             color: theme.inkSecondary,
@@ -332,36 +314,40 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 }
 
-Widget _statusRow(
-  BistreThemeData theme, {
-  required BistreUiIcon icon,
-  required String label,
-  required String? detail,
-  required bool active,
-  bool muted = false,
-}) => Row(
-  spacing: BistreSpacing.s8,
-  children: [
-    icon.glyph(13, active ? theme.statusOk : theme.inkMuted),
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
+    required this.icon,
+    required this.label,
+    required this.detail,
+    required this.active,
+    this.muted = false,
+  });
+
+  final BistreUiIcon icon;
+  final String label;
+  final String? detail;
+  final bool active, muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final accent = active ? theme.statusOk : theme.inkMuted;
+    Widget line(String s, Color c) =>
+        InkText.caption(s, color: c, singleLine: true);
+    return Row(
       children: [
-        InkText.caption(
-          label,
-          color: muted ? theme.inkMuted : theme.inkPrimary,
-          singleLine: true,
-        ),
-        // A folder path keeps its own order in RTL.
-        if (detail case final text?)
-          OwnDirection(
-            text: text,
-            child: InkText.caption(
-              text,
-              color: active ? theme.statusOk : theme.inkMuted,
-              singleLine: true,
-            ),
-          ),
+        BistreIcon(icon, size: 13, color: accent),
+        const SizedBox(width: BistreSpacing.s8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            line(label, muted ? theme.inkMuted : theme.inkPrimary),
+            // A folder path keeps its own order in RTL.
+            if (detail case final text?)
+              OwnDirection(text: text, child: line(text, accent)),
+          ],
+        ).exp,
       ],
-    ).exp,
-  ],
-);
+    );
+  }
+}

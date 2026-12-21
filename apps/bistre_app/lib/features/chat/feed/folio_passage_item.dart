@@ -237,7 +237,7 @@ class _PassageItemState extends State<PassageItem>
                   isAssistant,
                 ),
               if (isAssistant && widget.node.isIncomplete)
-                BistreSpacing.only(t: 8).pad(
+                (const EdgeInsetsDirectional.only(top: 8)).pad(
                   Row(
                     children: [
                       BistreUiIcon.info.glyph(13, theme.statusWarn),
@@ -291,10 +291,11 @@ class _PassageItemState extends State<PassageItem>
                             ]),
                             semanticsLabel: a.name,
                             compact: true,
-                            leading: attachmentIconFor(
-                              a.mimeType,
-                              a.name,
-                            ).glyph(12, theme.inkSecondary),
+                            leading: BistreIcon(
+                              attachmentIconFor(a.mimeType, a.name),
+                              size: 12,
+                              color: theme.inkSecondary,
+                            ),
                             onPressed: () => widget.onOpenAttachment(a),
                           ),
                     ],
@@ -329,7 +330,7 @@ class _PassageItemState extends State<PassageItem>
                     start: BorderSide(color: theme.borderHairline, width: 2),
                   ),
                 ),
-                child: BistreSpacing.only(s: 10).pad(
+                child: (const EdgeInsetsDirectional.only(start: 10)).pad(
                   BistreTheme(data: excludedMutedTheme(theme), child: readBody),
                 ),
               ),
@@ -339,24 +340,30 @@ class _PassageItemState extends State<PassageItem>
 
     final phone = isPhoneWidth(context);
     final headerActions = phone ? const SizedBox.shrink() : actionBar;
+    final speakerHeader = _buildSpeakerHeader(
+      theme,
+      speaker,
+      isAssistant,
+      usage,
+      headerActions,
+    );
     final Widget inner;
     if (widget.layoutMode == FolioLayoutMode.bubbles) {
       if (isAssistant) {
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
-        inner = BistreSpacing.symV(6).pad(
+        inner = (const EdgeInsetsDirectional.symmetric(vertical: 6)).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              BistreSpacing.sym(4).pad(
-                _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
-              ),
+              (const EdgeInsetsDirectional.symmetric(horizontal: 4))
+                  .pad(speakerHeader),
               const SizedBox(height: 6),
               FolioSurface(
                 tone: FolioTone.elevated,
                 padding: phone
-                    ? BistreSpacing.steb(12, 10, 12, 12)
-                    : BistreSpacing.steb(16, 12, 16, 14),
+                    ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
+                    : const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
                 borderRadius: 14,
                 boxShadow: theme.cardShadow,
                 child: contentBody,
@@ -364,7 +371,7 @@ class _PassageItemState extends State<PassageItem>
               if (phone)
                 _phoneBar(
                   actionBar,
-                  pad: BistreSpacing.only(s: 4, t: 4, e: 4),
+                  pad: BistreSpacing.steb(4, 4, 4, 0),
                   alignStart: true,
                 ),
             ],
@@ -380,15 +387,7 @@ class _PassageItemState extends State<PassageItem>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        BistreSpacing.sym(4).pad(
-                          _buildSpeakerHeader(
-                            theme,
-                            speaker,
-                            false,
-                            null,
-                            headerActions,
-                          ),
-                        ),
+                        BistreSpacing.xy(4, 0).pad(speakerHeader),
                         const SizedBox(height: 4),
                         FolioSurface(
                           padding: BistreSpacing.xy(
@@ -408,7 +407,10 @@ class _PassageItemState extends State<PassageItem>
                     ),
                   ),
                   if (phone)
-                    _phoneBar(actionBar, pad: BistreSpacing.only(t: 4, e: 2)),
+                    _phoneBar(
+                      actionBar,
+                      pad: const EdgeInsetsDirectional.only(top: 4, end: 2),
+                    ),
                 ],
               ).constrain(maxWidth: 560),
             )
@@ -427,13 +429,7 @@ class _PassageItemState extends State<PassageItem>
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildSpeakerHeader(
-                          theme,
-                          speaker,
-                          false,
-                          null,
-                          headerActions,
-                        ),
+                        speakerHeader,
                         const SizedBox(height: 6),
                         contentBody,
                         if (phone) _phoneBar(actionBar),
@@ -447,7 +443,7 @@ class _PassageItemState extends State<PassageItem>
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
+            speakerHeader,
             const SizedBox(height: 10),
             contentBody,
             if (phone) _phoneBar(actionBar),
@@ -720,7 +716,6 @@ class _PassageItemState extends State<PassageItem>
   }) => pad.pad(alignStart ? bar.align(AlignmentDirectional.centerStart) : bar);
 
   Widget? _actionBtn(
-    BistreLocalizationController l10n,
     BistreUiIcon icon,
     L10nKey key,
     VoidCallback? onPressed, {
@@ -737,7 +732,7 @@ class _PassageItemState extends State<PassageItem>
           active: active,
           expanded: expanded,
           color: color,
-          semanticsLabel: l10n.t(key),
+          semanticsLabel: BistreLocalizations.of(context).t(key),
           onPressed: onPressed,
         );
 
@@ -782,14 +777,12 @@ class _PassageItemState extends State<PassageItem>
           ],
           if (!isAssistant && widget.onEditResend != null && !_editing)
             ?_actionBtn(
-              l10n,
               BistreUiIcon.edit,
               L10nKey.chatActionEdit,
               _startEdit,
               size: 14,
             ),
           ?_actionBtn(
-            l10n,
             copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
             copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
@@ -798,7 +791,6 @@ class _PassageItemState extends State<PassageItem>
             color: copiedFeedback ? theme.accentBrass : null,
           ),
           ?_actionBtn(
-            l10n,
             widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
             widget.isSpeaking
                 ? L10nKey.chatActionStop
@@ -810,7 +802,6 @@ class _PassageItemState extends State<PassageItem>
           ),
           if (widget.onRegenerate case final regenerate?)
             ?_actionBtn(
-              l10n,
               _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
               _regenerateArmed
                   ? L10nKey.chatActionRegenerateConfirm
@@ -828,9 +819,8 @@ class _PassageItemState extends State<PassageItem>
               active: _regenerateArmed,
               color: _regenerateArmed ? theme.accentWax : null,
             ),
-          if (_moreActionsOpen) ..._buildMoreActions(theme, l10n, isAssistant),
+          if (_moreActionsOpen) ..._buildMoreActions(theme, isAssistant),
           ?_actionBtn(
-            l10n,
             _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
             L10nKey.chatActionMore,
             () => setState(() => _moreActionsOpen = !_moreActionsOpen),
@@ -853,12 +843,10 @@ class _PassageItemState extends State<PassageItem>
 
   List<Widget> _buildMoreActions(
     BistreThemeData theme,
-    BistreLocalizationController l10n,
     bool isAssistant,
   ) => <Widget>[
     if (isAssistant)
       ?_actionBtn(
-        l10n,
         BistreUiIcon.reply,
         L10nKey.chatActionReply,
         widget.onReply,
@@ -866,28 +854,20 @@ class _PassageItemState extends State<PassageItem>
       ),
     if (!_editing) ...[
       ?_actionBtn(
-        l10n,
         widget.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
         widget.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
         widget.onTogglePinReply,
         color: widget.isPinnedReply ? theme.accentBrass : theme.inkMuted,
       ),
       ?_actionBtn(
-        l10n,
         BistreUiIcon.branchTree,
         L10nKey.chatPinContextStart,
         widget.onToggleContextPin,
         color: widget.isPinnedContextStart ? theme.accentBrass : theme.inkMuted,
       ),
       if (isAssistant && widget.onEditReply != null)
-        ?_actionBtn(
-          l10n,
-          BistreUiIcon.edit,
-          L10nKey.chatActionEditReply,
-          _startEdit,
-        ),
+        ?_actionBtn(BistreUiIcon.edit, L10nKey.chatActionEditReply, _startEdit),
       ?_actionBtn(
-        l10n,
         widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
         widget.isExcluded
             ? L10nKey.chatActionIncludeContext
@@ -896,26 +876,22 @@ class _PassageItemState extends State<PassageItem>
         active: widget.isExcluded,
       ),
       ?_actionBtn(
-        l10n,
         BistreUiIcon.globe,
         L10nKey.chatActionTranslate,
         widget.onTranslate,
       ),
       if (isAssistant)
         ?_actionBtn(
-          l10n,
           BistreUiIcon.bookOpen,
           L10nKey.chatActionSaveSkill,
           widget.onSaveAsSkill,
         ),
       ?_actionBtn(
-        l10n,
         BistreUiIcon.newChat,
         L10nKey.chatActionBranchNewChat,
         widget.onBranchNewChat,
       ),
       ?_actionBtn(
-        l10n,
         BistreUiIcon.trash,
         L10nKey.chatActionDelete,
         widget.onDelete,
@@ -923,13 +899,11 @@ class _PassageItemState extends State<PassageItem>
       ),
     ],
     ?_actionBtn(
-      l10n,
       BistreUiIcon.info,
       L10nKey.chatTurnDetails,
       widget.onInspectTurnDetails,
     ),
     ?_actionBtn(
-      l10n,
       BistreUiIcon.document,
       L10nKey.chatActionCopyPlain,
       widget.onCopyPlain,

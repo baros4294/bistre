@@ -1,5 +1,8 @@
 //! Runs one assistant turn's tool calls: approval, permits, hooks, and paired tool results (split out of `agent_tools.rs`).
 
+use crate::agent::shell_prefix_allowlist::{
+    format_rejection_with_feedback, record_approval_grants, resolve_shell_approval_context,
+};
 use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
@@ -273,25 +276,19 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let shell_needs_interpreter = call.name == "shell"
-            && parsed_args
-                .get("command")
-                .and_then(Value::as_str)
-                .is_some_and(|c| {
-                    crate::agent::shell_exec::requires_shell_interpreter(c, primary_ws)
-                });
-        let auto_approve = crate::agent::shell_exec::should_auto_approve_tool(
+        let shell_ctx = resolve_shell_approval_context(
+            storage,
             tool_name,
             risk,
+            &parsed_args,
+            primary_ws,
             catalog.trust_preset,
             explicit_perm,
             always_asks(tool_name),
             chat_granted,
-            shell_needs_interpreter,
         );
-
         // A scheduled run follows its job's policy for a call that would wait for approval.
-        let unattended = (!auto_approve).then(|| run_policy.decide(tool_name));
+        let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
         if unattended == Some(UnattendedApproval::Skip) {
             parent_id = commit_rejected(
                 &parent_id,
@@ -301,90 +298,90 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let permit = if auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
-            services.broker.issue(thread_id, tool_name, &parsed_args)
-        } else {
-            // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
-            let key = ApprovalKey {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-            };
-            let (tx, rx) = oneshot::channel();
-            let request = EngineEvent::ToolApprovalRequested {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-                tool_name: tool_name.to_owned(),
-                arguments_json: call.arguments_json.clone(),
-                risk_tier: risk,
-            };
-            lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
-                key.clone(),
-                crate::agent_approvals::PendingApproval {
-                    reply: tx,
-                    request: request.clone(),
-                },
-            );
-            note_write(
-                "agent_run_waiting_approval",
-                storage.update_agent_run(
-                    run_id.to_owned(),
-                    AgentRunUpdate {
-                        status: Some(RunStatus::WaitingApproval),
-                        ..AgentRunUpdate::default()
+        let permit =
+            if shell_ctx.auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
+                services.broker.issue(thread_id, tool_name, &parsed_args)
+            } else {
+                // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
+                let key = ApprovalKey {
+                    thread_id: thread_id.to_owned(),
+                    run_id: run_id.to_owned(),
+                    call_id: call.call_id.clone(),
+                };
+                let (tx, rx) = oneshot::channel();
+                let request = EngineEvent::ToolApprovalRequested {
+                    thread_id: thread_id.to_owned(),
+                    run_id: run_id.to_owned(),
+                    call_id: call.call_id.clone(),
+                    tool_name: tool_name.to_owned(),
+                    arguments_json: call.arguments_json.clone(),
+                    risk_tier: risk,
+                    allowlist_prefix: shell_ctx.eligible_allowlist_prefix.clone(),
+                };
+                lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
+                    key.clone(),
+                    crate::agent_approvals::PendingApproval {
+                        reply: tx,
+                        request: request.clone(),
                     },
-                ),
-            );
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-            let (decision, cancelled_while_waiting) = {
-                let _paused = services.power.pause_for_user();
+                );
+                note_write(
+                    "agent_run_waiting_approval",
+                    storage.update_agent_run(
+                        run_id.to_owned(),
+                        AgentRunUpdate {
+                            status: Some(RunStatus::WaitingApproval),
+                            ..AgentRunUpdate::default()
+                        },
+                    ),
+                );
+                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
+                let (response, cancelled_while_waiting) = {
+                    let _paused = services.power.pause_for_user();
+                    emit(
+                        events_tx,
+                        EngineEvent::PowerStatusChanged {
+                            status: services.power.status(),
+                        },
+                    );
+                    wait_for_decision(rx, cancel_flag, &services.wake).await
+                };
+                cancelled |= cancelled_while_waiting;
+                lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
+                note_write(
+                    "agent_run_resume_running",
+                    storage.update_agent_run(
+                        run_id.to_owned(),
+                        AgentRunUpdate {
+                            status: Some(RunStatus::Running),
+                            ..AgentRunUpdate::default()
+                        },
+                    ),
+                );
                 emit(
                     events_tx,
                     EngineEvent::PowerStatusChanged {
                         status: services.power.status(),
                     },
                 );
-                wait_for_decision(rx, cancel_flag, &services.wake).await
-            };
-            cancelled |= cancelled_while_waiting;
-            lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
-            note_write(
-                "agent_run_resume_running",
-                storage.update_agent_run(
-                    run_id.to_owned(),
-                    AgentRunUpdate {
-                        status: Some(RunStatus::Running),
-                        ..AgentRunUpdate::default()
-                    },
-                ),
-            );
-            emit(
-                events_tx,
-                EngineEvent::PowerStatusChanged {
-                    status: services.power.status(),
-                },
-            );
-            match decision {
-                ToolApprovalDecision::ApproveOnce => {
-                    services.broker.issue(thread_id, tool_name, &parsed_args)
-                }
-                ToolApprovalDecision::ApproveForThread => {
-                    if tool_name != "computer_use"
-                        && !lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                            .grant(thread_id, tool_name, &parsed_args, risk, primary_ws)
-                    {
-                        tracing::warn!(
-                            key = ?DiagnosticKey::ToolApprovalRequired,
-                            detail = "approval_memory_full",
-                            "chat grant not remembered; the next identical call asks again"
+                match response.decision {
+                    ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
+                        record_approval_grants(
+                            storage,
+                            &services.thread_auto_approvals,
+                            thread_id,
+                            tool_name,
+                            &parsed_args,
+                            risk,
+                            primary_ws,
+                            shell_ctx.eligible_allowlist_prefix.as_deref(),
+                            &response,
                         );
+                        services.broker.issue(thread_id, tool_name, &parsed_args)
                     }
-                    services.broker.issue(thread_id, tool_name, &parsed_args)
-                }
-                ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
-                    let msg =
-                        if decision == ToolApprovalDecision::Stop {
+                    ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
+                        let is_stop = response.decision == ToolApprovalDecision::Stop;
+                        let base = if is_stop {
                             crate::providers::trigger_cancel(cancel_flag);
                             cancelled = true;
                             "Run stopped by user at this tool call."
@@ -395,11 +392,16 @@ pub(crate) async fn execute_tool_batch(
                                 .deny(run_id, tool_name, &parsed_args);
                             "Tool execution denied by user."
                         };
-                    parent_id = commit_rejected(&parent_id, call, risk, msg);
-                    continue;
+                        let msg = format_rejection_with_feedback(
+                            base,
+                            response.feedback.as_deref(),
+                            !cancelled || is_stop,
+                        );
+                        parent_id = commit_rejected(&parent_id, call, risk, &msg);
+                        continue;
+                    }
                 }
-            }
-        };
+            };
         // Claim the one-use, argument-bound permit immediately before dispatch.
         if let Err(err) = services
             .broker
