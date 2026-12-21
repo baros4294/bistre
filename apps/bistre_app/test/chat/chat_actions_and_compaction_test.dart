@@ -1,6 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
@@ -8,6 +10,7 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -18,6 +21,7 @@ import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
+Finder _key(String k) => find.byKey(ValueKey<String>(k));
 Finder _ed(String x) =>
     find.byWidgetPredicate((w) => w is EditableText && w.controller.text == x);
 List<String> _texts(ShellHarness s) =>
@@ -500,7 +504,7 @@ void main() {
         expect(find.byType(ToolDiffViewer), findsNWidgets(2));
         expect(find.text(s.t(L10nKey.rewindConflictWarning)), findsOneWidget);
 
-        await _tap(t, find.byKey(const ValueKey<String>('rewind_action_both')));
+        await _tap(t, _key('rewind_action_both'));
         await _settle(t);
         final first = gw.callsTo('executeRewind').single;
         expect(first.args['mode'], EngineRewindMode.codeAndConversation);
@@ -517,10 +521,7 @@ void main() {
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
 
         await _tap(t, _btn(s.t(L10nKey.rewindConflictOverwrite)));
-        await _tap(
-          t,
-          find.byKey(const ValueKey<String>('rewind_action_code_only')),
-        );
+        await _tap(t, _key('rewind_action_code_only'));
         await _settle(t);
         final second = gw.callsTo('executeRewind').last;
         expect(second.args['mode'], EngineRewindMode.codeOnly);
@@ -528,15 +529,10 @@ void main() {
 
         s.controller.openRewindMenu();
         await _settle(t);
-        await _tap(
-          t,
-          find.byKey(const ValueKey<String>('rewind_action_conversation_only')),
-        );
+        await _tap(t, _key('rewind_action_conversation_only'));
         await _settle(t);
-        expect(
-          gw.callsTo('executeRewind').last.args['mode'],
-          EngineRewindMode.conversationOnly,
-        );
+        final third = gw.callsTo('executeRewind').last;
+        expect(third.args['mode'], EngineRewindMode.conversationOnly);
       });
     },
   );
@@ -576,18 +572,101 @@ void main() {
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
         expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
 
-        await _tap(
-          t,
-          find.byKey(const ValueKey<String>('rewind_confirm_code_only')),
-        );
+        await _tap(t, _key('rewind_confirm_code_only'));
         await _settle(t);
         final call = gw.callsTo('executeRewind').single;
+        final target = call.args['target']! as EngineRewindTarget;
         expect(call.args['mode'], EngineRewindMode.codeOnly);
-        expect(
-          (call.args['target']! as EngineRewindTarget).checkpointId,
-          'cp-42',
-        );
+        expect(target.checkpointId, 'cp-42');
       });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = t.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = await seedConversation(gw, title: 'Notes');
+        final ctrl = FolioController(
+          gateway: gw,
+          defaultThreadTitle: 'New chat',
+        );
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        await ctrl.selectThread(thread.id);
+        final l10n = await pumpFresh(
+          t,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ChatInspectorDrawer(controller: ctrl),
+          ),
+        );
+        final actionsToggle = find.text(
+          l10n.t(L10nKey.chatInspectorConversationActions),
+        );
+        await t.ensureVisible(actionsToggle);
+        await t.tap(actionsToggle);
+        await t.pumpAndSettle();
+
+        final clearBtn = find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.chatInspectorClearMessages),
+        );
+        final drawerLive = find.descendant(
+          of: find.byType(ChatInspectorDrawer),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(drawerLive), (true, ''));
+        await t.ensureVisible(clearBtn);
+        await t.tap(clearBtn);
+        await t.pump();
+        expect(liveState(drawerLive), (
+          true,
+          l10n.t(L10nKey.chatInspectorClearConfirm),
+        ));
+
+        await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: WalletCapBumpBar(controller: ctrl, isChatCap: false),
+            ),
+          ),
+        );
+        final bumpLive = find.descendant(
+          of: find.byType(WalletCapBumpBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(bumpLive), (true, ''));
+        final input = find.descendant(
+          of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'not-a-number');
+        await t.tap(find.byKey(const ValueKey<String>('wallet_bump_apply')));
+        await t.pump();
+        expect(liveState(bumpLive), (
+          true,
+          l10n.t(L10nKey.settingsBudgetInvalidAmount),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }
@@ -623,10 +702,9 @@ const EngineRewindPreview _kRewindPreview = EngineRewindPreview(
   activeRunBlocking: false,
 );
 
-RecordingStubGateway _seedRewindGateway() {
-  final gw = seedTripGateway(twoTurns: true);
-  gw.on<EngineRewindPreview>('previewRewind', (_) => _kRewindPreview);
-  gw.on<EngineRewindResult>(
+RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)
+  ..on<EngineRewindPreview>('previewRewind', (_) => _kRewindPreview)
+  ..on<EngineRewindResult>(
     'executeRewind',
     (c) => EngineRewindResult(
       restoredFiles: const <String>['src/app.dart', 'src/extra.dart'],
@@ -636,5 +714,3 @@ RecordingStubGateway _seedRewindGateway() {
       conversationRewound: c.args['mode'] != EngineRewindMode.codeOnly,
     ),
   );
-  return gw;
-}
