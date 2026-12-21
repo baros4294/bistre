@@ -37,6 +37,10 @@ const kUpdatesSubTabs = [
   (UpdatesSubTab.sync, L10nKey.settingsSubtabUpdatesSync),
 ];
 
+bool _matchesAnchor(String anchors, String anc) => anchors
+    .split(' ')
+    .any((p) => p.isNotEmpty && (p == anc || anc.startsWith('$p.')));
+
 T? _resolve<T>(
   String? sec,
   String? anc,
@@ -46,16 +50,7 @@ T? _resolve<T>(
 ) {
   if (anc != null && anc.isNotEmpty) {
     for (final (tab, anchors, _) in rules) {
-      if (anchors
-          .split(' ')
-          .any(
-            (p) =>
-                p == anc ||
-                (p.endsWith('*') &&
-                    anc.startsWith(p.substring(0, p.length - 1))),
-          )) {
-        return tab;
-      }
+      if (_matchesAnchor(anchors, anc)) return tab;
     }
     if (anc.startsWith(pfx)) return fallback;
   }
@@ -71,7 +66,7 @@ AgentSubTab? resolveAgentSubTab(String? sec, String? anc) =>
     _resolve(sec, anc, 'agent.', AgentSubTab.workspace, const [
       (
         AgentSubTab.mcp,
-        ' agent.mcp agent.mcp.* agent.keep_awake agent.windows_battery agent.unattended_policy agent.computer_use agent.phone_use agent.android_keep_ready agent.android_battery agent.termux ',
+        ' agent.mcp agent.keep_awake agent.windows_battery agent.unattended_policy agent.computer_use agent.phone_use agent.android_keep_ready agent.android_battery agent.termux ',
         ' mcp sleep runtime ',
       ),
       (
@@ -88,11 +83,7 @@ AppearanceSubTab? resolveAppearanceSubTab(String? sec, String? anc) => _resolve(
   'appearance.',
   AppearanceSubTab.typography,
   const [
-    (
-      AppearanceSubTab.shortcuts,
-      ' appearance.shortcuts appearance.shortcuts.* ',
-      ' shortcuts ',
-    ),
+    (AppearanceSubTab.shortcuts, ' appearance.shortcuts ', ' shortcuts '),
     (
       AppearanceSubTab.profile,
       ' appearance.profile_name appearance.profile_avatar appearance.language ',
@@ -104,7 +95,7 @@ AppearanceSubTab? resolveAppearanceSubTab(String? sec, String? anc) => _resolve(
 
 UpdatesSubTab? resolveUpdatesSubTab(String? sec, String? anc) =>
     _resolve(sec, anc, 'updates.', UpdatesSubTab.storage, const [
-      (UpdatesSubTab.sync, ' updates.sync updates.sync.* ', ' sync '),
+      (UpdatesSubTab.sync, ' updates.sync ', ' sync '),
       (
         UpdatesSubTab.updates,
         ' updates.current_version updates.auto_check updates.channel updates.feed_url ',
@@ -177,8 +168,6 @@ class SettingsSubTabBar<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final th = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-    final dir = Directionality.of(context);
-    final scaler = MediaQuery.textScalerOf(context);
     final st = BistreTypography.captionMeta(
       th.inkPrimary,
       config: th.typography,
@@ -190,8 +179,8 @@ class SettingsSubTabBar<T> extends StatelessWidget {
           measureSingleLineWidth(
             l10n.t(o.$2),
             st,
-            textDirection: dir,
-            textScaler: scaler,
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
           ) +
           20.0,
     );

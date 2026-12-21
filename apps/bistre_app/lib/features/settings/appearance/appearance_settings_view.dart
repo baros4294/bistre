@@ -45,26 +45,23 @@ class AppearanceSettingsView extends StatefulWidget {
 
 class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     with SettingsSubTabMixin<AppearanceSettingsView, AppearanceSubTab> {
-  final TextEditingController _hexCtrl = TextEditingController();
-  final TextEditingController _nameCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final TextEditingController _fontSizeCtrl = TextEditingController();
-  final TextEditingController _proseFilterCtrl = TextEditingController();
-  final TextEditingController _monoFilterCtrl = TextEditingController();
-  final FocusNode _hexFocus = FocusNode();
-  final FocusNode _fontSizeFocus = FocusNode();
-  final FocusNode _proseFilterFocus = FocusNode();
-  final FocusNode _monoFilterFocus = FocusNode();
+  final _hexCtrl = TextEditingController(),
+      _nameCtrl = TextEditingController(),
+      _fontSizeCtrl = TextEditingController(),
+      _proseFilterCtrl = TextEditingController(),
+      _monoFilterCtrl = TextEditingController();
+  final _nameFocus = FocusNode(),
+      _hexFocus = FocusNode(),
+      _fontSizeFocus = FocusNode(),
+      _proseFilterFocus = FocusNode(),
+      _monoFilterFocus = FocusNode();
 
-  bool _prosePickerOpen = false;
-  bool _monoPickerOpen = false;
-  bool _moreDisplayOpen = false;
-  bool _hexInvalid = false;
-  String _proseFilter = '';
-  String _monoFilter = '';
-  String _syncedName = '';
+  bool _prosePickerOpen = false,
+      _monoPickerOpen = false,
+      _moreDisplayOpen = false,
+      _hexInvalid = false;
+  String _proseFilter = '', _monoFilter = '', _syncedName = '', _syncedHex = '';
   int _syncedFontSize = 15;
-  String _syncedHex = '';
 
   @override
   FolioController get subTabController => widget.controller;
