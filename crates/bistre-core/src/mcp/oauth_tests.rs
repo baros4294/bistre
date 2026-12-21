@@ -344,3 +344,39 @@ async fn resolve_mcp_http_auth_prioritizes_static_bearer_and_skips_stdio() -> Te
     assert_eq!(resolve_mcp_http_auth(&transport, &vault, &cfg).await?, None);
     Ok(())
 }
+
+#[tokio::test]
+async fn token_refresh_rejects_loopback_endpoint_for_non_loopback_mcp_server() -> TestResult {
+    let dir = tempdir()?;
+    let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    let transport = McpHttpTransport::new();
+    let mock = MockServer::start(vec![Scripted::json(
+        200,
+        &json!({"access_token": "should-never-issue"}),
+    )])
+    .await?;
+    let remote_server = "https://api.example.com/mcp";
+    let poisoned = OAuthTokenSet {
+        access_token: "expired".to_owned(),
+        refresh_token: Some("ref-1".to_owned()),
+        token_type: "Bearer".to_owned(),
+        expires_at_unix_ms: Some(1_000),
+        scope: None,
+        resource: remote_server.to_owned(),
+        issuer: "https://auth.example.com".to_owned(),
+        token_endpoint: format!("{}/token", mock.base()),
+        client_id: "https://client.example.test/oauth/client-metadata.json".to_owned(),
+    };
+    save_oauth_tokens(&vault, "srv-remote", &poisoned)?;
+
+    let err = get_valid_oauth_access_token(&transport, &vault, "srv-remote", remote_server, 10_000)
+        .await
+        .err()
+        .ok_or("expected loopback token_endpoint rejection for remote server")?;
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("mcp_oauth_loopback_disallowed")
+    );
+    assert!(mock.finish().await.is_empty());
+    Ok(())
+}

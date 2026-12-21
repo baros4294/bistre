@@ -123,11 +123,12 @@ impl McpHttpTransport {
         url: &str,
         form: &[(String, String)],
         max_bytes: usize,
+        allow_loopback: bool,
     ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        let parsed = validate_remote_mcp_url(url, true)?;
+        let parsed = validate_remote_mcp_url(url, allow_loopback)?;
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !crate::net::is_loopback_url(parsed.as_str()) {
+        if !allow_loopback || !crate::net::is_loopback_url(parsed.as_str()) {
             return self
                 .public
                 .send_strict(

@@ -45,6 +45,26 @@ pub fn canonical_resource_uri(raw: &str) -> BistreResult<String> {
     Ok(out)
 }
 
+/// Validates an OAuth 2.1 token endpoint URL, allowing loopback HTTP/HTTPS only when the
+/// protected MCP server itself is loopback (`allow_loopback`).
+pub(super) fn validate_oauth_endpoint(raw: &str, allow_loopback: bool) -> BistreResult<Url> {
+    let parsed = Url::parse(raw.trim()).map_err(|_| oauth_invalid("mcp_oauth_endpoint_url"))?;
+    let is_loopback = crate::net::is_loopback_url(parsed.as_str());
+    if is_loopback && !allow_loopback {
+        return Err(oauth_invalid("mcp_oauth_loopback_disallowed"));
+    }
+    if parsed.scheme() != "https" && !(allow_loopback && parsed.scheme() == "http" && is_loopback) {
+        return Err(oauth_invalid("mcp_oauth_endpoint_requires_https"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(oauth_invalid("mcp_oauth_embedded_credentials"));
+    }
+    if !(allow_loopback && is_loopback) {
+        drop(crate::ssrf::validate_public_url(parsed.as_str())?);
+    }
+    Ok(parsed)
+}
+
 /// Extracts `resource_metadata` and `scope` from a `WWW-Authenticate: Bearer ...` header
 /// (RFC 9728 §5.1), matching scheme and parameter names case-insensitively.
 #[must_use]

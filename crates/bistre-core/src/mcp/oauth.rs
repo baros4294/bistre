@@ -13,7 +13,7 @@ use super::mcp_vault::default_bearer_type;
 pub use super::mcp_vault::{
     OAuthTokenSet, delete_oauth_tokens, load_oauth_tokens, save_oauth_tokens,
 };
-use super::oauth_discovery::{MAX_OAUTH_HTTP_BYTES, oauth_err};
+use super::oauth_discovery::{MAX_OAUTH_HTTP_BYTES, oauth_err, validate_oauth_endpoint};
 pub use super::oauth_discovery::{
     WwwAuthenticateHint, canonical_resource_uri, parse_www_authenticate,
 };
@@ -136,8 +136,18 @@ pub async fn get_valid_oauth_access_token(
         ("client_id".to_owned(), current.client_id.clone()),
         ("resource".to_owned(), current.resource.clone()),
     ];
+    let allow_loopback = crate::net::is_loopback_url(&current.resource);
+    drop(validate_oauth_endpoint(
+        &current.token_endpoint,
+        allow_loopback,
+    )?);
     let (status, body) = transport
-        .post_form_strict(&current.token_endpoint, &form, MAX_OAUTH_HTTP_BYTES)
+        .post_form_strict(
+            &current.token_endpoint,
+            &form,
+            MAX_OAUTH_HTTP_BYTES,
+            allow_loopback,
+        )
         .await?;
     if !status.is_success() {
         return Err(oauth_err(&format!(
