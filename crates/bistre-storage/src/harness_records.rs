@@ -317,7 +317,7 @@ impl StorageHandle {
     }
 }
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 impl StorageHandle {
     /// Seeds a legacy `attachments` table row directly via SQL for cross-crate storage tests.
     pub fn seed_legacy_attachment_for_test(

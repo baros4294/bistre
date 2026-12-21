@@ -462,3 +462,29 @@ fn atomic_recovery_handles_replay_safe_steps_and_orphaned_cron_jobs() -> TestRes
     assert_eq!(active_left, 0);
     Ok(())
 }
+
+#[test]
+fn test_support_legacy_attachment_helpers_seed_and_sum_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("legacy-helper.sqlite"))?;
+    let thread = storage.create_thread(None, "legacy-helper-test", ThreadMode::Act, None, None)?;
+
+    assert_eq!(
+        storage.read_legacy_attachments_bytes_for_test(&thread.id)?,
+        (0, 0)
+    );
+
+    storage.seed_legacy_attachment_for_test(&thread.id, "aaaa", "bbb", "ccccc")?;
+    storage.seed_legacy_attachment_for_test(&thread.id, "dddddd", "ee", "fffffff")?;
+
+    assert_eq!(
+        storage.read_legacy_attachments_bytes_for_test(&thread.id)?,
+        (2, 27)
+    );
+    let refs = storage.list_attachment_refs(&thread.id)?;
+    assert_eq!(refs.len(), 2);
+    assert_eq!(refs.first().map(|r| r.sha256.as_str()), Some("aaaa"));
+    assert_eq!(refs.get(1).map(|r| r.storage_rel_path.as_str()), Some("ee"));
+    Ok(())
+}
