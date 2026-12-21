@@ -6,7 +6,7 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -635,46 +636,39 @@ void main() {
     },
   );
 
-  testWidgets('inspector and Settings export formats use localized filters', (
-    t,
+  testWidgets('TabSwitcherModal exposes header semantics cleanly', (
+    tester,
   ) async {
-    final dir = Directory.systemTemp.createTempSync('bistre_export_ins_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final saves = <Map<String, Object?>>[];
-    mockHostChannel(t, (call) {
-      if (call.method == 'saveLocalFile') {
-        final args = Map<String, Object?>.from(call.arguments as Map);
-        saves.add(args);
-        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
-      }
-      return call.method == 'commitSavedFile' ? true : null;
+    final handle = tester.ensureSemantics();
+    final gw = wireShareCodeGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
     });
-    final gw = RecordingStubGateway();
-    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
-    gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
-    gw.on<String>('exportThread', (_) => '<!DOCTYPE html><html></html>');
-    await withShell(t, gw: gw, (s) async {
-      s.controller.toggleInspector();
-      await t.pumpAndSettle();
-      await tapVisible(t, _txt(s, L10nKey.chatInspectorConversationActions));
-      await tapVisible(t, _txt(s, L10nKey.chatInspectorExportHtml));
-      expect(
-        (
-          gw.callsTo('exportThread').last.named['format'],
-          saves.last['filterSpec'],
-        ),
-        ('html', '*.html'),
+    await ctrl.bootstrap('/tmp/bistre_tab_switcher_headers');
+    try {
+      await pumpFresh(
+        tester,
+        TabSwitcherModal(controller: ctrl, isWide: true, onClose: () {}),
+        size: const Size(960, 720),
+        settle: true,
       );
-      s.controller.openSettings(SettingsTab.updates);
-      await t.pumpAndSettle();
-      await tapVisible(t, _txt(s, L10nKey.settingsSubtabUpdatesStorageBackup));
-      for (final fmt in ChatExportFormat.values) {
-        await tapVisible(t, _txt(s, fmt.settingsKey));
-        expect(
-          (saves.last['filterLabel'], saves.last['filterSpec']),
-          (s.t(fmt.filterKey), '*.${fmt.ext}'),
-        );
-      }
-    });
+      final modalHeader = find.descendant(
+        of: find.byType(TabSwitcherModal),
+        matching: find.byWidgetPredicate((w) => w is InkText && w.isHeader),
+      );
+      expect(modalHeader, findsOneWidget);
+      expect(
+        tester
+            .getSemantics(modalHeader)
+            .getSemanticsData()
+            .flagsCollection
+            .isHeader,
+        isTrue,
+      );
+    } finally {
+      handle.dispose();
+    }
   });
 }

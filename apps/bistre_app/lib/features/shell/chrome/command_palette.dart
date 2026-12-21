@@ -374,14 +374,12 @@ class _CommandPaletteState extends State<CommandPalette> {
     int clampedIndex,
   ) {
     final entry = entries[index];
-    final showHeader =
-        index == 0 || entries[index - 1].section != entry.section;
     final isSelected = index == clampedIndex;
     return Column(
       key: _itemKeys.putIfAbsent(index, GlobalKey.new),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showHeader)
+        if (index == 0 || entries[index - 1].section != entry.section)
           Padding(
             padding: EdgeInsetsDirectional.fromSTEB(
               10,
@@ -389,7 +387,11 @@ class _CommandPaletteState extends State<CommandPalette> {
               10,
               4,
             ),
-            child: InkText(entry.section, role: InkTextRole.captionMeta),
+            child: InkText(
+              entry.section,
+              role: InkTextRole.captionMeta,
+              isHeader: true,
+            ),
           ),
         BistreInteractive(
           semanticsLabel: entry.label,

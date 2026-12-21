@@ -8,6 +8,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "host_media.h"
+#include "quick_ask_window.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -18,6 +19,8 @@ struct _MyApplication {
   FlMethodChannel* host_channel;
   GtkNativeDialog* active_dialog;
   FlMethodCall* active_dialog_call;
+  QuickAskLinuxWindow* quick_ask;
+  gboolean launched_quick_ask_only;
 };
 
 // Most files one drop sends, as on Windows.
@@ -175,6 +178,8 @@ static gboolean copy_picture(FlValue* args) {
   return TRUE;
 }
 
+static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data);
+
 // Calls from Dart on `bistre/desktop_host`; `user_data` is `MyApplication`.
 static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
   (void)channel;
@@ -223,6 +228,16 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   } else if (has_map && g_strcmp0(method, "copyPicture") == 0) {
     g_autoptr(FlValue) copied = fl_value_new_bool(copy_picture(args));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(copied));
+  } else if (g_strcmp0(method, "showQuickAskWindow") == 0) {
+    const gchar* token = has_map ? string_arg(args, "activationToken") : "";
+    if (self->quick_ask == nullptr) {
+      self->quick_ask = quick_ask_linux_create(
+          GTK_APPLICATION(self), self->dart_entrypoint_arguments,
+          open_in_main_from_quick_ask_cb, self);
+    }
+    quick_ask_linux_show(self->quick_ask, token);
+    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else if (g_strcmp0(method, "presentWindow") == 0) {
     if (has_map) {
       const gchar* token = string_arg(args, "activationToken");
@@ -382,6 +397,10 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   if (self != nullptr) {
     self->window = nullptr;
+    if (self->quick_ask != nullptr) {
+      quick_ask_linux_destroy(self->quick_ask);
+      self->quick_ask = nullptr;
+    }
     clear_host_channel(self);
   }
 }
@@ -391,23 +410,67 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static gboolean has_quick_ask_arg(char** args) {
+  if (args == nullptr) return FALSE;
+  for (char** p = args; *p != nullptr; ++p) {
+    if (g_strcmp0(*p, "--quick-ask") == 0) return TRUE;
+  }
+  return FALSE;
+}
+
+static void create_main_window(MyApplication* self);
+
+static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  if (self == nullptr) return;
+  if (self->window == nullptr) {
+    create_main_window(self);
+  }
+  if (self->window != nullptr) {
+    gtk_widget_show(GTK_WIDGET(self->window));
+    gtk_window_deiconify(self->window);
+    gtk_window_present(self->window);
+  }
+  if (self->host_channel != nullptr) {
+    g_autoptr(FlValue) map = fl_value_new_map();
+    fl_value_set_string_take(
+        map, "threadId",
+        fl_value_new_string(thread_id != nullptr ? thread_id : ""));
+    fl_method_channel_invoke_method(self->host_channel, "onOpenThreadFromQuickAsk",
+                                    map, nullptr, nullptr, nullptr);
+  }
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
-  // Single-instance D-Bus activation: restore and focus the existing primary window.
-  GList* existing_windows =
-      gtk_application_get_windows(GTK_APPLICATION(application));
-  if (existing_windows != nullptr && existing_windows->data != nullptr) {
-    GtkWindow* existing = GTK_WINDOW(existing_windows->data);
-    gtk_widget_show(GTK_WIDGET(existing));
-    gtk_window_deiconify(existing);
-    gtk_window_present(existing);
+  if (self->launched_quick_ask_only) {
+    self->launched_quick_ask_only = FALSE;
+    if (self->quick_ask == nullptr) {
+      self->quick_ask = quick_ask_linux_create(
+          GTK_APPLICATION(self), self->dart_entrypoint_arguments,
+          open_in_main_from_quick_ask_cb, self);
+    }
+    quick_ask_linux_show(self->quick_ask, g_getenv("XDG_ACTIVATION_TOKEN"));
     return;
   }
 
+  // Single-instance D-Bus activation: restore and focus the existing primary window.
+  if (self->window != nullptr) {
+    gtk_widget_show(GTK_WIDGET(self->window));
+    gtk_window_deiconify(self->window);
+    gtk_window_present(self->window);
+    return;
+  }
+
+  create_main_window(self);
+}
+
+static void create_main_window(MyApplication* self) {
+  GtkApplication* application = GTK_APPLICATION(self);
   GtkWindow* window =
-      GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+      GTK_WINDOW(gtk_application_window_new(application));
   self->window = window;
   gtk_window_set_default_size(window, 1280, 720);
 
@@ -419,8 +482,19 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_geometry_hints(window, nullptr, &min_hints, GDK_HINT_MIN_SIZE);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
-  fl_dart_project_set_dart_entrypoint_arguments(
-      project, self->dart_entrypoint_arguments);
+  // Strip --quick-ask when launching the main window after a quick-ask-only start.
+  GPtrArray* main_args = g_ptr_array_new();
+  if (self->dart_entrypoint_arguments != nullptr) {
+    for (char** p = self->dart_entrypoint_arguments; *p != nullptr; ++p) {
+      if (g_strcmp0(*p, "--quick-ask") != 0) {
+        g_ptr_array_add(main_args, g_strdup(*p));
+      }
+    }
+  }
+  g_ptr_array_add(main_args, nullptr);
+  g_auto(GStrv) filtered_args =
+      reinterpret_cast<gchar**>(g_ptr_array_free(main_args, FALSE));
+  fl_dart_project_set_dart_entrypoint_arguments(project, filtered_args);
   // Impeller by default, as on Windows; BISTRE_IMPELLER=off falls back to Skia on a GPU
   // or driver where Impeller misbehaves (for example some virtual machines).
   const gchar* impeller = g_getenv("BISTRE_IMPELLER");
@@ -476,6 +550,7 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->launched_quick_ask_only = has_quick_ask_arg(self->dart_entrypoint_arguments);
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -504,6 +579,10 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   self->window = nullptr;
+  if (self->quick_ask != nullptr) {
+    quick_ask_linux_destroy(self->quick_ask);
+    self->quick_ask = nullptr;
+  }
   clear_host_channel(self);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
