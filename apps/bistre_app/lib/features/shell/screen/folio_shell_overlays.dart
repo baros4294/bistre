@@ -12,6 +12,7 @@ import '../../../platform/desktop_host.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
+import '../../settings/shell/settings_helpers.dart' show rebindListenable;
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
@@ -63,10 +64,7 @@ class _ListenableSelectorState<T> extends State<ListenableSelector<T>> {
   @override
   void didUpdateWidget(covariant ListenableSelector<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.listenable != widget.listenable) {
-      oldWidget.listenable.removeListener(_onChanged);
-      widget.listenable.addListener(_onChanged);
-    }
+    rebindListenable(oldWidget.listenable, widget.listenable, _onChanged);
     _value = widget.selector();
   }
 

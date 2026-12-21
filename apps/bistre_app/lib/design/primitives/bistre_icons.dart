@@ -161,22 +161,6 @@ class BistreIconButton extends StatefulWidget {
     this.focusNode,
   }) : assert(icon != null || iconBuilder != null);
 
-  const BistreIconButton.close({
-    super.key,
-    required this.semanticsLabel,
-    required this.onPressed,
-    this.tooltip,
-    this.size = 15,
-    this.dimension = 34,
-    this.color,
-    this.focusNode,
-  }) : icon = BistreUiIcon.close,
-       iconBuilder = null,
-       active = false,
-       toggled = null,
-       expanded = null,
-       selected = null;
-
   final BistreUiIcon? icon;
   final Widget Function(Color color)? iconBuilder;
   final String semanticsLabel;

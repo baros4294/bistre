@@ -402,11 +402,10 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                         ),
                                 ),
                                 const SizedBox(width: 4),
-                                BistreIconButton.close(
+                                bistreCloseButton(
+                                  l10n.t(L10nKey.shellClose),
+                                  () => _close(restoreFocus: true),
                                   size: 12,
-                                  dimension: 28,
-                                  semanticsLabel: l10n.t(L10nKey.shellClose),
-                                  onPressed: () => _close(restoreFocus: true),
                                 ),
                               ],
                             ),

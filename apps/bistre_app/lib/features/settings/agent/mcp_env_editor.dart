@@ -18,23 +18,21 @@ Future<void> updateMcpServerConfig(
   FolioController ctrl,
   EngineMcpServerConfig updated, {
   bool quiet = false,
-}) async {
+}) => ctrl.guardVoid(() async {
   final wire = ctrl.catalog.mcpServers
       .map((s) => s.id == updated.id ? updated : s)
       .toList(growable: false);
   final sanitized = updated.withoutPlaintextEnv();
-  await ctrl.guardVoid(() async {
-    await ctrl.gateway.setKvMeta(
-      'agent.mcp_servers',
-      jsonEncode(wire.map((s) => s.toJson()).toList(growable: false)),
-    );
-    ctrl.catalog.mcpServers = ctrl.catalog.mcpServers
-        .map((s) => s.id == updated.id ? sanitized : s)
-        .toList(growable: false);
-    if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
-    ctrl.notify();
-  });
-}
+  await ctrl.gateway.setKvMeta(
+    'agent.mcp_servers',
+    jsonEncode(wire.map((s) => s.toJson()).toList(growable: false)),
+  );
+  ctrl.catalog.mcpServers = ctrl.catalog.mcpServers
+      .map((s) => s.id == updated.id ? sanitized : s)
+      .toList(growable: false);
+  if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
+  ctrl.notify();
+});
 
 /// Per-server stdio environment variable configuration editor for an MCP server.
 /// Values are masked on entry and sealed into the OS vault by core on save.

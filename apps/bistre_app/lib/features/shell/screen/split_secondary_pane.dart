@@ -153,12 +153,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
             ),
             const SizedBox(width: 6),
           ],
-          BistreIconButton.close(
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.shellClose),
-            onPressed: ctrl.toggleSplitView,
-          ),
+          bistreCloseButton(l10n.t(L10nKey.shellClose), ctrl.toggleSplitView),
         ],
       ),
     );

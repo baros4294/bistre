@@ -179,27 +179,18 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
 
     return _overlayModalFrame(
       theme,
+      l10n,
+      icon: BistreUiIcon.info,
+      title: InkText.title(l10n.t(L10nKey.chatTurnDetails)),
+      trailing: EngravedButton(
+        label: l10n.t(L10nKey.chatActionCopy),
+        compact: true,
+        onPressed: () => unawaited(widget.controller.copyText(pretty)),
+      ),
       onClose: widget.onClose,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       maxWidth: maxW,
       maxHeight: media.height * 0.78,
-      header: Row(
-        children: [
-          const BistreIcon.accent(BistreUiIcon.info),
-          const SizedBox(width: BistreSpacing.s8),
-          InkText.title(l10n.t(L10nKey.chatTurnDetails)).exp,
-          EngravedButton(
-            label: l10n.t(L10nKey.chatActionCopy),
-            compact: true,
-            onPressed: () => unawaited(widget.controller.copyText(pretty)),
-          ),
-          const SizedBox(width: BistreSpacing.s4),
-          BistreIconButton.close(
-            semanticsLabel: l10n.t(L10nKey.shellClose),
-            onPressed: widget.onClose,
-          ),
-        ],
-      ),
       body: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
         child: Column(
@@ -363,9 +354,9 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                   () => setState(() => _responseOpen = !_responseOpen),
                 ),
                 if (exchange.truncated)
-                  (const EdgeInsetsDirectional.only(
-                    top: BistreSpacing.s4,
-                  )).pad(InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated))),
+                  BistreSpacing.only(
+                    t: BistreSpacing.s4,
+                  ).pad(InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated))),
               ],
             ),
     );
@@ -506,33 +497,21 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
     return _overlayModalFrame(
       theme,
+      l10n,
+      icon: BistreUiIcon.paperclip,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkText.title(att.name, singleLine: true),
+          InkText.caption(
+            l10n.joinMeta(<String>[att.mimeType, l10n.fileSize(att.sizeBytes)]),
+          ),
+        ],
+      ),
       onClose: widget.onClose,
       reduceMotionOverride: widget.reduceMotionOverride,
       maxWidth: maxW,
       maxHeight: media.height * 0.82,
-      header: Row(
-        children: [
-          const BistreIcon.accent(BistreUiIcon.paperclip),
-          const SizedBox(width: BistreSpacing.s8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkText.title(att.name, singleLine: true),
-              InkText.caption(
-                l10n.joinMeta(<String>[
-                  att.mimeType,
-                  l10n.fileSize(att.sizeBytes),
-                ]),
-              ),
-            ],
-          ).exp,
-          BistreIconButton.close(
-            size: 15,
-            semanticsLabel: l10n.t(L10nKey.shellClose),
-            onPressed: widget.onClose,
-          ),
-        ],
-      ),
       body: _body(theme, l10n),
       footer: actions.isEmpty
           ? null
@@ -600,9 +579,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     );
   }
 
-  Widget _note(BistreThemeData theme, String message) =>
-      (const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s16))
-          .pad(InkText.compact(message, color: theme.inkMuted));
+  Widget _note(BistreThemeData theme, String message) => BistreSpacing.xy(
+    0,
+    BistreSpacing.s16,
+  ).pad(InkText.compact(message, color: theme.inkMuted));
 
   Widget _textPanel(
     BistreThemeData theme,
@@ -657,12 +637,15 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 const int kMaxPreviewDecodePx = 2560;
 
 Widget _overlayModalFrame(
-  BistreThemeData theme, {
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required BistreUiIcon icon,
+  required Widget title,
+  Widget? trailing,
   required VoidCallback onClose,
   required bool reduceMotionOverride,
   required double maxWidth,
   required double maxHeight,
-  required Widget header,
   required Widget body,
   Widget? footer,
 }) => FolioModalBackdrop(
@@ -679,7 +662,23 @@ Widget _overlayModalFrame(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
+          Row(
+            children: [
+              BistreIcon.accent(icon),
+              const SizedBox(width: BistreSpacing.s8),
+              title.exp,
+              if (trailing != null) ...[
+                trailing,
+                const SizedBox(width: BistreSpacing.s4),
+              ],
+              bistreCloseButton(
+                l10n.t(L10nKey.shellClose),
+                onClose,
+                size: 15,
+                dimension: 34,
+              ),
+            ],
+          ),
           const SizedBox(height: BistreSpacing.s12),
           const FolioDivider(),
           const SizedBox(height: BistreSpacing.s12),

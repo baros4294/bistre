@@ -269,16 +269,15 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 ).exp,
                 if (hasActiveFilter) ...[
                   const SizedBox(width: 6),
-                  BistreIconButton.close(
-                    size: 13,
-                    dimension: 30,
-                    semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                    onPressed: () => setState(() {
+                  bistreCloseButton(
+                    l10n.t(L10nKey.settingsClearSearch),
+                    () => setState(() {
                       _queryCtrl.clear();
                       _providerFilter = '';
                       _vendorFilter = '';
                       _openFilterMenu = '';
                     }),
+                    dimension: 30,
                   ),
                 ],
               ],
@@ -357,9 +356,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     }),
               role: InkTextRole.bodyCompact,
               color: theme.inkMuted,
-              padding: const EdgeInsetsDirectional.symmetric(
-                vertical: BistreSpacing.s12,
-              ),
+              padding: BistreSpacing.xy(0, BistreSpacing.s12),
               debounce: BistreLiveStatus.defaultDebounce,
             )
           else

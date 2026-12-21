@@ -594,17 +594,15 @@ class _FolioComposerState extends State<FolioComposer> {
                                                   ),
                                                 ),
                                                 const SizedBox(width: 4),
-                                                BistreIconButton.close(
-                                                  size: 12,
-                                                  dimension: 22,
-                                                  semanticsLabel: l10n.t(
-                                                    L10nKey.shellRemove,
-                                                  ),
-                                                  onPressed: () => unawaited(
+                                                bistreCloseButton(
+                                                  l10n.t(L10nKey.shellRemove),
+                                                  () => unawaited(
                                                     ctrl.removeSteeringMessage(
                                                       item.id,
                                                     ),
                                                   ),
+                                                  size: 12,
+                                                  dimension: 22,
                                                 ),
                                               ],
                                             ),

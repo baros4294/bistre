@@ -41,11 +41,11 @@ class PinnedContextBanner extends StatelessWidget {
             color: theme.accentBrass,
           ),
           const SizedBox(width: 6),
-          BistreIconButton.close(
+          bistreCloseButton(
+            l10n.t(L10nKey.threadUnpin),
+            onClear,
             size: 11,
             dimension: 24,
-            semanticsLabel: l10n.t(L10nKey.threadUnpin),
-            onPressed: onClear,
           ),
           const SizedBox(width: 10),
           const Expanded(child: FolioDivider()),

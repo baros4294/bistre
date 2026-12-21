@@ -13,6 +13,9 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart'
+    show copyRedactedDiagnostic;
+import '../shell/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
 import 'mcp_permission_helpers.dart';
 import 'mcp_token_row.dart';
@@ -26,6 +29,7 @@ class McpServerRow extends StatefulWidget {
     required this.controller,
     required this.server,
     required this.report,
+    this.failure,
     required this.onDiscover,
   });
 
@@ -34,6 +38,9 @@ class McpServerRow extends StatefulWidget {
 
   /// The last discovery of this server, or null before one.
   final EngineMcpDiscoveryReport? report;
+
+  /// The latest discovery failure for this server, shown inline on the row.
+  final McpDiscoveryFailure? failure;
 
   /// Refresh tools; null while a discovery runs.
   final VoidCallback? onDiscover;
@@ -66,6 +73,68 @@ class _McpServerRowState extends State<McpServerRow> {
     ])
       BistreDropdownOption(value: v, label: l10n.t(k)),
   ];
+
+  Future<void> _copyFailureDetails(McpDiscoveryFailure err) =>
+      copyRedactedDiagnostic(
+        widget.controller,
+        err.diagnosticKey,
+        extra: <String>[
+          'server=${widget.server.name}',
+          'transport=${widget.server.transport}',
+          if (widget.server.transport == 'http' &&
+              widget.server.url.trim().isNotEmpty)
+            'url=${widget.server.url.trim()}',
+        ],
+        detail: err.detail,
+        reason: err.reason,
+      );
+
+  Widget _buildInlineFailure(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    McpDiscoveryFailure err,
+  ) {
+    final theme = BistreTheme.of(context), reason = err.reason?.trim();
+    final msg = l10n.hasKey(err.diagnosticKey)
+        ? l10n.tRawKey(err.diagnosticKey)
+        : l10n.t(L10nKey.diagMcpRequestFailed);
+    return SettingsNoticeBox(
+      key: ValueKey('mcp_error_${widget.server.id}'),
+      isError: true,
+      child: LabelControlLayout(
+        gap: BistreSpacing.s8,
+        label: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText.caption(msg, color: theme.statusErr),
+            if (reason != null && reason.isNotEmpty)
+              InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
+          ],
+        ),
+        control: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpRetry),
+              compact: true,
+              onPressed: widget.onDiscover,
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatFixCopyDetails),
+              semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+              compact: true,
+              icon: BistreUiIcon.copy,
+              iconSize: 13,
+              onPressed: () => unawaited(_copyFailureDetails(err)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _permRow(
     BistreLocalizationController l10n,
@@ -160,35 +229,28 @@ class _McpServerRowState extends State<McpServerRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 8),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: EngravedButton(
-            key: ValueKey('mcp_tools_toggle_$sid'),
-            label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-              'count': tools.length,
-            }),
-            compact: true,
-            leading: BistreIcon(
-              _toolsExpanded
-                  ? BistreUiIcon.chevronDown
-                  : BistreUiIcon.chevronEnd,
-              size: 11,
-              color: theme.inkSecondary,
-            ),
-            onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
+        EngravedButton(
+          key: ValueKey('mcp_tools_toggle_$sid'),
+          label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+            'count': tools.length,
+          }),
+          compact: true,
+          leading: BistreIcon(
+            _toolsExpanded ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
+            size: 11,
+            color: theme.inkSecondary,
           ),
-        ),
+          onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
+        ).align(AlignmentDirectional.centerStart),
         DisclosureReveal(
           open: _toolsExpanded,
-          childBuilder: (_) => Padding(
-            padding: const EdgeInsetsDirectional.only(top: 6, start: 8),
-            child: Column(
+          childBuilder: (_) => BistreSpacing.steb(8, 6, 0, 0).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final tool in tools)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
-                    child: _permRow(
+                  BistreSpacing.xy(0, 3).pad(
+                    _permRow(
                       l10n,
                       'mcp_tool_perm_${sid}_$tool',
                       tool,
@@ -219,6 +281,10 @@ class _McpServerRowState extends State<McpServerRow> {
         children: [
           _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
           const SizedBox(height: 8),
+          if (widget.failure case final err?) ...[
+            _buildInlineFailure(context, l10n, err),
+            const SizedBox(height: 8),
+          ],
           _permRow(
             l10n,
             'mcp_server_perm_${s.id}',

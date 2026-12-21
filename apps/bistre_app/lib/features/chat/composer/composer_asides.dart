@@ -116,12 +116,7 @@ class _GoalStrip extends StatelessWidget {
               ],
             ),
           ).exp,
-          BistreIconButton.close(
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.composerGoalClear),
-            onPressed: onClear,
-          ),
+          bistreCloseButton(l10n.t(L10nKey.composerGoalClear), onClear),
         ],
       ),
     );
@@ -158,11 +153,10 @@ class ComposerQuoteBanner extends StatelessWidget {
                   color: theme.inkSecondary,
                   singleLine: true,
                 ).exp,
-                BistreIconButton.close(
-                  size: 13,
+                bistreCloseButton(
+                  l10n.t(L10nKey.chatReplyClear),
+                  onClear,
                   dimension: 24,
-                  semanticsLabel: l10n.t(L10nKey.chatReplyClear),
-                  onPressed: onClear,
                 ),
               ],
             ),
@@ -196,11 +190,9 @@ class _SideAnswerCard extends StatelessWidget {
           semanticsLabel: l10n.t(L10nKey.chatActionCopy),
           onPressed: () => unawaited(controller.copyText(answer)),
         ),
-      BistreIconButton.close(
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.shellDismiss),
-        onPressed: controller.dismissSideQuestion,
+      bistreCloseButton(
+        l10n.t(L10nKey.shellDismiss),
+        controller.dismissSideQuestion,
       ),
     ],
   );
@@ -335,12 +327,11 @@ Widget buildComposerAttachmentChip(
           ).constrain(minWidth: 24, minHeight: 24),
         ).flexible,
         const SizedBox(width: 4),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
+        bistreCloseButton(
+          l10n.t(L10nKey.shellRemove),
+          () => ctrl.removeAttachment(att.id),
           size: 10,
           dimension: 18,
-          semanticsLabel: l10n.t(L10nKey.shellRemove),
-          onPressed: () => ctrl.removeAttachment(att.id),
         ),
       ],
     ),

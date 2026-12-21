@@ -60,12 +60,13 @@ class PromptPresetsRow extends StatelessWidget {
                   selection: TextSelection.collapsed(offset: p.text.length),
                 ),
               ),
-              BistreIconButton.close(
-                size: 11,
-                semanticsLabel: l10n.t(L10nKey.settingsPresetsRemove, {
+              bistreCloseButton(
+                l10n.t(L10nKey.settingsPresetsRemove, <String, Object?>{
                   'name': p.name,
                 }),
-                onPressed: () => unawaited(controller.deletePromptPreset(p)),
+                () => unawaited(controller.deletePromptPreset(p)),
+                size: 11,
+                dimension: 34,
               ),
             ],
           ),

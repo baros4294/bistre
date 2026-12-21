@@ -9,7 +9,7 @@ use reqwest::Url;
 pub(crate) const MAX_OAUTH_HTTP_BYTES: usize = 256 * 1024;
 
 pub(super) fn oauth_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
 }
 
 pub(super) fn oauth_invalid(detail: &str) -> BistreError {

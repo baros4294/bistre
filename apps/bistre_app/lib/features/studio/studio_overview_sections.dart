@@ -467,11 +467,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     final (statusKey, badgeStatus) = runStatusPresentation(run.status);
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
-      formatMicrosUsd(
-        run.costMicros,
-        showSubCent: true,
-        isolateLtr: l10n.textDirection == TextDirection.rtl,
-      ),
+      formatLocalizedUsd(l10n, run.costMicros),
     ]);
 
     final body = Column(

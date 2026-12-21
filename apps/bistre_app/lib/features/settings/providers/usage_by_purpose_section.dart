@@ -55,11 +55,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
                   trailing: InkText.caption(
                     l10n.t(L10nKey.settingsDefaultModelsUsageValue, {
                       'requests': u.requests,
-                      'cost': formatMicrosUsd(
-                        u.costMicros,
-                        showSubCent: true,
-                        isolateLtr: l10n.textDirection == TextDirection.rtl,
-                      ),
+                      'cost': formatLocalizedUsd(l10n, u.costMicros),
                     }),
                     color: theme.inkSecondary,
                   ),

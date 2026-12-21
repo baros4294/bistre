@@ -327,11 +327,11 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                   }),
                                 ),
                                 const SizedBox(width: 4),
-                                BistreIconButton.close(
+                                bistreCloseButton(
+                                  l10n.t(L10nKey.shellClose),
+                                  _hideMap,
                                   size: 12,
                                   dimension: 24,
-                                  semanticsLabel: l10n.t(L10nKey.shellClose),
-                                  onPressed: _hideMap,
                                 ),
                               ],
                             ),

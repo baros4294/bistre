@@ -72,9 +72,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   @override
   void didUpdateWidget(covariant ContextGaugeRing oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.usage != widget.usage) {
-      _withDraft = null;
-    }
+    if (oldWidget.usage != widget.usage) _withDraft = null;
   }
 
   void _hidePopover() => _popover.hide();
@@ -169,16 +167,11 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             'percent': contextPercent(used, limit),
           });
     final estCostMicros = widget.usage.estimatedRequestCostMicros;
-    final costLabel = estCostMicros == null
-        ? null
-        : formatMicrosUsd(
-            estCostMicros,
-            showSubCent: true,
-            isolateLtr: l10n.textDirection == TextDirection.rtl,
-          );
-    final displayLabel = shortLabel != null && costLabel != null
-        ? l10n.joinMeta(<String>[shortLabel, costLabel])
-        : (shortLabel ?? costLabel);
+    final parts = <String>[
+      ?shortLabel,
+      if (estCostMicros != null) formatLocalizedUsd(l10n, estCostMicros),
+    ];
+    final displayLabel = parts.isEmpty ? null : l10n.joinMeta(parts);
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,

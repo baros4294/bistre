@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -219,9 +218,8 @@ class FolioController extends FolioControllerBase
   Future<void> copyCrashReport() async {
     final report = session.pendingCrashReport;
     if (report == null) return;
-    await Clipboard.setData(ClipboardData(text: report));
+    await copyText(report);
     session.pendingCrashReport = null;
-    showToast(L10nKey.toastCopied);
     notify(StoreMask.session);
   }
 
@@ -532,8 +530,7 @@ class FolioController extends FolioControllerBase
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
     return runNonFatal(tag, () async {
-      final changed = await loader(tid, () => isStillOn(tid, gen));
-      if (!changed) return 0;
+      if (!await loader(tid, () => isStillOn(tid, gen))) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
     }, 0);

@@ -91,13 +91,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     final next = prior != null
         ? _SpendState.refreshing(prior)
         : const _SpendState.loading();
-    void set(_SpendState s) =>
-        mounted ? setState(() => _state = s) : _state = s;
-    if (fromInit) {
-      _state = next;
-    } else {
-      set(next);
-    }
+    void set(_SpendState s, {bool raw = false}) =>
+        raw || !mounted ? _state = s : setState(() => _state = s);
+    set(next, raw: fromInit);
     try {
       final d = await widget.controller.gateway.getWalletSpendBreakdown(
         _sinceFor(range),
@@ -207,9 +203,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-      child: Column(
+    return BistreSpacing.xy(16, 12).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           wrap(spread: true, [
@@ -262,17 +257,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   Widget _buildEmptyNote(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
-    child: InkText(
+  ) => BistreSpacing.steb(16, 12, 16, 14).pad(
+    InkText.caption(
       l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-      role: InkTextRole.captionMeta,
       color: theme.inkSecondary,
     ),
   );
-
-  static String _usd(int micros, bool rtl) =>
-      formatMicrosUsd(micros, showSubCent: true, isolateLtr: rtl);
 
   Widget _buildRows(
     BistreThemeData theme,
@@ -287,7 +277,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (data.byDay.isNotEmpty)
-          _buildDailyStrip(theme, l10n, data.byDay, rtl, (m) => _usd(m, rtl)),
+          _buildDailyStrip(theme, l10n, data.byDay, rtl),
         if (data.byDay.isNotEmpty && rows.isNotEmpty) const FolioDivider(),
         if (rows.isEmpty)
           _buildEmptyNote(theme, l10n)
@@ -303,9 +293,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                   'tokens': l10n.compactCount(rows[i].$3),
                 },
               ),
-              trailing: InkText(
-                _usd(rows[i].$4, rtl),
-                role: InkTextRole.bodyCompact,
+              trailing: InkText.compact(
+                formatLocalizedUsd(l10n, rows[i].$4),
                 color: theme.inkPrimary,
               ),
             ),
@@ -321,9 +310,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     final rtl = l10n.textDirection == TextDirection.rtl;
     final (totalCostLabel, badgeStatus) = switch (_state) {
       AsyncPanelLoading() || AsyncPanelError() => ('--', WaxSealStatus.neutral),
-      AsyncPanelEmpty() => (_usd(0, rtl), WaxSealStatus.ok),
+      AsyncPanelEmpty() => (formatLocalizedUsd(l10n, 0), WaxSealStatus.ok),
       AsyncPanelReady(:final data) || AsyncPanelRefreshing(:final data) => (
-        _usd(data.totalCostMicros, rtl),
+        formatLocalizedUsd(l10n, data.totalCostMicros),
         WaxSealStatus.ok,
       ),
     };
@@ -349,7 +338,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     BistreLocalizationController l10n,
     List<EngineDailySpendRow> days,
     bool rtl,
-    String Function(int) usd,
   ) {
     final maxCost = days.fold(0, (m, d) => d.costMicros > m ? d.costMicros : m);
     String iso(String s) => rtl ? l10n.isolateLtr(s) : s;
@@ -357,7 +345,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     Widget bar(EngineDailySpendRow r) {
       final h = l10n.t(L10nKey.settingsBudgetBreakdownDailyBarSemantics, {
         'day': iso(r.dayUtc),
-        'cost': usd(r.costMicros),
+        'cost': formatLocalizedUsd(l10n, r.costMicros),
         'requests': r.requests,
       });
       final frac = maxCost <= 0
@@ -385,10 +373,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       );
     }
 
-    return Padding(
-      key: const ValueKey<String>('spend_daily_strip'),
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
-      child: Column(
+    return BistreSpacing.steb(16, 0, 16, 12).pad(
+      Column(
+        key: const ValueKey<String>('spend_daily_strip'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
@@ -397,16 +384,14 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              InkText(
+              InkText.caption(
                 l10n.t(L10nKey.settingsBudgetBreakdownDailyHeading),
-                role: InkTextRole.captionMeta,
                 color: theme.inkSecondary,
               ),
-              InkText(
+              InkText.caption(
                 first == last
                     ? iso(first)
                     : l10n.joinMeta([iso(first), iso(last)]),
-                role: InkTextRole.captionMeta,
                 color: theme.inkMuted,
               ),
             ],

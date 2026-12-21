@@ -130,10 +130,7 @@ class InspectorDisclosureSection extends StatelessWidget {
         DisclosureReveal(
           open: open,
           reduceMotionOverride: reduceMotionOverride,
-          child: (const EdgeInsetsDirectional.only(
-            top: 10,
-            bottom: 6,
-          )).pad(child),
+          child: BistreSpacing.only(t: 10, b: 6).pad(child),
         ),
       ],
     );
@@ -210,11 +207,7 @@ class InspectorUsageSpendSection extends StatelessWidget {
         if (totalCostMicros > 0) ...[
           const SizedBox(height: 2),
           InkText.label(
-            formatMicrosUsd(
-              totalCostMicros,
-              showSubCent: true,
-              isolateLtr: l10n.textDirection == TextDirection.rtl,
-            ),
+            formatLocalizedUsd(l10n, totalCostMicros),
             color: theme.accentBrass,
           ),
         ],

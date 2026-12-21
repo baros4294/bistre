@@ -276,11 +276,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
           color: theme.inkPrimary,
           isHeader: true,
         ).exp,
-        BistreIconButton.close(
+        bistreCloseButton(
+          l10n.t(L10nKey.settingsClose),
+          ctrl.toggleInspector,
           size: 14,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.settingsClose),
-          onPressed: ctrl.toggleInspector,
         ),
       ],
     ),

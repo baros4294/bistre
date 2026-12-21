@@ -260,12 +260,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     }
   }
 
-  Future<void> _syncWorkspaceFolders() async {
-    await gateway.setKvMeta(
-      'agent.workspace_folders',
-      jsonEncode(threadStore.workspaceFolders),
-    );
-    await setWorkspaceRootPath(threadStore.workspaceFolders.firstOrNull ?? '');
+  Future<void> _setWorkspaceFolders(List<String> next) async {
+    threadStore.workspaceFolders = next;
+    await gateway.setKvMeta('agent.workspace_folders', jsonEncode(next));
+    await setWorkspaceRootPath(next.firstOrNull ?? '');
     unawaited(refreshGitBranch());
   }
 
@@ -278,26 +276,18 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> addWorkspaceFolder(String path) async {
     final clean = path.trim();
     if (clean.isEmpty) return;
-    if (!threadStore.workspaceFolders.contains(clean)) {
-      threadStore.workspaceFolders = <String>[
-        ...threadStore.workspaceFolders,
-        clean,
-      ];
-    }
-    await _syncWorkspaceFolders();
+    final cur = threadStore.workspaceFolders;
+    await _setWorkspaceFolders(
+      cur.contains(clean) ? cur : <String>[...cur, clean],
+    );
   }
 
-  Future<void> removeWorkspaceFolder(String path) async {
-    threadStore.workspaceFolders = threadStore.workspaceFolders
-        .where((f) => f != path)
-        .toList();
-    await _syncWorkspaceFolders();
-  }
+  Future<void> removeWorkspaceFolder(String path) => _setWorkspaceFolders(
+    threadStore.workspaceFolders.where((f) => f != path).toList(),
+  );
 
-  Future<void> clearWorkspaceFolders() async {
-    threadStore.workspaceFolders = const <String>[];
-    await _syncWorkspaceFolders();
-  }
+  Future<void> clearWorkspaceFolders() =>
+      _setWorkspaceFolders(const <String>[]);
 
   Future<void> refreshGitBranch() async {
     final root = workspaceRootPath.trim();
