@@ -43,8 +43,7 @@ class AgentToolsSettingsView extends StatefulWidget {
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     with SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab> {
-  final _mcpCtrls = List.generate(2, (_) => TextEditingController());
-  final _mcpFocus = List.generate(2, (_) => FocusNode());
+  final SettingsTextFields _mcpFields = SettingsTextFields(2);
 
   String _mcpTransport = 'http';
   bool _registryOpen = false, _discoveringIdBusy = false;
@@ -103,7 +102,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[..._mcpCtrls, ..._mcpFocus]);
+    _mcpFields.dispose();
     super.dispose();
   }
 
@@ -149,22 +148,22 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   Future<void> _addMcpServer() async {
-    final name = _mcpCtrls[0].text.trim(), endpoint = _mcpCtrls[1].text.trim();
-    if (name.isEmpty || endpoint.isEmpty) {
-      return _setMcpErrors(
-        name.isEmpty ? L10nKey.diagValidationInvalidInput : null,
-        endpoint.isEmpty ? L10nKey.diagValidationInvalidInput : null,
-      );
-    }
+    final name = _mcpFields.ctrls[0].text.trim();
+    final endpoint = _mcpFields.ctrls[1].text.trim();
     final isHttp = _mcpTransport == 'http';
-    final tokens = isHttp ? const <String>[] : tokenizeCommandArgs(endpoint);
-    if (isHttp ? !isValidSettingsHttpUrl(endpoint) : tokens == null) {
-      return _setMcpErrors(
-        null,
-        isHttp
-            ? L10nKey.settingsAgentInvalidUrl
-            : L10nKey.settingsAgentMcpInvalidCmd,
-      );
+    final tokens = isHttp
+        ? const <String>[]
+        : (tokenizeCommandArgs(endpoint) ?? const <String>[]);
+    final nameErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
+    final targetErr = isHttp
+        ? (isValidSettingsHttpUrl(endpoint)
+              ? null
+              : L10nKey.settingsAgentInvalidUrl)
+        : (tokens.isEmpty ? L10nKey.settingsAgentMcpInvalidCmd : null);
+    if (nameErr != null || targetErr != null) {
+      _setMcpErrors(nameErr, targetErr);
+      _mcpFields.focus[nameErr != null ? 0 : 1].requestFocus();
+      return;
     }
     if (_mcpErrors[0] != null || _mcpErrors[1] != null) _setMcpErrors();
     final c = widget.controller;
@@ -173,12 +172,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         id: uniqueSettingsId('mcp', c.mcpServers.map((s) => s.id)),
         name: name,
         transport: _mcpTransport,
-        command: tokens!.isNotEmpty ? tokens.first : '',
-        args: tokens.length > 1 ? tokens.sublist(1) : const [],
+        command: tokens.isNotEmpty ? tokens.first : '',
+        args: tokens.length > 1 ? tokens.sublist(1) : const <String>[],
         url: isHttp ? endpoint : '',
       ),
     );
-    if (mounted) for (final ctrl in _mcpCtrls) ctrl.clear();
+    if (mounted) {
+      for (final c in _mcpFields.ctrls) {
+        c.clear();
+      }
+    }
   }
 
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
@@ -208,6 +211,21 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
   ];
 
+  Widget _mcpField(
+    String Function(L10nKey) tr,
+    int i,
+    L10nKey label,
+    L10nKey ph,
+  ) => SettingsLabeledInput(
+    label: tr(label),
+    controller: _mcpFields.ctrls[i],
+    focusNode: _mcpFields.focus[i],
+    placeholder: tr(ph),
+    errorText: _mcpErrors[i] == null ? null : tr(_mcpErrors[i]!),
+    onChanged: (_) =>
+        _mcpErrors[i] != null ? setState(() => _mcpErrors[i] = null) : null,
+    onSubmitted: () => unawaited(_addMcpServer()),
+  );
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
@@ -455,23 +473,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 ),
               ];
               final isHttp = _mcpTransport == 'http';
-              Widget field(int i, L10nKey l, L10nKey p) => SettingsLabeledInput(
-                label: tr(l),
-                controller: _mcpCtrls[i],
-                focusNode: _mcpFocus[i],
-                placeholder: tr(p),
-                errorText: _mcpErrors[i] == null ? null : tr(_mcpErrors[i]!),
-                onChanged: (_) => _mcpErrors[i] != null
-                    ? setState(() => _mcpErrors[i] = null)
-                    : null,
-                onSubmitted: () => unawaited(_addMcpServer()),
-              );
-              final nameF = field(
+              final nameF = _mcpField(
+                tr,
                 0,
                 L10nKey.settingsAgentMcpNameLabel,
                 L10nKey.settingsAgentMcpServerPlaceholder,
               );
-              final targetF = field(
+              final targetF = _mcpField(
+                tr,
                 1,
                 isHttp
                     ? L10nKey.settingsAgentMcpUrlLabel

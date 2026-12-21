@@ -2,11 +2,14 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -131,4 +134,34 @@ void registerApprovalControlsTests() {
       expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
     });
   });
+
+  testWidgets(
+    'ShellPrefixAllowlistCard lists, removes, and clears saved prefixes',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..kvMeta['agent.shell_prefix_allowlist'] = jsonEncode({
+          '/repo/one': ['cargo test', 'git status'],
+          '/repo/two': ['npm test'],
+        });
+      await withShell(t, gw: gw, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await scrollSettingsTo(t, find.text('cargo test'));
+        for (final p in const ['cargo test', 'git status', 'npm test']) {
+          expect(find.text(p), findsOneWidget);
+        }
+        final rm = s.t(L10nKey.settingsAgentShellAllowlistRemove);
+        await tapScrolled(t, find.bySemanticsLabel(rm).first);
+        await pumpFrames(t, 6);
+        expect(find.text('cargo test'), findsNothing);
+        final after = jsonDecode(gw.kvMeta['agent.shell_prefix_allowlist']!);
+        expect((after as Map)['/repo/one'], ['git status']);
+        final clr = s.t(L10nKey.settingsAgentShellAllowlistClear);
+        await tapScrolled(t, find.text(clr));
+        await pumpFrames(t, 8);
+        expect(gw.kvMeta['agent.shell_prefix_allowlist'], '{}');
+        final emp = s.t(L10nKey.settingsAgentShellAllowlistEmpty);
+        expect(find.text(emp, skipOffstage: false), findsOneWidget);
+      });
+    },
+  );
 }
