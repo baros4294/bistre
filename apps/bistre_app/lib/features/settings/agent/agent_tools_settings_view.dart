@@ -126,16 +126,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     await widget.controller.refreshAndroidHostStates();
     if (!mounted) return;
     final status = widget.controller.androidTermuxStatus;
-    if (status.installed &&
-        status.permissionDeclared &&
-        !status.permissionGranted) {
-      await _requestTermuxGrant();
-      return;
-    }
     if (!status.installed || !status.permissionDeclared) {
       unawaited(
         showAndroidTermuxSetupModal(context, controller: widget.controller),
       );
+    } else if (!status.permissionGranted) {
+      await _requestTermuxGrant();
     }
   }
 

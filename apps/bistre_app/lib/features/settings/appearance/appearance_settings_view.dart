@@ -115,17 +115,20 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     _maybeScrollToPendingSection();
   }
 
+  void _clearHexError() {
+    if (_hexInvalid) setState(() => _hexInvalid = false);
+  }
+
   void _maybeExpandDisclosure({bool fromInit = false}) {
-    if (widget.controller.prefs.pendingSettingsDisclosureId !=
-        SettingsDisclosureIds.moreDisplay) {
+    if (_moreDisplayOpen ||
+        widget.controller.prefs.pendingSettingsDisclosureId !=
+            SettingsDisclosureIds.moreDisplay) {
       return;
     }
-    if (!_moreDisplayOpen) {
-      if (fromInit) {
-        _moreDisplayOpen = true;
-      } else {
-        setState(() => _moreDisplayOpen = true);
-      }
+    if (fromInit) {
+      _moreDisplayOpen = true;
+    } else {
+      setState(() => _moreDisplayOpen = true);
     }
   }
 
@@ -568,9 +571,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                 contrastAgainst: theme.bgCanvas,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onChanged: (hex) {
-                                  if (_hexInvalid) {
-                                    setState(() => _hexInvalid = false);
-                                  }
+                                  _clearHexError();
                                   if (!_hexFocus.hasFocus &&
                                       !isImeComposing(_hexCtrl.value)) {
                                     _hexCtrl.text = hex;
@@ -604,9 +605,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                       : null,
                                   maxLines: 1,
                                   submitOnEnter: false,
-                                  onChanged: (_) => _hexInvalid
-                                      ? setState(() => _hexInvalid = false)
-                                      : null,
+                                  onChanged: (_) => _clearHexError(),
                                   onSubmitted: _applyCustomHex,
                                 ),
                               ),

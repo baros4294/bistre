@@ -103,16 +103,9 @@ pub(crate) fn should_auto_compact(
     context_window_tokens: u64,
     reserve_percent: u8,
 ) -> bool {
-    if context_window_tokens == 0 {
-        return false;
-    }
-    let clamped_reserve = if reserve_percent > 50 {
-        50
-    } else {
-        reserve_percent
-    };
+    let clamped_reserve = reserve_percent.min(50);
     let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
-    estimated_tokens >= active_limit
+    context_window_tokens > 0 && estimated_tokens >= active_limit
 }
 
 fn parse_meta_json(raw: Option<&str>) -> Option<Value> {
@@ -130,6 +123,12 @@ pub fn project_effective_history(
     branch: &[NodeRecord],
     pinned_start_node_id: Option<&str>,
 ) -> Vec<NodeRecord> {
+    fn non_summary(slice: &[NodeRecord]) -> impl Iterator<Item = NodeRecord> + '_ {
+        slice
+            .iter()
+            .filter(|n| n.role != NodeRole::CompactionSummary)
+            .cloned()
+    }
     let start_slice = from_pin(branch, pinned_start_node_id);
     let Some((summary_pos, kept_pos, cover_start)) = latest_summary_split(start_slice) else {
         return start_slice.to_vec();
@@ -139,24 +138,12 @@ pub fn project_effective_history(
     };
     let mut effective = Vec::new();
     if cover_start > 0 {
-        effective.extend(
-            start_slice
-                .get(..cover_start)
-                .unwrap_or_default()
-                .iter()
-                .filter(|n| n.role != NodeRole::CompactionSummary)
-                .cloned(),
-        );
+        effective.extend(non_summary(
+            start_slice.get(..cover_start).unwrap_or_default(),
+        ));
     }
     effective.push(summary.clone());
-    effective.extend(
-        start_slice
-            .get(kept_pos..)
-            .unwrap_or_default()
-            .iter()
-            .filter(|n| n.role != NodeRole::CompactionSummary)
-            .cloned(),
-    );
+    effective.extend(non_summary(start_slice.get(kept_pos..).unwrap_or_default()));
     effective
 }
 
