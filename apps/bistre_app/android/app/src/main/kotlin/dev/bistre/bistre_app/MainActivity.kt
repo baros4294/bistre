@@ -3,6 +3,7 @@ package dev.bistre.bistre_app
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.PendingIntent
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import android.util.Log
 import android.view.DragEvent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -48,11 +50,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveDefaultName: String = "bistre-export.bin"
-    private var pendingPickerKind: String? = null
-    private var pendingPickerRecoveredPath: String? = null
     private val pendingExportUris = ConcurrentHashMap<String, Uri>()
     private var pendingSharedText: String? = null
-    private var activeAppLocaleTag: String? = null
 
     private var speechDictation: AndroidSpeechDictation? = null
     private var micCapture: AndroidMicCapture? = null
@@ -87,7 +86,6 @@ class MainActivity : FlutterFragmentActivity() {
     ) { result ->
         val cb = pendingFolderResult
         pendingFolderResult = null
-        pendingPickerKind = null
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
             cb?.success(null)
@@ -115,7 +113,6 @@ class MainActivity : FlutterFragmentActivity() {
     ) { result ->
         val cb = pendingPickFileResult
         pendingPickFileResult = null
-        pendingPickerKind = null
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
             cb?.success(null)
@@ -138,7 +135,6 @@ class MainActivity : FlutterFragmentActivity() {
         val cb = pendingSaveFileResult
         val defaultName = pendingSaveDefaultName
         pendingSaveFileResult = null
-        pendingPickerKind = null
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
             cb?.success(null)
@@ -242,10 +238,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_SAVE_DEFAULT_NAME, pendingSaveDefaultName)
-        outState.putString(STATE_PICKER_KIND, pendingPickerKind)
-        outState.putString(STATE_PICKER_RECOVERED_PATH, pendingPickerRecoveredPath)
         outState.putString(STATE_SHARED_TEXT, pendingSharedText)
-        outState.putString(STATE_ACTIVE_LOCALE, activeAppLocaleTag)
         val keys = ArrayList<String>(pendingExportUris.size)
         val uris = ArrayList<String>(pendingExportUris.size)
         for ((k, v) in pendingExportUris) {
@@ -271,10 +264,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (savedInstanceState == null) return
         pendingSaveDefaultName = savedInstanceState.getString(STATE_SAVE_DEFAULT_NAME)
             ?.ifBlank { "bistre-export.bin" } ?: "bistre-export.bin"
-        pendingPickerKind = savedInstanceState.getString(STATE_PICKER_KIND)
-        pendingPickerRecoveredPath = savedInstanceState.getString(STATE_PICKER_RECOVERED_PATH)
         pendingSharedText = savedInstanceState.getString(STATE_SHARED_TEXT)
-        activeAppLocaleTag = savedInstanceState.getString(STATE_ACTIVE_LOCALE)
         val keys = savedInstanceState.getStringArrayList(STATE_EXPORT_KEYS)
         val uris = savedInstanceState.getStringArrayList(STATE_EXPORT_URIS)
         if (keys != null && uris != null) {
@@ -334,16 +324,12 @@ class MainActivity : FlutterFragmentActivity() {
             cb.success(path)
             return
         }
-        // Activity was recreated while the system picker was open: persist result for Dart recovery.
-        if (path != null) {
-            pendingPickerKind = kind
-            pendingPickerRecoveredPath = path
-            if (!activityDestroyed.get()) {
-                hostChannel?.invokeMethod(
-                    "onPendingPickerResult",
-                    mapOf("kind" to kind, "path" to path),
-                )
-            }
+        // Activity was recreated while the system picker was open: notify Dart if attached.
+        if (path != null && !activityDestroyed.get()) {
+            hostChannel?.invokeMethod(
+                "onPendingPickerResult",
+                mapOf("kind" to kind, "path" to path),
+            )
         }
     }
 
@@ -352,6 +338,42 @@ class MainActivity : FlutterFragmentActivity() {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
         runCatching { startActivity(intent) }
+    }
+
+    internal fun showCompletionNotification(title: String, body: String, playSound: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        val nm = NotificationManagerCompat.from(this)
+        if (!nm.areNotificationsEnabled()) return false
+        BistreAgentService.ensureCompletionChannel(this)
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPending = PendingIntent.getActivity(
+            this,
+            BistreAgentService.COMPLETION_NOTIFICATION_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(this, BistreAgentService.COMPLETION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_bistre)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setSilent(!playSound)
+            .setContentIntent(contentPending)
+        return runCatching {
+            nm.notify(BistreAgentService.COMPLETION_NOTIFICATION_ID, builder.build())
+            true
+        }.getOrElse { err ->
+            Log.w("Bistre", "showCompletionNotification failed: ${err.message}")
+            false
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -461,18 +483,6 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
                 }
-                "recoverResetVaultKey" -> {
-                    val appContext = applicationContext
-                    ioExecutor.execute {
-                        val key = runCatching {
-                            ensureTlsVerifierInitialized(appContext)
-                            VaultKeyStore.recoverResetVaultKey(appContext)
-                        }
-                        mainHandler.post {
-                            deliverVaultKeyResult(result, key)
-                        }
-                    }
-                }
                 else -> result.notImplemented()
             }
         }
@@ -508,13 +518,6 @@ class MainActivity : FlutterFragmentActivity() {
                     termuxPermissionLauncher.launch(TermuxBridge.PERMISSION)
                 }
                 "openTermuxApp" -> result.success(TermuxBridge.openTermuxApp(this))
-                "runCommand" -> {
-                    val path = call.argument<String>("path") ?: TermuxBridge.TERMUX_BASH
-                    val args = call.argument<List<String>>("args") ?: emptyList()
-                    val workDir = call.argument<String>("workDir")
-                    val started = TermuxBridge.runBackgroundCommand(this, path, args, workDir)
-                    result.success(started)
-                }
                 "runShell" -> {
                     val command = call.argument<String>("command").orEmpty()
                     val workDir = call.argument<String>("workDir")
@@ -563,7 +566,6 @@ class MainActivity : FlutterFragmentActivity() {
                 "pickLocalFolder" -> {
                     pendingFolderResult?.success(null)
                     pendingFolderResult = result
-                    pendingPickerKind = "folder"
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                         addFlags(
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -574,33 +576,12 @@ class MainActivity : FlutterFragmentActivity() {
                     runCatching { pickFolderLauncher.launch(intent) }
                         .onFailure {
                             pendingFolderResult = null
-                            pendingPickerKind = null
                             result.success(null)
                         }
-                }
-                "syncWorkspaceMirror" -> {
-                    val targetPath = call.argument<String>("path")?.trim().orEmpty()
-                    val appContext = applicationContext
-                    ioExecutor.execute {
-                        val payload: Any = if (targetPath.isNotEmpty()) {
-                            SafWorkspaceMirror.syncMirrorToSaf(appContext, targetPath).toMap()
-                        } else {
-                            val reports = SafWorkspaceMirror.syncAllMirrors(appContext)
-                            mapOf(
-                                "ok" to reports.all { it.ok },
-                                "reports" to reports.map { it.toMap() },
-                            )
-                        }
-                        mainHandler.post { result.success(payload) }
-                    }
-                }
-                "getWorkspaceMirrorStatus" -> {
-                    result.success(SafWorkspaceMirror.mirrorStatusSummary(applicationContext))
                 }
                 "pickLocalFile" -> {
                     pendingPickFileResult?.success(null)
                     pendingPickFileResult = result
-                    pendingPickerKind = "file"
                     val filterSpec = call.argument<String>("filterSpec").orEmpty()
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -609,14 +590,12 @@ class MainActivity : FlutterFragmentActivity() {
                     runCatching { pickFileLauncher.launch(intent) }
                         .onFailure {
                             pendingPickFileResult = null
-                            pendingPickerKind = null
                             result.success(null)
                         }
                 }
                 "saveLocalFile" -> {
                     pendingSaveFileResult?.success(null)
                     pendingSaveFileResult = result
-                    pendingPickerKind = "save"
                     val defaultName = call.argument<String>("defaultName")
                         ?.trim()
                         ?.ifEmpty { "bistre-export.bin" }
@@ -631,38 +610,8 @@ class MainActivity : FlutterFragmentActivity() {
                     runCatching { saveFileLauncher.launch(intent) }
                         .onFailure {
                             pendingSaveFileResult = null
-                            pendingPickerKind = null
                             result.success(null)
                         }
-                }
-                "takePendingPickerResult" -> {
-                    val path = pendingPickerRecoveredPath
-                    val kind = pendingPickerKind
-                    pendingPickerRecoveredPath = null
-                    pendingPickerKind = null
-                    result.success(
-                        if (path != null && kind != null) {
-                            mapOf("kind" to kind, "path" to path)
-                        } else {
-                            null
-                        },
-                    )
-                }
-                "takePendingSharedText" -> {
-                    val text = pendingSharedText
-                    pendingSharedText = null
-                    result.success(text)
-                }
-                "setLocale" -> {
-                    val localeTag = (call.argument<String>("locale")
-                        ?: call.argument<String>("localeTag"))
-                        ?.trim()
-                        ?.ifEmpty { null }
-                    activeAppLocaleTag = localeTag
-                    if (ttsReady) {
-                        configureTtsLanguage(ttsEngine, activeAppLocaleTag)
-                    }
-                    result.success(true)
                 }
                 "commitSavedFile" -> {
                     val path = call.argument<String>("path").orEmpty()
@@ -707,7 +656,7 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(true)
                 }
                 "dictateVoiceOnce" -> {
-                    val requestedLocale = call.argument<String>("locale") ?: activeAppLocaleTag
+                    val requestedLocale = call.argument<String>("locale")
                     val engine = speechDictation ?: AndroidSpeechDictation(
                         activity = this,
                         requestAudioPermission = {
@@ -722,7 +671,7 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "speakTextAloud" -> {
                     val text = call.argument<String>("text")?.trim().orEmpty()
-                    val requestedLocale = call.argument<String>("locale") ?: activeAppLocaleTag
+                    val requestedLocale = call.argument<String>("locale")
                     if (text.isEmpty()) {
                         result.success(true)
                         return@setMethodCallHandler
@@ -756,6 +705,12 @@ class MainActivity : FlutterFragmentActivity() {
                     completePendingTts(true)
                     audioPlayer.stop()
                     result.success(true)
+                }
+                "showNotification" -> {
+                    val title = call.argument<String>("title")?.trim()?.ifEmpty { "Bistre" } ?: "Bistre"
+                    val body = call.argument<String>("body").orEmpty()
+                    val playSound = call.argument<Boolean>("playSound") ?: true
+                    result.success(showCompletionNotification(title, body, playSound))
                 }
                 else -> result.notImplemented()
             }
@@ -974,7 +929,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onDestroy()
     }
 
-    private fun configureTtsLanguage(engine: TextToSpeech?, localeTag: String? = activeAppLocaleTag) {
+    private fun configureTtsLanguage(engine: TextToSpeech?, localeTag: String? = null) {
         if (engine == null) return
         val requested = localeTag?.trim()?.takeIf { it.isNotEmpty() }?.let {
             Locale.forLanguageTag(it).takeIf { loc -> loc.language.isNotEmpty() }
@@ -1092,10 +1047,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
 
         private const val STATE_SAVE_DEFAULT_NAME = "bistre.pendingSaveDefaultName"
-        private const val STATE_PICKER_KIND = "bistre.pendingPickerKind"
-        private const val STATE_PICKER_RECOVERED_PATH = "bistre.pendingPickerRecoveredPath"
         private const val STATE_SHARED_TEXT = "bistre.pendingSharedText"
-        private const val STATE_ACTIVE_LOCALE = "bistre.activeAppLocaleTag"
         private const val STATE_EXPORT_KEYS = "bistre.pendingExportKeys"
         private const val STATE_EXPORT_URIS = "bistre.pendingExportUris"
 

@@ -58,7 +58,7 @@ Future<FolioController> _bootController(
 
 void main() {
   test('buildSubagentTree orders hierarchy and maps lifecycle states', () {
-    final childA = _subRun(id: 'sub-a', createdAtMs: 1000, mode: 'explore');
+    final childA = _subRun(id: 'sub-a', mode: 'explore');
     final grandChild = _subRun(
       id: 'sub-a1',
       parentRunId: 'sub-a',
@@ -188,7 +188,6 @@ void main() {
       final run = _subRun(
         id: 'sub-live',
         threadId: thread.id,
-        status: 'running',
         heldBy: 'orchestrator',
       );
       gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {

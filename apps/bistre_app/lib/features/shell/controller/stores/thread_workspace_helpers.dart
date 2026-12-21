@@ -159,8 +159,12 @@ Future<void> runRefreshMemorySkillsAndCron(
 }) async {
   try {
     final root = workspaceRootPath ?? ctrl.threadStore.workspaceRootPath;
-    ctrl.catalog.memoryEntries = await ctrl.gateway.listMemoryEntries();
-    ctrl.catalog.cronJobs = await ctrl.gateway.listCronJobs();
+    ctrl.catalog.memoryEntries = ctrl.catalog.pendingDeletes.filterMemory(
+      await ctrl.gateway.listMemoryEntries(),
+    );
+    ctrl.catalog.cronJobs = ctrl.catalog.pendingDeletes.filterCron(
+      await ctrl.gateway.listCronJobs(),
+    );
     ctrl.catalog.skillsState = await ctrl.gateway.listSkillsState(
       threadId: ctrl.threadStore.activeThread?.id,
     );

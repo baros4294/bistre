@@ -173,65 +173,6 @@ object TermuxBridge {
         }
     }
 
-    fun runBackgroundCommand(
-        context: Context,
-        executablePath: String,
-        arguments: List<String>,
-        workDir: String?,
-    ): Boolean {
-        val status = statusMap(context)
-        if (status["installed"] != true || status["permissionGranted"] != true) {
-            return false
-        }
-        val appCtx = context.applicationContext
-        val (effectiveDir, stageSession, err) = prepareWorkDirForTermux(appCtx, workDir)
-        if (err != null) return false
-        val intent = Intent().apply {
-            setClassName(TERMUX_PKG, TERMUX_SERVICE)
-            action = ACTION_RUN_COMMAND
-            putExtra("com.termux.RUN_COMMAND_PATH", executablePath)
-            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arguments.toTypedArray())
-            if (!effectiveDir.isNullOrBlank()) {
-                putExtra("com.termux.RUN_COMMAND_WORKDIR", effectiveDir)
-            }
-            putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-            putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
-        }
-        var reqId: Int? = null
-        var timeoutRunnable: Runnable? = null
-        if (stageSession != null) {
-            val id = nextRequestId.getAndIncrement()
-            val nonceBytes = ByteArray(16).also { secureRandom.nextBytes(it) }
-            val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
-            val finished = AtomicBoolean(false)
-            lateinit var cleanupTask: Runnable
-            cleanupTask = Runnable {
-                val entry = pendingRequests.remove(id) ?: return@Runnable
-                if (!entry.finished.compareAndSet(false, true)) return@Runnable
-                finishWithStageSync(appCtx, entry.stageSession, ok = true, outputText = "", callback = {})
-            }
-            pendingRequests[id] = PendingShellRequest(
-                reqId = id,
-                nonce = nonce,
-                finished = finished,
-                timeoutRunnable = cleanupTask,
-                stageSession = stageSession,
-                callback = {},
-            )
-            intent.putExtra(EXTRA_PENDING_INTENT, buildResultPendingIntent(appCtx, id, nonce))
-            mainHandler.postDelayed(cleanupTask, 120_000L)
-            reqId = id
-            timeoutRunnable = cleanupTask
-        }
-        val started = startTermuxService(appCtx, intent).first
-        if (!started && stageSession != null) {
-            if (reqId != null) pendingRequests.remove(reqId)
-            if (timeoutRunnable != null) mainHandler.removeCallbacks(timeoutRunnable)
-            runCatching { stageSession.stagedDir.deleteRecursively() }
-        }
-        return started
-    }
-
     /**
      * Executes an explicitly approved shell command via Termux and captures bounded stdout/stderr
      * and exit status via the static explicit [TermuxResultReceiver]. Fails closed when Termux is

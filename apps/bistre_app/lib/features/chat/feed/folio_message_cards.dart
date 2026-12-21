@@ -139,32 +139,28 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
     final ctrl = widget.ctrl;
     final idle = !ctrl.isStreaming;
     final canSave = idle && !_saving && _text.text.trim().isNotEmpty;
+    Widget btn(L10nKey key, VoidCallback? onTap, {bool primary = false}) =>
+        EngravedButton(
+          label: l10n.t(key),
+          primary: primary,
+          compact: true,
+          onPressed: onTap,
+        );
     final actions = _editing
         ? <Widget>[
-            EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              compact: true,
-              onPressed: () => _setEditing(false),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.threadSave),
+            btn(L10nKey.threadCancel, () => _setEditing(false)),
+            btn(
+              L10nKey.threadSave,
+              canSave ? () => unawaited(_save()) : null,
               primary: true,
-              compact: true,
-              onPressed: canSave ? () => unawaited(_save()) : null,
             ),
           ]
         : <Widget>[
+            if (idle) btn(L10nKey.chatActionEdit, _startEdit),
             if (idle)
-              EngravedButton(
-                label: l10n.t(L10nKey.chatActionEdit),
-                compact: true,
-                onPressed: _startEdit,
-              ),
-            if (idle)
-              EngravedButton(
-                label: l10n.t(L10nKey.chatUndoCompaction),
-                compact: true,
-                onPressed: () => unawaited(ctrl.undoCompaction(widget.node.id)),
+              btn(
+                L10nKey.chatUndoCompaction,
+                () => unawaited(ctrl.undoCompaction(widget.node.id)),
               ),
           ];
     return Padding(
@@ -313,25 +309,22 @@ class StreamingPassageCard extends StatelessWidget {
         Expanded(child: InlineLiveRunStatus(controller: controller)),
       ],
     );
+    final liveStatusWidget = InlineLiveRunStatus(
+      controller: controller,
+      compactMetaOnly: true,
+    );
     return ValueListenableBuilder<LiveTurn?>(
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
         final hasText = turn?.hasText ?? false;
-        final liveThinking =
-            prefs.showThinkingCards && (turn?.hasThinking ?? false)
+        final hasLiveThinking =
+            prefs.showThinkingCards && (turn?.hasThinking ?? false);
+        final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
+        final liveThinking = hasLiveThinking && liveThinkingRope == null
             ? turn!.thinking
             : '';
-        final hasActivity = combinedSteps.isNotEmpty || liveThinking.isNotEmpty;
-        final startedAt = hasActivity
-            ? (turn?.runStartedAtMs ?? turn?.thinkingStartedAtMs)
-            : null;
-        final rawElapsed = startedAt == null
-            ? 0
-            : (DateTime.now().millisecondsSinceEpoch - startedAt).clamp(
-                0,
-                86400000,
-              );
+        final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
         final headerRow = hasActivity
             ? Row(children: [Flexible(child: staticHeaderPrefix)])
             : cachedHeaderRow!;
@@ -340,19 +333,19 @@ class StreamingPassageCard extends StatelessWidget {
             UnifiedThinkingToolDrawer(
               steps: combinedSteps,
               liveThinking: liveThinking,
-              totalDurationMs: rawElapsed > committedDurationMs
-                  ? rawElapsed
-                  : committedDurationMs,
+              liveThinkingRope: liveThinkingRope,
+              liveThinkingVersion: hasLiveThinking
+                  ? (turn?.thinkingVersion ?? 0)
+                  : 0,
+              liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
+              totalDurationMs: committedDurationMs,
               isStreaming: true,
               hasSignature: hasSignature,
               autoCollapse: prefs.autoCollapseThinking,
               renderMath: prefs.renderMathFormulas,
               foldCodeBlocks: prefs.autoCollapseCodeBlocks,
               reduceMotionOverride: reduceMotionOverride,
-              liveStatusWidget: InlineLiveRunStatus(
-                controller: controller,
-                compactMetaOnly: true,
-              ),
+              liveStatusWidget: liveStatusWidget,
               peekFadeColor: layoutMode == FolioLayoutMode.bubbles
                   ? theme.bgElevated
                   : theme.bgCanvas,

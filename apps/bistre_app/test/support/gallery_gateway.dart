@@ -457,3 +457,60 @@ const _kPurposeUsage = [
     costMicros: 3000,
   ),
 ];
+
+/// Seeds additional third-party providers for gallery provider-list captures.
+void seedExtraGalleryProviders(GalleryGateway gw) {
+  const extras =
+      <(String, String, String, String, String, String, String, int)>[
+        (
+          'openrouter',
+          'OpenRouter',
+          'openrouter',
+          'https://openrouter.ai/api/v1',
+          kTestChatModel,
+          '••••or01',
+          'openrouter',
+          5,
+        ),
+        (
+          'ollama',
+          'Ollama Local',
+          'custom_openai',
+          'http://127.0.0.1:11434/v1',
+          kTestLocalModel,
+          '',
+          'ollama',
+          6,
+        ),
+        (
+          'mistral',
+          'Mistral',
+          'custom_openai',
+          'https://api.mistral.ai/v1',
+          kTestMiniModel,
+          '••••ms02',
+          'mistral',
+          7,
+        ),
+      ];
+  for (final (id, name, dialect, url, model, hint, icon, ts) in extras) {
+    if (gw.providers.any((e) => e.id == id)) continue;
+    gw.addSeedProvider(
+      EngineProvider(
+        id: id,
+        name: name,
+        dialect: dialect,
+        baseUrl: url,
+        defaultModel: model,
+        keyHint: hint,
+        hasApiKey: hint.isNotEmpty,
+        isEnabled: true,
+        isBuiltin: false,
+        useServerStateCache: false,
+        iconSlug: icon,
+        createdAtMs: ts,
+        updatedAtMs: ts,
+      ),
+    );
+  }
+}

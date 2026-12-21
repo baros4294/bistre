@@ -285,6 +285,78 @@ class SubagentDirectComposer extends StatelessWidget {
   final KeyEventResult Function(FocusNode, KeyEvent) onKeyEvent;
   final void Function({bool interrupt}) onSubmit;
 
+  Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
+    onKeyEvent: onKeyEvent,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        borderRadius: BistreRadius.control,
+        border: Border.all(color: theme.borderControl),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 10,
+          vertical: 8,
+        ),
+        child: Stack(
+          children: [
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (_, val, _) => val.text.isEmpty
+                  ? IgnorePointer(
+                      child: InkText(
+                        placeholder,
+                        role: InkTextRole.bodyCompact,
+                        color: theme.inkMuted,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            EditableText(
+              controller: controller,
+              focusNode: focusNode,
+              style: BistreTypography.bodyCompact(
+                theme.inkPrimary,
+                config: theme.typography,
+              ),
+              cursorColor: theme.accentBrass,
+              backgroundCursorColor: theme.bgSurface,
+              maxLines: 3,
+              minLines: 1,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildActionRow(BistreLocalizationController l10n) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    alignment: WrapAlignment.end,
+    children: [
+      if (run.isActive) ...[
+        EngravedButton(
+          label: l10n.t(L10nKey.subagentActionSteer),
+          compact: true,
+          onPressed: sendingControl ? null : onSubmit,
+        ),
+        EngravedButton(
+          label: l10n.t(L10nKey.subagentActionInterruptContinue),
+          compact: true,
+          primary: true,
+          onPressed: sendingControl ? null : () => onSubmit(interrupt: true),
+        ),
+      ] else
+        EngravedButton(
+          label: l10n.t(L10nKey.subagentActionRedirect),
+          compact: true,
+          primary: true,
+          onPressed: sendingControl ? null : onSubmit,
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -299,79 +371,9 @@ class SubagentDirectComposer extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Focus(
-            onKeyEvent: onKeyEvent,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.control,
-                border: Border.all(color: theme.borderControl),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                child: Stack(
-                  children: [
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: controller,
-                      builder: (_, val, _) => val.text.isEmpty
-                          ? IgnorePointer(
-                              child: InkText(
-                                placeholder,
-                                role: InkTextRole.bodyCompact,
-                                color: theme.inkMuted,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    EditableText(
-                      controller: controller,
-                      focusNode: focusNode,
-                      style: BistreTypography.bodyCompact(
-                        theme.inkPrimary,
-                        config: theme.typography,
-                      ),
-                      cursorColor: theme.accentBrass,
-                      backgroundCursorColor: theme.bgSurface,
-                      maxLines: 3,
-                      minLines: 1,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          _buildInputBox(theme, placeholder),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.end,
-            children: [
-              if (run.isActive) ...[
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionSteer),
-                  compact: true,
-                  onPressed: sendingControl ? null : () => onSubmit(),
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionInterruptContinue),
-                  compact: true,
-                  primary: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => onSubmit(interrupt: true),
-                ),
-              ] else
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionRedirect),
-                  compact: true,
-                  primary: true,
-                  onPressed: sendingControl ? null : () => onSubmit(),
-                ),
-            ],
-          ),
+          _buildActionRow(l10n),
         ],
       ),
     );

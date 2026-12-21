@@ -238,14 +238,14 @@ Future<void> _shootPopovers(GalleryShooter g) async {
   await g.shoot(
     'popover-model-picker-desktop-200',
     textScale: 2.0,
-    fixtures: _seedExtraProviders,
+    fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
   );
   await g.shoot(
     'popover-model-picker-phone-200',
     size: GallerySize.phone,
     textScale: 2.0,
-    fixtures: _seedExtraProviders,
+    fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
   );
   await g.shoot(
@@ -586,62 +586,6 @@ Future<void> _prepareStreamingQueue(GalleryScene s) async {
     ),
     SteeringQueueChangedEvent(threadId: 't-1', pendingCount: 2),
   ]);
-}
-
-void _seedExtraProviders(GalleryGateway gw) {
-  const extras =
-      <(String, String, String, String, String, String, String, int)>[
-        (
-          'openrouter',
-          'OpenRouter',
-          'openrouter',
-          'https://openrouter.ai/api/v1',
-          kTestChatModel,
-          '••••or01',
-          'openrouter',
-          5,
-        ),
-        (
-          'ollama',
-          'Ollama Local',
-          'custom_openai',
-          'http://127.0.0.1:11434/v1',
-          kTestLocalModel,
-          '',
-          'ollama',
-          6,
-        ),
-        (
-          'mistral',
-          'Mistral',
-          'custom_openai',
-          'https://api.mistral.ai/v1',
-          kTestMiniModel,
-          '••••ms02',
-          'mistral',
-          7,
-        ),
-      ];
-  for (final (id, name, dialect, url, model, hint, icon, ts) in extras) {
-    if (gw.providers.any((e) => e.id == id)) continue;
-    gw.addSeedProvider(
-      EngineProvider(
-        id: id,
-        name: name,
-        dialect: dialect,
-        baseUrl: url,
-        defaultModel: model,
-        keyHint: hint,
-        hasApiKey: hint.isNotEmpty,
-        isEnabled: true,
-        isBuiltin: false,
-        useServerStateCache: false,
-        iconSlug: icon,
-        createdAtMs: ts,
-        updatedAtMs: ts,
-      ),
-    );
-  }
 }
 
 Widget _buildIconsAndDiffSheet() => Column(

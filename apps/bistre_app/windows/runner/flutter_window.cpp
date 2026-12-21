@@ -312,7 +312,9 @@ void FlutterWindow::EnsureTrayIcon(bool enable) {
   }
 }
 
-void FlutterWindow::ShowTrayBalloon(const std::wstring& title, const std::wstring& body) {
+void FlutterWindow::ShowTrayBalloon(const std::wstring& title,
+                                    const std::wstring& body,
+                                    bool play_sound) {
   HWND hwnd = GetHandle();
   if (hwnd == nullptr) return;
   const bool was_added = tray_icon_added_;
@@ -323,8 +325,7 @@ void FlutterWindow::ShowTrayBalloon(const std::wstring& title, const std::wstrin
   nid.hWnd = hwnd;
   nid.uID = kTrayIconId;
   nid.uFlags = NIF_INFO;
-  // Always suppress the OS balloon chime; Bistre plays its own calm chime via waveOut.
-  nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+  nid.dwInfoFlags = play_sound ? NIIF_INFO : (NIIF_INFO | NIIF_NOSOUND);
   wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
   wcsncpy_s(nid.szInfo, body.c_str(), _TRUNCATE);
   Shell_NotifyIconW(NIM_MODIFY, &nid);
@@ -465,6 +466,13 @@ void FlutterWindow::ReapCompletedPlayChunks(const WAVEHDR* done_hdr) {
       chunk->completion.reset();
     }
   }
+  // Release WAVE_MAPPER once idle so output device switches reopen on the new default device.
+  if (play_queue_.empty() && wave_out_ != nullptr) {
+    HWAVEOUT hwo = wave_out_;
+    wave_out_ = nullptr;
+    waveOutReset(hwo);
+    waveOutClose(hwo);
+  }
 }
 
 void FlutterWindow::HandleWaveOutClosed() {
@@ -591,7 +599,30 @@ void FlutterWindow::StartDictation(
   pending_dictation_ = std::move(result);
 }
 
+constexpr UINT_PTR kDictationFlushTimerId = 0x5B17;
+constexpr UINT kDictationFlushTimeoutMs = 750;
+
 void FlutterWindow::StopDictation() {
+  if (speech_) {
+    speech_->StopDictation();
+  }
+  if (!pending_dictation_) {
+    dictation_generation_ = 0;
+    return;
+  }
+  HWND hwnd = GetHandle();
+  if (hwnd != nullptr && !shutting_down_) {
+    SetTimer(hwnd, kDictationFlushTimerId, kDictationFlushTimeoutMs, nullptr);
+    return;
+  }
+  CancelDictation();
+}
+
+void FlutterWindow::CancelDictation() {
+  HWND hwnd = GetHandle();
+  if (hwnd != nullptr) {
+    KillTimer(hwnd, kDictationFlushTimerId);
+  }
   dictation_generation_ = 0;
   if (speech_) {
     speech_->StopDictation();
@@ -608,6 +639,10 @@ void FlutterWindow::FinishDictation(WPARAM generation, std::wstring* text) {
   if (static_cast<uint32_t>(generation) != dictation_generation_ ||
       !pending_dictation_) {
     return;
+  }
+  HWND hwnd = GetHandle();
+  if (hwnd != nullptr) {
+    KillTimer(hwnd, kDictationFlushTimerId);
   }
   dictation_generation_ = 0;
   if (heard && !heard->empty()) {
@@ -882,7 +917,8 @@ void FlutterWindow::HandleDesktopHostCall(
 
   if (method == "showNotification" && args != nullptr) {
     ShowTrayBalloon(Utf8ToWide(GetStringArg(*args, "title", "Bistre")),
-                    Utf8ToWide(GetStringArg(*args, "body")));
+                    Utf8ToWide(GetStringArg(*args, "body")),
+                    GetBoolArg(*args, "playSound", false));
     result->Success(flutter::EncodableValue(true));
     return;
   }
@@ -1098,7 +1134,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       StopMicCapture();
       StopPlayback();
       StopSpeaking();
-      StopDictation();
+      CancelDictation();
       if (media_ != nullptr) {
         media_->Stop();
       }
@@ -1230,6 +1266,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case kDictationDoneMsg:
       FinishDictation(wparam, reinterpret_cast<std::wstring*>(lparam));
       return 0;
+    case WM_TIMER:
+      if (wparam == kDictationFlushTimerId) {
+        CancelDictation();
+        return 0;
+      }
+      break;
     case kSpeechEventMsg:
       FinishSpeaking(wparam, lparam != 0);
       return 0;

@@ -188,9 +188,7 @@ void main() {
       expect(toggleCalls.single.named['enabled'], isFalse);
 
       final beforeCount = gw.callsTo('listSkillsState').length;
-      gw.emit(
-        const ContextStateInvalidatedEvent(domain: 'skills', threadId: null),
-      );
+      gw.emit(const ContextStateInvalidatedEvent(domain: 'skills'));
       await pumpFrames(t, 6);
       expect(gw.callsTo('listSkillsState').length, greaterThan(beforeCount));
     },

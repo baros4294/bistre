@@ -1,18 +1,16 @@
 name: Dependabot auto-merge
 
-# Zero-checkout, two-stage Dependabot auto-merge:
-# 1. `validate-metadata` (pull_request_target) runs `dependabot/fetch-metadata` plus a structured
-#    PR table parser (refusing major and 0.x minor bumps fail-closed) and records a commit status
-#    bound to the exact PR head SHA.
-# 2. `merge` (workflow_run on CI and CodeQL) verifies base.ref == main, same-repo head, metadata
-#    and policy-gate commit statuses, and green CI + CodeQL runs on that exact SHA before rebasing
-#    and dispatching CI.
+# Zero-checkout, two-stage Dependabot auto-merge driven exclusively by workflow_run:
+# 1. `validate-metadata` runs on workflow_run (CI, CodeQL, Policy Gate (Lane 2)), parses
+#    Dependabot PR metadata, commit trailers, and structured PR tables via the GitHub API
+#    (refusing major bumps, 0.x minor bumps, unparseable versions, forks, and drafts
+#    fail-closed), and records `bistre/dependabot-metadata` on the exact PR head SHA.
+# 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head, both
+#    `bistre/dependabot-metadata` and `bistre/policy-gate` commit statuses, and green CI +
+#    CodeQL runs on that exact SHA before rebasing and dispatching CI on main.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] -- zero checkout; reads Dependabot API metadata only
-    branches: ["main"]
-    types: [opened, synchronize, reopened]
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested SHAs
-    workflows: ["CI", "CodeQL"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/Policy Gate-tested SHAs
+    workflows: ["CI", "CodeQL", "Policy Gate (Lane 2)"]
     types: [completed]
 
 permissions: {}
@@ -25,44 +23,73 @@ jobs:
   validate-metadata:
     name: validate-metadata
     if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (
+        (
+          github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.actor.login == 'dependabot[bot]'
+        ) ||
+        github.event.workflow_run.name == 'Policy Gate (Lane 2)'
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      pull-requests: read # fetch structured Dependabot metadata for the pull request
+      contents: read # read Dependabot PR commit trailers via GitHub API
+      pull-requests: read # fetch Dependabot pull request metadata via GitHub API
       statuses: write # record bistre/dependabot-metadata commit status on the exact head SHA
     steps:
-      - name: Fetch structured Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ github.token }}
-      - name: Validate structured semver metadata and PR dependency table
+      - name: Validate Dependabot PR metadata and structured dependency tables
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
-          UPDATED_DEPS_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "ERROR: invalid PR head SHA"
+          valid_sha='^[0-9a-f]{40}$'
+          if ! [[ "$TESTED_SHA" =~ $valid_sha ]]; then
+            echo "ERROR: invalid workflow_run head SHA" >&2
             exit 1
           fi
-          pr_body="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.body // ""')"
-          export PR_BODY="$pr_body"
-          verdict="$(python3 - <<'PY'
+
+          if [ "$WORKFLOW_NAME" = "Policy Gate (Lane 2)" ]; then
+            pr_numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
+              | jq -r --arg repo "$REPO" '.[] | select(.user.login == "dependabot[bot]" and (.head.repo.full_name // "") == $repo) | .number')"
+          else
+            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+              --jq '.[] | select(.state == "open" and .user.login == "dependabot[bot]") | .number')"
+          fi
+
+          if [ -z "$pr_numbers" ]; then
+            echo "No open Dependabot PRs to validate for ${WORKFLOW_NAME} (${TESTED_SHA}); skipping."
+            exit 0
+          fi
+
+          while IFS= read -r pr_number; do
+            [ -z "$pr_number" ] && continue
+            pr_json="$(gh api "repos/${REPO}/pulls/${pr_number}")"
+            head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+            if ! [[ "$head_sha" =~ $valid_sha ]]; then
+              echo "Skipping PR #${pr_number}: invalid head SHA '${head_sha}'."
+              continue
+            fi
+            if [ "$WORKFLOW_NAME" != "Policy Gate (Lane 2)" ] && [ "$head_sha" != "$TESTED_SHA" ]; then
+              echo "Skipping PR #${pr_number}: head SHA moved (${TESTED_SHA} -> ${head_sha})."
+              continue
+            fi
+            commits_json="$(gh api "repos/${REPO}/pulls/${pr_number}/commits?per_page=100")"
+
+            export PR_JSON="$pr_json"
+            export COMMITS_JSON="$commits_json"
+            verdict="$(python3 - <<'PY'
           import json, os, re, sys
 
           def parse_ver(raw: str):
               s = raw.strip().lstrip("vV")
-              m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?", s)
+              m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+][0-9A-Za-z.-]+)?$", s)
               if not m:
                   return None
               return (int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0))
@@ -77,83 +104,210 @@ jobs:
                   return False, f"0.x breaking minor bump ({prev_v} -> {new_v})"
               return True, "ok"
 
+          def clean_dep_name(cell: str) -> str:
+              c = cell.strip().strip("`")
+              m = re.match(r"^\[([^\]]+)\]\([^)]+\)$", c)
+              if m:
+                  c = m.group(1).strip().strip("`")
+              return c
+
+          def parse_yaml_deps(message: str) -> list[dict[str, str]]:
+              deps: list[dict[str, str]] = []
+              in_block = False
+              in_deps = False
+              current: dict[str, str] | None = None
+              for raw_line in message.splitlines():
+                  line = raw_line.rstrip()
+                  stripped = line.strip()
+                  if stripped == "---":
+                      in_block = True
+                      in_deps = False
+                      current = None
+                      continue
+                  if in_block and stripped == "...":
+                      in_block = False
+                      in_deps = False
+                      current = None
+                      continue
+                  if not in_block:
+                      continue
+                  if stripped == "updated-dependencies:":
+                      in_deps = True
+                      continue
+                  if not in_deps:
+                      continue
+                  if stripped.startswith("- "):
+                      current = {}
+                      deps.append(current)
+                      rest = stripped[2:].strip()
+                      if ":" in rest:
+                          k, v = rest.split(":", 1)
+                          current[k.strip()] = v.strip().strip("\"'")
+                  elif current is not None and ":" in stripped:
+                      k, v = stripped.split(":", 1)
+                      current[k.strip()] = v.strip().strip("\"'")
+              return deps
+
+          def extract_table_and_line_pairs(text: str):
+              stripped_text = re.sub(r"(?is)<details>.*?</details>", "", text or "")
+              table_rows: list[tuple[str, str, str]] = []
+              named_pairs: dict[str, tuple[str, str]] = {}
+
+              lines = [ln.strip() for ln in stripped_text.splitlines()]
+              for i in range(len(lines) - 2):
+                  if not (lines[i].startswith("|") and lines[i + 1].startswith("|")):
+                      continue
+                  headers = [c.strip().lower() for c in lines[i].strip("|").split("|")]
+                  if not re.match(r"^[\|\s:-]+$", lines[i + 1]):
+                      continue
+                  if "from" in headers and "to" in headers:
+                      fi, ti = headers.index("from"), headers.index("to")
+                      ni = 0
+                      for h in ("package", "dependency", "name"):
+                          if h in headers:
+                              ni = headers.index(h)
+                              break
+                      for row in lines[i + 2 :]:
+                          if not row.startswith("|"):
+                              break
+                          cells = [c.strip().strip("`") for c in row.strip("|").split("|")]
+                          if len(cells) > max(fi, ti, ni):
+                              dep_name = clean_dep_name(cells[ni])
+                              prev_v, new_v = cells[fi], cells[ti]
+                              table_rows.append((dep_name, prev_v, new_v))
+                              if dep_name:
+                                  named_pairs[dep_name.lower()] = (prev_v, new_v)
+
+              line_patterns = [
+                  re.compile(r"^\s*Updates\s+`([^`]+)`\s+from\s+`?([^\s`]+)`?\s+to\s+`?([^\s`]+)`?", re.IGNORECASE),
+                  re.compile(r"^\s*Updates\s+\[([^\]]+)\]\([^)]+\)\s+from\s+`?([^\s`]+)`?\s+to\s+`?([^\s`]+)`?", re.IGNORECASE),
+                  re.compile(r"^\s*Bumps\s+\[([^\]]+)\]\([^)]+\)\s+from\s+`?([^\s`]+)`?\s+to\s+`?([^\s`]+)`?", re.IGNORECASE),
+                  re.compile(r"^\s*Bumps\s+`([^`]+)`\s+from\s+`?([^\s`]+)`?\s+to\s+`?([^\s`]+)`?", re.IGNORECASE),
+              ]
+              for ln in lines:
+                  for pat in line_patterns:
+                      m = pat.match(ln)
+                      if m:
+                          name = m.group(1).strip()
+                          prev_v = m.group(2).strip().rstrip(".,;:")
+                          new_v = m.group(3).strip().rstrip(".,;:")
+                          named_pairs.setdefault(name.lower(), (prev_v, new_v))
+                          break
+
+              return table_rows, named_pairs
+
+          repo = os.environ.get("REPO", "").strip()
+          try:
+              pr = json.loads(os.environ.get("PR_JSON", "{}"))
+              commits = json.loads(os.environ.get("COMMITS_JSON", "[]"))
+          except json.JSONDecodeError:
+              print("REJECT:malformed GitHub API JSON")
+              sys.exit(0)
+
+          if pr.get("state") != "open":
+              print("REJECT:pull request is not open")
+              sys.exit(0)
+          if (pr.get("user") or {}).get("login") != "dependabot[bot]":
+              print("REJECT:pull request author is not dependabot[bot]")
+              sys.exit(0)
+          if (pr.get("base") or {}).get("ref") != "main":
+              print("REJECT:pull request base branch is not main")
+              sys.exit(0)
+          head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""
+          if not repo or head_repo != repo:
+              print("REJECT:fork pull request is not allowed")
+              sys.exit(0)
+          if pr.get("draft") is True:
+              print("REJECT:draft pull request is not allowed")
+              sys.exit(0)
+
+          if not isinstance(commits, list) or not commits:
+              print("REJECT:pull request has no commits")
+              sys.exit(0)
+
+          deps: list[dict[str, str]] = []
+          commit_messages: list[str] = []
+          for c in commits:
+              author_login = (c.get("author") or {}).get("login") or ""
+              if author_login != "dependabot[bot]":
+                  print(f"REJECT:non-dependabot commit author {author_login or 'unknown'}")
+                  sys.exit(0)
+              msg = (c.get("commit") or {}).get("message") or ""
+              commit_messages.append(msg)
+              deps.extend(parse_yaml_deps(msg))
+
+          if not deps:
+              print("REJECT:missing Dependabot updated-dependencies metadata")
+              sys.exit(0)
+
           allowed_types = {
               "version-update:semver-patch",
               "version-update:semver-minor",
           }
-          top_type = os.environ.get("UPDATE_TYPE", "").strip()
-          if top_type and top_type not in allowed_types:
-              print(f"REJECT:unsupported update-type {top_type}")
-              sys.exit(0)
+          combined_text = "\n".join([pr.get("body") or "", *commit_messages])
+          table_rows, named_pairs = extract_table_and_line_pairs(combined_text)
 
-          raw_deps = os.environ.get("UPDATED_DEPS_JSON", "").strip()
-          try:
-              deps = json.loads(raw_deps) if raw_deps else []
-          except json.JSONDecodeError:
-              print("REJECT:malformed updated-dependencies-json")
-              sys.exit(0)
-
-          if not isinstance(deps, list) or not deps:
-              print("REJECT:empty updated-dependencies-json")
-              sys.exit(0)
-
-          for dep in deps:
-              utype = str(dep.get("update-type", top_type)).strip()
-              if utype not in allowed_types:
-                  print(f"REJECT:dependency {dep.get('dependency-name', '?')} update-type={utype}")
-                  sys.exit(0)
-              prev_v = str(dep.get("prev-version", "")).strip()
-              new_v = str(dep.get("new-version", "")).strip()
+          for dep_name, prev_v, new_v in table_rows:
               ok, reason = is_safe_bump(prev_v, new_v)
               if not ok:
-                  print(f"REJECT:{dep.get('dependency-name', '?')} {reason}")
+                  print(f"REJECT:table {dep_name or '?'} {reason}")
                   sys.exit(0)
 
-          # Structured markdown table check (outside <details> changelogs) for grouped PRs.
-          body = re.sub(r"(?is)<details>.*?</details>", "", os.environ.get("PR_BODY", ""))
-          lines = [ln.strip() for ln in body.splitlines()]
-          for i in range(len(lines) - 2):
-              if not (lines[i].startswith("|") and lines[i + 1].startswith("|")):
-                  continue
-              headers = [c.strip().lower() for c in lines[i].strip("|").split("|")]
-              if not re.match(r"^[\|\s:-]+$", lines[i + 1]):
-                  continue
-              if "from" in headers and "to" in headers:
-                  fi, ti = headers.index("from"), headers.index("to")
-                  for row in lines[i + 2 :]:
-                      if not row.startswith("|"):
-                          break
-                      cells = [c.strip().strip("`") for c in row.strip("|").split("|")]
-                      if len(cells) > max(fi, ti):
-                          ok, reason = is_safe_bump(cells[fi], cells[ti])
-                          if not ok:
-                              print(f"REJECT:table {reason}")
-                              sys.exit(0)
+          for dep in deps:
+              name = dep.get("dependency-name", "").strip()
+              utype = dep.get("update-type", "").strip()
+              if utype not in allowed_types:
+                  print(f"REJECT:dependency {name or '?'} update-type={utype or 'missing'}")
+                  sys.exit(0)
+              pair = named_pairs.get(name.lower())
+              if pair is None:
+                  print(f"REJECT:dependency {name or '?'} missing parseable from/to version pair")
+                  sys.exit(0)
+              prev_v, new_v = pair
+              ok, reason = is_safe_bump(prev_v, new_v)
+              if not ok:
+                  print(f"REJECT:{name or '?'} {reason}")
+                  sys.exit(0)
+              dep_ver = dep.get("dependency-version", "").strip()
+              if dep_ver:
+                  parsed_dep = parse_ver(dep_ver)
+                  parsed_new = parse_ver(new_v)
+                  if parsed_dep is not None and parsed_new is not None and parsed_dep != parsed_new:
+                      print(f"REJECT:{name or '?'} metadata version mismatch ({dep_ver} != {new_v})")
+                      sys.exit(0)
 
           print(f"ALLOW:validated {len(deps)} dependency update(s)")
           PY
           )"
-          echo "Metadata verdict: ${verdict}"
-          if [[ "$verdict" == ALLOW:* ]]; then
-            state="success"
-            desc="${verdict#ALLOW:}"
-          else
-            state="failure"
-            desc="${verdict#REJECT:}"
-          fi
-          gh api "repos/${REPO}/statuses/${HEAD_SHA}" \
-            -f state="$state" \
-            -f context="bistre/dependabot-metadata" \
-            -f description="${desc:0:130}" --silent
+            echo "PR #${pr_number} metadata verdict: ${verdict}"
+            if [[ "$verdict" == ALLOW:* ]]; then
+              state="success"
+              desc="${verdict#ALLOW:}"
+            else
+              state="failure"
+              desc="${verdict#REJECT:}"
+            fi
+            gh api "repos/${REPO}/statuses/${head_sha}" \
+              -f state="$state" \
+              -f context="bistre/dependabot-metadata" \
+              -f description="${desc:0:130}" \
+              -f target_url="$RUN_URL" --silent
+          done <<<"$pr_numbers"
 
   merge:
     name: merge
+    needs: [validate-metadata]
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (
+        (
+          github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.actor.login == 'dependabot[bot]'
+        ) ||
+        github.event.workflow_run.name == 'Policy Gate (Lane 2)'
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -167,59 +321,84 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          if ! [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "ERROR: invalid tested SHA"
+          valid_sha='^[0-9a-f]{40}$'
+          if ! [[ "$TESTED_SHA" =~ $valid_sha ]]; then
+            echo "ERROR: invalid tested SHA" >&2
             exit 1
           fi
-          pr_json="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" --jq '[.[] | select(.state == "open")] | first // empty')"
-          if [ -z "$pr_json" ]; then
-            echo "No open PR for ${TESTED_SHA}; nothing to merge."
-            exit 0
+
+          if [ "$WORKFLOW_NAME" = "Policy Gate (Lane 2)" ]; then
+            pr_numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
+              | jq -r --arg repo "$REPO" '.[] | select(.user.login == "dependabot[bot]" and (.head.repo.full_name // "") == $repo) | .number')"
+          else
+            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+              --jq '.[] | select(.state == "open" and .user.login == "dependabot[bot]") | .number')"
           fi
-          number="$(jq -r '.number' <<<"$pr_json")"
-          author="$(jq -r '.user.login' <<<"$pr_json")"
-          head_sha="$(jq -r '.head.sha' <<<"$pr_json")"
-          base_ref="$(jq -r '.base.ref' <<<"$pr_json")"
-          head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr_json")"
-          is_draft="$(jq -r '.draft' <<<"$pr_json")"
-          if [ "$author" != "dependabot[bot]" ] || [ "$head_sha" != "$TESTED_SHA" ] || [ "$base_ref" != "main" ] || [ "$head_repo" != "$REPO" ] || [ "$is_draft" = "true" ]; then
-            echo "PR #${number} failed strict Dependabot/base/head-repo checks; skipping."
+
+          if [ -z "$pr_numbers" ]; then
+            echo "No open Dependabot PR for ${WORKFLOW_NAME} (${TESTED_SHA}); nothing to merge."
             exit 0
           fi
 
-          status_json="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/status")"
-          meta_state="$(jq -r '[.statuses[] | select(.context == "bistre/dependabot-metadata")] | first | .state // "missing"' <<<"$status_json")"
-          if [ "$meta_state" != "success" ]; then
-            echo "PR #${number} metadata status is '${meta_state}' (requires 'success'); skipping."
-            exit 0
-          fi
-          policy_state="$(jq -r '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"' <<<"$status_json")"
-          if [ "$policy_state" != "success" ]; then
-            echo "PR #${number} policy gate status is '${policy_state}' (requires 'success'); skipping."
-            exit 0
-          fi
-          policy_wf="$(gh api "repos/${REPO}/actions/workflows/policy-gate.yml/runs?event=pull_request_target&per_page=20" \
-            --jq --argjson pr "$number" '[.workflow_runs[] | select((.pull_requests // []) | any(.number == $pr))] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
-          echo "Workflow policy-gate.yml on PR #${number}: ${policy_wf}"
-          if [ "$policy_wf" != "success" ]; then
-            echo "Waiting for policy-gate.yml to succeed on PR #${number}; skipping for now."
-            exit 0
-          fi
-
-          for wf in ci.yml codeql.yml; do
-            conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${TESTED_SHA}&event=pull_request&per_page=10" \
-              --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
-            echo "Workflow ${wf} on ${TESTED_SHA}: ${conclusion}"
-            if [ "$conclusion" != "success" ]; then
-              echo "Waiting for ${wf} to succeed on ${TESTED_SHA}; skipping for now."
-              exit 0
+          merged_any=false
+          while IFS= read -r number; do
+            [ -z "$number" ] && continue
+            pr_json="$(gh api "repos/${REPO}/pulls/${number}")"
+            author="$(jq -r '.user.login // ""' <<<"$pr_json")"
+            head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+            base_ref="$(jq -r '.base.ref // ""' <<<"$pr_json")"
+            head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr_json")"
+            is_draft="$(jq -r '.draft' <<<"$pr_json")"
+            if ! [[ "$head_sha" =~ $valid_sha ]]; then
+              echo "PR #${number} has invalid head SHA; skipping."
+              continue
             fi
-          done
+            if [ "$WORKFLOW_NAME" != "Policy Gate (Lane 2)" ] && [ "$head_sha" != "$TESTED_SHA" ]; then
+              echo "PR #${number} head SHA moved (${TESTED_SHA} -> ${head_sha}); skipping."
+              continue
+            fi
+            if [ "$author" != "dependabot[bot]" ] || [ "$base_ref" != "main" ] || [ "$head_repo" != "$REPO" ] || [ "$is_draft" = "true" ]; then
+              echo "PR #${number} failed strict Dependabot/base/head-repo checks; skipping."
+              continue
+            fi
 
-          gh pr merge "$number" --repo "$REPO" --rebase --match-head-commit "$TESTED_SHA"
-          # A push made with GITHUB_TOKEN never starts a workflow run, but workflow_dispatch
-          # always does: run CI on the merged main so it is tested and its caches are saved.
-          gh workflow run ci.yml --repo "$REPO" --ref main
+            status_json="$(gh api "repos/${REPO}/commits/${head_sha}/status")"
+            meta_state="$(jq -r '[.statuses[] | select(.context == "bistre/dependabot-metadata")] | first | .state // "missing"' <<<"$status_json")"
+            if [ "$meta_state" != "success" ]; then
+              echo "PR #${number} metadata status is '${meta_state}' (requires 'success'); skipping."
+              continue
+            fi
+            policy_state="$(jq -r '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"' <<<"$status_json")"
+            if [ "$policy_state" != "success" ]; then
+              echo "PR #${number} policy gate status is '${policy_state}' (requires 'success'); skipping."
+              continue
+            fi
+
+            ready=true
+            for wf in ci.yml codeql.yml; do
+              conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
+                --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
+              echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion}"
+              if [ "$conclusion" != "success" ]; then
+                echo "Waiting for ${wf} to succeed on PR #${number} (${head_sha}); skipping for now."
+                ready=false
+                break
+              fi
+            done
+            if [ "$ready" != "true" ]; then
+              continue
+            fi
+
+            gh pr merge "$number" --repo "$REPO" --rebase --match-head-commit "$head_sha"
+            merged_any=true
+          done <<<"$pr_numbers"
+
+          if [ "$merged_any" = "true" ]; then
+            # A push made with GITHUB_TOKEN never starts a workflow run, but workflow_dispatch
+            # always does: run CI on the merged main so it is tested and its caches are saved.
+            gh workflow run ci.yml --repo "$REPO" --ref main
+          fi

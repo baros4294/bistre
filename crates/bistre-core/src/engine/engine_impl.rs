@@ -840,22 +840,15 @@ use bistre_protocol::{
 
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);
-
-    fn synthesize_speech(
-        &self,
-        provider_id: String,
-        model_id: String,
-        text: String,
-        voice: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
-        InProcessEngine::synthesize_speech(self, provider_id, model_id, text, voice)
-    }
-
-    fn get_checkpoint_blob(
-        &self,
-        checkpoint_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
-        InProcessEngine::get_checkpoint_blob(self, checkpoint_id)
+    in_process_methods! {
+        Work Mutating fn synthesize_speech(
+            provider_id: String,
+            model_id: String,
+            text: String,
+            voice: Option<String>,
+        ) -> Vec<u8>;
+        Reply Idempotent fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
+        Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }
 
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

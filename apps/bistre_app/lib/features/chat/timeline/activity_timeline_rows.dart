@@ -14,6 +14,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
+import 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 import 'tool_timeline_view.dart';
 
 export 'disclosure_activity_rows.dart'

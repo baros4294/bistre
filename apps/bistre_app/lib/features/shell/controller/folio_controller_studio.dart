@@ -331,7 +331,9 @@ mixin FolioStudioMixin on FolioControllerBase {
     L10nKey? toast,
   }) => guardVoid(() async {
     await action();
-    catalog.memoryEntries = await gateway.listMemoryEntries();
+    catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
+      await gateway.listMemoryEntries(),
+    );
     if (toast != null) showToast(toast);
     invalidateContextUsage();
     notify(StoreMask.catalog);
@@ -365,10 +367,8 @@ mixin FolioStudioMixin on FolioControllerBase {
     ),
   );
 
-  Future<void> deleteMemoryEntry(String entryId) => _mutateMemory(
-    () => gateway.deleteMemoryEntry(entryId),
-    toast: L10nKey.toastDeleted,
-  );
+  Future<void> deleteMemoryEntry(String entryId) async =>
+      catalog.pendingDeletes.deleteMemoryEntry(this, entryId);
 
   Future<String> loadSkillBody(String skillPath) async {
     if (threadStore.workspaceRootPath.isEmpty) return '';
@@ -386,7 +386,9 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
       guardVoid(() async {
         await action();
-        catalog.cronJobs = await gateway.listCronJobs();
+        catalog.cronJobs = catalog.pendingDeletes.filterCron(
+          await gateway.listCronJobs(),
+        );
         if (toast != null) showToast(toast);
         notify(StoreMask.catalog);
       });
@@ -431,10 +433,8 @@ mixin FolioStudioMixin on FolioControllerBase {
         ),
       );
 
-  Future<void> deleteCronJob(String jobId) => _mutateCron(
-    () => gateway.deleteCronJob(jobId),
-    toast: L10nKey.toastDeleted,
-  );
+  Future<void> deleteCronJob(String jobId) async =>
+      catalog.pendingDeletes.deleteCronJob(this, jobId);
 
   void recordToolActivity(ToolActivityEntry entry) =>
       recordToolActivityFor(entry);

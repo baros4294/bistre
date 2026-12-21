@@ -172,15 +172,15 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  BistreIconButton(
+                  BistreTwoPressConfirmButton.icon(
+                    key: ValueKey<String>('skill_remove_${sk.path}'),
                     icon: BistreUiIcon.trash,
-                    size: 14,
-                    dimension: 28,
                     semanticsLabel: l10n.t(
                       L10nKey.skillsRemove,
                       <String, Object?>{'name': sk.name},
                     ),
-                    onPressed: () => unawaited(ctrl.removeAppSkill(sk)),
+                    confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+                    onConfirmed: () => unawaited(ctrl.removeAppSkill(sk)),
                   ),
                 ],
               ),

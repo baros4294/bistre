@@ -122,7 +122,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) disable_chain_next_step: bool,
     pub(super) resume_paused: bool,
     pub(super) last_workspace_root: Option<PathBuf>,
-    pub(super) frozen_system_prompt: Option<(ThreadMode, String)>,
+    pub(super) frozen_system_prompt: Option<(ThreadMode, String, u64)>,
     pub(super) tool_batch_history: VecDeque<String>,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
 }
