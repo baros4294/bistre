@@ -78,6 +78,9 @@ class SelectableModelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final modelArgs = {'model': model.id};
+    final settingsLabel = l10n.t(L10nKey.providerModelSettingsNamed, modelArgs);
+    final removeLabel = l10n.t(L10nKey.settingsProviderRemoveModel, modelArgs);
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
@@ -130,9 +133,7 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.settings,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.providerModelSettingsNamed, {
-                  'model': model.id,
-                }),
+                semanticsLabel: settingsLabel,
                 onPressed: onConfigure,
               ),
               const SizedBox(width: 4),
@@ -140,9 +141,7 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.trash,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsProviderRemoveModel, {
-                  'model': model.id,
-                }),
+                semanticsLabel: removeLabel,
                 onPressed: onHide,
               ),
             ],
