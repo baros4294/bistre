@@ -268,7 +268,7 @@ impl DurableRun<'_> {
     ) -> StreamErrOutcome {
         drop(step.reservation.take());
         step.extra_reservations.clear();
-        if err.key == DiagnosticKey::ProviderContextOverflow && !self.overflow_compacted {
+        if err.key == DiagnosticKey::ProviderContextOverflow && self.can_compact() {
             return self.handle_overflow_err(step, request_id, step_rec_id, elapsed_ms, err);
         }
         // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
@@ -332,7 +332,7 @@ impl DurableRun<'_> {
         elapsed_ms: i64,
         err: BistreError,
     ) -> StreamErrOutcome {
-        self.overflow_compacted = true;
+        self.record_compaction();
         if let Some(mut partial) = self.accumulated_res.take() {
             let manual_src = self.manual_continue_source_id.take();
             partial.interrupted = true;

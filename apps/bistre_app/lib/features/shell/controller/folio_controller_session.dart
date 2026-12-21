@@ -191,6 +191,13 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());
         notify(StoreMask.sessionComposer);
+      case SubagentTranscriptUpdatedEvent() || SubagentMailboxUpdatedEvent():
+        notify(StoreMask.run);
+      case ContextStateInvalidatedEvent():
+        if (event.threadId == null ||
+            event.threadId == threadStore.activeThread?.id) {
+          notify(StoreMask.threadCtx);
+        }
       case UnknownEngineEvent():
         debugPrint('Ignoring unknown engine event kind: ${event.kind}');
     }

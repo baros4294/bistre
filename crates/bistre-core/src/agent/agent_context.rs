@@ -14,7 +14,7 @@ use crate::skills;
 use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
 
 const MAX_WORKSPACE_INSTRUCTIONS_BYTES: usize = 16 * 1024;
-const MAX_SKILLS_INDEX_BYTES: usize = 4 * 1024;
+const MAX_SKILLS_INDEX_BYTES: usize = crate::context::skills::SKILL_INDEX_BUDGET_BYTES;
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
 
 /// Loads all configured workspace roots (`agent.workspace_folders`, ensuring `agent.workspace_root`
@@ -295,15 +295,18 @@ pub(crate) fn skill_load_schema() -> Value {
 pub(crate) fn agent_memory_schema() -> Value {
     json!({
         "name": "agent_memory",
-        "description": "List, save, or delete persistent cross-chat memory notes.",
+        "description": "List, search, save, or delete persistent memory notes across thread, project, or global scope.",
         "parameters": {
             "type": "object",
             "properties": {
-                "action": { "type": "string", "enum": ["list", "save", "delete"] },
+                "action": { "type": "string", "enum": ["list", "search", "save", "delete"] },
+                "query": { "type": "string", "description": "Full-text search query for action='search'." },
+                "scope": { "type": "string", "enum": ["thread", "project", "global"], "description": "Memory scope (default: global)." },
                 "key": { "type": "string" },
                 "content": { "type": "string" },
                 "id": { "type": "string" },
-                "pinned": { "type": "boolean" }
+                "pinned": { "type": "boolean" },
+                "rejected_approach": { "type": "boolean", "description": "Tag this memory entry as a rejected approach so future turns avoid repeating it." }
             },
             "required": ["action"]
         }
@@ -353,7 +356,7 @@ pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<To
     Err(last_err)
 }
 
-/// Executes `agent_memory` (`list`, `save`, or `delete`) against SQLite `memory_entries`.
+/// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
     storage: &StorageHandle,
     thread_id: &str,
@@ -366,10 +369,15 @@ pub(crate) fn run_agent_memory(
         .trim();
     match action {
         "list" => {
-            let items = storage.list_memory_entries(None)?;
+            let scope = args
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| matches!(*s, "thread" | "project" | "global"));
+            let items = storage.list_memory_entries(scope)?;
             let lines: Vec<String> = items
                 .iter()
-                .map(|m| format!("[{}] {}: {}", m.id, m.key, m.content))
+                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
                 .collect();
             Ok(ToolExecutionOutput {
                 tool_name: "agent_memory".to_owned(),
@@ -387,6 +395,43 @@ pub(crate) fn run_agent_memory(
                 media_attachments: Vec::new(),
             })
         }
+        "search" => {
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let scope = args
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| matches!(*s, "thread" | "project" | "global"));
+            let scope_id = match scope {
+                Some("thread") => Some(thread_id),
+                _ => None,
+            };
+            let items = storage.search_memory_entries(query, scope, scope_id, 12)?;
+            let lines: Vec<String> = items
+                .iter()
+                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
+                .collect();
+            Ok(ToolExecutionOutput {
+                tool_name: "agent_memory".to_owned(),
+                risk_tier: ToolRiskTier::Tier0ReadOnly,
+                ok: true,
+                summary: format!("Matched {} memory entries", items.len()),
+                output_text: if lines.is_empty() {
+                    "(no matching memory entries)".to_owned()
+                } else {
+                    lines.join("\n")
+                },
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms: 0,
+                media_attachments: Vec::new(),
+            })
+        }
         "save" => {
             let key = args
                 .get("key")
@@ -394,20 +439,41 @@ pub(crate) fn run_agent_memory(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let content = args
+            let raw_content = args
                 .get("content")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let rejected = args
+                .get("rejected_approach")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let content = if rejected && !raw_content.starts_with("[rejected_approach]") {
+                format!("[rejected_approach] {raw_content}")
+            } else {
+                raw_content.to_owned()
+            };
+            let scope = match args.get("scope").and_then(Value::as_str).map(str::trim) {
+                Some("thread") => "thread",
+                Some("project") => "project",
+                _ => "global",
+            };
+            let scope_id = match scope {
+                "thread" => thread_id.to_owned(),
+                "project" => storage
+                    .get_kv_meta(&format!("thread_project:{thread_id}"))?
+                    .unwrap_or_else(|| "default".to_owned()),
+                _ => "default".to_owned(),
+            };
             let id = args.get("id").and_then(Value::as_str).map(str::to_owned);
             let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(false);
             let saved = storage.upsert_memory_entry(
                 id,
-                "global".to_owned(),
-                "default".to_owned(),
+                scope.to_owned(),
+                scope_id,
                 key.to_owned(),
-                content.to_owned(),
+                content,
                 Some(thread_id.to_owned()),
                 pinned,
             )?;
@@ -415,8 +481,11 @@ pub(crate) fn run_agent_memory(
                 tool_name: "agent_memory".to_owned(),
                 risk_tier: ToolRiskTier::Tier1ReversibleEdit,
                 ok: true,
-                summary: format!("Saved memory `{}`", saved.key),
-                output_text: format!("Saved memory entry {} ({}).", saved.id, saved.key),
+                summary: format!("Saved memory `{}` ({scope})", saved.key),
+                output_text: format!(
+                    "Saved memory entry {} ({}, scope={scope}).",
+                    saved.id, saved.key
+                ),
                 diff_text: None,
                 checkpoint_id: None,
                 duration_ms: 0,

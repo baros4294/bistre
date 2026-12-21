@@ -21,7 +21,8 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
     let mut names: Vec<&str> = deferred.keys().map(String::as_str).collect();
     names.sort_unstable();
     let listed = names.join(", ");
-    vec![
+    let out = vec![
+        crate::context::mcp_defer::mcp_search_schema(),
         json!({
             "name": "mcp_schema",
             "description": format!(
@@ -51,7 +52,8 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
                 }
             }
         }),
-    ]
+    ];
+    out
 }
 
 /// Inspects a deferred (or direct) MCP tool's sanitized schema by exposed wire name or

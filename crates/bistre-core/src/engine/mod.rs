@@ -9,6 +9,7 @@ pub(crate) mod engine_failover;
 pub(crate) mod engine_grounding;
 pub(crate) mod engine_impl;
 pub(crate) mod engine_impl_agent;
+pub(crate) mod engine_impl_subagent;
 pub(crate) mod engine_queries;
 pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;

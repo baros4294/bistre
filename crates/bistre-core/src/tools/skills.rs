@@ -271,31 +271,8 @@ pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, S
 }
 
 pub(crate) fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String, String) {
-    let mut name = fallback_name.to_owned();
-    let mut description = String::new();
-    let normalized = raw.replace("\r\n", "\n");
-    let Some(rest) = normalized.strip_prefix("---\n") else {
-        return (name, description);
-    };
-    let Some((frontmatter, _)) = rest.split_once("\n---") else {
-        return (name, description);
-    };
-
-    for line in frontmatter.lines() {
-        let trimmed = line.trim();
-        if let Some(val) = trimmed.strip_prefix("name:") {
-            let cleaned = val.trim().trim_matches('"').trim_matches('\'');
-            if !cleaned.is_empty() {
-                cleaned.clone_into(&mut name);
-            }
-        } else if let Some(val) = trimmed.strip_prefix("description:") {
-            let cleaned = val.trim().trim_matches('"').trim_matches('\'');
-            if !cleaned.is_empty() {
-                cleaned.clone_into(&mut description);
-            }
-        }
-    }
-    (name, description)
+    let fm = crate::context::skills::parse_full_frontmatter(raw, fallback_name);
+    (fm.name, fm.description)
 }
 
 #[cfg(test)]

@@ -273,6 +273,25 @@ impl DurableRun<'_> {
             .flatten()
     }
 
+    pub(super) fn can_compact(&self) -> bool {
+        const MAX_RUN_COMPACTIONS: u8 = 3;
+        const MIN_COMPACTION_STEP_SPACING: u32 = 2;
+        if self.compaction_count >= MAX_RUN_COMPACTIONS {
+            return false;
+        }
+        if let Some(last) = self.last_compaction_step
+            && self.step_index.saturating_sub(last) < MIN_COMPACTION_STEP_SPACING
+        {
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn record_compaction(&mut self) {
+        self.compaction_count = self.compaction_count.saturating_add(1);
+        self.last_compaction_step = Some(self.step_index);
+    }
+
     fn maybe_precompact(
         &mut self,
         ctx_window: Option<u64>,
@@ -280,7 +299,7 @@ impl DurableRun<'_> {
         history: &[NodeRecord],
         tool_catalog: &ActiveToolCatalog,
     ) -> bool {
-        if self.overflow_compacted {
+        if !self.can_compact() {
             return false;
         }
         let Some(ctx_limit) = ctx_window else {
@@ -291,11 +310,12 @@ impl DurableRun<'_> {
             history,
             Some(self.model),
         )
-        .saturating_add(tool_catalog.schema_tokens(Some(self.model)));
+        .saturating_add(tool_catalog.schema_tokens(Some(self.model)))
+        .max(self.last_ctx_tokens);
         if !near_context_limit(self.storage, est, ctx_limit) {
             return false;
         }
-        self.overflow_compacted = true;
+        self.record_compaction();
         if let Some(summary_id) = compact_before_send(
             self.storage,
             self.events_tx,
