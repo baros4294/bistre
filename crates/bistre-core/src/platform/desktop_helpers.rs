@@ -6,7 +6,7 @@
 //! an option.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use bistre_crypto::fs_confinement::{random_hex, unlink_confined_file};
@@ -293,11 +293,7 @@ struct ActiveSpeech {
     program: &'static str,
 }
 
-static ACTIVE_SPEECH_CANCEL: OnceLock<Mutex<Option<ActiveSpeech>>> = OnceLock::new();
-
-fn speech_cancel_slot() -> &'static Mutex<Option<ActiveSpeech>> {
-    ACTIVE_SPEECH_CANCEL.get_or_init(|| Mutex::new(None))
-}
+static ACTIVE_SPEECH_CANCEL: Mutex<Option<ActiveSpeech>> = Mutex::new(None);
 
 fn clip_speech(text: &str) -> String {
     text.chars()
@@ -374,7 +370,7 @@ async fn abort_speech(
 /// Stops any active Linux read-aloud process immediately (sending `spd-say --cancel` when
 /// `speech-dispatcher` is active so daemon-queued speech stops immediately).
 pub fn stop_speaking() {
-    let active = lock_or_recover(speech_cancel_slot(), "speech_cancel").take();
+    let active = lock_or_recover(&ACTIVE_SPEECH_CANCEL, "speech_cancel").take();
     let need_cancel = match active {
         Some(speech) => {
             if speech.cancel.send(()).is_err() {
@@ -403,7 +399,7 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
         return Ok(false);
     };
     let (cancel, cancel_rx) = tokio::sync::oneshot::channel();
-    let previous = lock_or_recover(speech_cancel_slot(), "speech_cancel")
+    let previous = lock_or_recover(&ACTIVE_SPEECH_CANCEL, "speech_cancel")
         .replace(ActiveSpeech { cancel, program });
     if let Some(prev) = previous
         && prev.cancel.send(()).is_err()
