@@ -443,15 +443,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     try {
       await gateway.deleteNode(threadId: tid, nodeId: nodeId);
-      threadStore.bumpThreadRevision(tid);
-      if (isSameBranchState(tid, gen, bGen)) {
-        await reloadActiveNodes(tid);
-        if (isSameBranchState(tid, gen, bGen)) {
-          threadStore.selectedChildIndex.clear();
-          threadStore.branchSelectionVersion++;
-          threadStore.branchGeneration++;
-        }
-      }
+      await reloadBranchAfterMutation(this, tid, gen, bGen);
       if (!session.disposed) {
         catalog.storageStats = await gateway.getStorageStats();
         notify(StoreMask.thread | StoreMask.catalog);

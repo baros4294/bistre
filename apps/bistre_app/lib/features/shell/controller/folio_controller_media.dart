@@ -196,7 +196,7 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<int> importThreadsFromFile(
     String filePath,
-  ) => guardToastOr<int>(0, () async {
+  ) => guardControllerToastOr<int>(this, 0, () async {
     final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
     final count = await gateway.importThreadsJson(raw);
     threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -213,12 +213,14 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) => guardToastOr<bool>(
-    false,
-    () async => importSettingsJson(
-      await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
-    ),
-  );
+  Future<bool> importSettingsFromFile(String filePath) =>
+      guardControllerToastOr<bool>(
+        this,
+        false,
+        () async => importSettingsJson(
+          await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+        ),
+      );
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
   /// immediately without restarting Bistre.
@@ -232,12 +234,8 @@ mixin FolioMediaMixin on FolioControllerBase {
     catalog.assistants = assts;
     catalog.projects = projs;
     prefs.uiPrefs = const UiDisplayPrefs();
-    try {
-      if (decodeKvJsonMap(rawUi) case final m?) {
-        prefs.uiPrefs = UiDisplayPrefs.fromJson(m);
-      }
-    } on FormatException catch (e) {
-      noteNonFatal('ui_prefs_reload', e);
+    if (rawUi != null && rawUi.trim().isNotEmpty) {
+      prefs.applyUiPrefsJson(rawUi, (e) => noteNonFatal('ui_prefs_reload', e));
     }
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
@@ -710,15 +708,14 @@ mixin FolioMediaMixin on FolioControllerBase {
           ..liveVoiceState = 'error'
           ..liveVoiceError = 'diag.voice.mic_unavailable';
       }
-      _notifyVoice();
     } catch (e) {
       media
         ..liveVoiceSessionId = null
         ..liveVoiceState = 'error'
         ..liveVoiceError = FolioControllerBase.extractDiagKey(e);
-      _notifyVoice();
     } finally {
       media.liveVoiceConnecting = false;
+      _notifyVoice();
     }
   }
 

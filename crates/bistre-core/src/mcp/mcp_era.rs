@@ -226,7 +226,7 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
                 .and_then(Value::as_array)
                 .ok_or_else(|| {
                     BistreError::with_detail(
-                        DiagnosticKey::ProviderRequestFailed,
+                        DiagnosticKey::McpRequestFailed,
                         "mcp_discover_no_versions",
                     )
                 })?;
@@ -238,7 +238,7 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
             }
             let list: Vec<&str> = supported.iter().filter_map(Value::as_str).collect();
             return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
+                DiagnosticKey::McpRequestFailed,
                 format!(
                     "mcp_protocol_unsupported;reason={}",
                     crate::finish::sanitize_reason(&list.join(","))
@@ -247,7 +247,7 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
         }
         Err(err) => err,
     };
-    if err.key != DiagnosticKey::ProviderRequestFailed {
+    if err.key != DiagnosticKey::McpRequestFailed {
         return Err(err);
     }
     if let Some(code) = rpc_error_code(&err) {
@@ -310,16 +310,16 @@ pub(crate) fn take_tools_page(
 /// The `result` of a JSON-RPC answer, accepted only when complete (`resultType` absent or `"complete"`).
 pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
     let result = resp.get("result").ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_no_result")
+        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_no_result")
     })?;
     match result.get("resultType").and_then(Value::as_str) {
         None | Some("complete") => Ok(result),
         Some("input_required") => Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
+            DiagnosticKey::McpRequestFailed,
             "mcp_input_required",
         )),
         Some(_) => Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
+            DiagnosticKey::McpRequestFailed,
             "mcp_result_type_unknown",
         )),
     }
@@ -451,16 +451,13 @@ mod tests {
 
     fn rpc_err(code: i64) -> BistreResult<Value> {
         Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
+            DiagnosticKey::McpRequestFailed,
             format!("mcp_rpc_error_{code};reason=x"),
         ))
     }
 
     fn detail(d: &str) -> BistreResult<Value> {
-        Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            d,
-        ))
+        Err(BistreError::with_detail(DiagnosticKey::McpRequestFailed, d))
     }
 
     #[test]

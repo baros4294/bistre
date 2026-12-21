@@ -173,7 +173,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardOr<String?>(null, () async {
+    return guardNullable<String>(() async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
       final copied = await runNonFatal(
@@ -202,7 +202,7 @@ mixin FolioStudioMixin on FolioControllerBase {
         targetThreadId,
       );
       return null;
-    }, threadId: targetThreadId);
+    }, targetThreadId);
   }
 
   Future<bool> attachInsertedImage({

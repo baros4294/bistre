@@ -25,9 +25,7 @@ Future<void> runBoundedConcurrency<T>(
 }) async {
   final list = items is List<T> ? items : items.toList(growable: false);
   if (list.isEmpty) return;
-  final limit = maxConcurrency < 1
-      ? 1
-      : (maxConcurrency < list.length ? maxConcurrency : list.length);
+  final limit = maxConcurrency.clamp(1, list.length);
   var nextIndex = 0;
   Future<void> worker() async {
     while (nextIndex < list.length) {
@@ -35,9 +33,7 @@ Future<void> runBoundedConcurrency<T>(
     }
   }
 
-  await Future.wait<void>(
-    List<Future<void>>.generate(limit, (_) => worker(), growable: false),
-  );
+  await Future.wait(List.generate(limit, (_) => worker(), growable: false));
 }
 
 /// Cancels active runs for [threadIds] with bounded concurrency and non-fatal logging.
@@ -50,20 +46,26 @@ Future<void> cancelActiveRunsBounded(
   (id) => ctrl.nonFatalVoid(logKey, () => ctrl.gateway.cancelActiveRun(id)),
 );
 
-/// Shared non-fatal and error-toast async guard extension on [FolioControllerBase].
+/// Bumps revision and reloads the open branch when `(tid, gen, bGen)` still matches.
+Future<void> reloadBranchAfterMutation(
+  FolioControllerBase ctrl,
+  String tid,
+  int gen,
+  int bGen,
+) async {
+  ctrl.threadStore.bumpThreadRevision(tid);
+  if (!ctrl.isSameBranchState(tid, gen, bGen)) return;
+  await ctrl.reloadActiveNodes(tid);
+  if (!ctrl.isSameBranchState(tid, gen, bGen)) return;
+  ctrl.threadStore.selectedChildIndex.clear();
+  ctrl.threadStore.branchSelectionVersion++;
+  ctrl.threadStore.branchGeneration++;
+}
+
+/// Shared non-fatal async guard extension on [FolioControllerBase].
 extension FolioControllerNonFatalExt on FolioControllerBase {
   Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
       runNonFatal<void>(where, action, null);
-
-  /// Runs [action], failing with an error toast and returning [fallback] on error.
-  Future<T> guardToastOr<T>(T fallback, Future<T> Function() action) async {
-    try {
-      return await action();
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return fallback;
-    }
-  }
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.
@@ -105,11 +107,10 @@ List<String>? decodeKvStringList(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;
   final decoded = jsonDecode(raw);
   if (decoded is! List<Object?>) return null;
-  return decoded
-      .whereType<String>()
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
+  return [
+    for (final s in decoded.whereType<String>())
+      if (s.trim().isNotEmpty) s.trim(),
+  ];
 }
 
 void failControllerWithToast(
@@ -127,26 +128,35 @@ void failControllerWithToast(
   }
 }
 
+Future<T> guardControllerToastOr<T>(
+  FolioControllerBase ctrl,
+  T fallback,
+  Future<T> Function() run, [
+  VoidCallback? onError,
+]) async {
+  try {
+    return await run();
+  } catch (e) {
+    if (!ctrl.session.disposed) onError?.call();
+    failControllerWithToast(ctrl, e);
+    return fallback;
+  }
+}
+
 Future<bool> guardControllerBoolToast(
   FolioControllerBase ctrl,
   Future<void> Function() run, [
   L10nKey? toast,
   ToastTone toastTone = ToastTone.info,
   VoidCallback? onError,
-]) async {
-  try {
-    await run();
-    if (!ctrl.session.disposed) {
-      if (ctrl.prefs.settingsOpen) ctrl.clearSettingsDiagnostic();
-      if (toast != null) ctrl.showToast(toast, tone: toastTone);
-    }
-    return true;
-  } catch (e) {
-    if (!ctrl.session.disposed) onError?.call();
-    failControllerWithToast(ctrl, e);
-    return false;
+]) => guardControllerToastOr<bool>(ctrl, false, () async {
+  await run();
+  if (!ctrl.session.disposed) {
+    if (ctrl.prefs.settingsOpen) ctrl.clearSettingsDiagnostic();
+    if (toast != null) ctrl.showToast(toast, tone: toastTone);
   }
-}
+  return true;
+}, onError);
 
 void showExtendableUndoToast(
   FolioControllerBase ctrl,
@@ -212,26 +222,36 @@ String? validateInsertedImagePayload(
   required String mimeType,
   required Uint8List? bytes,
 }) {
+  void reject(
+    String tag,
+    Object info,
+    L10nKey key, [
+    Map<String, Object?>? args,
+  ]) {
+    ctrl.noteNonFatal(tag, info);
+    ctrl.showToast(key, args: args ?? const {}, tone: ToastTone.error);
+  }
+
   if (bytes == null || bytes.isEmpty) {
-    ctrl.noteNonFatal('keyboard_insert_empty', mimeType);
-    ctrl.showToast(L10nKey.toastImageEmpty, tone: ToastTone.error);
+    reject('keyboard_insert_empty', mimeType, L10nKey.toastImageEmpty);
     return null;
   }
   if (bytes.length > kMaxPastedImageBytes) {
-    ctrl.noteNonFatal('keyboard_insert_too_large', bytes.length);
-    ctrl.showToast(
+    reject(
+      'keyboard_insert_too_large',
+      bytes.length,
       L10nKey.toastImageTooLarge,
-      args: const <String, Object?>{
-        'maxMb': kMaxPastedImageBytes ~/ (1024 * 1024),
-      },
-      tone: ToastTone.error,
+      const {'maxMb': kMaxPastedImageBytes ~/ (1024 * 1024)},
     );
     return null;
   }
   final ext = kImageMimeExt[mimeType.trim().toLowerCase()];
   if (ext == null) {
-    ctrl.noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
-    ctrl.showToast(L10nKey.toastImageUnsupported, tone: ToastTone.error);
+    reject(
+      'keyboard_insert_unsupported_mime',
+      mimeType,
+      L10nKey.toastImageUnsupported,
+    );
   }
   return ext;
 }

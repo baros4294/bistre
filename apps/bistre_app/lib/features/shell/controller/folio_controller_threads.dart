@@ -186,28 +186,20 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isSameBranchState(tid, gen, bGen)) return false;
-    var ok = false;
-    await _startThreadRun(tid, () async {
+    return _startThreadRun<bool>(tid, false, () async {
       final committed = await gateway.editUserNodeAndStream(
         threadId: tid,
         nodeId: nodeId,
         newContent: clean,
       );
       threadStore.bumpThreadRevision(tid);
-      if (!isSameBranchState(tid, gen, bGen)) {
-        ok = !session.disposed;
-        return;
-      }
+      if (!isSameBranchState(tid, gen, bGen)) return !session.disposed;
       await reloadActiveNodes(tid);
-      if (!isSameBranchState(tid, gen, bGen)) {
-        ok = !session.disposed;
-        return;
-      }
+      if (!isSameBranchState(tid, gen, bGen)) return !session.disposed;
       _selectBranchChild(committed, last: true);
       notify(StoreMask.threadCtx);
-      ok = true;
+      return true;
     });
-    return ok;
   }
 
   /// Asks core's Title model (Settings > Default models) for a short title for [threadId].
@@ -317,15 +309,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
-      threadStore.bumpThreadRevision(tid);
-      if (isSameBranchState(tid, gen, bGen)) {
-        await reloadActiveNodes(tid);
-        if (isSameBranchState(tid, gen, bGen)) {
-          threadStore.selectedChildIndex.clear();
-          threadStore.branchSelectionVersion++;
-          threadStore.branchGeneration++;
-        }
-      }
+      await reloadBranchAfterMutation(this, tid, gen, bGen);
       if (refreshStorage && !session.disposed) {
         catalog.storageStats = await gateway.getStorageStats();
       }
@@ -374,7 +358,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
-    await _startThreadRun(tid, () async {
+    await _startThreadRun<void>(tid, null, () async {
       await (guidance.isEmpty
           ? gateway.regenerateReply(threadId: tid, userNodeId: parentUserId)
           : gateway.regenerateReplyGuided(
@@ -402,15 +386,20 @@ mixin FolioThreadsMixin on FolioControllerBase {
     });
   }
 
-  Future<void> _startThreadRun(String tid, Future<void> Function() run) async {
+  Future<T> _startThreadRun<T>(
+    String tid,
+    T fallback,
+    Future<T> Function() run,
+  ) async {
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify(StoreMask.run);
     try {
-      await run();
+      return await run();
     } catch (e) {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
+      return fallback;
     }
   }
 
@@ -421,8 +410,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen) || isThreadStreaming(tid)) return;
-    await _startThreadRun(
+    await _startThreadRun<void>(
       tid,
+      null,
       () => gateway.continueTurn(
         threadId: tid,
         assistantNodeId: assistantNode.id,
@@ -434,8 +424,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> regenerateFromUserNode(EngineNode userNode) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null || isThreadStreaming(tid)) return;
-    await _startThreadRun(
+    await _startThreadRun<void>(
       tid,
+      null,
       () => gateway.regenerateReply(threadId: tid, userNodeId: userNode.id),
     );
   }
@@ -448,7 +439,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         .where((n) => n.role == 'user')
         .firstOrNull;
     if (tid == null || lastUser == null) return;
-    await _startThreadRun(tid, () async {
+    await _startThreadRun<void>(tid, null, () async {
       await gateway.allowUnpricedOnce(tid);
       if (session.disposed) return;
       await gateway.regenerateReply(threadId: tid, userNodeId: lastUser.id);
@@ -491,7 +482,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
-  }) async {
+  }) {
     final startVersion = ++threadStore.threadExtrasVersion;
     bool isStale() =>
         generation != threadStore.threadGeneration ||

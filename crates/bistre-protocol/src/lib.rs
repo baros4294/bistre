@@ -255,6 +255,9 @@ pub enum DiagnosticKey {
     /// Snapshot sync transfer, authentication, or decryption failed.
     #[serde(rename = "diag.sync.failed")]
     SyncFailed,
+    /// An MCP server connection, handshake, or JSON-RPC request failed.
+    #[serde(rename = "diag.mcp.request_failed")]
+    McpRequestFailed,
     #[serde(rename = "diag.internal.error")]
     InternalError,
 }
@@ -333,6 +336,7 @@ impl DiagnosticKey {
             Self::ToolTierBlocked => "diag.tool.tier_blocked",
             Self::SyncConflict => "diag.sync.conflict",
             Self::SyncFailed => "diag.sync.failed",
+            Self::McpRequestFailed => "diag.mcp.request_failed",
             Self::InternalError => "diag.internal.error",
         }
     }
@@ -508,6 +512,14 @@ mod tests {
         assert_eq!(
             DiagnosticKey::CryptoSignatureInvalid.to_string(),
             "diag.crypto.signature_invalid"
+        );
+        assert_eq!(
+            serde_json::to_string(&DiagnosticKey::McpRequestFailed)?,
+            "\"diag.mcp.request_failed\""
+        );
+        assert_eq!(
+            DiagnosticKey::McpRequestFailed.to_string(),
+            "diag.mcp.request_failed"
         );
         Ok(())
     }

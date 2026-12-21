@@ -15,22 +15,6 @@ import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
 import 'wallet_cap_bump_bar.dart';
 
-enum _NoticeFix {
-  reconnect(L10nKey.chatFixReconnect),
-  providers(L10nKey.settingsTabProviders),
-  retryUser(L10nKey.chatActionRegenerate),
-  retryOrReconcile(L10nKey.chatActionRegenerate),
-  shorten(L10nKey.chatFixShorten),
-  hooks(L10nKey.chatFixReviewHooks),
-  reviewRun(L10nKey.chatFixReviewRun),
-  continueReply(L10nKey.chatActionContinue),
-  allowUnpriced(L10nKey.chatFixAllowUnpricedOnce),
-  trust(L10nKey.chatFixSpendingLimit);
-
-  const _NoticeFix(this.label);
-  final L10nKey label;
-}
-
 /// The compact inline notice above the composer: a status dot, one plain sentence, a compact
 /// action group (primary fix, inline model switch, and redacted diagnostic copy), and dismiss;
 /// announced to screen readers. It shows the last error, or else a reply a restart cut off,
@@ -83,9 +67,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       await ctrl.retryInterruptedRun();
       return;
     }
-    final lastUser = ctrl.visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = ctrl.lastVisibleByRole('user');
     if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
   }
 
@@ -138,19 +120,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     ),
   );
 
-  List<Widget> _buildActions(
-    String diag,
-    bool interrupted,
-    bool isChatCapBlock,
-    FolioController ctrl,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => <Widget>[
-    ?_fixFor(diag, interrupted, isChatCapBlock, ctrl, l10n),
-    if (interrupted || _kSwitchModelDiags.contains(diag))
-      _buildSwitchModelButton(ctrl, theme, l10n, interrupted: interrupted),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -174,9 +143,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : (isChatCapBlock
               ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
               : l10n.resolveDiagnosticText(diag));
+    final hasInterrupted = interrupted != null;
 
     return DiagnosticBannerSurface(
-      dotColor: needsContinue || isHealNotice || interrupted != null
+      dotColor: needsContinue || isHealNotice || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,
       message: displayText,
@@ -184,22 +154,63 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           ? l10n.formatDiagnosticReason(providerReason)
           : null,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      onDismiss: interrupted != null
+      onDismiss: hasInterrupted
           ? ctrl.dismissInterruptedRun
           : ctrl.clearDiagnostic,
       onCopyDetails: ctrl.lastDiagnosticKey != null && !isHealNotice
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,
-      actions: _buildActions(
-        diag,
-        interrupted != null,
-        isChatCapBlock,
-        ctrl,
-        theme,
-        l10n,
-      ),
+      actions: <Widget>[
+        ?_fixFor(diag, hasInterrupted, isChatCapBlock, ctrl, l10n),
+        if (hasInterrupted || _kSwitchModelDiags.contains(diag))
+          _buildSwitchModelButton(
+            ctrl,
+            theme,
+            l10n,
+            interrupted: hasInterrupted,
+          ),
+      ],
     );
   }
+
+  static const _p = SettingsTab.providers,
+      _a = SettingsTab.agent,
+      _u = SettingsTab.updates,
+      _t = SettingsTab.trust;
+  static const _prov = L10nKey.settingsTabProviders,
+      _providersTab = (_prov, _p, null),
+      _perms = (L10nKey.chatFixToolPermissions, _a, 'agent.permissions'),
+      _storage = (L10nKey.chatFixStorage, _u, 'updates.db_size'),
+      _sync = (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
+      _kWs = L10nKey.chatFixWorkspaceFolders;
+  static const _kSettingsLinks = <String, (L10nKey, SettingsTab, String?)>{
+    'diag.crypto.vault_unavailable': (_prov, _p, 'providers.enabled'),
+    'diag.network.destination_blocked': (_prov, _p, 'providers.base_url'),
+    'diag.hooks.approval_required': (L10nKey.chatFixReviewHooks, _a, null),
+    'diag.mcp.request_failed': (L10nKey.chatFixMcpServers, _a, 'agent.mcp'),
+    'diag.tool.path_denied': (_kWs, _a, 'agent.workspace_dir'),
+    'diag.tool.tier_blocked': _perms,
+    'diag.tool.approval_required': _perms,
+    'diag.storage.disk_full': _storage,
+    'diag.storage.search_index_corrupt': _storage,
+    'diag.sync.conflict': _sync,
+    'diag.sync.failed': _sync,
+    'diag.wallet.check_unavailable': (L10nKey.chatFixSpendingLimit, _t, null),
+  };
+
+  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) =>
+      _kSettingsLinks[diag] ??
+      switch (diag) {
+        'diag.provider.not_configured' ||
+        'diag.provider.pinned_unavailable' ||
+        'diag.provider.model_required' ||
+        'diag.provider.auth_failed' ||
+        'diag.provider.quota_exhausted' ||
+        'diag.provider.reply_refused' ||
+        'diag.provider.body_invalid' ||
+        'diag.provider.headers_invalid' => _providersTab,
+        _ => null,
+      };
 
   /// Fixable notices jump straight to the fix via a declarative action table.
   static Widget? _fixFor(
@@ -224,104 +235,88 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (diag == 'diag.wallet.ceiling_exceeded') {
       return WalletCapBumpBar(controller: ctrl, isChatCap: isChatCapBlock);
     }
-    final spec = _diagnosticFixes[diag];
-    if (spec == null) return null;
-    if (spec == _NoticeFix.retryUser &&
-        !ctrl.visibleBranchNodes.any((n) => n.role == 'user')) {
-      return null;
+    if (_settingsLinkFor(diag) case (final label, final tab, final anchor)) {
+      return button(
+        label,
+        () => anchor != null
+            ? ctrl.openSettingsAt(tab, anchorKey: anchor)
+            : ctrl.openSettings(tab),
+      );
     }
-    return button(spec.label, () => _runFix(spec, ctrl, l10n));
-  }
-
-  static void _runFix(
-    _NoticeFix fix,
-    FolioController ctrl,
-    BistreLocalizationController l10n,
-  ) {
-    switch (fix) {
-      case _NoticeFix.reconnect:
-        unawaited(ctrl.reconnectEventStream());
-      case _NoticeFix.providers:
-        ctrl.openSettings(SettingsTab.providers);
-      case _NoticeFix.retryUser || _NoticeFix.retryOrReconcile:
+    return switch (diag) {
+      'diag.daemon.disconnected' || 'diag.daemon.unavailable' => button(
+        L10nKey.chatFixReconnect,
+        () => unawaited(ctrl.reconnectEventStream()),
+      ),
+      'diag.provider.rate_limited' ||
+      'diag.provider.request_failed' ||
+      'diag.network.captive_portal' ||
+      'diag.storage.io_error' => () {
         final lastUser = ctrl.lastVisibleByRole('user');
-        ctrl.clearDiagnostic();
-        unawaited(
-          lastUser != null
-              ? ctrl.regenerateFromUserNode(lastUser)
-              : ctrl.reconcileAfterReconnect(),
-        );
-      case _NoticeFix.shorten:
+        final allowReconcile =
+            diag == 'diag.network.captive_portal' ||
+            diag == 'diag.storage.io_error';
+        if (lastUser == null && !allowReconcile) return null;
+        return button(L10nKey.chatActionRegenerate, () {
+          ctrl.clearDiagnostic();
+          unawaited(
+            lastUser != null
+                ? ctrl.regenerateFromUserNode(lastUser)
+                : ctrl.reconcileAfterReconnect(),
+          );
+        });
+      }(),
+      'diag.provider.context_overflow' => button(L10nKey.chatFixShorten, () {
         ctrl.clearDiagnostic();
         unawaited(ctrl.compactActiveThread());
-      case _NoticeFix.hooks:
-        ctrl.openSettings(SettingsTab.agent);
-      case _NoticeFix.reviewRun:
-        ctrl.openStudioPane();
-      case _NoticeFix.continueReply:
-        ctrl.clearDiagnostic();
-        final last = ctrl.lastVisibleByRole('assistant');
-        unawaited(
-          last != null
-              ? ctrl.continueTurn(last)
-              : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
-        );
-      case _NoticeFix.allowUnpriced:
-        unawaited(ctrl.allowUnpricedOnceAndRetry());
-      case _NoticeFix.trust:
-        ctrl.openSettings(SettingsTab.trust);
-    }
+      }),
+      'diag.run.indeterminate_halt' => button(
+        L10nKey.chatFixReviewRun,
+        ctrl.openStudioPane,
+      ),
+      'diag.run.step_limit_reached' ||
+      'diag.provider.reply_truncated' ||
+      'diag.provider.stream_interrupted' => button(
+        L10nKey.chatActionContinue,
+        () {
+          ctrl.clearDiagnostic();
+          final last = ctrl.lastVisibleByRole('assistant');
+          unawaited(
+            last != null
+                ? ctrl.continueTurn(last)
+                : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
+          );
+        },
+      ),
+      'diag.wallet.price_unknown' => button(
+        L10nKey.chatFixAllowUnpricedOnce,
+        () => unawaited(ctrl.allowUnpricedOnceAndRetry()),
+      ),
+      _ => null,
+    };
   }
 
-  static const Map<String, _NoticeFix> _diagnosticFixes = <String, _NoticeFix>{
-    'diag.daemon.disconnected': _NoticeFix.reconnect,
-    'diag.daemon.unavailable': _NoticeFix.reconnect,
-    'diag.provider.not_configured': _NoticeFix.providers,
-    'diag.provider.pinned_unavailable': _NoticeFix.providers,
-    'diag.provider.model_required': _NoticeFix.providers,
-    'diag.provider.auth_failed': _NoticeFix.providers,
-    'diag.provider.quota_exhausted': _NoticeFix.providers,
-    'diag.provider.reply_refused': _NoticeFix.providers,
-    'diag.provider.body_invalid': _NoticeFix.providers,
-    'diag.provider.headers_invalid': _NoticeFix.providers,
-    'diag.provider.rate_limited': _NoticeFix.retryUser,
-    'diag.provider.request_failed': _NoticeFix.retryUser,
-    'diag.network.captive_portal': _NoticeFix.retryOrReconcile,
-    'diag.storage.io_error': _NoticeFix.retryOrReconcile,
-    'diag.provider.context_overflow': _NoticeFix.shorten,
-    'diag.hooks.approval_required': _NoticeFix.hooks,
-    'diag.run.indeterminate_halt': _NoticeFix.reviewRun,
-    'diag.provider.reply_truncated': _NoticeFix.continueReply,
-    'diag.provider.stream_interrupted': _NoticeFix.continueReply,
-    'diag.wallet.price_unknown': _NoticeFix.allowUnpriced,
-    'diag.wallet.ceiling_exceeded': _NoticeFix.trust,
-    'diag.wallet.check_unavailable': _NoticeFix.trust,
+  static const _kHealKeys = <String, L10nKey>{
+    'heal_drop_reasoning': L10nKey.noticeHealDropReasoning,
+    'heal_drop_reasoning_once': L10nKey.noticeHealDropReasoning,
+    'heal_strip_builtin_tools': L10nKey.noticeHealDropTools,
+    'heal_strip_sampling_params': L10nKey.noticeHealStripSampling,
+    'heal_strip_service_tier': L10nKey.noticeHealStripServiceTier,
+    'heal_strip_adaptive_thinking': L10nKey.noticeHealStripAdaptiveThinking,
+    'heal_fallback_input_file': L10nKey.noticeHealInputFileFallback,
+    'heal_drop_server_chain': L10nKey.noticeHealDropServerChain,
+    'heal_strip_thought_signatures': L10nKey.noticeHealStripThoughtSignatures,
+    'heal_strip_reply_prefill': L10nKey.noticeHealStripReplyPrefill,
+    'heal_strip_prompt_cache_control':
+        L10nKey.noticeHealStripPromptCacheControl,
+    'heal_strip_include': L10nKey.noticeHealStripInclude,
   };
 
   static String _healMessageFor(
-    String? detailCode,
-    BistreLocalizationController l10n,
+    String? detail,
+    BistreLocalizationController l,
   ) {
-    final code = (detailCode ?? '').split(';').first.trim();
-    final key = switch (code) {
-      'heal_drop_reasoning' ||
-      'heal_drop_reasoning_once' => L10nKey.noticeHealDropReasoning,
-      'heal_strip_builtin_tools' => L10nKey.noticeHealDropTools,
-      'heal_strip_sampling_params' => L10nKey.noticeHealStripSampling,
-      'heal_strip_service_tier' => L10nKey.noticeHealStripServiceTier,
-      'heal_strip_adaptive_thinking' => L10nKey.noticeHealStripAdaptiveThinking,
-      'heal_fallback_input_file' => L10nKey.noticeHealInputFileFallback,
-      'heal_drop_server_chain' => L10nKey.noticeHealDropServerChain,
-      'heal_strip_thought_signatures' =>
-        L10nKey.noticeHealStripThoughtSignatures,
-      'heal_strip_reply_prefill' => L10nKey.noticeHealStripReplyPrefill,
-      'heal_strip_prompt_cache_control' =>
-        L10nKey.noticeHealStripPromptCacheControl,
-      'heal_strip_include' => L10nKey.noticeHealStripInclude,
-      _ => null,
-    };
-    return key != null
-        ? l10n.t(key)
-        : l10n.tRawKey('diag.provider.request_healed');
+    final key = _kHealKeys[(detail ?? '').split(';').first.trim()];
+    return key != null ? l.t(key) : l.tRawKey('diag.provider.request_healed');
   }
 }

@@ -30,7 +30,7 @@ pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn stdio_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
 }
 
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;

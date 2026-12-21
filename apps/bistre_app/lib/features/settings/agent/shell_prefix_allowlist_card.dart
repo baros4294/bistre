@@ -39,13 +39,7 @@ Widget buildAgentRemovableListRow(
             ),
         ],
       ).exp,
-      BistreIconButton(
-        icon: BistreUiIcon.close,
-        size: 12,
-        dimension: 28,
-        semanticsLabel: removeLabel,
-        onPressed: onRemove,
-      ),
+      bistreCloseButton(removeLabel, onRemove, size: 12),
     ],
   ),
 );

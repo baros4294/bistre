@@ -18,7 +18,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_helpers.dart' show SettingsTextFields;
+import '../shell/settings_helpers.dart'
+    show SettingsControllerListenerMixin, SettingsTextFields;
 import '../shell/settings_rows.dart';
 import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
 import '../shell/settings_sub_tab_bar.dart';
@@ -44,7 +45,9 @@ class AppearanceSettingsView extends StatefulWidget {
 }
 
 class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
-    with SettingsSubTabMixin<AppearanceSettingsView, AppearanceSubTab> {
+    with
+        SettingsSubTabMixin<AppearanceSettingsView, AppearanceSubTab>,
+        SettingsControllerListenerMixin<AppearanceSettingsView> {
   // Indices: 0=hex, 1=name, 2=fontSize, 3=proseFilter, 4=monoFilter.
   final SettingsTextFields _fields = SettingsTextFields(5);
 
@@ -62,9 +65,13 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       resolveAppearanceSubTab(sec, anc);
 
   @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() => _onControllerChanged();
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
     for (final (f, cb) in [
@@ -81,8 +88,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   void didUpdateWidget(covariant AppearanceSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
       _syncFieldsFromSettings(force: true);
     }
     _syncTarget();
@@ -159,7 +164,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
     _fields.dispose();
     super.dispose();
   }

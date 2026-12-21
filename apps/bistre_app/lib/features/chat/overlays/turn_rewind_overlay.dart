@@ -271,10 +271,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         semanticsLabel: summary,
         selected: sel,
         builder: (_, hovered, _) => Container(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: BistreSpacing.xy(10, 8),
           decoration: BoxDecoration(
             color: sel
                 ? t.accentBrass.withValues(alpha: 0.14)

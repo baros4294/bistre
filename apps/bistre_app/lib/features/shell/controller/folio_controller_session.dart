@@ -227,16 +227,7 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> _refreshAfterRun(String threadId) => guardVoid(() async {
     final active = threadStore.activeThread?.id == threadId;
-    final (
-      threads,
-      dailySpend,
-      health,
-      stats,
-      runs,
-      power,
-      steering,
-      _,
-    ) = await (
+    final (threads, spend, health, stats, runs, power, steer, _) = await (
       gateway.listThreads(),
       gateway.getWalletDailySpendMicros(),
       gateway.getHealth(),
@@ -251,16 +242,16 @@ mixin FolioSessionMixin on FolioControllerBase {
     threadStore
       ..threads = withoutPendingDeletes(threads)
       ..syncActiveThreadFromList();
-    catalog.walletDailySpendMicros = dailySpend;
+    catalog.walletDailySpendMicros = spend;
     session.health = health;
     catalog.storageStats = stats;
     session.agentRuns = runs;
     session.powerStatus = power;
-    if (steering != null) session.setPendingSteeringFor(threadId, steering);
+    if (steer != null) session.setPendingSteeringFor(threadId, steer);
     notify(
       StoreMask.thread |
           StoreMask.catalog |
-          (steering != null ? StoreMask.sessionComposer : StoreMask.session),
+          (steer != null ? StoreMask.sessionComposer : StoreMask.session),
     );
   }, threadId: threadId);
 

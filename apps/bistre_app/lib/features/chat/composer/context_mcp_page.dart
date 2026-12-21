@@ -113,8 +113,8 @@ Widget buildContextMcpPage(
                 ),
             ],
             if (breakdown.mcpTruncated)
-              const EdgeInsetsDirectional.only(
-                top: 6,
+              BistreSpacing.only(
+                t: 6,
               ).pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
           ],
         ),

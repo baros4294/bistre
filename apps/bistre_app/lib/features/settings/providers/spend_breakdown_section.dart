@@ -195,9 +195,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     BistreLocalizationController l10n,
     String totalCostLabel,
     WaxSealStatus badgeStatus,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-    child: Column(
+  ) => BistreSpacing.xy(16, 12).pad(
+    Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
@@ -253,11 +252,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   Widget _buildEmptyNote(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
-    child: InkText(
+  ) => BistreSpacing.steb(16, 12, 16, 14).pad(
+    InkText.caption(
       l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-      role: InkTextRole.captionMeta,
       color: theme.inkSecondary,
     ),
   );
@@ -288,9 +285,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 'tokens': l10n.compactCount(rows[i].tokens),
               },
             ),
-            trailing: InkText(
+            trailing: InkText.compact(
               _usd(rows[i].costMicros, rtl),
-              role: InkTextRole.bodyCompact,
               color: theme.inkPrimary,
             ),
           ),

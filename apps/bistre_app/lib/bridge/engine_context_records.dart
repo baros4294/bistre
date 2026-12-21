@@ -285,20 +285,11 @@ class EngineContextBreakdown {
   @override
   bool operator ==(Object other) =>
       other is EngineContextBreakdown &&
-      (
-            other.totalSent,
-            other.limitTokens,
-            other.reserveTokens,
-            other.mcpTruncated,
-            other.promptCacheHitPct,
-          ) ==
-          (
-            totalSent,
-            limitTokens,
-            reserveTokens,
-            mcpTruncated,
-            promptCacheHitPct,
-          ) &&
+      other.totalSent == totalSent &&
+      other.limitTokens == limitTokens &&
+      other.reserveTokens == reserveTokens &&
+      other.mcpTruncated == mcpTruncated &&
+      other.promptCacheHitPct == promptCacheHitPct &&
       listEquals(other.mcp, mcp) &&
       listEquals(other.categories, categories);
 

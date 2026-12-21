@@ -1,19 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
-import 'package:bistre_app/design/overlays/context_menu.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/gestures.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -587,51 +584,37 @@ void main() {
   );
 
   testWidgets(
-    'sidebar active and hovered row keeps title legible beside single overflow trigger',
-    (tester) async {
-      const title = 'Refactor SQLite WAL actor';
+    'FolioShellScreen shows safe-mode banner after 3 startup crashes and Exit safe mode clears it',
+    (t) async {
+      final tempDir = Directory.systemTemp.createTempSync('bistre_safe_ui_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      for (var i = 0; i < CrashRecorder.safeModeCrashThreshold; i++) {
+        CrashRecorder.recordStartupCrashSync(tempDir.path);
+      }
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final active = gw.seedThread(title: title, updatedAtMs: 2000);
-      gw.seedThread(title: 'Q4 product roadmap notes', updatedAtMs: 1000);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.bootstrap(tempDir.path);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(ctrl.safeMode, isTrue);
+        expect(CrashRecorder.isSafeModeActive(tempDir.path), isTrue);
 
-      await withShell(tester, gw: gw, (s) async {
-        await s.controller.selectThread(active.id);
-        await tester.pumpAndSettle();
-
-        final row = find.ancestor(
-          of: find.descendant(
-            of: find.byType(FolioSidebar),
-            matching: find.text(title),
+        final banner = find.byKey(const Key('shell.safe_mode_banner'));
+        expect(banner, findsOneWidget);
+        final exitBtn = find.descendant(
+          of: banner,
+          matching: find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.shellSafeModeExit),
           ),
-          matching: find.byType(ThreadListTile),
         );
-        expect(
-          find.descendant(
-            of: row,
-            matching: find.byType(BistreOverflowMenuButton),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: row, matching: find.byType(BistreIconButton)),
-          findsOneWidget,
-        );
-
-        final titleFinder = find.descendant(
-          of: row,
-          matching: find.text(title),
-        );
-        final titleSlot = find
-            .ancestor(of: titleFinder, matching: find.byType(Column))
-            .first;
-        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
-
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        addTearDown(mouse.removePointer);
-        await mouse.addPointer(location: Offset.zero);
-        await mouse.moveTo(tester.getCenter(row));
-        await tester.pumpAndSettle();
-        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
+        expect(exitBtn, findsOneWidget);
+        await t.tap(exitBtn);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(ctrl.safeMode, isFalse);
+        expect(CrashRecorder.isSafeModeActive(tempDir.path), isFalse);
       });
     },
   );

@@ -235,7 +235,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       children: [
         _buildTrigger(theme, l10n, headerLabel, durLabel, effectiveOpen),
         if (images.isNotEmpty)
-          (const EdgeInsetsDirectional.only(start: 18, top: 6, bottom: 4)).pad(
+          BistreSpacing.steb(18, 6, 0, 4).pad(
             ToolResultImages(
               images: images,
               pathResolver: widget.attachmentPathResolver,
@@ -248,16 +248,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         DisclosureReveal(
           open: effectiveOpen,
           reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) =>
-              (const EdgeInsetsDirectional.only(
-                start: 6,
-                top: 4,
-                bottom: 4,
-              )).pad(
-                hasTools
-                    ? _buildExpandedToolRail(theme, l10n, _allSteps())
-                    : _buildDirectThoughtBody(theme, l10n),
-              ),
+          childBuilder: (_) => BistreSpacing.steb(6, 4, 0, 4).pad(
+            hasTools
+                ? _buildExpandedToolRail(theme, l10n, _allSteps())
+                : _buildDirectThoughtBody(theme, l10n),
+          ),
         ),
       ],
     );

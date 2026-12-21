@@ -266,7 +266,7 @@ class _PassageItemState extends State<PassageItem>
               // own pictures and media always show: they are the reply.
               if (widget.node.attachments.isNotEmpty &&
                   (isAssistant || widget.prefs.showSentFiles))
-                (const EdgeInsetsDirectional.only(top: 8)).pad(
+                BistreSpacing.only(t: 8).pad(
                   Wrap(
                     spacing: BistreSpacing.s8,
                     runSpacing: BistreSpacing.s4,
@@ -371,11 +371,7 @@ class _PassageItemState extends State<PassageItem>
               if (phone)
                 _phoneBar(
                   actionBar,
-                  pad: const EdgeInsetsDirectional.only(
-                    top: 4,
-                    start: 4,
-                    end: 4,
-                  ),
+                  pad: BistreSpacing.steb(4, 4, 4, 0),
                   alignStart: true,
                 ),
             ],
@@ -391,8 +387,7 @@ class _PassageItemState extends State<PassageItem>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        (const EdgeInsetsDirectional.symmetric(horizontal: 4))
-                            .pad(speakerHeader),
+                        BistreSpacing.xy(4, 0).pad(speakerHeader),
                         const SizedBox(height: 4),
                         FolioSurface(
                           padding: BistreSpacing.xy(
@@ -422,56 +417,43 @@ class _PassageItemState extends State<PassageItem>
             .align(AlignmentDirectional.centerEnd);
       }
     } else if (!isAssistant) {
-      inner =
-          (const EdgeInsetsDirectional.only(
-            top: BistreSpacing.s8,
-            bottom: BistreSpacing.s12,
-          )).pad(
-            bistrePanel(
-              theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
-              radius: BistreRadius.surface,
-              child:
-                  (phone
-                          ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
-                          : const EdgeInsetsDirectional.fromSTEB(
-                              16,
-                              12,
-                              14,
-                              14,
-                            ))
-                      .pad(
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            speakerHeader,
-                            const SizedBox(height: 6),
-                            contentBody,
-                            if (phone) _phoneBar(actionBar),
-                          ],
-                        ),
-                      ),
-            ),
-          );
+      inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s12).pad(
+        bistrePanel(
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
+          radius: BistreRadius.surface,
+          child:
+              (phone
+                      ? BistreSpacing.steb(12, 10, 12, 12)
+                      : BistreSpacing.steb(16, 12, 14, 14))
+                  .pad(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        speakerHeader,
+                        const SizedBox(height: 6),
+                        contentBody,
+                        if (phone) _phoneBar(actionBar),
+                      ],
+                    ),
+                  ),
+        ),
+      );
     } else {
-      inner =
-          (const EdgeInsetsDirectional.only(
-            top: BistreSpacing.s8,
-            bottom: BistreSpacing.s16,
-          )).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                speakerHeader,
-                const SizedBox(height: 10),
-                contentBody,
-                if (phone) _phoneBar(actionBar),
-                if (widget.showBottomDivider) ...[
-                  const SizedBox(height: BistreSpacing.s24),
-                  const FolioDivider(),
-                ],
-              ],
-            ),
-          );
+      inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16).pad(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            speakerHeader,
+            const SizedBox(height: 10),
+            contentBody,
+            if (phone) _phoneBar(actionBar),
+            if (widget.showBottomDivider) ...[
+              const SizedBox(height: BistreSpacing.s24),
+              const FolioDivider(),
+            ],
+          ],
+        ),
+      );
     }
 
     return FocusableActionDetector(

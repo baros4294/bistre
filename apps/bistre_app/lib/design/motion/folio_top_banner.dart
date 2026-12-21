@@ -81,13 +81,7 @@ class FolioTopBanner extends StatelessWidget {
                         .exp,
                     if (onDismiss != null) ...[
                       const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: dismissLabel ?? message,
-                        onPressed: onDismiss,
-                      ),
+                      bistreCloseButton(dismissLabel ?? message, onDismiss),
                     ],
                   ],
                 ),
