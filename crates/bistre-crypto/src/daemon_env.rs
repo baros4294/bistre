@@ -5,39 +5,7 @@ use std::ffi::{OsStr, OsString};
 #[cfg(windows)]
 use std::path::Path;
 
-const DAEMON_SCRUBBED_EXACT: &[&str] = &[
-    "BISTRE_VAULT_KEY",
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "OPENROUTER_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "XAI_API_KEY",
-    "MISTRAL_API_KEY",
-    "GROQ_API_KEY",
-    "COHERE_API_KEY",
-    "PERPLEXITY_API_KEY",
-    "AZURE_OPENAI_API_KEY",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GITLAB_TOKEN",
-    "NPM_TOKEN",
-    "CARGO_REGISTRY_TOKEN",
-    "LD_PRELOAD",
-    "DYLD_INSERT_LIBRARIES",
-];
-
-const DAEMON_SCRUBBED_SUFFIXES: &[&str] = &[
-    "_API_KEY",
-    "_SECRET_KEY",
-    "_ACCESS_TOKEN",
-    "_AUTH_TOKEN",
-    "_PRIVATE_KEY",
-];
+use crate::env_scrub::{SCRUBBED_ENV_SUFFIXES, SCRUBBED_EXACT_ENV_VARS};
 
 /// Returns `true` when `key` must be stripped before launching `bistre-daemon`.
 /// Preserves `BISTRE_VAULT_PASSPHRASE` because `bistre-daemon` is Bistre's own vault owner
@@ -47,8 +15,8 @@ pub(crate) fn should_scrub_daemon_env(key: &OsStr) -> bool {
     if upper == "BISTRE_VAULT_PASSPHRASE" {
         return false;
     }
-    DAEMON_SCRUBBED_EXACT.contains(&upper.as_str())
-        || DAEMON_SCRUBBED_SUFFIXES
+    SCRUBBED_EXACT_ENV_VARS.contains(&upper.as_str())
+        || SCRUBBED_ENV_SUFFIXES
             .iter()
             .any(|suffix| upper.ends_with(suffix))
 }
