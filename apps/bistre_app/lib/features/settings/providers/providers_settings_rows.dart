@@ -40,13 +40,7 @@ class ProviderListRow extends StatelessWidget {
       selected: selected,
       cardRow: cardRow,
       onTap: onTap,
-      leading: LabIcon(
-        iconSlug: provider.iconSlug,
-        customIconPath: provider.customIconPath,
-        dialect: provider.dialect,
-        providerName: provider.name,
-        size: 18,
-      ),
+      leading: providerLabIcon(provider, size: 18),
       trailing: BistreStatusMark.providerStatus(
         context,
         isActiveGlobal: isActiveGlobal,
@@ -74,6 +68,9 @@ class SelectableModelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final modelArgs = {'model': model.id};
+    final settingsLabel = l10n.t(L10nKey.providerModelSettingsNamed, modelArgs);
+    final removeLabel = l10n.t(L10nKey.settingsProviderRemoveModel, modelArgs);
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
@@ -111,11 +108,7 @@ class SelectableModelRow extends StatelessWidget {
                         ),
                       ),
                       if (selected) ...[
-                        BistreIcon(
-                          BistreUiIcon.check,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
+                        const BistreIcon.accent(BistreUiIcon.check, size: 13),
                         const SizedBox(width: 4),
                       ],
                     ],
@@ -126,7 +119,7 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.settings,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+                semanticsLabel: settingsLabel,
                 onPressed: onConfigure,
               ),
               const SizedBox(width: 4),
@@ -134,7 +127,7 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.trash,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsProviderRemoveModel),
+                semanticsLabel: removeLabel,
                 onPressed: onHide,
               ),
             ],
@@ -268,20 +261,13 @@ Widget buildProviderEmptyState(
           EngravedButton(
             label: l10n.t(L10nKey.providerAddButton),
             primary: true,
-            leading: BistreIcon(
-              BistreUiIcon.plus,
-              size: 14,
-              color: theme.onAccentWax,
-            ),
+            icon: BistreUiIcon.plus,
             onPressed: () => onOpenCreate(null),
           ),
           EngravedButton(
             label: l10n.t(L10nKey.providerImportShareCode),
-            leading: BistreIcon(
-              BistreUiIcon.download,
-              size: 13,
-              color: theme.inkSecondary,
-            ),
+            icon: BistreUiIcon.download,
+            iconSize: 13,
             onPressed: onOpenImport,
           ),
         ],
@@ -513,11 +499,8 @@ List<Widget> buildProviderFooterActions({
       secondary: [
         EngravedButton(
           label: l10n.t(L10nKey.providerShareConfig),
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.copy,
+          iconSize: 13,
           onPressed: () => unawaited(
             ctrl.copyProviderShareCode(
               provider,

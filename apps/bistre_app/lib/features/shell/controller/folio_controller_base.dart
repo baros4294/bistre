@@ -120,9 +120,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void syncContextUsage() {
     if (session.bootState != BootState.ready ||
         session.postBootDeferred ||
-        session.contextUsageDeferred) {
+        session.contextUsageDeferred)
       return;
-    }
     final thread = threadStore.activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
@@ -138,9 +137,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
           .contextBreakdown(thread, leaf)
           .then(
             (usage) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
-              threadStore.contextBreakdown.value = usage;
+              if (seq == threadStore.contextUsageSeq && !session.disposed) {
+                threadStore.contextBreakdown.value = usage;
+              }
             },
             onError: (Object e) {
               if (seq != threadStore.contextUsageSeq || session.disposed)
@@ -176,9 +175,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (session.disposed) return;
     final key = extractDiagKey(error);
     final detail = extractDiagDetail(error);
-    final targetTid = threadId ?? threadStore.activeThread?.id;
     session.setDiagnosticFor(
-      targetTid,
+      threadId ?? threadStore.activeThread?.id,
       key,
       detail: detail,
       reason: extractDiagReason(detail),
@@ -229,8 +227,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     prefs.pendingQuietSettings = null;
     ++prefs.settingsSeq;
     prefs.settings = next;
-    prefs.sidebarOpen = next.sidebarOpen;
-    prefs.sidebarOpenNotifier.value = next.sidebarOpen;
+    prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
   }
 
   EngineSettings get settings => prefs.settings;
@@ -287,18 +284,18 @@ abstract class FolioControllerBase extends ChangeNotifier {
       'diag.internal.error';
 
   static String? extractDiagDetail(Object error) {
-    final match = _diagDetailRe.firstMatch(error.toString());
-    if (match == null) return null;
-    final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
-    var raw = match.group(3)!.trim();
-    if (wrapped && raw.endsWith(')'))
+    final m = _diagDetailRe.firstMatch(error.toString());
+    if (m == null) return null;
+    var raw = m.group(3)!.trim();
+    if ((m.group(1) != null || m.group(2)!.endsWith('(')) && raw.endsWith(')'))
       raw = raw.substring(0, raw.length - 1).trim();
     return raw.isEmpty ? null : raw;
   }
 
   static String? extractDiagReason(String? detail) {
-    if (detail == null || detail.isEmpty) return null;
-    final raw = _diagReasonRe.firstMatch(detail)?.group(1)?.trim();
+    final raw = detail == null
+        ? null
+        : _diagReasonRe.firstMatch(detail)?.group(1)?.trim();
     return (raw == null || raw.isEmpty) ? null : raw;
   }
 
@@ -485,6 +482,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
+  void closeInlineEditor({required bool project, bool respectGuard = false}) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+      notify(StoreMask.prefs);
+  }
+
+  void dismissProjectEditor() =>
+      closeInlineEditor(project: true, respectGuard: true);
+  void dismissAssistantEditor() =>
+      closeInlineEditor(project: false, respectGuard: true);
+
   @override
   void dispose() {
     session.disposed = true;
@@ -492,8 +499,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    if (prefs.pendingQuietSettings case final unsaved?)
+      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
     final activeVoiceId = media.liveVoiceSessionId;
@@ -501,11 +508,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (activeVoiceId != null)
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
     unawaited(flushPendingDeletes());
-    session.dispose();
-    threadStore.dispose();
-    catalog.dispose();
-    media.dispose();
-    prefs.dispose();
+    stores.dispose();
     super.dispose();
   }
 }

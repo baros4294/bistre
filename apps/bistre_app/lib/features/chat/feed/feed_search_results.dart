@@ -88,11 +88,7 @@ class FeedSearchResultsList extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    BistreIcon(
-                      BistreUiIcon.search,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
+                    const BistreIcon.accent(BistreUiIcon.search, size: 13),
                     const SizedBox(width: 6),
                     InkText(
                       roleLabel,

@@ -500,10 +500,7 @@ pub(crate) fn run_workspace_file_tool(
                 req_str(args, "replacement")?,
             );
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let replace_all = args
-                .get("replace_all")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let replace_all = args.get("replace_all").and_then(Value::as_bool) == Some(true);
             let expected_hash = args.get("expected_hash").and_then(Value::as_str);
             let current = file_digest(root, rel)?;
             read_ledger.check_fresh(thread_id, raw_rel, &current)?;

@@ -663,11 +663,13 @@ void main() {
             t.widget<ThreadListTile>(sidebarTile.first).focusNode?.hasFocus;
         t.widget<ThreadListTile>(sidebarTile.first).focusNode?.requestFocus();
         await t.pumpAndSettle();
-        final renameBtn = find.descendant(
+        Finder renameBtn(String title) => find.descendant(
           of: sidebarTile.first,
-          matching: iconButtonByLabel(s.t(L10nKey.threadRename)),
+          matching: iconButtonByLabel(
+            s.t(L10nKey.threadRenameNamed, {'title': title}),
+          ),
         );
-        await tapSettled(t, renameBtn);
+        await tapSettled(t, renameBtn('Renamed Header'));
         await t.enterText(
           inWidget<FolioSidebar>(find.byType(EditableText)).last,
           'Sidebar Renamed',
@@ -681,7 +683,7 @@ void main() {
           ('Sidebar Renamed', true),
         );
 
-        await tapSettled(t, renameBtn);
+        await tapSettled(t, renameBtn('Sidebar Renamed'));
         await tapSettled(
           t,
           inWidget<FolioSidebar>(iconButtonByLabel(s.t(L10nKey.threadCancel))),
