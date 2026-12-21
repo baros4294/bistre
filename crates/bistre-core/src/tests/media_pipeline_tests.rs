@@ -38,19 +38,38 @@ fn extract_name(raw: &str) -> String {
     "unknown".to_owned()
 }
 
+fn parse_content_length(head: &str) -> usize {
+    for line in head.lines() {
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+            && let Ok(len) = v.trim().parse::<usize>()
+        {
+            return len;
+        }
+    }
+    0
+}
+
 async fn read_req(sock: &mut tokio::net::TcpStream) -> String {
-    let mut buf = Vec::with_capacity(4096);
+    let mut buf = Vec::with_capacity(16 * 1024);
     let mut tmp = [0_u8; 8192];
-    while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(80), sock.read(&mut tmp)).await
-    {
+    let mut target_len: Option<usize> = None;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while target_len.is_none_or(|need| buf.len() < need) && buf.len() < 1024 * 1024 {
+        let Ok(Ok(n)) = tokio::time::timeout_at(deadline, sock.read(&mut tmp)).await else {
+            break;
+        };
         if n == 0 {
             break;
         }
         if let Some(chunk) = tmp.get(..n) {
             buf.extend_from_slice(chunk);
         }
-        if buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() >= 128 {
-            break;
+        if target_len.is_none()
+            && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+        {
+            let head = String::from_utf8_lossy(buf.get(..pos).unwrap_or(&[]));
+            target_len = Some(pos + 4 + parse_content_length(&head));
         }
     }
     String::from_utf8_lossy(&buf).into_owned()
@@ -76,7 +95,9 @@ where
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
-                    if sock.write_all(resp.as_bytes()).await.is_err() {
+                    if sock.write_all(resp.as_bytes()).await.is_err()
+                        || sock.shutdown().await.is_err()
+                    {
                         tracing::debug!("mock client closed");
                     }
                 }
