@@ -11,6 +11,7 @@ import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -538,6 +539,89 @@ void main() {
       expect(tester.widget<QuillInput>(taskName).controller.text, 'Morning');
     },
   );
+
+  test('Library, MCP, data wipe, greeting, and sync failures route to settingsDiagnostic', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    final syncCtrl = SnapshotSyncController(ctrl);
+    addTearDown(() async {
+      syncCtrl.dispose();
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    ctrl.openSettings(SettingsTab.agent);
+    gw
+      ..on<EngineSkillIndex>(
+        'installSkill',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<void>(
+        'removeAppSkill',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<void>(
+        'requestDataWipe',
+        (_) => throw StateError('diag.storage.unavailable'),
+      )
+      ..on<bool>(
+        'cancelDataWipe',
+        (_) => throw StateError('diag.storage.unavailable'),
+      )
+      ..on<void>(
+        'setMcpToken',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<void>('setKvMeta', (_) => throw StateError('diag.storage.disk_full'))
+      ..on<EngineSyncTestResult>(
+        'testSyncConnection',
+        (_) => throw StateError('diag.sync.failed'),
+      );
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.installSkill('https://example.test/skill.zip'),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.removeAppSkill(
+          const EngineSkillIndex(
+            name: 'demo',
+            description: 'demo',
+            path: '/tmp/demo/SKILL.md',
+          ),
+        ),
+        'diag.storage.io_error',
+      ),
+      (ctrl.requestDataWipe, 'diag.storage.unavailable'),
+      (ctrl.cancelDataWipe, 'diag.storage.unavailable'),
+      (
+        () => ctrl.setMcpToken('srv-1', 'tok-secret-123456'),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
+        'diag.storage.disk_full',
+      ),
+      (syncCtrl.testConnection, 'diag.sync.failed'),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
+      expect(
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
+        ),
+        (key, null, false),
+      );
+    }
+  });
 }
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(

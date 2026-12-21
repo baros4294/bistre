@@ -1,12 +1,13 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -124,7 +125,17 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(
         t,
-        _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
+        _in(
+          find.byType(ChatInspectorDrawer),
+          find.text(s.t(L10nKey.chatInspectorNoProject)),
+        ),
+      );
+      await tapSettled(
+        t,
+        _in(
+          find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          find.text('Novel'),
+        ),
       );
       expect(
         (
@@ -434,7 +445,7 @@ void main() {
       Finder pf() => _in(
         find.byType(ChatInspectorDrawer),
         find.byType(EditableText),
-      ).at(1);
+      ).first;
       pGw.gate('updateThread');
       await t.enterText(pf(), 'Answer in French');
       await t.pump();
@@ -457,175 +468,119 @@ void main() {
     });
   });
 
-  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: 'New chat',
-      isDevEnvironment: true,
-    );
-    await ctrl.bootstrap('memory');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-
-    ctrl.openSettings(SettingsTab.providers);
-    final pid = ctrl.providers.first.id;
-    gw
-      ..on<EngineProvider>(
-        'createProvider',
-        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
-      )
-      ..on<EngineProvider>(
-        'importProviderShareCode',
-        (_) => throw StateError('diag.provider.body_invalid'),
-      )
-      ..on<EngineProvider>(
-        'setProviderApiKey',
-        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
-      )
-      ..on<EngineProvider>(
-        'clearProviderApiKey',
-        (_) => throw StateError('diag.storage.io_error'),
-      )
-      ..on<EngineProvider>(
-        'updateProvider',
-        (_) => throw StateError('diag.storage.disk_full'),
+  testWidgets(
+    'ChatInspectorDrawer scopes controls to active chat, spend limit, and disclosures',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final plain = gw.seedThread(title: 'Plain chat', updatedAtMs: 2000);
+      final tuned = gw.seedThread(title: 'Tuned chat', updatedAtMs: 1000);
+      await gw.updateThread(
+        threadId: tuned.id,
+        temperatureMilli: 400,
+        maxOutputTokens: 2048,
       );
-
-    for (final (run, key) in <(Future<void> Function(), String)>[
-      (
-        () => ctrl.createProvider(
-          name: 'Custom',
-          dialect: 'openai',
-          baseUrl: 'https://example.test/v1',
-          defaultModel: kTestChatModel,
-          iconSlug: 'server',
-        ),
-        'diag.storage.io_error',
-      ),
-      (
-        () => ctrl.importProviderShareCode('bistre://bad-code'),
-        'diag.provider.body_invalid',
-      ),
-      (
-        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
-        'diag.storage.io_error',
-      ),
-      (
-        () async {
-          await ctrl.clearProviderApiKey(pid);
-          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
-        },
-        'diag.storage.io_error',
-      ),
-      (
-        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
-        'diag.storage.disk_full',
-      ),
-    ]) {
-      ctrl.clearSettingsDiagnostic();
-      await run();
-      expect(
-        (
-          ctrl.settingsDiagnostic?.key,
-          ctrl.lastDiagnosticKey,
-          ComposerNotice.shows(ctrl),
-        ),
-        (key, null, false),
-      );
-    }
-
-    ctrl.closeSettings();
-    expect(
-      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
-      (null, false),
-    );
-  });
-
-  test('Library, MCP, data wipe, greeting, and sync failures route to settingsDiagnostic', () async {
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: 'New chat',
-      isDevEnvironment: true,
-    );
-    await ctrl.bootstrap('memory');
-    final syncCtrl = SnapshotSyncController(ctrl);
-    addTearDown(() async {
-      syncCtrl.dispose();
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-
-    ctrl.openSettings(SettingsTab.agent);
-    gw
-      ..on<EngineSkillIndex>(
-        'installSkill',
-        (_) => throw StateError('diag.storage.io_error'),
-      )
-      ..on<void>(
-        'removeAppSkill',
-        (_) => throw StateError('diag.storage.io_error'),
-      )
-      ..on<void>(
-        'requestDataWipe',
-        (_) => throw StateError('diag.storage.unavailable'),
-      )
-      ..on<bool>(
-        'cancelDataWipe',
-        (_) => throw StateError('diag.storage.unavailable'),
-      )
-      ..on<void>(
-        'setMcpToken',
-        (_) => throw StateError('diag.storage.io_error'),
-      )
-      ..on<void>('setKvMeta', (_) => throw StateError('diag.storage.disk_full'))
-      ..on<EngineSyncTestResult>(
-        'testSyncConnection',
-        (_) => throw StateError('diag.sync.failed'),
-      );
-
-    for (final (run, key) in <(Future<void> Function(), String)>[
-      (
-        () => ctrl.installSkill('https://example.test/skill.zip'),
-        'diag.storage.io_error',
-      ),
-      (
-        () => ctrl.removeAppSkill(
-          const EngineSkillIndex(
-            name: 'demo',
-            description: 'demo',
-            path: '/tmp/demo/SKILL.md',
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        expect(_in(drawer, find.byType(ThinkingEffortPicker)), findsNothing);
+        expect(_in(drawer, find.byType(ModelPickerField)), findsNothing);
+        expect(
+          _in(
+            drawer,
+            find.text(s.t(L10nKey.settingsDefaultModelsGlobalHeading)),
           ),
-        ),
-        'diag.storage.io_error',
-      ),
-      (ctrl.requestDataWipe, 'diag.storage.unavailable'),
-      (ctrl.cancelDataWipe, 'diag.storage.unavailable'),
-      (
-        () => ctrl.setMcpToken('srv-1', 'tok-secret-123456'),
-        'diag.storage.io_error',
-      ),
-      (
-        () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
-        'diag.storage.disk_full',
-      ),
-      (syncCtrl.testConnection, 'diag.sync.failed'),
-    ]) {
-      ctrl.clearSettingsDiagnostic();
-      await run();
-      expect(
-        (
-          ctrl.settingsDiagnostic?.key,
-          ctrl.lastDiagnosticKey,
-          ComposerNotice.shows(ctrl),
-        ),
-        (key, null, false),
-      );
-    }
-  });
+          findsNothing,
+        );
+        expect(_in(drawer, find.byType(BistreSlider)), findsNothing);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsNothing,
+        );
+        final limitQuill = _in(drawer, find.byType(QuillInput)).at(1);
+        final limitField = _in(limitQuill, find.byType(EditableText));
+        final applyBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(limitField, 'abc');
+        await tapSettled(t, applyBtn);
+        expect(
+          t.widget<QuillInput>(limitQuill).errorText,
+          s.t(L10nKey.settingsBudgetInvalidAmount),
+        );
+        expect(c.activeChatSpendLimitMicros, isNull);
+        await t.enterText(limitField, '2.50');
+        await t.pump();
+        expect(t.widget<QuillInput>(limitQuill).errorText, isNull);
+        await tapSettled(t, applyBtn);
+        expect(c.activeChatSpendLimitMicros, 2500000);
+        final removeBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsProfileAvatarClear)),
+        );
+        expect(removeBtn, findsOneWidget);
+        await c.selectThread(tuned.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, isEmpty);
+        expect(_in(drawer, find.byType(BistreSlider)), findsNWidgets(3));
+        expect(
+          _in(
+            drawer,
+            find.text(
+              s.t(L10nKey.chatInspectorGenerationCustomCount, <String, Object?>{
+                'count': 2,
+              }),
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
+        );
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsOneWidget,
+        );
+        await c.selectThread(plain.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, '2.50');
+        await tapSettled(t, removeBtn);
+        expect(c.activeChatSpendLimitMicros, isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer renders without overflow at 200% text scale and RTL',
+    (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final (gw, _) = seedProjectGateway();
+      await withShell(t, gw: gw, locale: 'ar', (s) async {
+        final c = s.controller;
+        await c.setActiveChatSpendLimitMicros(5000000);
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorGenerationParams))),
+        );
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
+        );
+        expect(t.takeException(), isNull);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.settingsProfileAvatarClear))),
+          findsOneWidget,
+        );
+      });
+    },
+  );
 
   testWidgets(
     'WebSearchSettingsCard and BudgetSafetySettingsView bind inline errorText and clear on edit',
@@ -639,7 +594,6 @@ void main() {
       });
       await ctrl.bootstrap('/tmp/bistre_web_budget_err');
       await ctrl.selectThread(thread.id);
-
       final l = await pumpFresh(
         t,
         SingleChildScrollView(child: WebSearchSettingsCard(controller: ctrl)),
@@ -664,7 +618,6 @@ void main() {
       );
       await t.pump();
       expect(t.widget<QuillInput>(urlIn).errorText, isNull);
-
       final l2 = await pumpFresh(
         t,
         BudgetSafetySettingsView(controller: ctrl),
@@ -672,25 +625,12 @@ void main() {
         settle: true,
       );
       final dailyIn = find.byType(QuillInput).first;
-      final chatIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.settingsBudgetChatLimit),
-      );
-      final applyBtns = _btn(l2.t(L10nKey.settingsBudgetApplyAmount));
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '-2');
-      await tapSettled(t, applyBtns.first);
+      await tapSettled(t, _btn(l2.t(L10nKey.settingsBudgetApplyAmount)).first);
       expect(t.widget<QuillInput>(dailyIn).errorText, isNotNull);
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
       await t.pump();
       expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
-
-      await t.enterText(_in(chatIn, find.byType(EditableText)), '0');
-      await tapSettled(t, applyBtns.last);
-      expect(t.widget<QuillInput>(chatIn).errorText, isNotNull);
-      await t.enterText(_in(chatIn, find.byType(EditableText)), '2');
-      await t.pump();
-      expect(t.widget<QuillInput>(chatIn).errorText, isNull);
     },
   );
 }

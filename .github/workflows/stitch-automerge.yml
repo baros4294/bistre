@@ -1,0 +1,222 @@
+name: Stitch auto-merge
+
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI) and manual workflow_dispatch:
+# Inspects PR metadata, commit authors, labels, and changed version files strictly via the GitHub
+# API—refusing forks, drafts, non-Stitch PRs, third-party commits, do-not-merge/hold/wip labels,
+# v2.7/release PRs, and any Cargo.toml or pubspec.yaml version bump fail-closed—before
+# squash-merging the exact CI-tested head SHA, deleting its branch, and dispatching CI on main.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional Stitch PR number targeting main (scans open green Stitch PRs if omitted)"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: stitch-automerge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: merge
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (
+          github.event.workflow_run.actor.login == 'google-labs-stitch[bot]' ||
+          github.event.workflow_run.actor.login == github.repository_owner
+        )
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # squash-merge verified Stitch pull requests and delete their head branches
+      pull-requests: write # squash-merge verified Stitch pull requests via gh
+      actions: write # verify CI workflow conclusion and dispatch CI on main after merge
+    steps:
+      - name: Verify Stitch PR guards and CI before squash-merging
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          valid_sha='^[0-9a-f]{40}$'
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_PR_NUMBER" ]; then
+              if ! [[ "$INPUT_PR_NUMBER" =~ ^[0-9]+$ ]]; then
+                echo "ERROR: invalid pr_number input '${INPUT_PR_NUMBER}'" >&2
+                exit 1
+              fi
+              pr_numbers="$INPUT_PR_NUMBER"
+            else
+              pr_numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate --slurp \
+                | jq -r --arg repo "$REPO" '[.[][] | select(.user.login == "google-labs-stitch[bot]" and (.head.repo.full_name // "") == $repo and .draft == false)] | sort_by(.number) | .[].number')"
+            fi
+          else
+            if ! [[ "$TESTED_SHA" =~ $valid_sha ]]; then
+              echo "ERROR: invalid tested SHA '${TESTED_SHA}'" >&2
+              exit 1
+            fi
+            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+              --jq '.[] | select(.state == "open" and .user.login == "google-labs-stitch[bot]") | .number')"
+          fi
+
+          if [ -z "$pr_numbers" ]; then
+            echo "No open Stitch PRs to process; skipping."
+            exit 0
+          fi
+
+          merged_any=false
+          while IFS= read -r number; do
+            [ -z "$number" ] && continue
+            pr_json="$(gh api "repos/${REPO}/pulls/${number}")"
+            head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+            if ! [[ "$head_sha" =~ $valid_sha ]]; then
+              echo "PR #${number} has invalid head SHA '${head_sha}'; skipping."
+              continue
+            fi
+            if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$head_sha" != "$TESTED_SHA" ]; then
+              echo "PR #${number} head SHA moved (${TESTED_SHA} -> ${head_sha}); skipping."
+              continue
+            fi
+
+            commits_json="$(gh api "repos/${REPO}/pulls/${number}/commits?per_page=100" --paginate --slurp | jq -c 'add // []')"
+            files_json="$(gh api "repos/${REPO}/pulls/${number}/files?per_page=100" --paginate --slurp | jq -c 'add // []')"
+
+            export PR_JSON="$pr_json"
+            export COMMITS_JSON="$commits_json"
+            export FILES_JSON="$files_json"
+            verdict="$(python3 - <<'PY'
+          import json, os, re, sys
+
+          repo = os.environ.get("REPO", "").strip()
+          owner = repo.split("/", 1)[0] if "/" in repo else ""
+          try:
+              pr = json.loads(os.environ.get("PR_JSON", "{}"))
+              commits = json.loads(os.environ.get("COMMITS_JSON", "[]"))
+              files = json.loads(os.environ.get("FILES_JSON", "[]"))
+          except json.JSONDecodeError:
+              print("REJECT:malformed GitHub API JSON")
+              sys.exit(0)
+
+          if pr.get("state") != "open":
+              print("REJECT:pull request is not open")
+              sys.exit(0)
+          if (pr.get("user") or {}).get("login") != "google-labs-stitch[bot]":
+              print("REJECT:pull request author is not google-labs-stitch[bot]")
+              sys.exit(0)
+          if (pr.get("base") or {}).get("ref") != "main":
+              print("REJECT:pull request base branch is not main")
+              sys.exit(0)
+          head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""
+          if not repo or head_repo != repo:
+              print("REJECT:fork pull request is not allowed")
+              sys.exit(0)
+          if pr.get("draft") is True:
+              print("REJECT:draft pull request is not allowed")
+              sys.exit(0)
+
+          blocked_labels = {"do-not-merge", "hold", "wip"}
+          for lbl in pr.get("labels") or []:
+              lname = str((lbl or {}).get("name") or "").strip().lower()
+              if lname in blocked_labels:
+                  print(f"REJECT:blocked label '{lname}'")
+                  sys.exit(0)
+
+          title = str(pr.get("title") or "")
+          head_ref = str((pr.get("head") or {}).get("ref") or "")
+          release_re = re.compile(r"(?i)(?:\bv?2\.7(?:\.\d+)?\b|\brelease\s+v?\d+\.\d+)")
+          if release_re.search(title) or release_re.search(head_ref):
+              print("REJECT:release or v2.7 PR requires manual merge")
+              sys.exit(0)
+
+          if not isinstance(commits, list) or not commits:
+              print("REJECT:pull request has no commits")
+              sys.exit(0)
+          allowed_authors = {"google-labs-stitch[bot]"}
+          if owner:
+              allowed_authors.add(owner)
+          for c in commits:
+              author_login = (c.get("author") or {}).get("login") or ""
+              if author_login not in allowed_authors:
+                  print(f"REJECT:disallowed commit author {author_login or 'unknown'}")
+                  sys.exit(0)
+
+          if not isinstance(files, list) or not files:
+              print("REJECT:pull request has no changed files")
+              sys.exit(0)
+          version_files = {"Cargo.toml", "apps/bistre_app/pubspec.yaml"}
+          version_line_re = re.compile(r"^[+-]\s*version\s*[:=]")
+          for f in files:
+              fname = str((f or {}).get("filename") or "")
+              if fname not in version_files:
+                  continue
+              patch = (f or {}).get("patch")
+              if not isinstance(patch, str) or not patch:
+                  print(f"REJECT:uninspectable version file '{fname}'")
+                  sys.exit(0)
+              for ln in patch.splitlines():
+                  if version_line_re.match(ln):
+                      print(f"REJECT:version bump in '{fname}' requires manual merge")
+                      sys.exit(0)
+
+          print(f"ALLOW:verified Stitch PR ({len(files)} file(s))")
+          PY
+          )"
+            echo "PR #${number} eligibility verdict: ${verdict}"
+            if [[ "$verdict" != ALLOW:* ]]; then
+              continue
+            fi
+
+            ci_conclusion="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
+              --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
+            echo "PR #${number} workflow ci.yml on ${head_sha}: ${ci_conclusion}"
+            if [ "$ci_conclusion" != "success" ]; then
+              echo "Waiting for ci.yml to succeed on PR #${number} (${head_sha}); skipping."
+              continue
+            fi
+
+            mergeable="null"
+            mergeable_state="unknown"
+            for _ in 1 2 3 4; do
+              pr_state_json="$(gh api "repos/${REPO}/pulls/${number}")"
+              mergeable="$(jq -r '.mergeable' <<<"$pr_state_json")"
+              mergeable_state="$(jq -r '.mergeable_state // "unknown"' <<<"$pr_state_json")"
+              if [ "$mergeable" != "null" ]; then
+                break
+              fi
+              sleep 2
+            done
+            if [ "$mergeable" != "true" ]; then
+              echo "PR #${number} is not mergeable (mergeable=${mergeable}, state=${mergeable_state}); leaving open for Stitch Loop."
+              continue
+            fi
+
+            if gh pr merge "$number" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"; then
+              echo "Squash-merged PR #${number} (${head_sha})."
+              merged_any=true
+            else
+              echo "PR #${number} could not be merged right now (likely conflict or updated head); leaving open."
+            fi
+          done <<<"$pr_numbers"
+
+          if [ "$merged_any" = "true" ]; then
+            # A push made with GITHUB_TOKEN never starts a workflow run, but workflow_dispatch
+            # always does: run CI on the merged main so it is tested and its caches are saved.
+            gh workflow run ci.yml --repo "$REPO" --ref main
+          fi
