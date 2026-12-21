@@ -4,8 +4,6 @@ mod video_extract;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ProviderDialect,
@@ -13,21 +11,21 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
-use tokio::sync::{Semaphore, mpsc, oneshot};
-use tokio::task::JoinSet;
+use tokio::sync::Semaphore;
 
+use super::attachment_multipart::read_attachment_bytes_capped;
+use super::attachment_upload::join_all_ordered;
 use super::media_gen_http::MediaHttpConfig;
 use super::media_stt_http::{transcribe_gemini_audio, transcribe_openai_audio};
 use super::stt_billing::{SttReservation, resolve_stt_model};
 use crate::attachments::{
     MAX_ATTACHMENT_BYTES, dialect_supports_attachment_natively, parse_node_attachments,
-    read_attachment_bytes,
 };
 use crate::credentials::KeyRing;
 use crate::privacy_policy::FallbackPolicy;
 use crate::registry::{Modality, ModalitySet, ModelRates};
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use video_extract::override_ffmpeg_for_test;
 use video_extract::{
     cache_dir_for, extract_video_audio_cached, extract_video_keyframes_cached,
@@ -91,18 +89,13 @@ struct PreparedStt {
     cfg: MediaHttpConfig,
 }
 
-enum BillingMsg {
-    Reserve(u64, String, Arc<[u8]>, oneshot::Sender<BistreResult<()>>),
-    Finish(u64, Option<(Option<u64>, UsageMetrics, String)>),
-}
-
-struct SttCtx {
-    client: reqwest::Client,
-    stt: Option<PreparedStt>,
+#[derive(Clone, Copy)]
+struct SttRunner<'a> {
+    storage: &'a StorageHandle,
+    client: &'a reqwest::Client,
+    stt: Option<&'a PreparedStt>,
     policy: FallbackPolicy,
-    stt_sem: Arc<Semaphore>,
-    billing_tx: mpsc::Sender<BillingMsg>,
-    next_token: AtomicU64,
+    stt_sem: &'a Semaphore,
 }
 
 /// Applies audio transcription and video keyframe extraction fallbacks to `history` in place
@@ -144,42 +137,37 @@ pub(crate) async fn prepare_history_media_fallbacks(
     }
 
     let stt = prepare_stt(storage, fallback_audio_provider);
-    let billing_meta = stt.as_ref().map(|s| (s.provider.clone(), s.model.clone()));
-    let (billing_tx, mut billing_rx) = mpsc::channel(64);
-    let ctx = Arc::new(SttCtx {
-        client: client.clone(),
-        stt,
-        policy: plan.policy,
-        stt_sem: Arc::new(Semaphore::new(MAX_CONCURRENT_STT)),
-        billing_tx,
-        next_token: AtomicU64::new(1),
-    });
-    let ffmpeg_sem = Arc::new(Semaphore::new(MAX_CONCURRENT_FFMPEG));
-    let mut join_set = JoinSet::new();
-    for (key, att) in jobs {
-        let (dir, c, ff) = (
-            data_dir.to_path_buf(),
-            Arc::clone(&ctx),
-            Arc::clone(&ffmpeg_sem),
-        );
-        join_set.spawn(async move {
-            let res = match key.1 {
-                FallbackMediaKind::Audio => transcribe_audio_cached(&dir, &att, &c)
-                    .await
-                    .map(FallbackJobResult::Audio),
-                FallbackMediaKind::Video => try_video_fallback(&dir, &att, &c, &ff).await,
-            };
-            (key, res)
-        });
-    }
-
-    let completed = drive_jobs(
+    let stt_sem = Semaphore::new(MAX_CONCURRENT_STT);
+    let ffmpeg_sem = Semaphore::new(MAX_CONCURRENT_FFMPEG);
+    let runner = SttRunner {
         storage,
-        billing_meta.as_ref(),
-        &mut join_set,
-        &mut billing_rx,
-    )
-    .await;
+        client,
+        stt: stt.as_ref(),
+        policy: plan.policy,
+        stt_sem: &stt_sem,
+    };
+    let futs: Vec<_> = jobs
+        .into_iter()
+        .map(|(key, att)| {
+            let ffmpeg = &ffmpeg_sem;
+            async move {
+                let res = match key.1 {
+                    FallbackMediaKind::Audio => transcribe_audio_cached(data_dir, &att, runner)
+                        .await
+                        .map(FallbackJobResult::Audio),
+                    FallbackMediaKind::Video => {
+                        try_video_fallback(data_dir, &att, runner, ffmpeg).await
+                    }
+                };
+                (key, res)
+            }
+        })
+        .collect();
+    let completed: HashMap<_, _> = join_all_ordered(futs)
+        .await
+        .into_iter()
+        .filter_map(|(k, r)| r.map(|v| (k, v)))
+        .collect();
     apply_results(history, plan, &completed, &mut out);
     out
 }
@@ -203,58 +191,6 @@ fn prepare_stt(
         model,
         cfg,
     })
-}
-
-fn handle_billing<'a>(
-    storage: &'a StorageHandle,
-    meta: Option<&(ProviderProfile, String)>,
-    reservations: &mut HashMap<u64, SttReservation<'a>>,
-    msg: BillingMsg,
-) {
-    match msg {
-        BillingMsg::Reserve(tok, mime, bytes, reply) => {
-            let res = meta
-                .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))
-                .and_then(|(p, m)| SttReservation::reserve(storage, p, m, None, &mime, &bytes))
-                .map(|r| {
-                    reservations.insert(tok, r);
-                });
-            if reply.send(res).is_err() {
-                reservations.remove(&tok);
-            }
-        }
-        BillingMsg::Finish(tok, settlement) => {
-            if let Some(r) = reservations.remove(&tok)
-                && let Some((secs, usage, tr)) = settlement
-            {
-                r.settle(secs, &usage, &tr);
-            }
-        }
-    }
-}
-
-async fn drive_jobs(
-    storage: &StorageHandle,
-    meta: Option<&(ProviderProfile, String)>,
-    join_set: &mut JoinSet<(FallbackJobKey, Option<FallbackJobResult>)>,
-    billing_rx: &mut mpsc::Receiver<BillingMsg>,
-) -> HashMap<FallbackJobKey, FallbackJobResult> {
-    let (mut done, mut reservations) = (HashMap::new(), HashMap::new());
-    loop {
-        tokio::select! {
-            Some(msg) = billing_rx.recv() => handle_billing(storage, meta, &mut reservations, msg),
-            joined = join_set.join_next() => match joined {
-                Some(Ok((k, Some(r)))) => { done.insert(k, r); }
-                Some(Ok((_, None))) => {}
-                Some(Err(err)) => tracing::warn!(%err, "media fallback task failed"),
-                None => break,
-            }
-        }
-    }
-    while let Ok(msg) = billing_rx.try_recv() {
-        handle_billing(storage, meta, &mut reservations, msg);
-    }
-    done
 }
 
 fn format_video_note(name: &str, frames: usize, audio_tr: Option<&str>) -> String {
@@ -307,13 +243,13 @@ fn apply_results(
 async fn try_video_fallback(
     data_dir: &Path,
     att: &StoredAttachment,
-    ctx: &SttCtx,
+    runner: SttRunner<'_>,
     ffmpeg_sem: &Semaphore,
 ) -> Option<FallbackJobResult> {
     let kf = extract_video_keyframes_cached(data_dir, att, ffmpeg_sem);
     let au = async {
         let audio_att = extract_video_audio_cached(data_dir, att, ffmpeg_sem).await?;
-        transcribe_audio_cached(data_dir, &audio_att, ctx).await
+        transcribe_audio_cached(data_dir, &audio_att, runner).await
     };
     let (frames, audio_tr) = tokio::join!(kf, au);
     (!frames.is_empty() || audio_tr.is_some()).then_some(FallbackJobResult::Video(frames, audio_tr))
@@ -381,30 +317,47 @@ async fn call_stt_trimmed(
     Ok((resp.reported_seconds, resp.usage, trimmed))
 }
 
+async fn reserve_and_transcribe(
+    storage: &StorageHandle,
+    client: &reqwest::Client,
+    stt: &PreparedStt,
+    catalog_rates: Option<ModelRates>,
+    att: &StoredAttachment,
+    bytes: &[u8],
+) -> BistreResult<String> {
+    let reservation = SttReservation::reserve(
+        storage,
+        &stt.provider,
+        &stt.model,
+        catalog_rates,
+        &att.mime_type,
+        bytes,
+    )?;
+    let (secs, usage, text) = call_stt_trimmed(client, stt, att, bytes).await?;
+    reservation.settle(secs, &usage, &text);
+    Ok(text)
+}
+
 async fn transcribe_audio_cached(
     data_dir: &Path,
     att: &StoredAttachment,
-    ctx: &SttCtx,
+    runner: SttRunner<'_>,
 ) -> Option<String> {
     let cache_path = cache_dir_for(data_dir, &att.blake3_hex).join("transcript.txt");
-    if !ctx.policy.private_requests
+    if !runner.policy.private_requests
         && let Ok(cached) = std::fs::read_to_string(&cache_path)
         && !cached.trim().is_empty()
     {
         return Some(cached);
     }
-    let stt = ctx.stt.as_ref()?;
-    let bytes: Arc<[u8]> = Arc::from(crate::off_worker::in_place(|| {
-        read_attachment_bytes(
-            data_dir,
-            att,
-            usize::try_from(MAX_ATTACHMENT_BYTES).unwrap_or(usize::MAX),
-        )
-    })?);
-    let Ok(permit) = ctx.stt_sem.acquire().await else {
+    let stt = runner.stt?;
+    let bytes = read_attachment_bytes_capped(data_dir, att)?;
+    let Ok(permit) = runner.stt_sem.acquire().await else {
         return None;
     };
-    let trimmed = match run_billed_stt(ctx, stt, att, &bytes).await {
+    let res = reserve_and_transcribe(runner.storage, runner.client, stt, None, att, &bytes).await;
+    drop(permit);
+    let trimmed = match res {
         Ok(text) => text,
         Err(err) => {
             tracing::warn!(
@@ -414,48 +367,12 @@ async fn transcribe_audio_cached(
             return None;
         }
     };
-    drop(permit);
-    if !ctx.policy.private_requests
+    if !runner.policy.private_requests
         && let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes())
     {
         tracing::debug!(%err, "audio transcript cache write skipped");
     }
     Some(trimmed)
-}
-
-async fn run_billed_stt(
-    ctx: &SttCtx,
-    stt: &PreparedStt,
-    att: &StoredAttachment,
-    bytes: &Arc<[u8]>,
-) -> BistreResult<String> {
-    let tok = ctx.next_token.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = oneshot::channel();
-    ctx.billing_tx
-        .send(BillingMsg::Reserve(
-            tok,
-            att.mime_type.clone(),
-            Arc::clone(bytes),
-            tx,
-        ))
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::ProviderRequestFailed))?;
-    rx.await
-        .map_err(|_| BistreError::new(DiagnosticKey::ProviderRequestFailed))??;
-    let res = call_stt_trimmed(&ctx.client, stt, att, bytes).await;
-    let settlement = match &res {
-        Ok(v) => Some(v.clone()),
-        Err(_) => None,
-    };
-    if ctx
-        .billing_tx
-        .send(BillingMsg::Finish(tok, settlement))
-        .await
-        .is_err()
-    {
-        tracing::debug!("stt billing channel closed");
-    }
-    res.map(|(_, _, text)| text)
 }
 
 /// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
@@ -497,15 +414,5 @@ pub(crate) async fn transcribe_ephemeral_wav(
         model: model.to_owned(),
         cfg: MediaHttpConfig::load(storage, provider)?,
     };
-    let reservation = SttReservation::reserve(
-        storage,
-        provider,
-        model,
-        catalog_rates,
-        &att.mime_type,
-        wav_bytes,
-    )?;
-    let (secs, usage, trimmed) = call_stt_trimmed(client, &stt, &att, wav_bytes).await?;
-    reservation.settle(secs, &usage, &trimmed);
-    Ok(trimmed)
+    reserve_and_transcribe(storage, client, &stt, catalog_rates, &att, wav_bytes).await
 }

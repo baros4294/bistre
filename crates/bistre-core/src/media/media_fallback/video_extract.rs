@@ -14,7 +14,7 @@ const MAX_TOTAL_KEYFRAME_BYTES: u64 = 2 * 1024 * 1024;
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn ffmpeg_program() -> PathBuf {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     if let Some(path) = test_hook::current_override() {
         return path;
     }
@@ -42,23 +42,58 @@ pub(super) fn rename_keyframes_for_video(
         .collect()
 }
 
-fn prepare_keyframe_extract(
-    data_dir: &Path,
-    dir: &Path,
-    att: &StoredAttachment,
-) -> Result<Vec<StoredAttachment>, Option<PathBuf>> {
-    if let Some(existing) = read_cached_keyframes(data_dir, dir, &att.name)
-        && !existing.is_empty()
-    {
-        return Ok(existing);
-    }
-    let Some(src) = resolve_blob_path(data_dir, att) else {
-        return Err(None);
-    };
+fn resolve_and_prepare_dir(data_dir: &Path, dir: &Path, att: &StoredAttachment) -> Option<PathBuf> {
+    let src = resolve_blob_path(data_dir, att)?;
     if std::fs::create_dir_all(dir).is_err() {
-        return Err(None);
+        return None;
     }
-    Err(Some(src))
+    Some(src)
+}
+
+async fn run_ffmpeg_bounded(
+    src_path: &Path,
+    extra_args: &[&str],
+    output: &Path,
+    dir: &Path,
+    ffmpeg_sem: &Semaphore,
+) -> bool {
+    let mut cmd = no_window_command(ffmpeg_program());
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(src_path)
+        .args(extra_args)
+        .arg(output)
+        .current_dir(dir);
+    let Ok(permit) = ffmpeg_sem.acquire().await else {
+        return false;
+    };
+    let ok = run_bounded(cmd, FFMPEG_TIMEOUT).await.is_ok();
+    drop(permit);
+    ok
+}
+
+fn build_cached_attachment(
+    data_dir: &Path,
+    path: &Path,
+    id_prefix: &str,
+    name: String,
+    mime_type: &str,
+) -> Option<StoredAttachment> {
+    let meta = match std::fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() > 0 => m,
+        _ => return None,
+    };
+    let (Ok(rel), Ok(bytes)) = (path.strip_prefix(data_dir), std::fs::read(path)) else {
+        return None;
+    };
+    let hash = blake3::hash(&bytes).to_hex().to_string();
+    Some(StoredAttachment {
+        id: format!("{id_prefix}{}", hash.get(..8).unwrap_or(&hash)),
+        name,
+        mime_type: mime_type.to_owned(),
+        blob_rel_path: rel.to_string_lossy().replace('\\', "/"),
+        size_bytes: meta.len(),
+        blake3_hex: hash,
+    })
 }
 
 pub(super) async fn extract_video_keyframes_cached(
@@ -67,30 +102,32 @@ pub(super) async fn extract_video_keyframes_cached(
     ffmpeg_sem: &Semaphore,
 ) -> Vec<StoredAttachment> {
     let dir = cache_dir_for(data_dir, &att.blake3_hex);
-    let src_path = match prepare_keyframe_extract(data_dir, &dir, att) {
-        Ok(existing) => return existing,
-        Err(Some(src)) => src,
-        Err(None) => return Vec::new(),
-    };
-    let mut cmd = no_window_command(ffmpeg_program());
-    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
-        .arg(&src_path)
-        .args([
-            "-vf",
-            "fps=1/5,scale='min(768,iw)':-2",
-            "-frames:v",
-            &MAX_VIDEO_KEYFRAMES.to_string(),
-            "-q:v",
-            "4",
-        ])
-        .arg(dir.join("frame_%02d.jpg"))
-        .current_dir(&dir);
-    let Ok(permit) = ffmpeg_sem.acquire().await else {
+    if let Some(existing) = read_cached_keyframes(data_dir, &dir, &att.name)
+        && !existing.is_empty()
+    {
+        return existing;
+    }
+    let Some(src_path) = resolve_and_prepare_dir(data_dir, &dir, att) else {
         return Vec::new();
     };
-    let run = run_bounded(cmd, FFMPEG_TIMEOUT).await;
-    drop(permit);
-    if run.is_err() {
+    let max_frames = MAX_VIDEO_KEYFRAMES.to_string();
+    let args = [
+        "-vf",
+        "fps=1/5,scale='min(768,iw)':-2",
+        "-frames:v",
+        &max_frames,
+        "-q:v",
+        "4",
+    ];
+    if !run_ffmpeg_bounded(
+        &src_path,
+        &args,
+        &dir.join("frame_%02d.jpg"),
+        &dir,
+        ffmpeg_sem,
+    )
+    .await
+    {
         return Vec::new();
     }
     read_cached_keyframes(data_dir, &dir, &att.name).unwrap_or_default()
@@ -121,72 +158,22 @@ fn read_cached_keyframes(
     paths.sort();
     let (mut out, mut total) = (Vec::new(), 0_u64);
     for (idx, path) in paths.into_iter().take(MAX_VIDEO_KEYFRAMES).enumerate() {
-        let Ok(meta) = std::fs::metadata(&path) else {
+        let Some(frame) = build_cached_attachment(
+            data_dir,
+            &path,
+            &format!("kf_{idx}_"),
+            format!("{video_name}_frame_{:02}.jpg", idx + 1),
+            "image/jpeg",
+        ) else {
             continue;
         };
-        if !meta.is_file() || meta.len() == 0 {
-            continue;
-        }
-        if total.saturating_add(meta.len()) > MAX_TOTAL_KEYFRAME_BYTES {
+        if total.saturating_add(frame.size_bytes) > MAX_TOTAL_KEYFRAME_BYTES {
             break;
         }
-        let (Ok(rel), Ok(bytes)) = (path.strip_prefix(data_dir), std::fs::read(&path)) else {
-            continue;
-        };
-        let hash = blake3::hash(&bytes).to_hex().to_string();
-        total = total.saturating_add(meta.len());
-        out.push(StoredAttachment {
-            id: format!("kf_{idx}_{}", hash.get(..8).unwrap_or(&hash)),
-            name: format!("{video_name}_frame_{:02}.jpg", idx + 1),
-            mime_type: "image/jpeg".to_owned(),
-            blob_rel_path: rel.to_string_lossy().replace('\\', "/"),
-            size_bytes: meta.len(),
-            blake3_hex: hash,
-        });
+        total = total.saturating_add(frame.size_bytes);
+        out.push(frame);
     }
     Some(out)
-}
-
-fn prepare_audio_extract(
-    data_dir: &Path,
-    dir: &Path,
-    audio_path: &Path,
-    att: &StoredAttachment,
-) -> Result<PathBuf, bool> {
-    if std::fs::metadata(audio_path).is_ok_and(|m| m.is_file()) {
-        return Err(true);
-    }
-    let Some(src) = resolve_blob_path(data_dir, att) else {
-        return Err(false);
-    };
-    if std::fs::create_dir_all(dir).is_err() {
-        return Err(false);
-    }
-    Ok(src)
-}
-
-fn load_extracted_audio(
-    data_dir: &Path,
-    audio_path: &Path,
-    video_name: &str,
-) -> Option<StoredAttachment> {
-    let meta = match std::fs::metadata(audio_path) {
-        Ok(m) if m.is_file() && m.len() > 0 => m,
-        _ => return None,
-    };
-    let (Ok(rel), Ok(bytes)) = (audio_path.strip_prefix(data_dir), std::fs::read(audio_path))
-    else {
-        return None;
-    };
-    let hash = blake3::hash(&bytes).to_hex().to_string();
-    Some(StoredAttachment {
-        id: format!("va_{}", hash.get(..8).unwrap_or(&hash)),
-        name: format!("{video_name}.mp3"),
-        mime_type: "audio/mpeg".to_owned(),
-        blob_rel_path: rel.to_string_lossy().replace('\\', "/"),
-        size_bytes: meta.len(),
-        blake3_hex: hash,
-    })
 }
 
 pub(super) async fn extract_video_audio_cached(
@@ -196,35 +183,30 @@ pub(super) async fn extract_video_audio_cached(
 ) -> Option<StoredAttachment> {
     let dir = cache_dir_for(data_dir, &att.blake3_hex);
     let audio_path = dir.join("track.mp3");
-    match prepare_audio_extract(data_dir, &dir, &audio_path, att) {
-        Ok(src_path) => {
-            let mut cmd = no_window_command(ffmpeg_program());
-            cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
-                .arg(&src_path)
-                .args([
-                    "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", "8388608",
-                ])
-                .arg(&audio_path)
-                .current_dir(&dir);
-            let Ok(permit) = ffmpeg_sem.acquire().await else {
-                return None;
-            };
-            let run = run_bounded(cmd, FFMPEG_TIMEOUT).await;
-            drop(permit);
-            if run.is_err() {
-                return None;
-            }
-        }
-        Err(true) => {}
-        Err(false) => return None,
+    let audio_name = format!("{}.mp3", att.name);
+    if let Some(existing) = build_cached_attachment(
+        data_dir,
+        &audio_path,
+        "va_",
+        audio_name.clone(),
+        "audio/mpeg",
+    ) {
+        return Some(existing);
     }
-    load_extracted_audio(data_dir, &audio_path, &att.name)
+    let src_path = resolve_and_prepare_dir(data_dir, &dir, att)?;
+    let args = [
+        "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", "8388608",
+    ];
+    if !run_ffmpeg_bounded(&src_path, &args, &audio_path, &dir, ffmpeg_sem).await {
+        return None;
+    }
+    build_cached_attachment(data_dir, &audio_path, "va_", audio_name, "audio/mpeg")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use test_hook::override_ffmpeg_for_test;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod test_hook {
     use std::path::PathBuf;
     use std::sync::{LazyLock, Mutex};

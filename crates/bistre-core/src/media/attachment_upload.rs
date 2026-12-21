@@ -11,19 +11,45 @@ use crate::media::attachment_multipart::{
     build_gemini_multipart_upload, build_provider_files_multipart_upload,
 };
 pub(crate) use crate::remote_cleanup::DurablePreuploadCtx;
-use crate::remote_cleanup::{EphemeralUploadTracker, track_ephemeral_upload};
+use crate::remote_cleanup::track_ephemeral_upload;
 use bistre_protocol::{BistreResult, NodeRole, ProviderDialect, StoredAttachment};
-use bistre_storage::StorageHandle;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
-use zeroize::Zeroizing;
 
 const MAX_CONCURRENT_UPLOADS: usize = 4;
+
+/// Polls all futures concurrently in-place (supporting borrowed lifetimes) and returns outputs
+/// in original input order. Dropping the returned future immediately cancels all pending work.
+pub(super) async fn join_all_ordered<F: Future>(futs: Vec<F>) -> Vec<F::Output> {
+    let mut pending: Vec<Option<Pin<Box<F>>>> =
+        futs.into_iter().map(|f| Some(Box::pin(f))).collect();
+    let mut results: Vec<Option<F::Output>> = (0..pending.len()).map(|_| None).collect();
+    let mut remaining = pending.len();
+    std::future::poll_fn(|cx| {
+        for (slot, out) in pending.iter_mut().zip(results.iter_mut()) {
+            if let Some(fut) = slot
+                && let Poll::Ready(val) = fut.as_mut().poll(cx)
+            {
+                *slot = None;
+                *out = Some(val);
+                remaining -= 1;
+            }
+        }
+        if remaining == 0 {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    results.into_iter().flatten().collect()
+}
 
 /// Resolved delivery strategy for an Anthropic image attachment after enforcing Anthropic's
 /// `5 MiB` inline base64 ceiling (`ANTHROPIC_MAX_INLINE_IMAGE_BYTES`).
@@ -93,27 +119,39 @@ pub async fn gemini_upload_file(
         .map(|(uri, _)| uri)
 }
 
-/// Uploads a Gemini attachment via the Files API with durable ephemeral deletion tracking.
-pub(crate) async fn gemini_upload_file_durable(
+fn check_upload_cache(
     ctx: &DurablePreuploadCtx<'_>,
+    dialect: ProviderDialect,
     data_dir: &Path,
     att: &StoredAttachment,
 ) -> Option<(String, Option<String>)> {
     if let Err(err) =
         crate::privacy_policy::require_secure_provider_url(ctx.base, ctx.allow_insecure_http)
     {
-        tracing::warn!(key = err.key.as_key(), "gemini upload blocked by HTTPS");
+        tracing::warn!(
+            key = err.key.as_key(),
+            dialect = dialect.as_str(),
+            "upload blocked by HTTPS"
+        );
         return None;
     }
-    let cache_key = remote_file_cache_key(
-        ProviderDialect::GoogleGemini,
-        ctx.base,
-        ctx.api_key,
-        &att.blake3_hex,
-    );
-    if ctx.store_server_state
-        && let Some(uri) = lookup_remote_cache(data_dir, &cache_key)
-    {
+    let cache_key = remote_file_cache_key(dialect, ctx.base, ctx.api_key, &att.blake3_hex);
+    let cached = ctx
+        .store_server_state
+        .then(|| lookup_remote_cache(data_dir, &cache_key))
+        .flatten();
+    Some((cache_key, cached))
+}
+
+/// Uploads a Gemini attachment via the Files API with durable ephemeral deletion tracking.
+pub(crate) async fn gemini_upload_file_durable(
+    ctx: &DurablePreuploadCtx<'_>,
+    data_dir: &Path,
+    att: &StoredAttachment,
+) -> Option<(String, Option<String>)> {
+    let (cache_key, cached) =
+        check_upload_cache(ctx, ProviderDialect::GoogleGemini, data_dir, att)?;
+    if let Some(uri) = cached {
         return Some((uri, None));
     }
     let (headers, body) = build_gemini_multipart_upload(data_dir, att, ctx.api_key)?;
@@ -127,20 +165,21 @@ pub(crate) async fn gemini_upload_file_durable(
     Some((uri, file_name))
 }
 
+fn gemini_field<'a>(parsed: &'a Value, key: &str) -> Option<&'a str> {
+    parsed
+        .pointer(&format!("/file/{key}"))
+        .or_else(|| parsed.get(key))
+        .and_then(Value::as_str)
+}
+
 async fn finalize_gemini_upload(
     ctx: &DurablePreuploadCtx<'_>,
     clean_base: &str,
     parsed: &Value,
 ) -> Option<(String, Option<String>)> {
-    let field = |k: &str| {
-        parsed
-            .pointer(&format!("/file/{k}"))
-            .or_else(|| parsed.get(k))
-            .and_then(Value::as_str)
-    };
-    let uri = field("uri")?.to_owned();
-    let state = field("state").unwrap_or("ACTIVE");
-    let file_name = field("name").map(str::to_owned);
+    let uri = gemini_field(parsed, "uri")?.to_owned();
+    let state = gemini_field(parsed, "state").unwrap_or("ACTIVE");
+    let file_name = gemini_field(parsed, "name").map(str::to_owned);
     if !ctx.store_server_state
         && let Some(ref name) = file_name
     {
@@ -194,11 +233,7 @@ pub(crate) async fn poll_gemini_file_active(
         let Ok(val) = resp.json::<Value>().await else {
             return false;
         };
-        let state = val
-            .pointer("/file/state")
-            .or_else(|| val.get("state"))
-            .and_then(Value::as_str)
-            .unwrap_or("ACTIVE");
+        let state = gemini_field(&val, "state").unwrap_or("ACTIVE");
         if state.eq_ignore_ascii_case("ACTIVE") {
             return true;
         }
@@ -237,15 +272,11 @@ async fn upload_provider_file_api_with_policy(
     if !matches!(
         ctx.dialect,
         ProviderDialect::OpenAi | ProviderDialect::Anthropic
-    ) || crate::privacy_policy::require_secure_provider_url(ctx.base, ctx.allow_insecure_http)
-        .is_err()
-    {
+    ) {
         return None;
     }
-    let cache_key = remote_file_cache_key(ctx.dialect, ctx.base, ctx.api_key, &att.blake3_hex);
-    if ctx.store_server_state
-        && let Some(id) = lookup_remote_cache(data_dir, &cache_key)
-    {
+    let (cache_key, cached) = check_upload_cache(ctx, ctx.dialect, data_dir, att)?;
+    if let Some(id) = cached {
         return Some(id);
     }
     let (headers, body) =
@@ -355,44 +386,14 @@ async fn effective_attachment_size(dir: &Path, att: &StoredAttachment) -> u64 {
     }
 }
 
-struct OwnedPreuploadCtx {
-    client: reqwest::Client,
-    storage: Option<Arc<StorageHandle>>,
-    provider_id: String,
-    dialect: ProviderDialect,
-    base: String,
-    api_key: Zeroizing<String>,
-    data_dir: PathBuf,
-    store_server_state: bool,
-    allow_insecure_http: bool,
-    ephemeral_tracker: Option<EphemeralUploadTracker>,
-}
-
-impl OwnedPreuploadCtx {
-    fn as_borrowed(&self) -> DurablePreuploadCtx<'_> {
-        DurablePreuploadCtx {
-            client: &self.client,
-            storage: self.storage.as_ref(),
-            provider_id: &self.provider_id,
-            dialect: self.dialect,
-            base: &self.base,
-            api_key: self.api_key.as_str(),
-            data_dir: Some(&self.data_dir),
-            store_server_state: self.store_server_state,
-            allow_insecure_http: self.allow_insecure_http,
-            ephemeral_tracker: self.ephemeral_tracker.as_ref(),
-        }
-    }
-}
-
 async fn upload_candidate(
-    ctx: &OwnedPreuploadCtx,
+    ctx: &DurablePreuploadCtx<'_>,
+    dir: &Path,
     att: StoredAttachment,
 ) -> Option<(String, String, Option<(ProviderDialect, String)>)> {
-    let b = ctx.as_borrowed();
     match ctx.dialect {
         ProviderDialect::GoogleGemini => {
-            let (uri, name) = gemini_upload_file_durable(&b, &ctx.data_dir, &att).await?;
+            let (uri, name) = gemini_upload_file_durable(ctx, dir, &att).await?;
             let ephem = (!ctx.store_server_state)
                 .then_some(name)
                 .flatten()
@@ -402,15 +403,15 @@ async fn upload_candidate(
         ProviderDialect::OpenAi | ProviderDialect::Anthropic => {
             let limit = u64::try_from(inline_byte_limit_for_attachment(&att, ctx.dialect))
                 .unwrap_or(u64::MAX);
-            if effective_attachment_size(&ctx.data_dir, &att).await <= limit {
+            if effective_attachment_size(dir, &att).await <= limit {
                 return None;
             }
-            let id = upload_provider_file_api_with_policy(&b, &ctx.data_dir, &att).await?;
+            let id = upload_provider_file_api_with_policy(ctx, dir, &att).await?;
             let ephem = (!ctx.store_server_state).then(|| {
                 track_ephemeral_upload(
-                    b.storage,
-                    b.ephemeral_tracker,
-                    b.provider_id,
+                    ctx.storage,
+                    ctx.ephemeral_tracker,
+                    ctx.provider_id,
                     ctx.dialect,
                     &id,
                 );
@@ -457,43 +458,20 @@ pub(crate) async fn preupload_attachments_durable(
     if candidates.is_empty() {
         return out;
     }
-    let count = candidates.len();
-    let owned = Arc::new(OwnedPreuploadCtx {
-        client: ctx.client.clone(),
-        storage: ctx.storage.cloned(),
-        provider_id: ctx.provider_id.to_owned(),
-        dialect: ctx.dialect,
-        base: ctx.base.to_owned(),
-        api_key: Zeroizing::new(ctx.api_key.to_owned()),
-        data_dir: dir.to_path_buf(),
-        store_server_state: ctx.store_server_state,
-        allow_insecure_http: ctx.allow_insecure_http,
-        ephemeral_tracker: ctx.ephemeral_tracker.cloned(),
-    });
-    let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_UPLOADS));
-    let mut join_set = JoinSet::new();
-    for (idx, att) in candidates.into_iter().enumerate() {
-        let (c, s) = (Arc::clone(&owned), Arc::clone(&sem));
-        join_set.spawn(async move {
-            let Ok(_p) = s.acquire_owned().await else {
-                return (idx, None);
-            };
-            (idx, upload_candidate(&c, att).await)
-        });
-    }
-    let mut ordered = vec![None; count];
-    while let Some(joined) = join_set.join_next().await {
-        match joined {
-            Ok((idx, Some(item))) => {
-                if let Some(slot) = ordered.get_mut(idx) {
-                    *slot = Some(item);
-                }
+    let sem = Semaphore::new(MAX_CONCURRENT_UPLOADS);
+    let futs: Vec<_> = candidates
+        .into_iter()
+        .map(|att| {
+            let sem = &sem;
+            async move {
+                let Ok(_permit) = sem.acquire().await else {
+                    return None;
+                };
+                upload_candidate(ctx, dir, att).await
             }
-            Ok((_, None)) => {}
-            Err(err) => tracing::warn!(%err, "attachment pre-upload task failed"),
-        }
-    }
-    for (hash, reference, ephem) in ordered.into_iter().flatten() {
+        })
+        .collect();
+    for (hash, reference, ephem) in join_all_ordered(futs).await.into_iter().flatten() {
         out.refs.insert(hash, reference);
         if let Some(e) = ephem {
             out.ephemeral_ids.push(e);

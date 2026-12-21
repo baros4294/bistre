@@ -15,7 +15,9 @@ use tokio::sync::Notify;
 
 use crate::attachment_upload::preupload_attachments_durable;
 use crate::attachments::{parse_node_attachments, store_attachment_bytes};
-use crate::media_fallback::{override_ffmpeg_for_test, prepare_history_media_fallbacks};
+#[cfg(unix)]
+use crate::media_fallback::override_ffmpeg_for_test;
+use crate::media_fallback::prepare_history_media_fallbacks;
 use crate::remote_cleanup::{DurablePreuploadCtx, EphemeralUploadTracker};
 use crate::test_support::provider;
 
