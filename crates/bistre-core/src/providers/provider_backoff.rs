@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use reqwest::header::HeaderMap;
 
 use crate::error_policy::MAX_ERROR_BODY_SCAN_BYTES;
+use crate::platform::civil_date::days_from_civil;
 
 /// The most providers tracked at once (entries are dropped when they expire).
 const MAX_TRACKED_PROVIDERS: usize = 256;
@@ -104,17 +105,6 @@ pub(crate) fn parse_imf_fixdate(value: &str) -> Option<u64> {
         return None;
     };
     Some(secs)
-}
-
-/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's algorithm).
-pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }
 
 /// Finds `"retryDelay": "12.5s"` (Gemini `google.rpc.RetryInfo`) in the bounded body.

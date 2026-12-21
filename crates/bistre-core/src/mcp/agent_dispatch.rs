@@ -12,6 +12,34 @@ use crate::engine_runs::StreamServices;
 use crate::mcp::{McpCallRequest, McpServerConfig};
 use crate::tools::ToolExecutionOutput;
 
+/// Permission key for a whole MCP server in `agent.tool_permissions`.
+pub(crate) fn mcp_server_permission_key(server_id: &str) -> String {
+    format!("mcp_server:{server_id}")
+}
+
+/// Permission key for a single MCP tool in `agent.tool_permissions`.
+pub(crate) fn mcp_tool_permission_key(server_id: &str, remote_tool_name: &str) -> String {
+    format!("mcp_tool:{server_id}:{remote_tool_name}")
+}
+
+/// Resolves an MCP tool's effective permission in three deterministic tiers:
+/// 1. Exact tool override (`mcp_tool:<server_id>:<tool_name>` or legacy exposed wire name)
+/// 2. Server-level override (`mcp_server:<server_id>`)
+/// 3. Global `mcp` default
+pub(crate) fn resolve_mcp_tool_permission(
+    permissions: &HashMap<String, ToolPermission>,
+    server_id: &str,
+    remote_tool_name: &str,
+    exposed_name: &str,
+) -> Option<ToolPermission> {
+    permissions
+        .get(&mcp_tool_permission_key(server_id, remote_tool_name))
+        .or_else(|| permissions.get(exposed_name))
+        .or_else(|| permissions.get(&mcp_server_permission_key(server_id)))
+        .or_else(|| permissions.get("mcp"))
+        .copied()
+}
+
 /// Builds the static `mcp_schema` and `mcp_call` schemas emitted whenever any MCP tools are
 /// deferred past `MAX_DIRECT_MCP_TOOLS` (`3B-P0-1`).
 pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Vec<Value> {
@@ -112,12 +140,8 @@ pub(crate) async fn dispatch_mcp_call(
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     let (exposed, srv, remote_name) = resolve_mcp_call_target(catalog, args)?;
-    if crate::agent_tools::resolve_mcp_tool_permission(
-        &catalog.permissions,
-        &srv.id,
-        remote_name,
-        exposed,
-    ) == Some(ToolPermission::Off)
+    if resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed)
+        == Some(ToolPermission::Off)
     {
         return Err(BistreError::with_detail(
             DiagnosticKey::ToolTierBlocked,

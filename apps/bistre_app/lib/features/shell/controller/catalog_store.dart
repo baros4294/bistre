@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 import '../../../bridge/bistre_engine.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_models.dart';
+import 'stores/catalog_pending_deletes.dart';
 
 /// Standalone store for providers, models, assistants, projects, OTA updates,
 /// storage stats, wallet totals, library/skills/presets, MCP, memory, and cron jobs.
@@ -53,6 +54,9 @@ class CatalogStore extends ChangeNotifier {
   List<EngineMemoryEntry> memoryEntries = const <EngineMemoryEntry>[];
   List<EngineSkillIndex> discoveredSkills = const <EngineSkillIndex>[];
   List<EngineCronJob> cronJobs = const <EngineCronJob>[];
+
+  final CatalogPendingDeletes pendingDeletes = CatalogPendingDeletes();
+  int providerKeysRevision = 0;
 
   bool _disposed = false;
 

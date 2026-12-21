@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/calm_chime.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
@@ -40,16 +39,20 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) => nonFatalOr(
-    'load_provider_api_keys',
-    const <String>[],
-    () => gateway.getProviderApiKeys(providerId),
-  );
+  Future<List<String>> loadProviderApiKeys(String providerId) {
+    final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
+    if (pending != null) return Future<List<String>>.value(pending);
+    return nonFatalOr(
+      'load_provider_api_keys',
+      const <String>[],
+      () => gateway.getProviderApiKeys(providerId),
+    );
+  }
 
   int _ttsEpoch = 0;
 
-  // Fail closed: never overwrite existing keys when the OS vault cannot be read.
   Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
+      // Fail closed: never overwrite existing keys when the OS vault cannot be read.
       guardOr<List<String>?>(
         null,
         () async =>
@@ -59,6 +62,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
     if (clean.isEmpty) return false;
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null) return false;
     final merged = <String>[
@@ -71,18 +75,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     return saveProviderApiKey(providerId, merged.join('\n'));
   }
 
-  Future<bool> removeProviderApiKeyAt(String providerId, int index) async {
-    final existing = await _readProviderKeysOrFail(providerId);
-    if (existing == null || index < 0 || index >= existing.length) return false;
-    existing.removeAt(index);
-    if (existing.isEmpty) {
-      await clearProviderApiKey(providerId);
-      return true;
-    }
-    return saveProviderApiKey(providerId, existing.join('\n'));
-  }
+  Future<bool> removeProviderApiKeyAt(String providerId, int index) => catalog
+      .pendingDeletes
+      .stageApiKeyDelete(this, providerId, removeIndex: index);
 
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null || index <= 0 || index >= existing.length) {
       return false;
@@ -102,9 +100,11 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> ensureCachedModelsLoaded(String providerId) async {
-    if (catalog.modelsByProvider.containsKey(providerId)) return;
-    await nonFatalVoid('cached_models_load', () async {
+  Future<void> ensureCachedModelsLoaded(String providerId) {
+    if (catalog.modelsByProvider.containsKey(providerId)) {
+      return Future<void>.value();
+    }
+    return nonFatalVoid('cached_models_load', () async {
       final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
       if (raw == null || raw.trim().isEmpty) return;
       final decoded = jsonDecode(raw);
@@ -115,18 +115,13 @@ mixin FolioMediaMixin on FolioControllerBase {
       }
       final list = <EngineProviderModel>[];
       for (final item in decoded['models']! as List<Object?>) {
-        if (item is Map<String, Object?>) {
-          final id = (item['id'] as String? ?? '').trim();
-          final name = (item['displayName'] as String? ?? '').trim();
-          if (id.isNotEmpty) {
-            list.add(
-              EngineProviderModel(
-                id: id,
-                displayName: name.isEmpty ? id : name,
-              ),
-            );
-          }
-        }
+        if (item is! Map<String, Object?>) continue;
+        final id = (item['id'] as String? ?? '').trim();
+        if (id.isEmpty) continue;
+        final name = (item['displayName'] as String? ?? '').trim();
+        list.add(
+          EngineProviderModel(id: id, displayName: name.isEmpty ? id : name),
+        );
       }
       if (list.isNotEmpty && !session.disposed) {
         catalog.modelsByProvider[providerId] = list;
@@ -138,7 +133,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) => nonFatalVoid('cached_models_save', () async {
+  ) => runControllerNonFatal<void>(this, 'cached_models_save', () async {
     final payload = jsonEncode(<String, Object?>{
       'v': _kCachedModelsFormatVersion,
       'models': <Map<String, String>>[
@@ -147,7 +142,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       ],
     });
     await gateway.setKvMeta('provider.cached_models:$providerId', payload);
-  });
+  }, null);
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(
@@ -163,18 +158,14 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) => nonFatalOr<EngineModelCatalogInfo?>(
-    'lookup_model_catalog_info',
-    null,
-    () async {
-      var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-      if (info == null) {
-        await gateway.refreshPrices();
-        info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-      }
-      return info;
-    },
-  );
+  ) => runControllerNonFatal(this, 'lookup_model_catalog_info', () async {
+    var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+    if (info == null) {
+      await gateway.refreshPrices();
+      info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+    }
+    return info;
+  }, null);
 
   // --- Export / Import & Storage File Manager ---
 
@@ -420,43 +411,34 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
   /// (logged with its diagnostic key).
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) async {
-    try {
-      return await gateway.getWalletUsageByPurpose(
-        clock().subtract(Duration(days: days)),
+  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
+      runControllerNonFatal(
+        this,
+        'wallet_usage_by_purpose',
+        () => gateway.getWalletUsageByPurpose(
+          clock().subtract(Duration(days: days)),
+        ),
+        null,
       );
-    } catch (e) {
-      noteNonFatal('wallet_usage_by_purpose', e);
-      return null;
-    }
-  }
 
-  Future<void> refreshStorageFiles() async {
-    try {
-      catalog.storageFiles = await gateway.listStorageFiles();
-      catalog.storageStats = await gateway.getStorageStats();
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('list_storage_files', e);
-    }
-  }
+  Future<void> refreshStorageFiles() =>
+      runControllerNonFatal<void>(this, 'list_storage_files', () async {
+        catalog.storageFiles = await gateway.listStorageFiles();
+        catalog.storageStats = await gateway.getStorageStats();
+        notify(StoreMask.catalog);
+      }, null);
 
   Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
     await gateway.deleteStorageFile(relPath);
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() async {
-    try {
-      final freed = await gateway.cleanUnusedStorageFiles();
-      await refreshStorageFiles();
-      showToast(L10nKey.toastStorageCleaned);
-      return freed;
-    } catch (e) {
-      fail(e);
-      return 0;
-    }
-  }
+  Future<int> cleanUnusedStorageFiles() => guardOr(0, () async {
+    final freed = await gateway.cleanUnusedStorageFiles();
+    await refreshStorageFiles();
+    showToast(L10nKey.toastStorageCleaned);
+    return freed;
+  });
 
   // --- OS Dictation Mic ---
 
@@ -537,9 +519,26 @@ mixin FolioMediaMixin on FolioControllerBase {
   static Uint8List _encodePcm16MonoWav(
     Uint8List pcm, {
     required int sampleRateHz,
-  }) =>
-      CalmChime.allocateMonoPcm16Wav(pcm.length, sampleRateHz: sampleRateHz)
-        ..setRange(44, 44 + pcm.length, pcm);
+  }) {
+    final dataLen = pcm.length;
+    final out = Uint8List(44 + dataLen);
+    final hdr = ByteData.sublistView(out, 0, 44);
+    out.setRange(0, 4, 'RIFF'.codeUnits);
+    hdr.setUint32(4, 36 + dataLen, Endian.little);
+    out.setRange(8, 12, 'WAVE'.codeUnits);
+    out.setRange(12, 16, 'fmt '.codeUnits);
+    hdr.setUint32(16, 16, Endian.little);
+    hdr.setUint16(20, 1, Endian.little); // PCM
+    hdr.setUint16(22, 1, Endian.little); // mono
+    hdr.setUint32(24, sampleRateHz, Endian.little);
+    hdr.setUint32(28, sampleRateHz * 2, Endian.little);
+    hdr.setUint16(32, 2, Endian.little);
+    hdr.setUint16(34, 16, Endian.little);
+    out.setRange(36, 40, 'data'.codeUnits);
+    hdr.setUint32(40, dataLen, Endian.little);
+    out.setRange(44, 44 + dataLen, pcm);
+    return out;
+  }
 
   Future<String?> dictateVoiceOnce() async {
     if (media.dictatingActive) {

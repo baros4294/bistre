@@ -596,12 +596,16 @@ async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permi
     );
 
     let mut stale = catalog.clone();
+    stale.permissions.insert(
+        crate::mcp::agent_dispatch::mcp_server_permission_key("srv-defer"),
+        ToolPermission::Off,
+    );
     stale
         .permissions
-        .insert(mcp_server_permission_key("srv-defer"), ToolPermission::Off);
-    stale
-        .permissions
-        .remove(&mcp_tool_permission_key("srv-defer", "tool_07"));
+        .remove(&crate::mcp::agent_dispatch::mcp_tool_permission_key(
+            "srv-defer",
+            "tool_07",
+        ));
     let blocked = crate::mcp::agent_dispatch::dispatch_mcp_call(&services, &stale, &wire_07).await;
     assert_eq!(
         blocked.err().and_then(|e| e.detail_code).as_deref(),

@@ -141,14 +141,15 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) async {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardOr<String?>(null, () async {
+    try {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied = await nonFatalOr<({List<String> files, Uint8List? png})?>(
-        'clipboard_attachments',
-        null,
-        BistreDesktopHost.clipboardAttachments,
-      );
+      ({List<String> files, Uint8List? png})? copied;
+      try {
+        copied = await BistreDesktopHost.clipboardAttachments();
+      } catch (e) {
+        noteNonFatal('clipboard_attachments', e);
+      }
       if (session.disposed) return null;
       if (copied != null && copied.files.isNotEmpty) {
         for (final f in copied.files) {
@@ -170,7 +171,10 @@ mixin FolioStudioMixin on FolioControllerBase {
         targetThreadId,
       );
       return null;
-    }, threadId: targetThreadId);
+    } catch (e) {
+      fail(e, threadId: targetThreadId);
+      return null;
+    }
   }
 
   /// Attaches an image or GIF delivered by the Android IME (`InputConnection.commitContent`).
@@ -297,26 +301,30 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() =>
-      nonFatalVoid('memory_cron_skills_refresh', () async {
-        catalog.memoryEntries = await gateway.listMemoryEntries();
-        catalog.cronJobs = await gateway.listCronJobs();
-        if (threadStore.workspaceRootPath.isNotEmpty) {
-          catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
-            threadStore.workspaceRootPath,
-          );
-        } else {
-          catalog.discoveredSkills = const <EngineSkillIndex>[];
-        }
-        notify(StoreMask.catalog);
-      });
+  Future<void> refreshMemorySkillsAndCron() => nonFatalVoid(
+    'memory_cron_skills_refresh',
+    () async {
+      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
+        await gateway.listMemoryEntries(),
+      );
+      catalog.cronJobs = catalog.pendingDeletes.filterCron(
+        await gateway.listCronJobs(),
+      );
+      catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
+          ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
+          : const <EngineSkillIndex>[];
+      notify(StoreMask.catalog);
+    },
+  );
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
     L10nKey? toast,
   }) => guardVoid(() async {
     await action();
-    catalog.memoryEntries = await gateway.listMemoryEntries();
+    catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
+      await gateway.listMemoryEntries(),
+    );
     if (toast != null) showToast(toast);
     notify(StoreMask.catalog);
   });
@@ -349,24 +357,24 @@ mixin FolioStudioMixin on FolioControllerBase {
     ),
   );
 
-  Future<void> deleteMemoryEntry(String entryId) => _mutateMemory(
-    () => gateway.deleteMemoryEntry(entryId),
-    toast: L10nKey.toastDeleted,
-  );
+  Future<void> deleteMemoryEntry(String entryId) async =>
+      catalog.pendingDeletes.deleteMemoryEntry(this, entryId);
 
-  Future<String> loadSkillBody(String skillPath) async {
-    if (threadStore.workspaceRootPath.isEmpty) return '';
-    return nonFatalOr(
-      'skill_body',
-      '',
-      () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
-    );
-  }
+  Future<String> loadSkillBody(String skillPath) =>
+      threadStore.workspaceRootPath.isEmpty
+      ? Future<String>.value('')
+      : nonFatalOr(
+          'skill_body',
+          '',
+          () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+        );
 
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
       guardVoid(() async {
         await action();
-        catalog.cronJobs = await gateway.listCronJobs();
+        catalog.cronJobs = catalog.pendingDeletes.filterCron(
+          await gateway.listCronJobs(),
+        );
         if (toast != null) showToast(toast);
         notify(StoreMask.catalog);
       });
@@ -411,10 +419,8 @@ mixin FolioStudioMixin on FolioControllerBase {
         ),
       );
 
-  Future<void> deleteCronJob(String jobId) => _mutateCron(
-    () => gateway.deleteCronJob(jobId),
-    toast: L10nKey.toastDeleted,
-  );
+  Future<void> deleteCronJob(String jobId) async =>
+      catalog.pendingDeletes.deleteCronJob(this, jobId);
 
   void recordToolActivity(ToolActivityEntry entry) =>
       recordToolActivityFor(entry);

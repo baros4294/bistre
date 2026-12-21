@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../../bridge/bistre_engine.dart';
 import '../feed/plain_preview.dart';
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'committed_tool_steps.dart';
 import 'tool_timeline_view.dart';
 
@@ -135,11 +136,33 @@ String _scanMarkdownTail(
   return source.substring(start, cursor).trim();
 }
 
+String _scanRopeMarkdownTail(LiveTextRope rope) {
+  var end = rope.length;
+  while (end > 0 && rope.codeUnitAt(end - 1) <= 32) {
+    end--;
+  }
+  if (end == 0) return '';
+  final start = end > 600 ? end - 600 : 0;
+  final raw = end == rope.length
+      ? rope.sliceFrom(start)
+      : rope.sliceRange(start, end);
+  return _scanMarkdownTail(raw);
+}
+
+LiveAgentPeekInfo _toolPeek(ToolActivityEntry entry, bool isToolActive) =>
+    LiveAgentPeekInfo(
+      headline: entry.summary,
+      preview: _scanMarkdownTail(entry.outputText, maxLines: 5, maxChars: 420),
+      isToolActive: isToolActive,
+      activeToolName: entry.toolName,
+    );
+
 /// Extracts the single latest meaningful activity (running/awaiting tool or latest thinking
 /// Markdown excerpt) for the collapsed live peek container.
 LiveAgentPeekInfo extractLatestAgentPeek({
   required List<TurnTimelineStep> steps,
-  required String liveThinking,
+  String liveThinking = '',
+  LiveTextRope? liveThinkingRope,
 }) {
   // Prefer any currently awaiting_approval or running tool.
   for (var i = steps.length - 1; i >= 0; i--) {
@@ -147,25 +170,19 @@ LiveAgentPeekInfo extractLatestAgentPeek({
     if (step is ToolTimelineStep &&
         (step.entry.status == 'awaiting_approval' ||
             step.entry.status == 'running')) {
-      return LiveAgentPeekInfo(
-        headline: step.entry.summary,
-        preview: _scanMarkdownTail(
-          step.entry.outputText,
-          maxLines: 5,
-          maxChars: 420,
-        ),
-        isToolActive: true,
-        activeToolName: step.entry.toolName,
-      );
+      return _toolPeek(step.entry, true);
     }
   }
-  if (liveThinking.trim().isNotEmpty) {
-    final tail = _scanMarkdownTail(liveThinking);
-    final lastNl = tail.lastIndexOf('\n');
-    final lastLine = (lastNl >= 0 ? tail.substring(lastNl + 1) : tail).trim();
+  final liveTail = liveThinkingRope != null
+      ? _scanRopeMarkdownTail(liveThinkingRope)
+      : (liveThinking.trim().isNotEmpty ? _scanMarkdownTail(liveThinking) : '');
+  if (liveTail.isNotEmpty) {
+    final lastNl = liveTail.lastIndexOf('\n');
+    final lastLine = (lastNl >= 0 ? liveTail.substring(lastNl + 1) : liveTail)
+        .trim();
     return LiveAgentPeekInfo(
       headline: clipText(lastLine, 96),
-      preview: tail,
+      preview: liveTail,
       isToolActive: false,
     );
   }
@@ -173,16 +190,7 @@ LiveAgentPeekInfo extractLatestAgentPeek({
   if (steps.isNotEmpty) {
     switch (steps.last) {
       case ToolTimelineStep(:final entry):
-        return LiveAgentPeekInfo(
-          headline: entry.summary,
-          preview: _scanMarkdownTail(
-            entry.outputText,
-            maxLines: 5,
-            maxChars: 420,
-          ),
-          isToolActive: false,
-          activeToolName: entry.toolName,
-        );
+        return _toolPeek(entry, false);
       case ThoughtTimelineStep(:final text):
         final tail = _scanMarkdownTail(text);
         final firstNl = tail.indexOf('\n');
@@ -270,7 +278,7 @@ GroupedVisibleFeed groupVisibleNodes(
       var toolCount = 0;
       var hasSig = false;
 
-      void recordAssistantNode(EngineNode cur) {
+      void recordAssistant(EngineNode cur) {
         final u = cur.usageMeta;
         if (u != null) usages.add(u);
         final sig = _nodeHasSignature(cur);
@@ -290,30 +298,12 @@ GroupedVisibleFeed groupVisibleNodes(
         }
       }
 
-      void addTurnEntry(EngineNode anchorNode, int anchorIndex) {
-        entries.add(
-          AssistantTurnFeedEntry(
-            group: TurnGroup(
-              anchorNode: anchorNode,
-              anchorIndex: anchorIndex,
-              steps: steps,
-              turnUsage: TurnUsageSummary.aggregate(usages),
-              totalDurationMs: totalDurationMs,
-              toolCount: toolCount,
-              hasSignature: hasSig,
-            ),
-          ),
-        );
-      }
-
       // 1. Consume intermediate tool/thought steps (stopping before ask_user or final reply).
       while (i < nodes.length &&
           isToolStepNode(nodes[i]) &&
           askUserQuestionOf(nodes, i) == null) {
         i++;
       }
-
-      // Extract tool result entries for [start .. i) via existing parser so call args match.
       if (i > start) {
         final toolEntries = committedToolEntries(
           nodes,
@@ -324,14 +314,12 @@ GroupedVisibleFeed groupVisibleNodes(
         for (var k = start; k < i; k++) {
           final cur = nodes[k];
           if (cur.role == 'assistant') {
-            recordAssistantNode(cur);
+            recordAssistant(cur);
           } else if (cur.role == 'tool' && toolCursor < toolEntries.length) {
             final t = toolEntries[toolCursor++];
             totalDurationMs += t.durationMs;
             toolCount++;
-            if (showToolCards) {
-              steps.add(ToolTimelineStep(entry: t));
-            }
+            if (showToolCards) steps.add(ToolTimelineStep(entry: t));
           }
         }
       }
@@ -344,12 +332,24 @@ GroupedVisibleFeed groupVisibleNodes(
           !isToolStepNode(nodes[i])) {
         finalReply = nodes[i];
         finalIndex = i;
-        recordAssistantNode(finalReply);
+        recordAssistant(finalReply);
         i++;
       }
 
       if (finalReply != null) {
-        addTurnEntry(finalReply, finalIndex);
+        entries.add(
+          AssistantTurnFeedEntry(
+            group: TurnGroup(
+              anchorNode: finalReply,
+              anchorIndex: finalIndex,
+              steps: steps,
+              turnUsage: TurnUsageSummary.aggregate(usages),
+              totalDurationMs: totalDurationMs,
+              toolCount: toolCount,
+              hasSignature: hasSig,
+            ),
+          ),
+        );
       } else if (isStreaming && i == nodes.length) {
         // Steps committed so far during the active streaming run fold into the live card!
         trailingSteps = steps;
@@ -357,7 +357,19 @@ GroupedVisibleFeed groupVisibleNodes(
         trailingHasSignature = hasSig;
       } else if (steps.isNotEmpty) {
         // Standalone completed tool steps with no final assistant text (e.g. stopped mid-run).
-        addTurnEntry(nodes[start], start);
+        entries.add(
+          AssistantTurnFeedEntry(
+            group: TurnGroup(
+              anchorNode: nodes[start],
+              anchorIndex: start,
+              steps: steps,
+              turnUsage: TurnUsageSummary.aggregate(usages),
+              totalDurationMs: totalDurationMs,
+              toolCount: toolCount,
+              hasSignature: hasSig,
+            ),
+          ),
+        );
       }
       continue;
     }

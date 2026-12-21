@@ -9278,6 +9278,13 @@
         }
       }
     },
+    "skills.remove_confirm": {
+      "message": "تأكيد الإزالة",
+      "context": "Second-press confirmation label before removing an installed skill from disk",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "skills.title": {
       "message": "مهارات مساحة العمل",
       "context": "Heading for discovered SKILL.md progressive-disclosure skills",
@@ -10378,9 +10385,16 @@
     },
     "tool.rewind": {
       "message": "تراجع",
-      "context": "1-click restore file from pre-edit checkpoint",
+      "context": "Restore file from pre-edit checkpoint",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "tool.rewind_confirm": {
+      "message": "تأكيد التراجع",
+      "context": "Second-press confirmation label before rewinding a workspace file from a checkpoint",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "tool.rewound_toast": {

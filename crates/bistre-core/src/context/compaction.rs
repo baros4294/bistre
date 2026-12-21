@@ -48,13 +48,26 @@ pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> 
 pub(crate) fn estimate_branch_tokens_for_model(
     system_prompt: &str,
     history: &[NodeRecord],
-    _model_id: Option<&str>,
+    model_id: Option<&str>,
 ) -> u64 {
-    let mut total = count_tokens(system_prompt);
-    for node in history {
-        total = total.saturating_add(count_node_tokens(node, replayed_meta_tokens));
-    }
-    total
+    #[cfg(test)]
+    crate::engine::engine_runs_step_tests::note_full_branch_token_estimate();
+    count_tokens(system_prompt).saturating_add(estimate_history_tokens_for_model(history, model_id))
+}
+
+/// Counts tokens for a single replayed history node using the embedded BPE tokenizer.
+pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, _model_id: Option<&str>) -> u64 {
+    count_node_tokens(node, replayed_meta_tokens)
+}
+
+/// Counts total tokens across a slice of history nodes using the embedded BPE tokenizer.
+pub(crate) fn estimate_history_tokens_for_model(
+    history: &[NodeRecord],
+    model_id: Option<&str>,
+) -> u64 {
+    history.iter().fold(0_u64, |acc, node| {
+        acc.saturating_add(estimate_node_tokens_for_model(node, model_id))
+    })
 }
 
 /// What replay sends besides the text: tool calls (name + arguments), a tool result's
@@ -361,34 +374,24 @@ pub(crate) fn create_hierarchical_compaction_with_policy(
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
     let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
-    let (to_compact, first_kept_id) =
-        split_compactable_slice(&regular, split_branch_with_policy(&regular, policy))?;
-    commit_compaction_summary(&CompactionCommit {
-        storage,
-        thread_id,
-        branch,
-        to_compact,
-        first_kept_id,
-        pinned_start_id: pin_id.as_deref(),
-        hierarchical: true,
-        custom_summary_text,
-    })
-}
-
-fn split_compactable_slice<'a>(
-    regular: &'a [&'a NodeRecord],
-    split_idx: Option<usize>,
-) -> BistreResult<(&'a [&'a NodeRecord], &'a str)> {
-    let Some((to_compact, [first_kept, ..])) = split_idx
-        .filter(|&i| i > 0)
-        .and_then(|i| regular.split_at_checked(i))
+    let Some((to_compact, [first_kept, ..])) =
+        split_branch_with_policy(&regular, policy).and_then(|i| regular.split_at_checked(i))
     else {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "not_enough_messages_to_compact",
         ));
     };
-    Ok((to_compact, &first_kept.id))
+    commit_compaction_summary(&CompactionCommit {
+        storage,
+        thread_id,
+        branch,
+        to_compact,
+        first_kept_id: &first_kept.id,
+        pinned_start_id: pin_id.as_deref(),
+        hierarchical: true,
+        custom_summary_text,
+    })
 }
 
 /// Creates a hierarchical, reversible `CompactionSummary` DAG node retaining `keep_recent_tokens`
@@ -505,13 +508,21 @@ pub(crate) fn create_reversible_compaction(
     } else {
         0
     };
-    let (to_compact, first_kept_id) = split_compactable_slice(&regular, Some(split_idx))?;
+    let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
+        .then(|| regular.split_at_checked(split_idx))
+        .flatten()
+    else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "not_enough_messages_to_compact",
+        ));
+    };
     commit_compaction_summary(&CompactionCommit {
         storage,
         thread_id,
         branch,
         to_compact,
-        first_kept_id,
+        first_kept_id: &first_kept.id,
         pinned_start_id: pin_id.as_deref(),
         hierarchical: false,
         custom_summary_text,

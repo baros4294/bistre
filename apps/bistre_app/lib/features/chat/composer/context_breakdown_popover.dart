@@ -81,10 +81,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     _focus.requestFocus();
   }
 
-  String _tokensLabel(BistreLocalizationController l10n, int tokens) => l10n.t(
-    L10nKey.chatContextTokens,
-    <String, Object?>{'tokens': l10n.compactCount(tokens)},
-  );
+  String _tokensLabel(BistreLocalizationController l10n, int tokens) =>
+      l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)});
 
   L10nKey _labelFor(String kind) => switch (kind) {
     'messages' => L10nKey.chatContextCatMessages,
@@ -102,11 +100,9 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Color _colorFor(BistreThemeData theme, String kind) => switch (kind) {
     'messages' => theme.inkSecondary,
     'built_in_tools' => theme.statusWarn,
-    'mcp_tools' => theme.accentWax,
+    'mcp_tools' || 'attachments' => theme.accentWax,
     'system_prompt' => theme.accentBrass,
     'project_instructions' => theme.inkPrimary,
-    'workspace_instructions' => theme.inkMuted,
-    'attachments' => theme.accentWax,
     'draft' => theme.statusOk,
     _ => theme.inkMuted,
   };

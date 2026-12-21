@@ -60,23 +60,16 @@ class _McpServerRowState extends State<McpServerRow> {
   ) => <BistreDropdownOption<String>>[
     BistreDropdownOption<String>(
       value: 'inherit',
-      label: l10n.t(
-        L10nKey.settingsAgentPermInheritEffective,
-        <String, Object?>{'mode': _permModeLabel(l10n, inheritedMode)},
-      ),
+      label: l10n.t(L10nKey.settingsAgentPermInheritEffective, {
+        'mode': _permModeLabel(l10n, inheritedMode),
+      }),
     ),
-    BistreDropdownOption<String>(
-      value: 'ask',
-      label: l10n.t(L10nKey.settingsAgentPermAsk),
-    ),
-    BistreDropdownOption<String>(
-      value: 'allow',
-      label: l10n.t(L10nKey.settingsAgentPermAllow),
-    ),
-    BistreDropdownOption<String>(
-      value: 'off',
-      label: l10n.t(L10nKey.settingsAgentPermOff),
-    ),
+    for (final (v, k) in const [
+      ('ask', L10nKey.settingsAgentPermAsk),
+      ('allow', L10nKey.settingsAgentPermAllow),
+      ('off', L10nKey.settingsAgentPermOff),
+    ])
+      BistreDropdownOption<String>(value: v, label: l10n.t(k)),
   ];
 
   static String _meta(
@@ -85,24 +78,22 @@ class _McpServerRowState extends State<McpServerRow> {
     EngineMcpDiscoveryReport? report,
     int cachedToolCount,
   ) {
-    final target = server.transport == 'http' ? server.url : server.command;
     final count = report?.toolNames.length ?? cachedToolCount;
-    return l10n.joinMeta(<String>[
+    return l10n.joinMeta([
       server.transport.toUpperCase(),
-      if (report != null) 'MCP ${report.negotiatedProtocol}' else target,
+      report != null
+          ? 'MCP ${report.negotiatedProtocol}'
+          : (server.transport == 'http' ? server.url : server.command),
       if (report != null || count > 0)
-        l10n.t(L10nKey.settingsAgentMcpToolsCount, <String, Object?>{
-          'count': count,
-        }),
+        l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': count}),
     ]);
   }
 
   List<String> _discoveredTools() {
     final reportTools = widget.report?.toolNames;
-    if (reportTools != null && reportTools.isNotEmpty) {
-      return reportTools.toSet().toList()..sort();
-    }
-    return cachedMcpToolsFor(widget.controller, widget.server.id);
+    return reportTools != null && reportTools.isNotEmpty
+        ? (reportTools.toSet().toList()..sort())
+        : cachedMcpToolsFor(widget.controller, widget.server.id);
   }
 
   Widget _permissionRow({
@@ -136,11 +127,8 @@ class _McpServerRowState extends State<McpServerRow> {
     BistreLocalizationController l10n,
     List<String> tools,
   ) {
-    final serverId = widget.server.id;
-    final inheritedServer = effectiveMcpServerPermissionFor(
-      widget.controller,
-      serverId,
-    );
+    final sid = widget.server.id;
+    final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
     return Padding(
       padding: const EdgeInsetsDirectional.only(top: 6, start: 8),
       child: Column(
@@ -151,11 +139,11 @@ class _McpServerRowState extends State<McpServerRow> {
               padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
               child: _permissionRow(
                 l10n: l10n,
-                dropdownKey: 'mcp_tool_perm_${serverId}_$toolName',
+                dropdownKey: 'mcp_tool_perm_${sid}_$toolName',
                 label: toolName,
                 labelRole: InkTextRole.codeBlock,
-                permKey: mcpToolPermissionKey(serverId, toolName),
-                inheritedMode: inheritedServer,
+                permKey: mcpToolPermissionKey(sid, toolName),
+                inheritedMode: inherited,
                 maxLines: 2,
               ),
             ),
@@ -187,7 +175,7 @@ class _McpServerRowState extends State<McpServerRow> {
         runSpacing: 6,
         children: [
           BistreSwitch(
-            key: ValueKey<String>('mcp_enabled_${server.id}'),
+            key: ValueKey('mcp_enabled_${server.id}'),
             value: server.enabled,
             semanticsLabel: server.name,
             reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -221,29 +209,27 @@ class _McpServerRowState extends State<McpServerRow> {
     BistreLocalizationController l10n,
     List<String> tools,
   ) {
-    final ctrl = widget.controller;
-    final serverId = widget.server.id;
+    final sid = widget.server.id;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _permissionRow(
           l10n: l10n,
-          dropdownKey: 'mcp_server_perm_$serverId',
+          dropdownKey: 'mcp_server_perm_$sid',
           label: l10n.t(L10nKey.settingsAgentMcpServerPerm),
           labelRole: InkTextRole.bodyCompact,
-          permKey: mcpServerPermissionKey(serverId),
-          inheritedMode: ctrl.toolPermissionFor('mcp'),
+          permKey: mcpServerPermissionKey(sid),
+          inheritedMode: widget.controller.toolPermissionFor('mcp'),
         ),
         if (tools.isNotEmpty) ...[
           const SizedBox(height: 8),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: EngravedButton(
-              key: ValueKey<String>('mcp_tools_toggle_$serverId'),
-              label: l10n.t(
-                L10nKey.settingsAgentMcpToolsCount,
-                <String, Object?>{'count': tools.length},
-              ),
+              key: ValueKey('mcp_tools_toggle_$sid'),
+              label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+                'count': tools.length,
+              }),
               compact: true,
               leading: BistreIcon(
                 _toolsExpanded
@@ -268,35 +254,32 @@ class _McpServerRowState extends State<McpServerRow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
     final server = widget.server;
     final tools = _discoveredTools();
-
     return FolioSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeader(l10n, tools.length),
           const SizedBox(height: 8),
-          _buildPermissionsSection(theme, l10n, tools),
+          _buildPermissionsSection(BistreTheme.of(context), l10n, tools),
           const SizedBox(height: 8),
           if (server.transport == 'stdio')
             McpEnvEditor(
-              key: ValueKey<String>('mcp_env_${server.id}'),
-              controller: ctrl,
+              key: ValueKey('mcp_env_${server.id}'),
+              controller: widget.controller,
               server: server,
             )
           else
             McpTokenRow(
-              key: ValueKey<String>(server.id),
-              controller: ctrl,
+              key: ValueKey(server.id),
+              controller: widget.controller,
               serverId: server.id,
               authMode: server.authMode,
               onAuthModeChanged: (mode) => unawaited(
                 updateMcpServerConfig(
-                  ctrl,
+                  widget.controller,
                   server.copyWith(authMode: mode),
                   quiet: true,
                 ),

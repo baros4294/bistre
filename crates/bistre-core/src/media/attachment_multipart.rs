@@ -10,7 +10,10 @@ use uuid::Uuid;
 use crate::attachments::{MAX_ATTACHMENT_BYTES, read_attachment_bytes};
 use crate::credentials::apply_auth_header;
 
-fn read_upload_bytes(data_dir: &Path, att: &StoredAttachment) -> Option<Vec<u8>> {
+pub(crate) fn read_attachment_bytes_capped(
+    data_dir: &Path,
+    att: &StoredAttachment,
+) -> Option<Vec<u8>> {
     crate::off_worker::in_place(|| {
         read_attachment_bytes(
             data_dir,
@@ -24,12 +27,13 @@ fn build_multipart_headers(
     dialect: ProviderDialect,
     api_key: &str,
     content_type: &str,
+    label: &str,
 ) -> Option<HeaderMap> {
     let mut headers = HeaderMap::new();
     let ct = match HeaderValue::from_str(content_type) {
         Ok(v) => v,
         Err(err) => {
-            tracing::warn!(%err, "multipart upload header invalid; falling back");
+            tracing::warn!(%err, label, "upload header invalid; falling back");
             return None;
         }
     };
@@ -45,10 +49,7 @@ fn build_multipart_headers(
         );
     }
     if let Err(err) = apply_auth_header(dialect, api_key, &mut headers) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "multipart upload auth header invalid"
-        );
+        tracing::warn!(key = err.key.as_key(), label, "upload auth header invalid");
         return None;
     }
     Some(headers)
@@ -60,7 +61,7 @@ pub(crate) fn build_gemini_multipart_upload(
     att: &StoredAttachment,
     api_key: &str,
 ) -> Option<(HeaderMap, Vec<u8>)> {
-    let bytes = read_upload_bytes(data_dir, att)?;
+    let bytes = read_attachment_bytes_capped(data_dir, att)?;
     let boundary = format!("bistre_boundary_{}", Uuid::now_v7().simple());
     let metadata_json = json!({
         "file": {
@@ -77,12 +78,8 @@ pub(crate) fn build_gemini_multipart_upload(
     body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", att.mime_type).as_bytes());
     body.extend_from_slice(&bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-    let headers = build_multipart_headers(
-        ProviderDialect::GoogleGemini,
-        api_key,
-        &format!("multipart/related; boundary={boundary}"),
-    )?;
+    let ct = format!("multipart/related; boundary={boundary}");
+    let headers = build_multipart_headers(ProviderDialect::GoogleGemini, api_key, &ct, "gemini")?;
     Some((headers, body))
 }
 
@@ -93,7 +90,7 @@ pub(crate) fn build_provider_files_multipart_upload(
     att: &StoredAttachment,
     api_key: &str,
 ) -> Option<(HeaderMap, Vec<u8>)> {
-    let bytes = read_upload_bytes(data_dir, att)?;
+    let bytes = read_attachment_bytes_capped(data_dir, att)?;
     let boundary = format!("bistre_form_{}", Uuid::now_v7().simple());
     let safe_name = att.name.replace(['"', '\r', '\n'], "_");
     let mut body = Vec::with_capacity(bytes.len() + 512);
@@ -113,11 +110,7 @@ pub(crate) fn build_provider_files_multipart_upload(
     );
     body.extend_from_slice(&bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-    let headers = build_multipart_headers(
-        dialect,
-        api_key,
-        &format!("multipart/form-data; boundary={boundary}"),
-    )?;
+    let ct = format!("multipart/form-data; boundary={boundary}");
+    let headers = build_multipart_headers(dialect, api_key, &ct, "files api")?;
     Some((headers, body))
 }

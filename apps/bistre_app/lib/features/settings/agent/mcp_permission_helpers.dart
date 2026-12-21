@@ -20,11 +20,8 @@ String mcpPermissionOverrideFor(FolioControllerBase ctrl, String key) =>
     ctrl.threadStore.toolPermissions[key] ?? 'inherit';
 
 /// Effective permission for [serverId] (`server` -> global `'mcp'`).
-String effectiveMcpServerPermissionFor(
-  FolioControllerBase ctrl,
-  String serverId,
-) =>
-    ctrl.threadStore.toolPermissions[mcpServerPermissionKey(serverId)] ??
+String effectiveMcpServerPermissionFor(FolioControllerBase ctrl, String id) =>
+    ctrl.threadStore.toolPermissions[mcpServerPermissionKey(id)] ??
     ctrl.threadStore.toolPermissions['mcp'] ??
     'ask';
 
@@ -55,24 +52,23 @@ Future<void> setMcpToolEnabledFromContext(
   String serverId,
   String toolName,
   bool enabled,
-) {
-  final key = mcpToolPermissionKey(serverId, toolName);
-  if (!enabled) return setMcpPermissionOverride(ctrl, key, 'off');
-  final inherited = effectiveMcpServerPermissionFor(ctrl, serverId);
-  return setMcpPermissionOverride(
-    ctrl,
-    key,
-    inherited == 'off' ? 'ask' : 'inherit',
-  );
-}
+) => setMcpPermissionOverride(
+  ctrl,
+  mcpToolPermissionKey(serverId, toolName),
+  !enabled
+      ? 'off'
+      : effectiveMcpServerPermissionFor(ctrl, serverId) == 'off'
+      ? 'ask'
+      : 'inherit',
+);
 
 /// Loads cached discovered tool names (`mcp.tools_cache:<server_id>`) for all configured MCP servers.
 Future<Map<String, List<String>>> loadCachedMcpToolsForServers(
   FolioControllerBase ctrl,
   List<EngineMcpServerConfig> servers,
 ) async {
-  if (servers.isEmpty) return const <String, List<String>>{};
-  final rawList = await Future.wait<String?>(
+  if (servers.isEmpty) return const {};
+  final rawList = await Future.wait(
     servers.map((s) => ctrl.gateway.getKvMeta('mcp.tools_cache:${s.id}')),
   );
   final result = <String, List<String>>{};
@@ -81,16 +77,13 @@ Future<Map<String, List<String>>> loadCachedMcpToolsForServers(
     if (raw == null || raw.trim().isEmpty) continue;
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is List<Object?>) {
-        final names = <String>[
-          for (final item in decoded)
-            if (item is Map<String, Object?> && item['name'] is String)
-              (item['name']! as String).trim(),
-        ].where((n) => n.isNotEmpty).toSet().toList()..sort();
-        if (names.isNotEmpty) {
-          result[servers[i].id] = List<String>.unmodifiable(names);
-        }
-      }
+      if (decoded is! List<Object?>) continue;
+      final names = [
+        for (final item in decoded)
+          if (item is Map<String, Object?> && item['name'] is String)
+            (item['name']! as String).trim(),
+      ].where((n) => n.isNotEmpty).toSet().toList()..sort();
+      if (names.isNotEmpty) result[servers[i].id] = List.unmodifiable(names);
     } on FormatException catch (e) {
       ctrl.noteNonFatal('mcp_tools_cache_decode', e);
     }

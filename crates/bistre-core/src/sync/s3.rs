@@ -1,15 +1,14 @@
 //! S3-compatible HTTP adapter implementing [`SyncBackend`] using AWS Signature V4.
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use reqwest::StatusCode;
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
-use super::{append_path_segments, map_sync_http_status, sync_failed};
 use crate::BoxFuture;
-use crate::http_clients::{read_body_capped, sync_client};
+use crate::http_clients::sync_client;
 use crate::sync::backend::{
-    SyncBackend, join_remote_key, normalize_remote_prefix, validate_sync_endpoint,
+    SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
+    map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
 
@@ -89,23 +88,8 @@ impl S3Backend {
 
     fn object_url(&self, rel_key: &str) -> BistreResult<reqwest::Url> {
         let joined = join_remote_key(&self.prefix, rel_key)?;
-        append_path_segments(&self.bucket_url()?, &joined)
-    }
-
-    fn sign(
-        &self,
-        method: &str,
-        url: &reqwest::Url,
-        payload: &[u8],
-    ) -> BistreResult<reqwest::header::HeaderMap> {
-        sign_s3_headers(
-            method,
-            url,
-            &self.region,
-            &self.access_key,
-            self.secret_key.as_str(),
-            payload,
-        )
+        let bucket_url = self.bucket_url()?;
+        append_path_segments(&bucket_url, &joined)
     }
 }
 
@@ -113,14 +97,23 @@ impl SyncBackend for S3Backend {
     fn test_connection(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             let url = self.bucket_url()?;
-            let headers = self.sign("HEAD", &url, &[])?;
+            let headers = sign_s3_headers(
+                "HEAD",
+                &url,
+                &self.region,
+                &self.access_key,
+                self.secret_key.as_str(),
+                &[],
+            )?;
             let resp = self
                 .client
                 .head(url)
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| sync_failed("s3_connect_failed"))?;
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_connect_failed")
+                })?;
             let status = resp.status();
             if status.is_success() {
                 return Ok(());
@@ -137,29 +130,24 @@ impl SyncBackend for S3Backend {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
-            let headers = self.sign("GET", &url, &[])?;
+            let headers = sign_s3_headers(
+                "GET",
+                &url,
+                &self.region,
+                &self.access_key,
+                self.secret_key.as_str(),
+                &[],
+            )?;
             let resp = self
                 .client
                 .get(url)
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| sync_failed("s3_get_network"))?;
-            let status = resp.status();
-            if status == StatusCode::NOT_FOUND {
-                return Ok(None);
-            }
-            if !status.is_success() {
-                return Err(map_sync_http_status(status, "s3_get"));
-            }
-            let body = read_body_capped(
-                resp,
-                max_bytes,
-                sync_failed("s3_get_read"),
-                sync_failed("sync_snapshot_too_large"),
-            )
-            .await?;
-            Ok(Some(body))
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_get_network")
+                })?;
+            read_sync_get_response(resp, max_bytes, "s3_get", "s3_get_read").await
         })
     }
 
@@ -172,7 +160,14 @@ impl SyncBackend for S3Backend {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
-            let headers = self.sign("PUT", &url, &bytes)?;
+            let headers = sign_s3_headers(
+                "PUT",
+                &url,
+                &self.region,
+                &self.access_key,
+                self.secret_key.as_str(),
+                &bytes,
+            )?;
             let resp = self
                 .client
                 .put(url)
@@ -181,11 +176,10 @@ impl SyncBackend for S3Backend {
                 .body(bytes)
                 .send()
                 .await
-                .map_err(|_| sync_failed("s3_put_network"))?;
-            if !resp.status().is_success() {
-                return Err(map_sync_http_status(resp.status(), "s3_put"));
-            }
-            Ok(())
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_put_network")
+                })?;
+            check_sync_put_response(resp.status(), "s3_put")
         })
     }
 }

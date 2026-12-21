@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
+use crate::platform::civil_date::days_from_civil;
+
 /// Parsed `SemVer` 2.0 version (build metadata validated at parse time, ignored for precedence).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SemVer {
@@ -237,7 +239,7 @@ pub(crate) fn parse_rfc3339_utc_ms(raw: &str) -> Option<i64> {
     let time_whole = time_part.split('.').next()?;
     let (year, month, day) = parse_ymd(date_part)?;
     let (hour, minute, second) = parse_hms(time_whole)?;
-    let days = crate::provider_backoff::days_from_civil(year, month, day);
+    let days = days_from_civil(year, month, day);
     let secs = days
         .checked_mul(86_400)?
         .checked_add(i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))?;
