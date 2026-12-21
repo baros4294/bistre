@@ -99,19 +99,25 @@ pub(crate) fn collect_thread_artifacts(
     plan
 }
 
-/// Removes thread-owned `tool_blobs/`, `task_logs/`, unreferenced `attachments/fallback_<hash>/`
-/// directories, clears in-memory `raw_exchange`, and clears `remote_files_cache.json` when the
-/// deleted thread held attachments.
-pub(crate) fn purge_thread_artifacts(
+/// Removes disk artifacts for a batch of deleted threads, querying live attachment references at
+/// most once across the entire batch.
+pub(crate) fn purge_thread_batch_artifacts(
     data_dir: &Path,
     storage: &StorageHandle,
-    plan: &ThreadArtifactPlan,
+    plans: &[ThreadArtifactPlan],
 ) {
+    if plans.is_empty() {
+        return;
+    }
     crate::raw_exchange::clear();
-    purge_thread_tool_blobs(data_dir, &plan.thread_id);
-    purge_thread_task_logs(data_dir, &plan.task_ids, &plan.task_overflow_paths);
-    if !plan.attachment_hashes.is_empty() {
-        purge_unreferenced_fallback_dirs(data_dir, storage, &plan.attachment_hashes);
+    let mut candidate_hashes = HashSet::new();
+    for plan in plans {
+        purge_thread_tool_blobs(data_dir, &plan.thread_id);
+        purge_thread_task_logs(data_dir, &plan.task_ids, &plan.task_overflow_paths);
+        candidate_hashes.extend(plan.attachment_hashes.iter().map(String::as_str));
+    }
+    if !candidate_hashes.is_empty() {
+        purge_unreferenced_fallback_dirs(data_dir, storage, &candidate_hashes);
         crate::attachments::clear_remote_file_cache(data_dir);
     }
 }
@@ -130,11 +136,7 @@ fn purge_thread_tool_blobs(data_dir: &Path, thread_id: &str) {
         if !name_str.starts_with(&prefix) {
             continue;
         }
-        if let Err(err) = std::fs::remove_file(entry.path())
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(error = %err, "forensic tool_blobs file remove skipped");
-        }
+        remove_file_if_present(&entry.path(), "tool_blobs");
     }
 }
 
@@ -144,12 +146,7 @@ fn purge_thread_task_logs(data_dir: &Path, task_ids: &[String], overflow_paths: 
         if task_id.is_empty() || task_id.contains(['/', '\\']) || task_id.contains("..") {
             continue;
         }
-        let log_path = log_dir.join(format!("{task_id}.log"));
-        if let Err(err) = std::fs::remove_file(&log_path)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(error = %err, "forensic task log remove skipped");
-        }
+        remove_file_if_present(&log_dir.join(format!("{task_id}.log")), "task_log");
     }
     for raw_path in overflow_paths.iter().take(MAX_FORENSIC_REMOVALS) {
         let candidate = Path::new(raw_path);
@@ -161,22 +158,18 @@ fn purge_thread_task_logs(data_dir: &Path, task_ids: &[String], overflow_paths: 
         if !target.starts_with(&log_dir) {
             continue;
         }
-        if let Err(err) = std::fs::remove_file(&target)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(error = %err, "forensic overflow task log remove skipped");
-        }
+        remove_file_if_present(&target, "overflow_task_log");
     }
 }
 
 fn purge_unreferenced_fallback_dirs(
     data_dir: &Path,
     storage: &StorageHandle,
-    candidate_hashes: &[String],
+    candidate_hashes: &HashSet<&str>,
 ) {
     let live_hashes = collect_live_attachment_hashes(storage);
     let att_dir = data_dir.join("attachments");
-    for hash in candidate_hashes.iter().take(MAX_FORENSIC_REMOVALS) {
+    for hash in candidate_hashes.iter().copied().take(MAX_FORENSIC_REMOVALS) {
         if hash.is_empty()
             || !hash.chars().all(|c| c.is_ascii_hexdigit())
             || live_hashes.contains(hash)
@@ -193,6 +186,8 @@ fn purge_unreferenced_fallback_dirs(
 }
 
 fn collect_live_attachment_hashes(storage: &StorageHandle) -> HashSet<String> {
+    #[cfg(test)]
+    crate::tests::off_worker_rpc_tests::record_live_attachment_query(storage.db_path());
     let mut live = HashSet::new();
     let snap = match storage.collect_live_attachment_refs() {
         Ok(s) => s,
@@ -274,26 +269,6 @@ pub(crate) fn purge_in_memory_and_caches_on_wipe(data_dir: &Path) {
     crate::attachments::clear_remote_file_cache(data_dir);
 }
 
-/// Runs [`purge_thread_artifacts`] on the blocking pool so async callers never perform `std::fs`
-/// work on a Tokio worker thread.
-pub(crate) async fn purge_thread_off_worker(
-    data_dir: PathBuf,
-    storage: Arc<StorageHandle>,
-    plan: ThreadArtifactPlan,
-) {
-    if let Err(err) = crate::off_worker::blocking(move || {
-        purge_thread_artifacts(&data_dir, &storage, &plan);
-        Ok(())
-    })
-    .await
-    {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "thread forensic cleanup task failed"
-        );
-    }
-}
-
 /// Runs [`purge_provider_artifacts`] on the blocking pool after `delete_provider`.
 pub(crate) async fn purge_provider_off_worker(
     data_dir: PathBuf,
@@ -373,26 +348,46 @@ impl crate::InProcessEngine {
         Ok(())
     }
 
-    /// Cancels active runs/tasks for every thread in `thread_ids`, deletes all rows atomically in
-    /// one SQLite transaction (with one FTS5 scrub and one WAL truncation pass), and purges
-    /// collected disk artifacts.
+    /// Cancels active runs/tasks for every thread in `thread_ids`, collects artifact plans and
+    /// deletes all rows atomically off Tokio workers, and purges collected disk artifacts in one
+    /// blocking pass.
     pub(crate) async fn delete_threads_batch_inner(
         &self,
         thread_ids: Vec<String>,
     ) -> bistre_protocol::BistreResult<u32> {
-        let mut plans = Vec::with_capacity(thread_ids.len());
         for thread_id in &thread_ids {
             self.stop_previous_run(thread_id).await;
             self.bg_tasks.kill_thread_tasks(thread_id);
             bistre_protocol::lock_or_recover(&self.thread_auto_approvals, "approval_memory")
                 .forget_thread(thread_id);
-            plans.push(collect_thread_artifacts(&self.storage, thread_id));
         }
-        let deleted = self.storage.delete_threads_batch(thread_ids)?;
+        if thread_ids.is_empty() {
+            return Ok(0);
+        }
+        let (plans, deleted) = crate::off_worker::off_worker(&self.storage, move |storage| {
+            let mut seen = HashSet::with_capacity(thread_ids.len());
+            let plans: Vec<_> = thread_ids
+                .iter()
+                .map(|raw| raw.trim())
+                .filter(|id| !id.is_empty() && seen.insert((*id).to_owned()))
+                .map(|id| collect_thread_artifacts(storage, id))
+                .collect();
+            let deleted = storage.delete_threads_batch(thread_ids)?;
+            Ok((plans, deleted))
+        })
+        .await?;
         if deleted > 0 {
-            for plan in plans {
-                purge_thread_off_worker(self.data_dir.clone(), Arc::clone(&self.storage), plan)
-                    .await;
+            let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage));
+            if let Err(err) = crate::off_worker::blocking(move || {
+                purge_thread_batch_artifacts(&data_dir, &storage, &plans);
+                Ok(())
+            })
+            .await
+            {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "thread forensic cleanup task failed"
+                );
             }
         }
         Ok(deleted)
