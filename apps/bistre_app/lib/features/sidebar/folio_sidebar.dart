@@ -678,6 +678,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
   ) => BistreSegmentedControl<SidebarTab>(
     expand: true,
+    semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
     selected: ctrl.sidebarTab,
     onSelected: ctrl.setSidebarTab,
     options: [

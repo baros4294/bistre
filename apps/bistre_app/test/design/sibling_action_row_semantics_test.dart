@@ -158,18 +158,13 @@ void main() {
         _assertNoNestedButtons(threadNode);
         _assertNoNestedButtons(asstNode);
 
+        String aL(L10nKey k) => l10n.t(k, {'name': 'Writer'});
         final threadLabels = _collectSemanticsLabels(threadNode);
         expect(threadLabels, contains(l10n.t(L10nKey.shellHeaderChatActions)));
 
         final asstLabels = _collectSemanticsLabels(asstNode);
-        expect(
-          asstLabels,
-          contains(l10n.t(L10nKey.settingsAssistantsEditTitle)),
-        );
-        expect(
-          asstLabels,
-          contains(l10n.t(L10nKey.settingsAssistantsDeleteAction)),
-        );
+        expect(asstLabels, contains(aL(L10nKey.settingsAssistantsEditNamed)));
+        expect(asstLabels, contains(aL(L10nKey.settingsAssistantsDeleteNamed)));
 
         final threadActions = find.descendant(
           of: find.byType(ThreadListTile),
@@ -266,6 +261,36 @@ void main() {
         expect(find.byType(ChatTabStrip), findsOneWidget);
         _assertNoNestedButtons(tester.getSemantics(find.byType(ChatTabStrip)));
 
+        Future<void> verifyTabMetrics() async {
+          for (final title in const ['First tab', 'Second tab']) {
+            final select = find.descendant(
+              of: find.byType(ChatTabStrip),
+              matching: find.byWidgetPredicate(
+                (w) => w is BistreInteractive && w.semanticsLabel == title,
+              ),
+            );
+            final close = find.descendant(
+              of: find.byType(ChatTabStrip),
+              matching: iconButtonByLabel(
+                shell.l10n.t(L10nKey.shellCloseTabNamed, {'title': title}),
+              ),
+            );
+            expect(select, findsOneWidget);
+            expect(close, findsOneWidget);
+            final selRect = tester.getRect(select);
+            final closeRect = tester.getRect(close);
+            expect(selRect.height, greaterThanOrEqualTo(24.0));
+            expect(closeRect.left - selRect.right, greaterThanOrEqualTo(4.0));
+          }
+        }
+
+        await verifyTabMetrics();
+        await shell.controller.updateSettings(
+          shell.controller.settings.copyWith(fontSizePx: 12),
+        );
+        await tester.pumpAndSettle();
+        await verifyTabMetrics();
+
         await pumpFresh(
           tester,
           SizedBox(
@@ -279,9 +304,17 @@ void main() {
           ),
           size: const Size(900, 700),
         );
-        _assertNoNestedButtons(
-          tester.getSemantics(find.byType(TabSwitcherModal)),
-        );
+        final modalNode = tester.getSemantics(find.byType(TabSwitcherModal));
+        _assertNoNestedButtons(modalNode);
+        final modalLabels = _collectSemanticsLabels(modalNode);
+        for (final title in const ['First tab', 'Second tab']) {
+          expect(
+            modalLabels,
+            contains(
+              shell.l10n.t(L10nKey.shellCloseTabNamed, {'title': title}),
+            ),
+          );
+        }
       });
     });
   });

@@ -45,7 +45,6 @@ class ChatHeaderActions extends StatelessWidget {
 
   Widget _btn(
     BistreLocalizationController l10n,
-    FolioController ctrl,
     BistreUiIcon icon,
     L10nKey key,
     VoidCallback onPressed, {
@@ -59,17 +58,21 @@ class ChatHeaderActions extends StatelessWidget {
       semanticsLabel: label,
       tooltip: shortcutId == null
           ? null
-          : formatHeaderTooltip(l10n, label, ctrl.shortcutFor(shortcutId)),
+          : formatHeaderTooltip(
+              l10n,
+              label,
+              controller.shortcutFor(shortcutId),
+            ),
       onPressed: onPressed,
     );
   }
 
   Widget _buildMenuList(
     BuildContext context,
-    FolioController ctrl,
     void Function({bool immediate}) close,
   ) {
     final l10n = BistreLocalizations.of(context);
+    final ctrl = controller;
     final thread = ctrl.activeThread;
     final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
     final showKeys =
@@ -150,20 +153,21 @@ class ChatHeaderActions extends StatelessWidget {
     );
   }
 
-  Widget _buildOverflowTrigger(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  Widget _buildOverflowTrigger(BistreLocalizationController l10n) {
     final label = l10n.t(L10nKey.shellHeaderChatActions);
     return BistreOverflowMenuButton(
       semanticsLabel: label,
-      tooltip: formatHeaderTooltip(l10n, label, ctrl.shortcutFor('palette')),
+      tooltip: formatHeaderTooltip(
+        l10n,
+        label,
+        controller.shortcutFor('palette'),
+      ),
       dimension: 34,
       preferredWidth: 268,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
+      reduceMotionOverride: controller.reduceMotionOverride,
       menuBuilder: (_, close) => ListenableBuilder(
-        listenable: ctrl,
-        builder: (c, _) => _buildMenuList(c, ctrl, close),
+        listenable: controller,
+        builder: (c, _) => _buildMenuList(c, close),
       ),
     );
   }
@@ -188,7 +192,6 @@ class ChatHeaderActions extends StatelessWidget {
       if (!isWide || !sidebarOpen)
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.newChat,
           L10nKey.sidebarNewFolio,
           () => unawaited(ctrl.createNewFolio()),
@@ -197,7 +200,6 @@ class ChatHeaderActions extends StatelessWidget {
       if (isWide) ...[
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.search,
           L10nKey.shellHeaderSearchMessages,
           onToggleSearch,
@@ -206,7 +208,6 @@ class ChatHeaderActions extends StatelessWidget {
         ),
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.sliders,
           L10nKey.chatInspectorTitle,
           ctrl.toggleInspector,
@@ -215,7 +216,6 @@ class ChatHeaderActions extends StatelessWidget {
         if (canDockInspector)
           _btn(
             l10n,
-            ctrl,
             BistreUiIcon.bookOpen,
             L10nKey.paletteSplitView,
             ctrl.toggleSplitView,
@@ -223,18 +223,16 @@ class ChatHeaderActions extends StatelessWidget {
           ),
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.server,
           L10nKey.studioTitle,
           ctrl.toggleStudioPane,
           active: ctrl.studioPaneOpen,
         ),
       ],
-      _buildOverflowTrigger(l10n, ctrl),
+      _buildOverflowTrigger(l10n),
       if (isWide && !sidebarOpen)
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.settings,
           L10nKey.sidebarSettings,
           ctrl.openSettings,

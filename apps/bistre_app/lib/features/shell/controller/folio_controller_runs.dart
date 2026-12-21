@@ -7,6 +7,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -144,26 +145,21 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> markThreadViewed(String threadId) async {
-    try {
-      final rev = await gateway.threadHistoryRev(threadId);
-      await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-    } catch (e) {
-      noteNonFatal('thread_viewed', e);
-    }
-  }
+  Future<void> markThreadViewed(String threadId) =>
+      runNonFatal<void>('thread_viewed', () async {
+        final rev = await gateway.threadHistoryRev(threadId);
+        await gateway.setKvMeta(_viewedKey(threadId), '$rev');
+      }, null);
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final List<EngineUnreadDoneEntry> entries;
-    try {
-      entries = await gateway.listUnreadDoneSummary();
-    } catch (e) {
-      noteNonFatal('unread_restore', e);
-      return;
-    }
-    if (session.disposed) return;
+    final entries = await runNonFatal(
+      'unread_restore',
+      gateway.listUnreadDoneSummary,
+      const <EngineUnreadDoneEntry>[],
+    );
+    if (session.disposed || entries.isEmpty) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -244,13 +240,11 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final List<BistreEvent> waiting;
-    try {
-      waiting = await gateway.pendingToolApprovals();
-    } catch (e) {
-      noteNonFatal('pending_approvals', e);
-      return;
-    }
+    final waiting = await runNonFatal(
+      'pending_approvals',
+      gateway.pendingToolApprovals,
+      const <BistreEvent>[],
+    );
     if (session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&

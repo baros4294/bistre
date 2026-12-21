@@ -22,20 +22,6 @@ const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
       SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
     };
 
-Widget _rowActionBtn(
-  BistreUiIcon icon,
-  String label,
-  VoidCallback? onPressed, {
-  Color? color,
-}) => BistreIconButton(
-  icon: icon,
-  size: 13,
-  dimension: 24,
-  color: color,
-  semanticsLabel: label,
-  onPressed: onPressed,
-);
-
 Widget _sidebarRowFrame(
   BistreThemeData theme, {
   required bool isSelected,
@@ -118,6 +104,7 @@ class AssistantListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
     final preview = assistant.roleSubtitle.isNotEmpty
         ? assistant.roleSubtitle
         : assistant.systemPrompt;
@@ -179,17 +166,21 @@ class AssistantListTile extends StatelessWidget {
           ],
         ),
         actions: [
-          _rowActionBtn(
-            BistreUiIcon.edit,
-            l10n.t(L10nKey.settingsAssistantsEditTitle),
-            onEdit,
+          BistreIconButton(
+            icon: BistreUiIcon.edit,
+            size: 13,
+            dimension: 24,
+            semanticsLabel: aLabel(L10nKey.settingsAssistantsEditNamed),
+            onPressed: onEdit,
           ),
           if (canDelete && onDelete != null)
-            _rowActionBtn(
-              BistreUiIcon.trash,
-              l10n.t(L10nKey.settingsAssistantsDeleteAction),
-              onDelete,
+            BistreIconButton(
+              icon: BistreUiIcon.trash,
+              size: 13,
+              dimension: 24,
               color: theme.inkMuted,
+              semanticsLabel: aLabel(L10nKey.settingsAssistantsDeleteNamed),
+              onPressed: onDelete,
             ),
         ],
         restBadge: isSelected
@@ -486,9 +477,8 @@ class _RunStateMark extends StatelessWidget {
 /// repeats the default on every row says nothing).
 String? sidebarAssistantSubtitle(FolioController ctrl, EngineThread thread) {
   if (ctrl.assistants.length < 2) return null;
-  final assistant = ctrl.assistants
-      .where((a) => a.id == thread.assistantId)
+  final a = ctrl.assistants
+      .where((e) => e.id == thread.assistantId)
       .firstOrNull;
-  if (assistant == null || assistant.isBuiltin) return null;
-  return assistant.name;
+  return (a == null || a.isBuiltin) ? null : a.name;
 }

@@ -298,8 +298,16 @@ void main() {
         expect(find.text(s.t(L10nKey.providerImportShareCode)), findsWidgets);
         expect(
           iconButtonByLabel(s.t(L10nKey.providerModelSettings)),
-          findsNWidgets(3),
+          findsOneWidget,
         );
+        for (final id in const [kTestChatModel, kTestReasoningModel]) {
+          expect(
+            iconButtonByLabel(
+              s.l10n.t(L10nKey.providerModelSettingsNamed, {'model': id}),
+            ),
+            findsOneWidget,
+          );
+        }
         expect(find.textContaining('Restore hidden'), findsNothing);
 
         final input = find.byKey(const Key('provider_api_key_input'));
