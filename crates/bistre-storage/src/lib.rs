@@ -13,6 +13,7 @@ mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
 mod fork_plan;
+mod grounding_queries;
 pub mod harness;
 mod harness_recovery;
 mod maintenance;
@@ -45,7 +46,7 @@ use maintenance::backup::cleanup_orphaned_logs;
 #[cfg(test)]
 use maintenance::restore;
 use maintenance::{backup, forensic_scrub};
-use migrations::{schema_v16, schema_v17, schema_v18, schema_v19};
+use migrations::{schema_v16, schema_v17, schema_v18, schema_v19, schema_v20};
 use read_pool::{PooledReader, ReadPool};
 use schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -86,7 +87,7 @@ pub use thread_queries::{
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 19;
+pub const CURRENT_SCHEMA_VERSION: u32 = 20;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -530,6 +531,17 @@ where
         .map_err(map_sqlite_err)?
         .query_row(p, f)
         .optional()
+        .map_err(map_sqlite_err)
+}
+
+pub(crate) fn query_one<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<T>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row(p, f)
         .map_err(map_sqlite_err)
 }
 

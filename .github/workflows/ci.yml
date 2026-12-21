@@ -1304,7 +1304,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Validate Linux packaging scripts and Windows Inno Setup manifest
+      - name: Install appstream validator (Linux)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install appstream via apt-get"
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends appstream
+          echo "::endgroup::"
+      - name: Validate Linux packaging scripts, AppStream metainfo, and Windows Inno Setup manifest
         shell: bash
         run: |
           set -euo pipefail
@@ -1330,6 +1338,16 @@ jobs:
           fi
           t1="$(date +%s)"
           printf 'Linux Packaging Scripts\tpass\t%s\tbash -n packaging/linux/*.sh\tsyntax + deb ~ prerelease\n' "$((t1 - t0))" >> "$gates_tsv"
+
+          t0="$(date +%s)"
+          if ! appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml >"$fail_log" 2>&1; then
+            cat "$fail_log" >&2
+            printf 'Linux AppStream Metainfo\tfail\t%s\tappstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml\tvalidation failed\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
+            exit 1
+          fi
+          : > "$fail_log"
+          t1="$(date +%s)"
+          printf 'Linux AppStream Metainfo\tpass\t%s\tappstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml\tmetainfo valid\n' "$((t1 - t0))" >> "$gates_tsv"
 
           t0="$(date +%s)"
           for marker in '/PURGEDATA' '/RELAUNCH' 'PrepareToInstall' 'InitializeUninstall' '--stop' 'CurUninstallStepChanged' 'CloseApplicationsFilter=.*bistre-daemon.exe'; do

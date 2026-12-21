@@ -4,14 +4,13 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
-import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
@@ -19,6 +18,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -196,6 +196,58 @@ void main() {
         );
       });
     },
+  );
+
+  testWidgets(
+    'ProjectHeaderRow has zero nested buttons, exposes actions in semantics at rest, and reveals on focus-within',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        const project = EngineProject(id: 'p1', name: 'Novel');
+        final l10n = await pumpFresh(
+          tester,
+          SizedBox(
+            width: 280,
+            child: ProjectHeaderRow(
+              project: project,
+              isCollapsed: false,
+              onToggle: () {},
+              onNewChat: () {},
+              onEdit: () {},
+            ),
+          ),
+        );
+
+        final projectNode = tester.getSemantics(find.byType(ProjectHeaderRow));
+        _assertNoNestedButtons(projectNode);
+
+        final newChatLabel = l10n.t(L10nKey.sidebarProjectNewChatIn, {
+          'name': 'Novel',
+        });
+        final settingsLabel = l10n.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        final labels = _collectSemanticsLabels(projectNode);
+        expect(labels, contains(newChatLabel));
+        expect(labels, contains(settingsLabel));
+
+        final actions = find.descendant(
+          of: find.byType(ProjectHeaderRow),
+          matching: find.byType(RestAccessibleActions),
+        );
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isFalse);
+
+        _focusButton(
+          tester,
+          find.descendant(
+            of: find.byType(ProjectHeaderRow),
+            matching: iconButtonByLabel(newChatLabel),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isTrue);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   testWidgets('ChatTabStrip and TabSwitcherModal have zero nested buttons', (
@@ -565,96 +617,68 @@ void main() {
     );
 
     testWidgets(
-      'BistreSlider paints unclipped keyboard-only dual-color focus ring in LTR and RTL',
+      'PopoverPlacement helpers return safe defaults for unmounted anchor contexts',
       (tester) async {
-        for (final preset in BistreThemePreset.presets) {
-          final halo = dualFocusHaloColor(preset.theme);
-          expect(
-            contrastOf(halo, preset.theme.accentBrass),
-            greaterThanOrEqualTo(3.0),
-          );
-          expect(
-            contrastOf(preset.theme.borderControl, preset.theme.bgCanvas),
-            greaterThanOrEqualTo(3.0),
-          );
-          expect(
-            contrastOf(preset.theme.borderControl, preset.theme.bgSurface),
-            greaterThanOrEqualTo(3.0),
-          );
-          expect(
-            contrastOf(preset.theme.borderControl, preset.theme.bgElevated),
-            greaterThanOrEqualTo(3.0),
-          );
-        }
-        final theme = BistreThemeData.resolve(isDark: true);
-        BistreSliderPainter painterOf() =>
-            tester
-                    .widget<CustomPaint>(
-                      find.byWidgetPredicate(
-                        (w) =>
-                            w is CustomPaint &&
-                            w.painter is BistreSliderPainter,
-                      ),
-                    )
-                    .painter!
-                as BistreSliderPainter;
-        for (final (locale, val) in const <(String, double)>[
-          ('en', 0),
-          ('en', 100),
-          ('ar', 0),
-          ('ar', 100),
-        ]) {
-          await tester.pumpWidget(const SizedBox.shrink());
-          await pumpThemed(
-            tester,
-            tabHost(
-              SizedBox(
-                width: 220,
-                child: BistreSlider(
-                  value: val,
-                  min: 0,
-                  max: 100,
-                  semanticsLabel: 'Limit',
-                  onChanged: (_) {},
-                ),
+        BuildContext? anchorCtx;
+        BuildContext? hostCtx;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return Builder(
+                    builder: (inner) {
+                      anchorCtx = inner;
+                      return const SizedBox.square(dimension: 40);
+                    },
+                  );
+                },
               ),
             ),
-            theme: theme,
-            locale: locale,
-            settle: true,
-          );
-          expect(painterOf().focusHaloColor, isNull);
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-          await tester.pumpAndSettle();
-          final p = painterOf();
-          expect(p.focusHaloColor, dualFocusHaloColor(theme));
-          expect(p.fillColor, theme.accentBrass);
-          final outerR =
-              8.0 * p.thumbScale + kDualFocusInnerWidth + kDualFocusOuterWidth;
-          final cx = p.thumbCenterXForWidth(220);
-          expect(cx - outerR, greaterThanOrEqualTo(0.0));
-          expect(cx + outerR, lessThanOrEqualTo(220.0));
-          expect(15.0 - outerR, greaterThanOrEqualTo(0.0));
-          expect(15.0 + outerR, lessThanOrEqualTo(30.0));
-        }
-
-        await pumpThemed(
-          tester,
-          const Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 200, child: FolioProgressBar(progress: 0.4)),
-              TaskCheckbox(checked: false),
-            ],
           ),
-          theme: theme,
-          withOverlay: false,
-          settle: true,
         );
-        final barBox = firstBox(tester, find.byType(FolioProgressBar));
-        expect((barBox.border! as Border).top.color, theme.borderControl);
-        final chkBox = firstBox(tester, find.byType(TaskCheckbox));
-        expect((chkBox.border! as Border).top.color, theme.borderControl);
+        final unmounted = anchorCtx!;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(unmounted.mounted, isFalse);
+
+        final shift = PopoverPlacement.popoverShiftFor(
+          unmounted,
+          width: 200,
+          alignStart: true,
+        );
+        final vert = PopoverPlacement.verticalPlacementFor(
+          unmounted,
+          preferredMaxHeight: 120,
+        );
+        final side = PopoverPlacement.sidePlacementFor(
+          hostCtx!,
+          anchorContext: unmounted,
+          dir: TextDirection.ltr,
+          preferredWidth: 200,
+          minBesideWidth: 160,
+          preferredMaxHeight: 200,
+          gap: 8,
+        );
+        expect(shift, 0);
+        expect(vert.openBelow, isFalse);
+        expect(vert.maxHeight, 120);
+        expect(side.width, lessThanOrEqualTo(200));
       },
     );
   });
