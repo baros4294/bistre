@@ -10,7 +10,9 @@ import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -491,5 +493,230 @@ void main() {
     ctrl.exitSafeMode();
     expect(ctrl.safeMode, isFalse);
     expect(CrashRecorder.isSafeModeActive(dir.path), isFalse);
+  });
+
+  EngineThread mkThread(
+    String id, {
+    String ws = 'ws-default',
+    String title = 'T',
+    String topic = '',
+    bool pinned = false,
+    int updatedAtMs = 2000,
+  }) => EngineThread(
+    id: id,
+    workspaceId: ws,
+    title: title,
+    topic: topic,
+    mode: 'act',
+    isPinned: pinned,
+    createdAtMs: 1000,
+    updatedAtMs: updatedAtMs,
+  );
+
+  test('filteredThreads and pinnedThreads memoize list identity and invalidate cleanly', () {
+    final ctrl = FolioController(
+      gateway: RecordingStubGateway(seedConnectedOpenAi: true),
+      defaultThreadTitle: 'New chat',
+    );
+    addTearDown(ctrl.dispose);
+    final t1 = mkThread('t1', title: 'Alpha', topic: 'design', pinned: true);
+    final t2 = mkThread('t2', title: 'Beta', topic: 'alpha topic');
+    final t3 = mkThread('t3', title: 'Gamma', pinned: true);
+    ctrl.threadStore.threads = <EngineThread>[t1, t2, t3];
+
+    expect(identical(ctrl.filteredThreads, ctrl.threads), isTrue);
+    final pinned1 = ctrl.pinnedThreads;
+    expect(identical(pinned1, ctrl.pinnedThreads), isTrue);
+    expect(pinned1.map((t) => t.id).toList(), <String>['t1', 't3']);
+
+    ctrl.setSidebarFilter('   ');
+    expect(identical(ctrl.filteredThreads, ctrl.threads), isTrue);
+
+    ctrl.setSidebarFilter('Alpha');
+    final filtered1 = ctrl.filteredThreads;
+    final pinnedFiltered1 = ctrl.pinnedThreads;
+    expect(filtered1.map((t) => t.id).toList(), <String>['t1', 't2']);
+    expect(pinnedFiltered1.map((t) => t.id).toList(), <String>['t1']);
+
+    ctrl.setSidebarFilter('  alpha  ');
+    expect(identical(ctrl.filteredThreads, filtered1), isTrue);
+    expect(identical(ctrl.pinnedThreads, pinnedFiltered1), isTrue);
+
+    ctrl.setSidebarFilter('gamma');
+    expect(identical(ctrl.filteredThreads, filtered1), isFalse);
+    expect(ctrl.filteredThreads.map((t) => t.id).toList(), <String>['t3']);
+
+    ctrl.threadStore.threads = <EngineThread>[t1, t2];
+    expect(ctrl.filteredThreads, isEmpty);
+    expect(ctrl.pinnedThreads, isEmpty);
+  });
+
+  test('SidebarChatEntriesCache hits across rebuilds and preserves grouping and date buckets', () {
+    final now = DateTime(2026, 6, 15, 14, 30);
+    final day0 = DateTime(now.year, now.month, now.day);
+    final ctrl = FolioController(
+      gateway: RecordingStubGateway(seedConnectedOpenAi: true),
+      defaultThreadTitle: 'New chat',
+      clock: () => now,
+    );
+    addTearDown(ctrl.dispose);
+    ctrl.catalog.projects = const <EngineProject>[
+      EngineProject(id: 'p1', name: 'Open'),
+      EngineProject(id: 'p2', name: 'Collapsed'),
+      EngineProject(id: 'p3', name: 'Empty'),
+    ];
+    ctrl.threadStore.threads = <EngineThread>[
+      mkThread(
+        'pt1',
+        ws: 'p1',
+        title: 'Proj',
+        updatedAtMs: day0.millisecondsSinceEpoch + 1000,
+      ),
+      mkThread(
+        'pt2',
+        ws: 'p2',
+        title: 'Hidden',
+        updatedAtMs: day0.millisecondsSinceEpoch + 500,
+      ),
+      mkThread('lt-low', title: 'Legacy', updatedAtMs: 500),
+      mkThread(
+        'lt-y',
+        title: 'Yest',
+        updatedAtMs: day0.millisecondsSinceEpoch - 1,
+      ),
+      mkThread(
+        'lt-w',
+        title: 'Week',
+        updatedAtMs: day0
+            .subtract(const Duration(days: 3))
+            .millisecondsSinceEpoch,
+      ),
+      mkThread(
+        'lt-o',
+        title: 'Old',
+        updatedAtMs: day0
+            .subtract(const Duration(days: 10))
+            .millisecondsSinceEpoch,
+      ),
+    ];
+    final cache = SidebarChatEntriesCache();
+    final collapsed = <String>{'p2'};
+    List<ChatListEntry> resolve() => cache.resolve(
+      ctrl: ctrl,
+      threads: ctrl.filteredThreads,
+      collapsedProjects: collapsed,
+      withProjects: true,
+    );
+    final e1 = resolve();
+    expect(identical(e1, resolve()), isTrue);
+
+    String desc(ChatListEntry e) => switch (e) {
+      ChatListProjectsHeader() => 'proj-hdr',
+      ChatListProject(:final project, :final isCollapsed) =>
+        'p:${project.id}:${isCollapsed ? 'c' : 'o'}',
+      ChatListHeader(:final labelKey) => 'h:${labelKey.name}',
+      ChatListThread(:final thread, :final inProject) =>
+        't:${thread.id}:${inProject ? 'p' : 'l'}',
+    };
+    expect(e1.map(desc).toList(), <String>[
+      'proj-hdr',
+      'p:p1:o',
+      't:pt1:p',
+      'p:p2:c',
+      'p:p3:o',
+      'h:${L10nKey.sidebarGroupToday.name}',
+      't:lt-low:l',
+      'h:${L10nKey.sidebarGroupYesterday.name}',
+      't:lt-y:l',
+      'h:${L10nKey.sidebarGroupWeek.name}',
+      't:lt-w:l',
+      'h:${L10nKey.sidebarGroupOlder.name}',
+      't:lt-o:l',
+    ]);
+
+    ctrl.prefs.uiPrefs = ctrl.prefs.uiPrefs.copyWith(showChatListDates: false);
+    final noDates = resolve();
+    expect(noDates.whereType<ChatListHeader>(), isEmpty);
+    expect(
+      noDates.whereType<ChatListThread>().map((e) => e.thread.id).toList(),
+      <String>['pt1', 'lt-low', 'lt-y', 'lt-w', 'lt-o'],
+    );
+
+    ctrl.setSidebarFilter('hidden');
+    expect(resolve().map(desc).toList(), <String>['p:p2:o', 't:pt2:p']);
+  });
+
+  test('sidebar grouping benchmark handles 500 threads across 30 projects efficiently', () {
+    final now = DateTime(2026, 6, 15, 14, 30);
+    final baseMs = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).millisecondsSinceEpoch;
+    final ctrl = FolioController(
+      gateway: RecordingStubGateway(seedConnectedOpenAi: true),
+      defaultThreadTitle: 'New chat',
+      clock: () => now,
+    );
+    addTearDown(ctrl.dispose);
+    ctrl.catalog.projects = List<EngineProject>.generate(
+      30,
+      (i) => EngineProject(id: 'proj-$i', name: 'Project $i'),
+      growable: false,
+    );
+    ctrl.threadStore.threads = List<EngineThread>.generate(
+      500,
+      (i) => mkThread(
+        't-$i',
+        ws: i < 360 ? 'proj-${i % 30}' : 'ws-default',
+        title: 'Thread $i',
+        updatedAtMs: baseMs - (i % 14) * 86400000 + i,
+      ),
+      growable: false,
+    );
+
+    final baselineSw = Stopwatch()..start();
+    var baselineCount = 0;
+    for (var r = 0; r < 50; r++) {
+      final threads = ctrl.threadStore.threads.toList(growable: false);
+      final entries = <ChatListEntry>[const ChatListProjectsHeader()];
+      for (final p in ctrl.projects) {
+        final chats = threads.where((t) => t.workspaceId == p.id).toList();
+        entries.add(ChatListProject(p, isCollapsed: false));
+        for (final t in chats) {
+          entries.add(ChatListThread(t, inProject: true));
+        }
+      }
+      baselineCount = entries.length;
+    }
+    baselineSw.stop();
+
+    final cache = SidebarChatEntriesCache();
+    final first = cache.resolve(
+      ctrl: ctrl,
+      threads: ctrl.filteredThreads,
+      collapsedProjects: const <String>{},
+      withProjects: true,
+    );
+    final hitSw = Stopwatch()..start();
+    for (var r = 0; r < 200; r++) {
+      final hit = cache.resolve(
+        ctrl: ctrl,
+        threads: ctrl.filteredThreads,
+        collapsedProjects: const <String>{},
+        withProjects: true,
+      );
+      expect(identical(hit, first), isTrue);
+    }
+    hitSw.stop();
+
+    final projectOnly = buildSidebarProjectEntries(
+      ctrl,
+      ctrl.filteredThreads,
+      const <String>{},
+    );
+    expect(projectOnly.length, baselineCount);
+    expect(first.length, greaterThan(baselineCount));
+    expect(hitSw.elapsedMicroseconds, lessThan(baselineSw.elapsedMicroseconds));
   });
 }
