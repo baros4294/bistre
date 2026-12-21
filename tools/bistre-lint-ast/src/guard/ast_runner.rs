@@ -96,7 +96,7 @@ fn collect_ast_findings(
     raw
 }
 
-fn apply_pre_2b_ast_allowlist(
+pub(crate) fn apply_pre_2b_ast_allowlist(
     rs_files: &[&str],
     raw_ast: Vec<Finding>,
     lock: Option<&PolicyLockData>,

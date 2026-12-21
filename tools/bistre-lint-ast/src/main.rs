@@ -41,9 +41,17 @@ fn run() -> Result<usize, String> {
         .map(|s| s.to_string_lossy().into_owned())
         .collect();
 
-    if args.first().is_some_and(|a| a == "guard" || a == "--guard")
-        || args.iter().any(|a| a == "--guard")
-    {
+    if args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--guard"
+                | "guard"
+                | "--pre-commit"
+                | "pre-commit"
+                | "--policy-rehash"
+                | "policy-rehash"
+        )
+    }) {
         return run_guard_cli(&args);
     }
 

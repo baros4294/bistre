@@ -120,7 +120,6 @@ fn check_skills_and_single_source(repo_root: &Path, files: &[String], findings: 
             }
         } else if (has_ext_ci(rel, "rs") || has_ext_ci(rel, "dart"))
             && rel != "crates/bistre-protocol/src/settings.rs"
-            && rel != "tools/bistre_guard/lib/static_gates.dart"
             && rel != "tools/bistre-lint-ast/src/guard/gates/sprawl_gates.rs"
             && !rel.contains("_test")
             && !rel.starts_with("docs/")

@@ -3,8 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'ledger.dart' show verificationDir;
-import 'policy_lock.dart';
+import 'ledger.dart' show policyLockRelPath, verificationDir;
 import 'sha256.dart';
 
 /// Location of the HMAC-signed tree-SHA verification receipt (gitignored).
