@@ -33,6 +33,7 @@ mod thread_queries;
 mod thread_repo;
 mod tool_commit;
 pub mod wal_maintenance;
+mod wallet_breakdown_repo;
 mod wallet_repo;
 
 use backup::{cleanup_orphaned_logs, vacuum_into_atomic};

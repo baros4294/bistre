@@ -1369,6 +1369,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.fix.bump_plus_amount": {
+      "message": "+{amount}",
+      "context": "Quick preset button on the spending-limit notice that raises the limit by a fixed USD amount (e.g. +$1.00)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "amount": {
+          "type": "string",
+          "example": "$1.00"
+        }
+      }
+    },
     "chat.fix.continue_message": {
       "message": "Hãy tiếp tục từ chỗ bạn dừng lại.",
       "context": "The message sent to the model when the user presses Continue after a cut-off reply; written to the model, short",
@@ -1388,6 +1400,13 @@
       "context": "Screen-reader label for the Copy details button on a failure notice",
       "tone": "concise_action",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.fix.raise_and_retry": {
+      "message": "Tăng hạn mức & thử lại",
+      "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "chat.fix.reconnect": {
@@ -1961,6 +1980,13 @@
       "context": "Jump to top of conversation tooltip",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.notice.chat_limit_exceeded": {
+      "message": "Yêu cầu bị chặn: cuộc trò chuyện này đã chạm hạn mức chi tiêu.",
+      "context": "Composer notice when the active chat's per-chat spending cap blocks a turn",
+      "tone": "diagnostic",
+      "max_chars": 96,
       "placeholders": {}
     },
     "chat.open_here": {
@@ -5531,6 +5557,85 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "settings.budget.breakdown_empty": {
+      "message": "Chưa có chi tiêu đã chốt trong khoảng thời gian này.",
+      "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_group_model": {
+      "message": "Mô hình",
+      "context": "Spend breakdown grouping chip: group settled spend by model",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_group_provider": {
+      "message": "Nhà cung cấp",
+      "context": "Spend breakdown grouping chip: group settled spend by provider",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_group_purpose": {
+      "message": "Mục đích",
+      "context": "Spend breakdown grouping chip: group settled spend by request purpose",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_heading": {
+      "message": "Phân tích chi tiêu",
+      "context": "Section heading for on-demand spend breakdown in Safety & Budget settings",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_30d": {
+      "message": "30 ngày",
+      "context": "Spend breakdown time range chip: last 30 days",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_7d": {
+      "message": "7 ngày",
+      "context": "Spend breakdown time range chip: last 7 days",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_all": {
+      "message": "Mọi lúc",
+      "context": "Spend breakdown time range chip: all recorded history",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_today": {
+      "message": "Hôm nay",
+      "context": "Spend breakdown time range chip: today (since UTC midnight)",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_row_meta": {
+      "message": "{requests, plural, other{{requests} yêu cầu}} · {tokens} token",
+      "context": "Subtitle under each spend breakdown row showing request count and total token count",
+      "tone": "diagnostic",
+      "max_chars": 56,
+      "placeholders": {
+        "requests": {
+          "type": "int",
+          "example": "12"
+        },
+        "tokens": {
+          "type": "string",
+          "example": "12.4k"
+        }
+      }
     },
     "settings.budget.chat_limit": {
       "message": "Giới hạn cuộc trò chuyện (USD)",

@@ -40,7 +40,7 @@ pub use records::{
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
-pub use spend::{PurposeUsage, SpendPurpose};
+pub use spend::{PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown};
 pub use text_utils::{
     DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, relativize_under_data_dir,
     resolve_under_data_dir, rewrite_relocatable_kv,

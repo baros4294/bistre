@@ -23,7 +23,8 @@ use crate::{
     hooks, mcp, ota, ota_install, providers, skills,
 };
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -650,6 +651,13 @@ impl InProcessEngine {
         since_unix_ms: i64,
     ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>> {
         Box::pin(async move { self.storage.wallet_usage_by_purpose(since_unix_ms) })
+    }
+
+    pub fn wallet_spend_breakdown(
+        &self,
+        since_unix_ms: i64,
+    ) -> BoxFuture<'_, BistreResult<WalletSpendBreakdown>> {
+        Box::pin(async move { self.storage.wallet_spend_breakdown(since_unix_ms) })
     }
 
     pub fn check_for_updates(

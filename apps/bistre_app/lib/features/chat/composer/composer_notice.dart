@@ -12,6 +12,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'wallet_cap_bump_bar.dart';
 
 enum _NoticeFix {
   reconnect(L10nKey.chatFixReconnect),
@@ -145,11 +146,12 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     String diag,
     bool interrupted,
     bool isHealNotice,
+    bool isChatCapBlock,
     FolioController ctrl,
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
-    final fix = _fixFor(diag, interrupted, ctrl, l10n);
+    final fix = _fixFor(diag, interrupted, isChatCapBlock, ctrl, l10n);
     final actions = <Widget>[
       ?fix,
       if (interrupted || _kSwitchModelDiags.contains(diag))
@@ -190,10 +192,15 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         diag == 'diag.provider.reply_truncated' ||
         diag == 'diag.provider.stream_interrupted';
     final isHealNotice = diag == 'diag.provider.request_healed';
+    final isChatCapBlock =
+        diag == 'diag.wallet.ceiling_exceeded' &&
+        ctrl.lastDiagnosticDetail == 'thread_spend_limit';
     final providerReason = ctrl.lastDiagnosticReason;
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
-        : _resolveDiagText(diag, l10n);
+        : (isChatCapBlock
+              ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
+              : _resolveDiagText(diag, l10n));
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.12),
@@ -251,6 +258,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
                     diag,
                     interrupted != null,
                     isHealNotice,
+                    isChatCapBlock,
                     ctrl,
                     theme,
                     l10n,
@@ -278,6 +286,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   static Widget? _fixFor(
     String diag,
     bool interrupted,
+    bool isChatCapBlock,
     FolioController ctrl,
     BistreLocalizationController l10n,
   ) {
@@ -292,6 +301,9 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         L10nKey.chatActionRegenerate,
         () => unawaited(ctrl.retryInterruptedRun()),
       );
+    }
+    if (diag == 'diag.wallet.ceiling_exceeded') {
+      return WalletCapBumpBar(controller: ctrl, isChatCap: isChatCapBlock);
     }
     final spec = _diagnosticFixes[diag];
     if (spec == null) return null;

@@ -1,6 +1,8 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
-use bistre_protocol::{BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision};
+use bistre_protocol::{
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+};
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
@@ -301,6 +303,11 @@ pub trait EngineClient: Send + Sync {
         &self,
         since_unix_ms: i64,
     ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>>;
+    /// Unified settled spend breakdown since `since_unix_ms` by model, provider, and purpose.
+    fn wallet_spend_breakdown(
+        &self,
+        since_unix_ms: i64,
+    ) -> BoxFuture<'_, BistreResult<WalletSpendBreakdown>>;
     fn check_for_updates(
         &self,
         feed_url_override: Option<String>,

@@ -1,0 +1,76 @@
+import 'engine_harness_records.dart';
+import 'engine_settings_record.dart';
+
+/// Settled spend and token totals for one model or provider over a time window.
+class EngineSpendBreakdownRow {
+  const EngineSpendBreakdownRow({
+    required this.key,
+    required this.requests,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.costMicros,
+  });
+
+  final String key;
+  final int requests, inputTokens, outputTokens, costMicros;
+
+  int get totalTokens => inputTokens + outputTokens;
+
+  static EngineSpendBreakdownRow fromJson(Map<String, Object?> m) =>
+      EngineSpendBreakdownRow(
+        key: jsonStr(m, 'key'),
+        requests: jsonInt(m, 'requests'),
+        inputTokens: jsonInt(m, 'input_tokens'),
+        outputTokens: jsonInt(m, 'output_tokens'),
+        costMicros: jsonInt(m, 'cost'),
+      );
+}
+
+/// Unified settled spend breakdown across models, providers, and purposes.
+class EngineWalletSpendBreakdown {
+  const EngineWalletSpendBreakdown({
+    required this.totalRequests,
+    required this.totalInputTokens,
+    required this.totalOutputTokens,
+    required this.totalCostMicros,
+    required this.byModel,
+    required this.byProvider,
+    required this.byPurpose,
+  });
+
+  static const EngineWalletSpendBreakdown empty = EngineWalletSpendBreakdown(
+    totalRequests: 0,
+    totalInputTokens: 0,
+    totalOutputTokens: 0,
+    totalCostMicros: 0,
+    byModel: <EngineSpendBreakdownRow>[],
+    byProvider: <EngineSpendBreakdownRow>[],
+    byPurpose: <EnginePurposeUsage>[],
+  );
+
+  final int totalRequests, totalInputTokens, totalOutputTokens, totalCostMicros;
+  final List<EngineSpendBreakdownRow> byModel;
+  final List<EngineSpendBreakdownRow> byProvider;
+  final List<EnginePurposeUsage> byPurpose;
+
+  static EngineWalletSpendBreakdown fromJson(Map<String, Object?> m) {
+    List<T> parseList<T>(String field, T Function(Map<String, Object?>) from) {
+      final raw = m[field];
+      if (raw is! List) return <T>[];
+      return raw
+          .whereType<Map<Object?, Object?>>()
+          .map((e) => from(e.cast<String, Object?>()))
+          .toList(growable: false);
+    }
+
+    return EngineWalletSpendBreakdown(
+      totalRequests: jsonInt(m, 'total_requests'),
+      totalInputTokens: jsonInt(m, 'total_input_tokens'),
+      totalOutputTokens: jsonInt(m, 'total_output_tokens'),
+      totalCostMicros: jsonInt(m, 'total_cost'),
+      byModel: parseList('by_model', EngineSpendBreakdownRow.fromJson),
+      byProvider: parseList('by_provider', EngineSpendBreakdownRow.fromJson),
+      byPurpose: parseList('by_purpose', EnginePurposeUsage.fromJson),
+    );
+  }
+}
