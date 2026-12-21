@@ -106,11 +106,7 @@ pub(crate) fn should_auto_compact(
     if context_window_tokens == 0 {
         return false;
     }
-    let clamped_reserve = if reserve_percent > 50 {
-        50
-    } else {
-        reserve_percent
-    };
+    let clamped_reserve = reserve_percent.min(50);
     let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
     estimated_tokens >= active_limit
 }
@@ -404,13 +400,11 @@ pub(crate) fn create_hierarchical_compaction(
     keep_recent_tokens: u64,
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
-    let policy =
-        CompactionPolicy::for_cache_ratio(keep_recent_tokens, DEFAULT_MIN_RECENT_TURN_GROUPS, 100);
     create_hierarchical_compaction_with_policy(
         storage,
         thread_id,
         branch,
-        policy,
+        CompactionPolicy::for_cache_ratio(keep_recent_tokens, DEFAULT_MIN_RECENT_TURN_GROUPS, 100),
         custom_summary_text,
     )
 }
@@ -418,24 +412,22 @@ pub(crate) fn create_hierarchical_compaction(
 fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) {
     let mut files = Vec::new();
     let mut blobs = Vec::new();
+    let push_unique = |out: &mut Vec<String>, item: &str, cap: usize| {
+        if out.len() < cap && !out.iter().any(|existing| existing == item) {
+            out.push(item.to_owned());
+        }
+    };
     for node in nodes {
         if node.role == NodeRole::Tool {
-            if let Some(path) = read_header_path(&node.content)
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
-            {
-                files.push(path.to_owned());
+            if let Some(path) = read_header_path(&node.content) {
+                push_unique(&mut files, path, 32);
             }
             for token in node
                 .content
                 .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
             {
-                if let Some(blob) = token.strip_prefix("blob:")
-                    && !blob.is_empty()
-                    && !blobs.iter().any(|b| b == blob)
-                    && blobs.len() < 16
-                {
-                    blobs.push(blob.to_owned());
+                if let Some(blob) = token.strip_prefix("blob:").filter(|b| !b.is_empty()) {
+                    push_unique(&mut blobs, blob, 16);
                 }
             }
         }
@@ -445,10 +437,8 @@ fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) 
                 && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
                 && !path.is_empty()
                 && !path.starts_with("blob:")
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
             {
-                files.push(path.to_owned());
+                push_unique(&mut files, path, 32);
             }
         }
     }

@@ -73,15 +73,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     widget.controller.addListener(_onControllerChanged);
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
-    _nameFocus.addListener(() {
-      if (!_nameFocus.hasFocus) _commitName();
-    });
-    _fontSizeFocus.addListener(() {
-      if (!_fontSizeFocus.hasFocus) _commitTypedFontSize();
-    });
-    _hexFocus.addListener(() {
-      if (!_hexFocus.hasFocus) _applyCustomHex();
-    });
+    void onBlur(FocusNode node, VoidCallback commit) {
+      node.addListener(() {
+        if (!node.hasFocus) commit();
+      });
+    }
+
+    onBlur(_nameFocus, _commitName);
+    onBlur(_fontSizeFocus, _commitTypedFontSize);
+    onBlur(_hexFocus, _applyCustomHex);
     _maybeExpandDisclosure(fromInit: true);
     _maybeScrollToPendingSection();
   }
@@ -116,16 +116,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   }
 
   void _maybeExpandDisclosure({bool fromInit = false}) {
-    if (widget.controller.prefs.pendingSettingsDisclosureId !=
-        SettingsDisclosureIds.moreDisplay) {
+    if (_moreDisplayOpen ||
+        widget.controller.prefs.pendingSettingsDisclosureId !=
+            SettingsDisclosureIds.moreDisplay) {
       return;
     }
-    if (!_moreDisplayOpen) {
-      if (fromInit) {
-        _moreDisplayOpen = true;
-      } else {
-        setState(() => _moreDisplayOpen = true);
-      }
+    if (fromInit) {
+      _moreDisplayOpen = true;
+    } else {
+      setState(() => _moreDisplayOpen = true);
     }
   }
 
