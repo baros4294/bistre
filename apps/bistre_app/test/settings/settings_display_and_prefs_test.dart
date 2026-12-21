@@ -149,7 +149,9 @@ void main() {
       );
       await hoverAndClickThreadDelete(t, mouse, s, 'Squares');
       expect(find.text('Squares'), findsWidgets);
-      final cDel = iconButtonByLabel(s.t(L10nKey.threadConfirmDelete));
+      final cDel = iconButtonByLabel(
+        s.l10n.t(L10nKey.threadConfirmDeleteNamed, {'title': 'Squares'}),
+      );
       expect(cDel, findsOneWidget);
       final s2 = await pumpRichPrefsChat(
         t,
