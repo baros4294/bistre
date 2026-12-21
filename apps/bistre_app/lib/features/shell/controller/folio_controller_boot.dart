@@ -10,6 +10,7 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 

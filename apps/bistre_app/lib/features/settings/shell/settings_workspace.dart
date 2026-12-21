@@ -173,26 +173,10 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           top: false,
                           start: false,
                           includeKeyboard: true,
-                          child: SettingsAnchorScope(
-                            pendingAnchorKey:
-                                ctrl.prefs.pendingSettingsAnchorKey,
-                            navigationSeq: ctrl.prefs.settingsNavigationSeq,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
-                            onHighlightCleared: ctrl.clearHighlightedSetting,
-                            announcementForAnchor: (anchorKey) {
-                              final entry = settingsSearchEntryByAnchor(
-                                anchorKey,
-                              );
-                              if (entry == null) return null;
-                              return l10n.t(
-                                L10nKey.settingsSearchRevealed,
-                                <String, Object?>{
-                                  'label': l10n.t(entry.labelKey),
-                                },
-                              );
-                            },
-                            child: Focus(
+                          child: buildSettingsAnchorScope(
+                            ctrl,
+                            l10n,
+                            Focus(
                               focusNode: _activePaneFocus,
                               skipTraversal: true,
                               child: FolioFadeSlide(
@@ -304,6 +288,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       hoverScale: 1,
       child: PressableArea(
         label: label,
+        selected: active,
         onPressed: onPressed,
         child: DecoratedBox(
           decoration: BoxDecoration(

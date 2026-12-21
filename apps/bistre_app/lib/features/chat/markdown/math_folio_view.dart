@@ -8,7 +8,9 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'math_fraction_layout.dart';
+import 'math_spoken_semantics.dart';
 
 /// Pure-Dart TeX math formula renderer backed by Bistre's bundled offline `NotoSansMath` font.
 /// Zero WebView, zero third-party packages, zero Material/Cupertino dependencies.
@@ -34,6 +36,12 @@ class MathFolioView extends StatefulWidget {
   /// copyable Unicode glyphs rendered in `NotoSansMath`.
   static String renderInlineUnicode(String tex) => _renderInlineMath(tex);
 
+  /// Serializes inline TeX into a localized spoken phrase for screen readers.
+  static String renderInlineSpoken(
+    String tex,
+    BistreLocalizationController l10n,
+  ) => serializeMathAstToSpoken(_parseMathNodes(tex.trim()), l10n);
+
   @visibleForTesting
   static int debugCountAstNodes(String latex) =>
       countMathAstNodes(_parseMathNodes(latex.trim()));
@@ -50,7 +58,7 @@ class _MathFolioViewState extends State<MathFolioView>
     with CopiedFeedbackMixin {
   void _copy() {
     widget.onCopyLatex(widget.latex);
-    flashCopiedFeedback();
+    flashCopied();
   }
 
   @override
@@ -82,12 +90,18 @@ class _MathFolioViewState extends State<MathFolioView>
       color: theme.inkPrimary,
     );
 
-    final rendered = Directionality(
-      textDirection: TextDirection.ltr,
-      child: _buildMathExpr(
-        _parseMathNodes(widget.latex.trim()),
-        mathStyle,
-        theme.inkSecondary,
+    final nodes = _parseMathNodes(widget.latex.trim());
+    final rendered = Semantics(
+      container: true,
+      label: serializeMathAstToSpoken(nodes, l10n),
+      excludeSemantics: true,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: _MathExprWidget(
+          nodes: nodes,
+          style: mathStyle,
+          hairlineColor: theme.inkSecondary,
+        ),
       ),
     );
 
@@ -131,104 +145,123 @@ class _MathFolioViewState extends State<MathFolioView>
   }
 }
 
-Widget _buildMathExpr(
-  List<MathNode> nodes,
-  TextStyle style,
-  Color hairlineColor,
-) {
-  final rawSize = style.fontSize ?? 16.0;
-  final fontSize = rawSize.isFinite ? rawSize.clamp(6.0, 72.0) : 16.0;
-  double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
-  Widget sub(List<MathNode> n, double f) =>
-      _buildMathExpr(n, style.copyWith(fontSize: scaled(f)), hairlineColor);
-  Widget glyph(String ch, double f) => Text.rich(
-    TextSpan(
-      text: ch,
-      style: style.copyWith(fontSize: scaled(f)),
-    ),
-  );
+class _MathExprWidget extends StatelessWidget {
+  const _MathExprWidget({
+    required this.nodes,
+    required this.style,
+    required this.hairlineColor,
+  });
 
-  Widget buildNode(MathNode node) => switch (node) {
-    MathTextNode(:final text) => Text.rich(TextSpan(text: text, style: style)),
-    MathFracNode(:final num, :final den) => Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-      child: MathFractionBox(
-        barColor: hairlineColor,
-        numerator: sub(num, 0.84),
-        denominator: sub(den, 0.84),
+  final List<MathNode> nodes;
+  final TextStyle style;
+  final Color hairlineColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final n in nodes) _buildNode(n)],
+    );
+  }
+
+  static const String _radicalGlyph = '√';
+  static const String _openBracketGlyph = '[';
+  static const String _closeBracketGlyph = ']';
+
+  Widget _buildNode(MathNode node) {
+    final rawFontSize = style.fontSize ?? 16.0;
+    final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
+    double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
+    Widget child(List<MathNode> list, double factor) => _MathExprWidget(
+      nodes: list,
+      style: style.copyWith(fontSize: scaled(factor)),
+      hairlineColor: hairlineColor,
+    );
+    Widget glyph(String text, double factor) => Text.rich(
+      TextSpan(
+        text: text,
+        style: style.copyWith(fontSize: scaled(factor)),
       ),
-    ),
-    MathSqrtNode(:final body) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        glyph('√', 1.08),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
-            child: sub(body, 0.94),
-          ),
+    );
+    return switch (node) {
+      MathTextNode(:final text) => Text.rich(
+        TextSpan(text: text, style: style),
+      ),
+      MathFracNode(:final num, :final den) => Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+        child: MathFractionBox(
+          barColor: hairlineColor,
+          numerator: child(num, 0.84),
+          denominator: child(den, 0.84),
         ),
-      ],
-    ),
-    MathScriptNode(:final base, :final sup, sub: final subExpr) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        buildNode(base),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (sup != null)
-              Transform.translate(
-                offset: Offset(0, -fontSize * 0.18),
-                child: sub(sup, 0.68),
-              ),
-            if (subExpr != null)
-              Transform.translate(
-                offset: Offset(0, fontSize * 0.14),
-                child: sub(subExpr, 0.68),
-              ),
-          ],
-        ),
-      ],
-    ),
-    MathMatrixNode(:final rows) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        glyph('[', 1.45),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-          child: Column(
+      ),
+      MathSqrtNode(:final body) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          glyph(_radicalGlyph, 1.08),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
+              child: child(body, 0.94),
+            ),
+          ),
+        ],
+      ),
+      MathScriptNode(:final base, :final sup, :final sub) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildNode(base),
+          Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final row in rows)
-                Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var c = 0; c < row.length; c++) ...[
-                        if (c > 0) const SizedBox(width: 12),
-                        sub(row[c], 0.92),
-                      ],
-                    ],
-                  ),
+              if (sup != null)
+                Transform.translate(
+                  offset: Offset(0, -fontSize * 0.18),
+                  child: child(sup, 0.68),
+                ),
+              if (sub != null)
+                Transform.translate(
+                  offset: Offset(0, fontSize * 0.14),
+                  child: child(sub, 0.68),
                 ),
             ],
           ),
-        ),
-        glyph(']', 1.45),
-      ],
-    ),
-  };
-
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [for (final n in nodes) buildNode(n)],
-  );
+        ],
+      ),
+      MathMatrixNode(:final rows) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          glyph(_openBracketGlyph, 1.45),
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final row in rows)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var c = 0; c < row.length; c++) ...[
+                          if (c > 0) const SizedBox(width: 12),
+                          child(row[c], 0.92),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          glyph(_closeBracketGlyph, 1.45),
+        ],
+      ),
+    };
+  }
 }
 
 const int _kMaxMathDepth = 16;
@@ -242,7 +275,7 @@ List<MathNode> _parseMathNodes(
   if (cap.remainingNodes <= 0) return const <MathNode>[];
   if (depth >= _kMaxMathDepth) {
     if (!cap.takeNode()) return const <MathNode>[];
-    return <MathNode>[MathTextNode(_substituteSymbols(input))];
+    return <MathNode>[MathTextNode(substituteMathSymbols(input))];
   }
   final nodes = <MathNode>[];
   var i = 0;
@@ -251,7 +284,7 @@ List<MathNode> _parseMathNodes(
   void flushText() {
     if (buf.isNotEmpty) {
       if (cap.takeNode()) {
-        nodes.add(MathTextNode(_substituteSymbols(buf.toString())));
+        nodes.add(MathTextNode(substituteMathSymbols(buf.toString())));
       }
       buf.clear();
     }
@@ -354,15 +387,15 @@ List<MathNode> _parseMathNodes(
           if (cap.takeNode()) {
             nodes.add(
               MathTextNode(
-                _substituteSymbols(raw.substring(0, raw.length - 1)),
+                substituteMathSymbols(raw.substring(0, raw.length - 1)),
               ),
             );
           }
           if (!cap.takeNode()) break;
-          base = MathTextNode(_substituteSymbols(raw[raw.length - 1]));
+          base = MathTextNode(substituteMathSymbols(raw[raw.length - 1]));
         } else {
           if (!cap.takeNode()) break;
-          base = MathTextNode(_substituteSymbols(raw));
+          base = MathTextNode(substituteMathSymbols(raw));
         }
       } else if (nodes.isNotEmpty) {
         base = nodes.removeLast();
@@ -422,9 +455,6 @@ List<MathNode> _parseMathNodes(
   return nodes;
 }
 
-final RegExp _kTexCommandPattern = RegExp(
-  r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
-);
 final RegExp _kTexFracPattern = RegExp(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}');
 final RegExp _kTexSqrtPattern = RegExp(r'\\sqrt\s*\{([^{}]*)\}');
 final RegExp _kTexSupPattern = RegExp(r'\^\{([^{}]+)\}|\^([A-Za-z0-9+\-=()])');
@@ -449,7 +479,7 @@ String _renderInlineMath(String tex) {
     final inner = m.group(1)!.trim();
     return inner.length <= 2 ? '√$inner' : '√($inner)';
   });
-  out = _substituteSymbols(out);
+  out = substituteMathSymbols(out);
   // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
   out = out.replaceAllMapped(_kTexSupPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
@@ -484,23 +514,3 @@ const String _kSupFrom = '0123456789+-=()niabcdefghjklmoprstuvwxyz';
 const String _kSupTo = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ';
 const String _kSubFrom = '0123456789+-=()aehijklmnoprstuvx';
 const String _kSubTo = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ';
-
-final RegExp _kTextMacroPattern = RegExp(
-  r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',
-);
-final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
-
-String _substituteSymbols(String input) {
-  var out = input.replaceAllMapped(
-    _kTextMacroPattern,
-    (m) => ' ${m.group(1) ?? ''}',
-  );
-  // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
-  // corrupt longer commands (`\leftarrow`, `\subseteq`, `\left`).
-  out = out.replaceAllMapped(_kTexCommandPattern, (m) {
-    final cmd = m.group(0)!;
-    if (cmd == r'\left' || cmd == r'\right') return '';
-    return kMathSymbols[cmd] ?? cmd;
-  });
-  return out.replaceAll(_kWhitespaceRunPattern, ' ').trim();
-}

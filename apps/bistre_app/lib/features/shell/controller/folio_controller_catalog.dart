@@ -126,7 +126,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
   Future<bool> saveProviderApiKey(String providerId, String rawKey) async {
     if (rawKey.trim().isEmpty) return false;
     await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
-    return guardBool(() async {
+    return guardControllerBool(this, () async {
       await gateway.setProviderApiKey(
         providerId: providerId,
         apiKey: rawKey.trim(),
@@ -138,6 +138,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       showToast(L10nKey.toastKeySaved);
       notify(StoreMask.providerSettings);
       unawaited(_maybeAutoFetchModels(providerId));
+      return true;
     });
   }
 
@@ -155,7 +156,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String? iconSlug,
     String? customIconPath,
     bool activate = false,
-  }) => guardBool(() async {
+  }) => guardControllerBool(this, () async {
     final updated = await gateway.updateProvider(
       providerId: providerId,
       name: name,
@@ -181,6 +182,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     session.lastDiagnosticKey = null;
     showToast(L10nKey.toastSettingsSaved);
     notify(StoreMask.providerSettings);
+    return true;
   });
 
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
@@ -707,7 +709,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     int? topPMilli,
   }) async {
     if (name.trim().isEmpty) return false;
-    return guardBool(() async {
+    return guardControllerBool(this, () async {
       final created = await gateway.createAssistant(
         name: name.trim(),
         roleSubtitle: roleSubtitle.trim(),
@@ -736,6 +738,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       );
       await selectAssistant(created.id);
       showToast(L10nKey.toastAssistantCreated);
+      return true;
     });
   }
 
@@ -755,7 +758,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     bool clearTopP = false,
   }) async {
     if (name.trim().isEmpty) return false;
-    return guardBool(() async {
+    return guardControllerBool(this, () async {
       await gateway.updateAssistant(
         assistantId: assistantId,
         name: name.trim(),
@@ -776,6 +779,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       );
       showToast(L10nKey.toastAssistantUpdated);
       notify(StoreMask.provider);
+      return true;
     });
   }
 

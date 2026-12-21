@@ -243,22 +243,19 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
-            if (needsPlayWarning) ...[
+            if (needsPlayWarning || needsGrant || _reinstallHint) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
                 child: InkText(
-                  l10n.t(L10nKey.settingsAgentTermuxModalPlayNote),
+                  l10n.t(
+                    needsPlayWarning
+                        ? L10nKey.settingsAgentTermuxModalPlayNote
+                        : L10nKey.settingsAgentTermuxModalReinstallNote,
+                  ),
                   role: InkTextRole.captionMeta,
-                  color: theme.statusWarn,
-                ),
-              ),
-            ] else if (needsGrant || _reinstallHint) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText(
-                  l10n.t(L10nKey.settingsAgentTermuxModalReinstallNote),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
+                  color: needsPlayWarning
+                      ? theme.statusWarn
+                      : theme.inkSecondary,
                 ),
               ),
             ],

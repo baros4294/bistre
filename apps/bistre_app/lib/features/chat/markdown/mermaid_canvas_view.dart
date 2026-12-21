@@ -8,7 +8,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_code_card.dart' show buildMarkdownCardFrame;
+import 'markdown_code_card.dart'
+    show CopiedFeedbackMixin, buildMarkdownCardFrame;
 import 'mermaid_diagram_model.dart';
 
 export 'mermaid_diagram_model.dart' show MermaidLayoutMetrics;
@@ -121,7 +122,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView>
 
   void _copy() {
     widget.onCopySource(widget.source);
-    flashCopiedFeedback();
+    flashCopied();
   }
 
   static String _formatDiagramHeader(

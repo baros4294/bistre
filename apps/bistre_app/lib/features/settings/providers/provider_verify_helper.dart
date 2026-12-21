@@ -4,6 +4,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller_base.dart';
 import '../../shell/controller/folio_controller_models.dart';
+import '../../shell/controller/kv_persistence_helper.dart';
 
 typedef _AutoSelectFn = Future<void> Function(
   String,

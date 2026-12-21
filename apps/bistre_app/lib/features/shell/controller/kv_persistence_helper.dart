@@ -58,7 +58,29 @@ extension FolioControllerNonFatalExt on FolioControllerBase {
     String where,
     Future<T> Function() action,
     T fallback,
-  ) => nonFatalOr(where, fallback, action);
+  ) => runControllerNonFatal(this, where, action, fallback);
+
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    String? threadId,
+  }) async {
+    try {
+      return await action();
+    } catch (e) {
+      fail(e, threadId: threadId);
+      return fallback;
+    }
+  }
+
+  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
+      runControllerNonFatal<void>(this, where, action, null);
+
+  Future<T> nonFatalOr<T>(
+    String where,
+    T fallback,
+    Future<T> Function() action,
+  ) => runControllerNonFatal(this, where, action, fallback);
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.
@@ -116,6 +138,32 @@ Future<bool> guardControllerBoolToast(
   } catch (e) {
     failControllerWithToast(ctrl, e);
     return false;
+  }
+}
+
+Future<T?> guardControllerOrNull<T>(
+  FolioControllerBase ctrl,
+  Future<T?> Function() run, {
+  String? threadId,
+}) => ctrl.guardOr<T?>(null, run, threadId: threadId);
+
+Future<bool> guardControllerBool(
+  FolioControllerBase ctrl,
+  Future<bool> Function() run, {
+  String? threadId,
+}) => ctrl.guardOr<bool>(false, run, threadId: threadId);
+
+Future<T> runControllerNonFatal<T>(
+  FolioControllerBase ctrl,
+  String tag,
+  Future<T> Function() run,
+  T fallback,
+) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.noteNonFatal(tag, e);
+    return fallback;
   }
 }
 

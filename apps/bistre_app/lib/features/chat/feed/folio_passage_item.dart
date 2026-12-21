@@ -16,6 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
 import '../timeline/turn_timeline.dart';
@@ -171,7 +172,7 @@ class _PassageItemState extends State<PassageItem>
 
   void _copyMessage() {
     widget.onCopy();
-    flashCopiedFeedback();
+    flashCopied();
   }
 
   /// An open inline edit keeps its card alive, so scrolling it out of view (with the

@@ -11,8 +11,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../studio/studio_overview_sections.dart'
-    show goalStatusBadge, goalStatusKey;
 import '../markdown/markdown_folio_view.dart';
 
 /// Tallest side answer above the composer before it scrolls, at 100% text.
@@ -51,6 +49,19 @@ class ComposerAsides extends StatelessWidget {
   }
 }
 
+/// Localized status label and badge tone for a chat `/goal` status code.
+(L10nKey, WaxSealStatus) goalStatusPresentation(String status) =>
+    switch (status) {
+      'checking' => (L10nKey.studioGoalStatusVerifying, WaxSealStatus.warn),
+      'waiting_tasks' => (
+        L10nKey.studioGoalStatusWaitingForTasks,
+        WaxSealStatus.warn,
+      ),
+      'completed' => (L10nKey.studioGoalStatusCompleted, WaxSealStatus.ok),
+      'stopped' => (L10nKey.studioGoalStatusStopped, WaxSealStatus.error),
+      _ => (L10nKey.studioGoalStatusActive, WaxSealStatus.neutral),
+    };
+
 Widget _buildGoalStrip(
   BuildContext context,
   EngineThreadGoal goal,
@@ -59,6 +70,7 @@ Widget _buildGoalStrip(
   final theme = BistreTheme.of(context);
   final l10n = BistreLocalizations.of(context);
   final completed = goal.completed;
+  final (statusKey, statusBadge) = goalStatusPresentation(goal.status);
   return FolioSurface(
     borderRadius: 11,
     padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
@@ -93,10 +105,7 @@ Widget _buildGoalStrip(
                       ),
                     ),
                     const SizedBox(width: 6),
-                    WaxSealBadge(
-                      label: l10n.t(goalStatusKey(goal.status)),
-                      status: goalStatusBadge(goal.status),
-                    ),
+                    WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
                   ],
                 ),
                 if (completed && goal.summary.isNotEmpty)
@@ -184,38 +193,42 @@ class ComposerQuoteBanner extends StatelessWidget {
   }
 }
 
+Widget _sideAnswerHeader(
+  BistreLocalizationController l10n,
+  FolioController controller,
+  String? answer,
+) => Row(
+  children: [
+    const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+    const SizedBox(width: BistreSpacing.s8),
+    Expanded(
+      child: InkText(
+        l10n.t(L10nKey.composerSideTitle),
+        role: InkTextRole.labelStrong,
+      ),
+    ),
+    if (answer != null)
+      BistreIconButton(
+        icon: BistreUiIcon.copy,
+        size: 13,
+        dimension: 28,
+        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+        onPressed: () => unawaited(controller.copyText(answer)),
+      ),
+    BistreIconButton(
+      icon: BistreUiIcon.close,
+      size: 13,
+      dimension: 28,
+      semanticsLabel: l10n.t(L10nKey.shellDismiss),
+      onPressed: controller.dismissSideQuestion,
+    ),
+  ],
+);
+
 class _SideAnswerCard extends StatelessWidget {
   const _SideAnswerCard({required this.controller});
 
   final FolioController controller;
-
-  Widget _buildHeader(BistreLocalizationController l10n, String? answer) => Row(
-    children: [
-      const BistreIcon.accent(BistreUiIcon.chat, size: 13),
-      const SizedBox(width: BistreSpacing.s8),
-      Expanded(
-        child: InkText(
-          l10n.t(L10nKey.composerSideTitle),
-          role: InkTextRole.labelStrong,
-        ),
-      ),
-      if (answer != null)
-        BistreIconButton(
-          icon: BistreUiIcon.copy,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-          onPressed: () => unawaited(controller.copyText(answer)),
-        ),
-      BistreIconButton(
-        icon: BistreUiIcon.close,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.shellDismiss),
-        onPressed: controller.dismissSideQuestion,
-      ),
-    ],
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -232,13 +245,6 @@ class _SideAnswerCard extends StatelessWidget {
     final maxBodyHeight = math.min(
       MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
       viewportCap,
-    );
-    final questionText = InkText(
-      controller.sideQuestion,
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
     );
     final answerView = answer == null
         ? InkText(
@@ -269,8 +275,14 @@ class _SideAnswerCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildHeader(l10n, answer),
-        questionText,
+        _sideAnswerHeader(l10n, controller, answer),
+        InkText(
+          controller.sideQuestion,
+          role: InkTextRole.captionMeta,
+          color: theme.inkSecondary,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: BistreSpacing.s8),
         if (compact) liveAnswer else Flexible(child: liveAnswer),
       ],

@@ -100,9 +100,19 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     return false;
   }
 
-  void _openMobilePage(SettingsTab tab) {
+  void _openMobilePage(SettingsTab tab, [SettingsSearchMatch? match]) {
     _lastOpenedMobileTab = tab;
-    widget.controller.openSettingsAt(tab);
+    if (match != null) {
+      widget.controller.openSettingsAt(
+        tab,
+        sectionKey: match.entry.sectionKey,
+        settingKey: match.entry.anchorKey,
+        anchorKey: match.entry.anchorKey,
+        disclosureId: match.entry.disclosureId,
+      );
+    } else {
+      widget.controller.openSettingsAt(tab);
+    }
     setState(() {
       _mobilePage = tab;
       _mobileQuery.clear();
@@ -111,22 +121,26 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     restoreFocusNextFrame(_mobilePageHeaderFocus);
   }
 
-  void _openMobileMatch(SettingsSearchMatch match) {
-    _lastOpenedMobileTab = match.entry.tab;
-    widget.controller.openSettingsAt(
-      match.entry.tab,
-      sectionKey: match.entry.sectionKey,
-      settingKey: match.entry.anchorKey,
-      anchorKey: match.entry.anchorKey,
-      disclosureId: match.entry.disclosureId,
-    );
-    setState(() {
-      _mobilePage = match.entry.tab;
-      _mobileQuery.clear();
-      _expandedMobileSearchTabs.clear();
-    });
-    restoreFocusNextFrame(_mobilePageHeaderFocus);
-  }
+  Widget buildSettingsAnchorScope(
+    FolioController ctrl,
+    BistreLocalizationController l10n,
+    Widget child,
+  ) => SettingsAnchorScope(
+    pendingAnchorKey: ctrl.prefs.pendingSettingsAnchorKey,
+    navigationSeq: ctrl.prefs.settingsNavigationSeq,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
+    onHighlightCleared: ctrl.clearHighlightedSetting,
+    announcementForAnchor: (anchorKey) {
+      final entry = settingsSearchEntryByAnchor(anchorKey);
+      return entry == null
+          ? null
+          : l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
+              'label': l10n.t(entry.labelKey),
+            });
+    },
+    child: child,
+  );
 
   String _summary(BistreLocalizationController l10n, SettingsTab tab) {
     final ctrl = widget.controller;
@@ -259,20 +273,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       body = BistreSafeArea(
         top: false,
         includeKeyboard: true,
-        child: SettingsAnchorScope(
-          pendingAnchorKey: ctrl.prefs.pendingSettingsAnchorKey,
-          navigationSeq: ctrl.prefs.settingsNavigationSeq,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
-          onHighlightCleared: ctrl.clearHighlightedSetting,
-          announcementForAnchor: (anchorKey) {
-            final entry = settingsSearchEntryByAnchor(anchorKey);
-            if (entry == null) return null;
-            return l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
-              'label': l10n.t(entry.labelKey),
-            });
-          },
-          child: buildActivePage(ctrl, page),
+        child: buildSettingsAnchorScope(
+          ctrl,
+          l10n,
+          buildActivePage(ctrl, page),
         ),
       );
     } else {
@@ -320,7 +324,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                         _expandedMobileSearchTabs.remove(t.$1);
                       }
                     }),
-                    onMatchTap: _openMobileMatch,
+                    onMatchTap: (m) => _openMobilePage(m.entry.tab, m),
                     onTap: () => _openMobilePage(t.$1),
                   );
                 },

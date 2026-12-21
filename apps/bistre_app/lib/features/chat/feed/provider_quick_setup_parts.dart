@@ -9,55 +9,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 
-/// Labeled single-line text input with optional reveal toggle for [ProviderQuickSetupCard].
-Widget buildQuickSetupField(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required String inputKey,
-  required TextEditingController controller,
-  required FocusNode focusNode,
-  required String label,
-  required String placeholder,
-  String? errorText,
-  required ValueChanged<String> onChanged,
-  required VoidCallback onSubmitted,
-  bool? revealed,
-  String? toggleKey,
-  VoidCallback? onToggle,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
-    const SizedBox(height: BistreSpacing.s8),
-    QuillInput(
-      key: Key(inputKey),
-      controller: controller,
-      focusNode: focusNode,
-      placeholder: placeholder,
-      semanticsLabel: label,
-      errorText: errorText,
-      obscureText: revealed == false,
-      maxLines: 1,
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
-      trailing: onToggle == null
-          ? null
-          : BistreIconButton(
-              key: Key(toggleKey!),
-              icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-              size: 16,
-              dimension: 28,
-              semanticsLabel: l10n.t(
-                revealed
-                    ? L10nKey.providerActionHideKey
-                    : L10nKey.providerActionShowKey,
-              ),
-              onPressed: onToggle,
-            ),
-    ),
-  ],
-);
-
 /// Starter provider chip row + local/custom server option for [ProviderQuickSetupCard].
 Widget buildQuickSetupProviderChips(
   BistreThemeData theme,

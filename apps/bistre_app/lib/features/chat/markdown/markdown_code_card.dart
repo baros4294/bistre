@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -46,6 +47,28 @@ class FencedCodeCard extends StatefulWidget {
 
   @override
   State<FencedCodeCard> createState() => _FencedCodeCardState();
+}
+
+/// Mixin for stateful widgets that briefly show a copied confirmation after copying.
+mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
+  String copiedTag = '';
+  Timer? _copiedFeedbackTimer;
+
+  bool get copiedFeedback => copiedTag.isNotEmpty;
+
+  void flashCopied([String tag = '1']) {
+    setState(() => copiedTag = tag);
+    _copiedFeedbackTimer?.cancel();
+    _copiedFeedbackTimer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => copiedTag = '');
+    });
+  }
+
+  @override
+  void dispose() {
+    _copiedFeedbackTimer?.cancel();
+    super.dispose();
+  }
 }
 
 /// Framed rounded card shared by markdown tables and Mermaid diagrams.
@@ -98,7 +121,7 @@ class _FencedCodeCardState extends State<FencedCodeCard>
     } else {
       widget.onCopy?.call();
     }
-    flashCopiedFeedback();
+    flashCopied();
   }
 
   @override

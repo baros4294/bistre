@@ -23,6 +23,7 @@ import 'folio_controller_runs.dart';
 import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';

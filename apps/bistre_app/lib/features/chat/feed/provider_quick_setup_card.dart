@@ -265,20 +265,38 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     bool? revealed,
     String? toggleKey,
     VoidCallback? onToggle,
-  }) => buildQuickSetupField(
-    theme,
-    l10n,
-    inputKey: keyName,
-    controller: _ctrls[index],
-    focusNode: _focus[index],
-    label: label,
-    placeholder: placeholder,
-    errorText: _fieldError?.$1 == index ? _fieldError!.$2 : null,
-    onChanged: (_) => _clearFieldError(index),
-    onSubmitted: () => unawaited(_submit()),
-    revealed: revealed,
-    toggleKey: toggleKey,
-    onToggle: onToggle,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
+      const SizedBox(height: BistreSpacing.s8),
+      QuillInput(
+        key: Key(keyName),
+        controller: _ctrls[index],
+        focusNode: _focus[index],
+        placeholder: placeholder,
+        semanticsLabel: label,
+        errorText: _fieldError?.$1 == index ? _fieldError!.$2 : null,
+        obscureText: revealed == false,
+        maxLines: 1,
+        onChanged: (_) => _clearFieldError(index),
+        onSubmitted: () => unawaited(_submit()),
+        trailing: onToggle == null
+            ? null
+            : BistreIconButton(
+                key: Key(toggleKey!),
+                icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                size: 16,
+                dimension: 28,
+                semanticsLabel: l10n.t(
+                  revealed
+                      ? L10nKey.providerActionHideKey
+                      : L10nKey.providerActionShowKey,
+                ),
+                onPressed: onToggle,
+              ),
+      ),
+    ],
   );
 
   List<Widget> _buildFields(
