@@ -35,11 +35,12 @@ fn load_boot_snapshot_in_tx(
         Some(v) => Some(v),
         None => get_kv_meta_on(conn, "ui.display_prefs")?,
     };
-    let event_cursor: i64 = conn
-        .prepare_cached("SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log")
-        .map_err(map_sqlite_err)?
-        .query_row([], |row| row.get(0))
-        .map_err(map_sqlite_err)?;
+    let event_cursor: i64 = crate::query_one(
+        conn,
+        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
+        [],
+        |row| row.get(0),
+    )?;
 
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
@@ -91,11 +92,12 @@ pub(crate) fn health_on(conn: &Connection) -> BistreResult<StorageHealth> {
     let journal_mode: String = conn
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
         .map_err(map_sqlite_err)?;
-    let (thread_count, node_count): (i64, i64) = conn
-        .prepare_cached("SELECT (SELECT COUNT(*) FROM threads), (SELECT COUNT(*) FROM nodes)")
-        .map_err(map_sqlite_err)?
-        .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(map_sqlite_err)?;
+    let (thread_count, node_count): (i64, i64) = crate::query_one(
+        conn,
+        "SELECT (SELECT COUNT(*) FROM threads), (SELECT COUNT(*) FROM nodes)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     Ok(StorageHealth {
         schema_version,
         wal_mode_active: journal_mode.eq_ignore_ascii_case("wal"),
@@ -143,18 +145,16 @@ pub(crate) fn get_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<Optio
 }
 
 pub(crate) fn set_kv_meta_on(conn: &Connection, key: &str, value: &str) -> BistreResult<()> {
-    conn.prepare_cached("INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, ?2)")
-        .map_err(map_sqlite_err)?
-        .execute([key, value])
-        .map_err(map_sqlite_err)?;
+    crate::thread_repo::exec_cached(
+        conn,
+        "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, ?2)",
+        [key, value],
+    )?;
     Ok(())
 }
 
 pub(crate) fn delete_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<()> {
-    conn.prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?
-        .execute([key])
-        .map_err(map_sqlite_err)?;
+    crate::thread_repo::exec_cached(conn, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
     Ok(())
 }
 
