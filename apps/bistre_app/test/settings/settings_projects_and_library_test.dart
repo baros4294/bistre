@@ -452,4 +452,64 @@ void main() {
       );
     });
   });
+
+  testWidgets('Studio file cards omit BLAKE3 hashes and show timestamps', (
+    t,
+  ) async {
+    final createdAt = DateTime(2026, 6, 15, 14, 30).millisecondsSinceEpoch;
+    for (final locale in const <String>['en', 'vi', 'ar']) {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final cps = <EngineCheckpoint>[];
+      gw.on<List<EngineCheckpoint>>(
+        'listCheckpoints',
+        (_) => List.unmodifiable(cps),
+      );
+      await withShell(t, gw: gw, locale: locale, (h) async {
+        final tid = h.controller.activeThread!.id;
+        cps.addAll(<EngineCheckpoint>[
+          EngineCheckpoint(
+            id: 'cp-created',
+            threadId: tid,
+            filePath: 'lib/new_widget.dart',
+            preHashBlake3: kAbsentFileDigest,
+            postHashBlake3: '1122334455667788',
+            createdAtMs: createdAt,
+          ),
+          EngineCheckpoint(
+            id: 'cp-edited',
+            threadId: tid,
+            filePath: 'lib/existing.dart',
+            preHashBlake3: 'aabbccdd11223344',
+            postHashBlake3: '9988776655443322',
+            createdAtMs: 0,
+          ),
+        ]);
+        final expectedTime = h.l10n.formatClockTime(
+          DateTime.fromMillisecondsSinceEpoch(createdAt),
+          use24Hour: false,
+        );
+        await pumpFresh(
+          t,
+          SizedBox(
+            width: 312,
+            height: 600,
+            child: ListenableBuilder(
+              listenable: h.controller,
+              builder: (_, _) => ChatFilesTab(controller: h.controller),
+            ),
+          ),
+          textScale: 2.0,
+          locale: locale,
+          settle: true,
+        );
+        expect(find.textContaining('11223344'), findsNothing);
+        expect(find.textContaining('aabbccdd'), findsNothing);
+        expect(find.textContaining('99887766'), findsNothing);
+        expect(find.textContaining(expectedTime), findsOneWidget);
+        expect(find.text(h.t(L10nKey.studioCommentAdd)), findsNWidgets(2));
+        expect(find.text(h.t(L10nKey.toolRewind)), findsNWidgets(2));
+        expect(t.takeException(), isNull);
+      });
+    }
+  });
 }
