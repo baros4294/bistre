@@ -1,11 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/language_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -485,4 +493,124 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'Scoped sub-tabs isolate content across Agent, Appearance, and Updates',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await openSettingsTab(t, c, SettingsTab.agent);
+        expect(_anchorFinder('agent.persistent_mode'), findsOneWidget);
+        expect(_anchorFinder('agent.mcp'), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        expect(_anchorFinder('agent.mcp'), findsOneWidget);
+        expect(_anchorFinder('agent.persistent_mode'), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMemorySchedules));
+        expect(find.byType(MemorySkillsSettingsView), findsOneWidget);
+
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        expect(find.byType(AppearancePreviewCard), findsOneWidget);
+        expect(find.byType(LanguageSettingsView), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAppearanceProfileLanguage));
+        expect(find.byType(LanguageSettingsView), findsOneWidget);
+        await _tapSubTab(t, f(L10nKey.settingsTabShortcuts));
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+
+        await openSettingsTab(t, c, SettingsTab.updates);
+        expect(_anchorFinder('updates.current_version'), findsOneWidget);
+        expect(_anchorFinder('updates.data_dir'), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
+        expect(_anchorFinder('updates.data_dir'), findsOneWidget);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesSync));
+        expect(find.byType(SnapshotSyncSection), findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'Sub-tab switches reset scroll, preserve edits, route palette/anchors, and adapt at 200%',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await openSettingsTab(t, c, SettingsTab.agent);
+        expect(
+          find.byKey(const ValueKey<String>('agent_subtab_segmented')),
+          findsOneWidget,
+        );
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await t.enterText(
+          _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
+          'Draft MCP',
+        );
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
+        final sc = find
+            .descendant(
+              of: find.byType(AgentToolsSettingsView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await t.drag(sc, const Offset(0, -40));
+        await t.pumpAndSettle();
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        expect(t.state<ScrollableState>(sc).position.pixels, 0.0);
+        expect(find.text('Draft MCP'), findsOneWidget);
+
+        await openSettingsTab(t, c, SettingsTab.updates);
+        final feed = _inputPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
+        await scrollSettingsTo(t, feed);
+        await t.enterText(feed, 'custom/draft-repo');
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesUpdates));
+        expect(find.text('custom/draft-repo'), findsOneWidget);
+
+        c.closeSettings();
+        await t.pumpAndSettle();
+        c.toggleCommandPalette();
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(EditableText).last, 'shortcuts');
+        await t.pumpAndSettle();
+        await _tapSubTab(t, find.text(s.t(L10nKey.shortcutShortcuts)).last);
+        expect(c.settingsTab, SettingsTab.appearance);
+        expect(c.pendingSettingsSectionKey, isNull);
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+
+        c.openSettingsAt(
+          SettingsTab.updates,
+          sectionKey: 'storage',
+          anchorKey: 'updates.sync',
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(SnapshotSyncSection), findsOneWidget);
+      });
+
+      await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.appearance);
+        final dd = find.byKey(
+          const ValueKey<String>('appearance_subtab_dropdown'),
+        );
+        expect(dd, findsOneWidget);
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsTabShortcuts));
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await _tapSubTab(t, find.text(s.t(L10nKey.settingsTitle)).first);
+        expect(find.byType(AppearanceSettingsView), findsNothing);
+      });
+    },
+  );
 }
+
+Future<void> _tapSubTab(WidgetTester t, Finder f) async {
+  await t.tap(f);
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
+}
+
+Finder _inputPlaceholder(String p) => find.descendant(
+  of: find.byWidgetPredicate((w) => w is QuillInput && w.placeholder == p),
+  matching: find.byType(EditableText),
+);
+
+Finder _anchorFinder(String anchorKey) => find.byWidgetPredicate(
+  (w) => w is BistreSettingAnchor && w.anchorKey == anchorKey,
+);

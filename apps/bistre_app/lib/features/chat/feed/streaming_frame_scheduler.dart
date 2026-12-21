@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 /// 120 Hz vsync-coalesced proportional-horizon pacer for streaming replies.
 /// Achieves 100% 120 Hz subframe compliance while backing off gracefully when
 /// a single parse exceeds 95% of frame budget.
@@ -120,14 +122,7 @@ final class LiveTextRope {
   bool get isNotEmpty => length > 0;
   int get chunkCount => _chunkCount;
 
-  /// Returns only characters from [offset] to [length] in `O(length - offset)` without flattening prefix chunks.
-  String sliceFrom(int offset) {
-    final total = length;
-    if (offset >= total) return '';
-    if (offset <= 0 && _chunkCount == 0) return _tail;
-    if (offset >= _committedLength) {
-      return _tail.substring(offset - _committedLength);
-    }
+  int _chunkIndexFor(int offset) {
     var lo = 0;
     var hi = _chunkCount - 1;
     while (lo < hi) {
@@ -138,6 +133,18 @@ final class LiveTextRope {
         hi = mid;
       }
     }
+    return lo;
+  }
+
+  /// Returns only characters from [offset] to [length] in `O(length - offset)` without flattening prefix chunks.
+  String sliceFrom(int offset) {
+    final total = length;
+    if (offset >= total) return '';
+    if (offset <= 0 && _chunkCount == 0) return _tail;
+    if (offset >= _committedLength) {
+      return _tail.substring(offset - _committedLength);
+    }
+    final lo = _chunkIndexFor(offset);
     final buf = StringBuffer();
     final firstStart = lo == 0 ? 0 : _chunkEnds[lo - 1];
     final localOffset = offset - firstStart;
@@ -156,16 +163,7 @@ final class LiveTextRope {
     if (index >= _committedLength) {
       return _tail.codeUnitAt(index - _committedLength);
     }
-    var lo = 0;
-    var hi = _chunkCount - 1;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (_chunkEnds[mid] <= index) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
+    final lo = _chunkIndexFor(index);
     final firstStart = lo == 0 ? 0 : _chunkEnds[lo - 1];
     return _chunks[lo].codeUnitAt(index - firstStart);
   }
@@ -182,16 +180,7 @@ final class LiveTextRope {
         clampedEnd - _committedLength,
       );
     }
-    var lo = 0;
-    var hi = _chunkCount - 1;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (_chunkEnds[mid] <= clampedStart) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
+    final lo = _chunkIndexFor(clampedStart);
     final firstStart = lo == 0 ? 0 : _chunkEnds[lo - 1];
     final firstEnd = _chunkEnds[lo];
     if (clampedEnd <= firstEnd) {
@@ -218,8 +207,17 @@ final class LiveTextRope {
     return buf.toString();
   }
 
+  /// Test-only counter incremented whenever [text] flattens an uncached rope via `sliceFrom(0)`.
+  @visibleForTesting
+  static int debugTotalFlattenCount = 0;
+
   /// Lazily materializes the full text only when a caller requests a flat `String`.
-  String get text => _joinedCache ??= sliceFrom(0);
+  String get text => _joinedCache ??= _materializeText();
+
+  String _materializeText() {
+    debugTotalFlattenCount++;
+    return sliceFrom(0);
+  }
 }
 
 /// O(count) FIFO text queue avoiding `O(pending^2)` `.toString()` + substring copies per frame.

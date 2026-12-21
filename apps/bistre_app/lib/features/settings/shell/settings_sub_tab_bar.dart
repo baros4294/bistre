@@ -40,7 +40,7 @@ const kUpdatesSubTabs = [
 T? _resolve<T>(
   String? sec,
   String? anc,
-  String prefix,
+  String pfx,
   T fallback,
   List<(T, String, String)> rules,
 ) {
@@ -48,18 +48,17 @@ T? _resolve<T>(
   if (a.isNotEmpty) {
     for (final (tab, anchors, _) in rules) {
       if (anchors.contains(' $a ') ||
-          (anchors.contains('*') &&
-              anchors
-                  .split(' ')
-                  .any(
-                    (p) =>
-                        p.endsWith('*') &&
-                        a.startsWith(p.substring(0, p.length - 1)),
-                  ))) {
+          anchors
+              .split(' ')
+              .any(
+                (p) =>
+                    p.endsWith('*') &&
+                    a.startsWith(p.substring(0, p.length - 1)),
+              )) {
         return tab;
       }
     }
-    if (a.startsWith(prefix)) return fallback;
+    if (a.startsWith(pfx)) return fallback;
   }
   if (sec != null && sec.isNotEmpty) {
     for (final (tab, _, secs) in rules) {
@@ -69,13 +68,11 @@ T? _resolve<T>(
   return null;
 }
 
-AgentSubTab? resolveAgentSubTab({String? sectionKey, String? anchorKey}) =>
-    _resolve(sectionKey, anchorKey, 'agent.', AgentSubTab.workspace, const [
+AgentSubTab? resolveAgentSubTab(String? sec, String? anc) =>
+    _resolve(sec, anc, 'agent.', AgentSubTab.workspace, const [
       (
         AgentSubTab.mcp,
-        ' agent.mcp agent.mcp.* agent.keep_awake agent.windows_battery '
-            'agent.unattended_policy agent.computer_use agent.phone_use '
-            'agent.android_keep_ready agent.android_battery agent.termux ',
+        ' agent.mcp agent.mcp.* agent.keep_awake agent.windows_battery agent.unattended_policy agent.computer_use agent.phone_use agent.android_keep_ready agent.android_battery agent.termux ',
         ' mcp sleep runtime ',
       ),
       (
@@ -86,12 +83,9 @@ AgentSubTab? resolveAgentSubTab({String? sectionKey, String? anchorKey}) =>
       (AgentSubTab.workspace, '', ' agent workspace tools '),
     ]);
 
-AppearanceSubTab? resolveAppearanceSubTab({
-  String? sectionKey,
-  String? anchorKey,
-}) => _resolve(
-  sectionKey,
-  anchorKey,
+AppearanceSubTab? resolveAppearanceSubTab(String? sec, String? anc) => _resolve(
+  sec,
+  anc,
   'appearance.',
   AppearanceSubTab.typography,
   const [
@@ -109,8 +103,8 @@ AppearanceSubTab? resolveAppearanceSubTab({
   ],
 );
 
-UpdatesSubTab? resolveUpdatesSubTab({String? sectionKey, String? anchorKey}) =>
-    _resolve(sectionKey, anchorKey, 'updates.', UpdatesSubTab.storage, const [
+UpdatesSubTab? resolveUpdatesSubTab(String? sec, String? anc) =>
+    _resolve(sec, anc, 'updates.', UpdatesSubTab.storage, const [
       (UpdatesSubTab.sync, ' updates.sync updates.sync.* ', ' sync '),
       (
         UpdatesSubTab.updates,
@@ -121,13 +115,25 @@ UpdatesSubTab? resolveUpdatesSubTab({String? sectionKey, String? anchorKey}) =>
     ]);
 
 mixin SettingsSubTabMixin<W extends StatefulWidget, T> on State<W> {
+  final ScrollController subTabScroll = ScrollController();
   late T subTab = initialSubTab;
   int _lastNavSeq = -1;
 
   FolioController get subTabController;
-  ScrollController get subTabScroll;
   T get initialSubTab;
-  T? resolveSubTab({String? sectionKey, String? anchorKey});
+  T? resolveSubTab(String? sectionKey, String? anchorKey);
+
+  @override
+  void dispose() {
+    subTabScroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollTop() {
+    if (subTabScroll.hasClients && subTabScroll.position.pixels > 0) {
+      subTabScroll.jumpTo(0.0);
+    }
+  }
 
   void syncSubTabTarget({bool fromInit = false}) {
     final c = subTabController;
@@ -136,7 +142,7 @@ mixin SettingsSubTabMixin<W extends StatefulWidget, T> on State<W> {
     final anc = c.prefs.pendingSettingsAnchorKey;
     if (seq == _lastNavSeq && sec == null && anc == null) return;
     _lastNavSeq = seq;
-    final next = resolveSubTab(sectionKey: sec, anchorKey: anc);
+    final next = resolveSubTab(sec, anc);
     if (next == null) return;
     if (sec != null) c.clearPendingSettingsSectionKey();
     if (next == subTab) return;
@@ -144,20 +150,14 @@ mixin SettingsSubTabMixin<W extends StatefulWidget, T> on State<W> {
       subTab = next;
     } else if (mounted) {
       setState(() => subTab = next);
-      if (anc == null &&
-          subTabScroll.hasClients &&
-          subTabScroll.position.pixels > 0) {
-        subTabScroll.jumpTo(0.0);
-      }
+      if (anc == null) _scrollTop();
     }
   }
 
   void selectSubTab(T next) {
     if (subTab == next) return;
     setState(() => subTab = next);
-    if (subTabScroll.hasClients && subTabScroll.position.pixels > 0) {
-      subTabScroll.jumpTo(0.0);
-    }
+    _scrollTop();
   }
 }
 
@@ -187,22 +187,23 @@ class SettingsSubTabBar<T> extends StatelessWidget {
       theme.inkPrimary,
       config: theme.typography,
     );
-    var needed = 8.0 + (options.length - 1) * 2.0;
-    for (final (_, k) in options) {
-      needed +=
+    final needed = options.fold<double>(
+      8.0 + (options.length - 1) * 2.0,
+      (sum, o) =>
+          sum +
           measureSingleLineWidth(
-            l10n.t(k),
+            l10n.t(o.$2),
             style,
             textDirection: dir,
             textScaler: scaler,
           ) +
-          20.0;
-    }
+          20.0,
+    );
     return Semantics(
       container: true,
       label: semanticsLabel,
       child: LayoutBuilder(
-        builder: (context, c) => Align(
+        builder: (_, c) => Align(
           alignment: AlignmentDirectional.centerStart,
           child: needed > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
               ? BistreDropdown<T>(

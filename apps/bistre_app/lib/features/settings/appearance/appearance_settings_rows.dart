@@ -202,40 +202,37 @@ class AppearanceFontPickerList extends StatelessWidget {
             child: ListView.builder(
               itemCount: count,
               itemBuilder: (_, i) {
-                if (i == 0) {
-                  return _sectionLabel(
+                Widget tile(String label, bool sel, VoidCallback onTap) =>
+                    TapTargetExpander(
+                      minSize: minTapTarget,
+                      child: SettingsOptionTile(
+                        label: label,
+                        selected: sel,
+                        minHeight: 32,
+                        onTap: onTap,
+                      ),
+                    );
+                return switch (i) {
+                  0 => _sectionLabel(
                     l10n.t(L10nKey.settingsAppearanceFontsBundled),
                     theme.accentBrass,
-                  );
-                }
-                if (i == 1) {
-                  return TapTargetExpander(
-                    minSize: minTapTarget,
-                    child: SettingsOptionTile(
-                      label: l10n.t(L10nKey.settingsAppearanceFontDefault),
-                      selected: selectedFamily.isEmpty,
-                      minHeight: 32,
-                      onTap: onReset,
-                    ),
-                  );
-                }
-                if (i == 2) {
-                  return _sectionLabel(
+                  ),
+                  1 => tile(
+                    l10n.t(L10nKey.settingsAppearanceFontDefault),
+                    selectedFamily.isEmpty,
+                    onReset,
+                  ),
+                  2 => _sectionLabel(
                     l10n.t(L10nKey.settingsAppearanceFontsSystem),
                     theme.inkMuted,
                     top: 8,
-                  );
-                }
-                final f = visible[i - 3];
-                return TapTargetExpander(
-                  minSize: minTapTarget,
-                  child: SettingsOptionTile(
-                    label: f.familyName,
-                    selected: selectedFamily == f.familyName,
-                    minHeight: 32,
-                    onTap: () => onPickFont(f),
                   ),
-                );
+                  _ => tile(
+                    visible[i - 3].familyName,
+                    selectedFamily == visible[i - 3].familyName,
+                    () => onPickFont(visible[i - 3]),
+                  ),
+                };
               },
             ),
           ),
@@ -259,18 +256,17 @@ class ThemePresetChoices extends StatelessWidget {
   final ValueChanged<String> onSelectPreset;
 
   static String _presetLabel(BistreLocalizationController l10n, String id) =>
-      switch (id) {
-        'day' => l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
-        'blue_cream' => l10n.t(L10nKey.settingsAppearancePresetBlueCream),
-        'night_blue' => l10n.t(L10nKey.settingsAppearancePresetNightBlue),
-        'warm_ivory' => l10n.t(L10nKey.settingsAppearancePresetWarmIvory),
-        'deep_sepia' => l10n.t(L10nKey.settingsAppearancePresetDeepSepia),
-        'night' => l10n.t(L10nKey.settingsAppearancePresetWarmDark),
-        'pure_black' => l10n.t(L10nKey.settingsAppearancePresetPureBlack),
-        'clean_paper' => l10n.t(L10nKey.settingsAppearancePresetCleanPaper),
-        'dark_slate' => l10n.t(L10nKey.settingsAppearancePresetDarkSlate),
-        _ => l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
-      };
+      l10n.t(switch (id) {
+        'blue_cream' => L10nKey.settingsAppearancePresetBlueCream,
+        'night_blue' => L10nKey.settingsAppearancePresetNightBlue,
+        'warm_ivory' => L10nKey.settingsAppearancePresetWarmIvory,
+        'deep_sepia' => L10nKey.settingsAppearancePresetDeepSepia,
+        'night' => L10nKey.settingsAppearancePresetWarmDark,
+        'pure_black' => L10nKey.settingsAppearancePresetPureBlack,
+        'clean_paper' => L10nKey.settingsAppearancePresetCleanPaper,
+        'dark_slate' => L10nKey.settingsAppearancePresetDarkSlate,
+        _ => L10nKey.settingsAppearancePresetWarmSepia,
+      });
 
   @override
   Widget build(BuildContext context) {
