@@ -149,12 +149,13 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s12,
               children: [
                 // Keep the close button pinned to the top-end corner at every width.
                 Row(
+                  spacing: BistreSpacing.s8,
                   children: [
                     const BistreIcon.accent(BistreUiIcon.chat, size: 17),
-                    const SizedBox(width: BistreSpacing.s8),
                     Expanded(
                       child: InkText(
                         l10n.joinMeta(headingParts),
@@ -164,15 +165,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                         isHeader: true,
                       ),
                     ),
-                    if (inlineActions) ...[
-                      const SizedBox(width: BistreSpacing.s8),
-                      if (closeEmptyButton != null) ...[
-                        closeEmptyButton,
-                        const SizedBox(width: BistreSpacing.s4),
-                      ],
-                      newTabButton,
-                      const SizedBox(width: BistreSpacing.s4),
-                    ],
+                    if (inlineActions) ...[?closeEmptyButton, newTabButton],
                     BistreIconButton(
                       icon: BistreUiIcon.close,
                       size: 15,
@@ -181,17 +174,14 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     ),
                   ],
                 ),
-                if (!inlineActions) ...[
-                  const SizedBox(height: BistreSpacing.s8),
+                if (!inlineActions)
                   Wrap(
                     spacing: BistreSpacing.s8,
                     runSpacing: BistreSpacing.s8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [newTabButton, ?closeEmptyButton],
                   ),
-                ],
-                if (tabs.length > 3 || _filterCtrl.text.isNotEmpty) ...[
-                  const SizedBox(height: BistreSpacing.s12),
+                if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
                   QuillInput(
                     controller: _filterCtrl,
                     focusNode: _filterFocus,
@@ -209,10 +199,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     },
                     onChanged: (_) => setState(() {}),
                   ),
-                ],
-                const SizedBox(height: BistreSpacing.s12),
                 const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s12),
                 if (filtered.isEmpty)
                   BistreLiveStatus.text(
                     l10n.t(L10nKey.shellTabsNoMatches),
@@ -229,67 +216,41 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: BistreSpacing.s8,
                         children: [
-                          for (
-                            var rowIndex = 0;
-                            rowIndex < rows.length;
-                            rowIndex++
-                          ) ...[
-                            if (rowIndex > 0)
-                              const SizedBox(height: BistreSpacing.s8),
+                          for (final row in rows)
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: BistreSpacing.s8,
                               children: [
-                                for (
-                                  var c = 0;
-                                  c < rows[rowIndex].length;
-                                  c++
-                                ) ...[
-                                  if (c > 0)
-                                    const SizedBox(width: BistreSpacing.s8),
+                                for (final t in row)
                                   Expanded(
                                     child: _buildTabCard(
                                       theme,
                                       l10n,
-                                      thread: rows[rowIndex][c],
+                                      thread: t,
                                       assistantName:
                                           ctrl.assistantNameFor(
-                                            rows[rowIndex][c].assistantId,
+                                            t.assistantId,
                                           ) ??
                                           l10n.t(L10nKey.shellRoleAssistant),
-                                      modelLabel: _modelLabelFor(
-                                        rows[rowIndex][c],
-                                        ctrl,
-                                      ),
-                                      selected:
-                                          rows[rowIndex][c].id == activeId,
-                                      streaming: ctrl.isThreadStreaming(
-                                        rows[rowIndex][c].id,
-                                      ),
+                                      modelLabel: _modelLabelFor(t, ctrl),
+                                      selected: t.id == activeId,
+                                      streaming: ctrl.isThreadStreaming(t.id),
                                       reduceMotionOverride:
                                           ctrl.reduceMotionOverride,
                                       onSelect: () {
                                         widget.onClose();
-                                        unawaited(
-                                          ctrl.selectThread(
-                                            rows[rowIndex][c].id,
-                                          ),
-                                        );
+                                        unawaited(ctrl.selectThread(t.id));
                                       },
-                                      onClose: () => unawaited(
-                                        ctrl.closeTab(rows[rowIndex][c].id),
-                                      ),
+                                      onClose: () =>
+                                          unawaited(ctrl.closeTab(t.id)),
                                     ),
                                   ),
-                                ],
-                                if (columns == 2 &&
-                                    rows[rowIndex].length == 1) ...[
-                                  const SizedBox(width: BistreSpacing.s8),
+                                if (columns == 2 && row.length == 1)
                                   const Expanded(child: SizedBox.shrink()),
-                                ],
                               ],
                             ),
-                          ],
                         ],
                       ),
                     ),
@@ -353,6 +314,7 @@ Widget _buildTabCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
+                spacing: BistreSpacing.s4,
                 children: [
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 30),
@@ -364,40 +326,40 @@ Widget _buildTabCard(
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(height: BistreSpacing.s4),
                   InkText.caption(
                     assistantName,
                     color: theme.accentBrass,
                     singleLine: true,
                   ),
-                  if (modelLabel.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+                  if (modelLabel.isNotEmpty)
                     InkText.caption(
                       modelLabel,
                       color: theme.inkMuted,
                       singleLine: true,
                     ),
-                  ],
-                  if (streaming) ...[
-                    const SizedBox(height: BistreSpacing.s8),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        StreamingPulseDot(
-                          color: theme.accentBrass,
-                          reduceMotionOverride: reduceMotionOverride,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: InkText.caption(
-                            l10n.t(L10nKey.shellTabsReplyingBackground),
+                  if (streaming)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        top: BistreSpacing.s4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          StreamingPulseDot(
                             color: theme.accentBrass,
-                            singleLine: true,
+                            reduceMotionOverride: reduceMotionOverride,
                           ),
-                        ),
-                      ],
+                          Flexible(
+                            child: InkText.caption(
+                              l10n.t(L10nKey.shellTabsReplyingBackground),
+                              color: theme.accentBrass,
+                              singleLine: true,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
                 ],
               ),
             ),

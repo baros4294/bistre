@@ -88,7 +88,7 @@ class SidebarPinnedList extends StatelessWidget {
     final items = <Widget>[
       if (pinnedThreads.isNotEmpty) ...[
         Padding(
-          padding: BistreSpacing.steb(10, 4, 10, 4),
+          padding: BistreSpacing.xy(10, 4),
           child: sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat)),
         ),
         for (final t in pinnedThreads) buildThreadRow(t),
@@ -151,7 +151,7 @@ Widget _buildPinnedNodeTile(
         borderWidth: focused ? 1.5 : 1,
       ),
       child: Padding(
-        padding: BistreSpacing.steb(10, 7, 10, 7),
+        padding: BistreSpacing.xy(10, 7),
         child: Row(
           children: [
             const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),

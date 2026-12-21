@@ -82,10 +82,8 @@ mixin FolioRunsMixin on FolioControllerBase {
     session.startingRuns.remove(threadId);
     session.liveRuns[threadId] = nodeId;
     session.unreadDone.remove(threadId);
-    if (isNewRun) {
-      // A new run starts with no rows from earlier runs (steps of one run keep theirs).
-      session.toolActivitiesByThread.remove(threadId);
-    }
+    // A new run starts with no rows from earlier runs (steps of one run keep theirs).
+    if (isNewRun) session.toolActivitiesByThread.remove(threadId);
     if (threadId == threadStore.activeThread?.id) {
       liveTurn.start(threadId, nodeId);
     } else {
@@ -113,13 +111,10 @@ mixin FolioRunsMixin on FolioControllerBase {
         runStartedAtMs: live.runStartedAtMs,
       );
     }
-    final background = session.backgroundTurns[node.threadId];
-    if (background != null) {
-      background.clearBuffers();
-    }
+    session.backgroundTurns[node.threadId]?.clearBuffers();
   }
 
-  void _onDelta(
+  void _appendTurnDelta(
     String threadId,
     String delta,
     String nodeId, {
@@ -137,10 +132,10 @@ mixin FolioRunsMixin on FolioControllerBase {
   }
 
   void onTextDelta(String threadId, String delta, String nodeId) =>
-      _onDelta(threadId, delta, nodeId, thinking: false);
+      _appendTurnDelta(threadId, delta, nodeId, thinking: false);
 
   void onThinkingDelta(String threadId, String delta, String nodeId) =>
-      _onDelta(threadId, delta, nodeId, thinking: true);
+      _appendTurnDelta(threadId, delta, nodeId, thinking: true);
 
   static String _viewedKey(String threadId) =>
       'thread.last_viewed_rev:$threadId';
@@ -209,13 +204,10 @@ mixin FolioRunsMixin on FolioControllerBase {
       refreshRunsAndPower(),
       if (activeTid != null) reloadActiveNodes(activeTid),
       if (activeTid != null)
-        gateway
-            .listPendingSteering(activeTid)
-            .then((list) {
-              if (!session.disposed)
-                session.setPendingSteeringFor(activeTid, list);
-            })
-            .catchError((Object e) => noteNonFatal('reconnect_steering', e)),
+        nonFatalVoid('reconnect_steering', () async {
+          final list = await gateway.listPendingSteering(activeTid);
+          if (!session.disposed) session.setPendingSteeringFor(activeTid, list);
+        }),
     ]);
     notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }
@@ -230,12 +222,8 @@ mixin FolioRunsMixin on FolioControllerBase {
         if (!session.agentRuns.any((r) => r.threadId == threadId && r.isActive))
           threadId,
     ];
-    for (final threadId in stale) {
-      session.endLiveRun(threadId);
-    }
-    if (stale.isNotEmpty) {
-      notify(StoreMask.run);
-    }
+    stale.forEach(session.endLiveRun);
+    if (stale.isNotEmpty) notify(StoreMask.run);
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
@@ -261,12 +249,10 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (session.bootState != BootState.ready) return;
     final isAndroid = BistrePowerGuardHost.isAndroid;
     await Future.wait<void>(<Future<void>>[
-      gateway
-          .notifyPowerEvent('app_resumed')
-          .then<void>(
-            (_) {},
-            onError: (Object e) => noteNonFatal('app_resumed', e),
-          ),
+      nonFatalVoid(
+        'app_resumed',
+        () => gateway.notifyPowerEvent('app_resumed'),
+      ),
       reconcileLiveRuns(),
       restorePendingApprovals(),
       if (isAndroid) refreshAndroidHostStates(),
@@ -360,7 +346,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   Future<void> _jumpToNodeWindow(
     String threadId,
     String nodeId,
-  ) => runNonFatal<void>('reveal_node_window', () async {
+  ) => nonFatalVoid('reveal_node_window', () async {
     const int kJumpBefore = 30;
     final window = await gateway.listNodesWindowAround(
       threadId: threadId,
@@ -380,14 +366,14 @@ mixin FolioRunsMixin on FolioControllerBase {
     threadStore.branchSelectionVersion++;
     if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
     notify(StoreMask.thread);
-  }, null);
+  });
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
     final tid = threadId ?? threadStore.activeThread?.id;
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    return guardOr<bool>(false, () async {
+    return guardOr(false, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,
@@ -446,12 +432,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    await runNonFatal<void>('android_fgs_sync', () async {
+    await nonFatalVoid('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify(StoreMask.session);
-    }, null);
+    });
   }
 }

@@ -146,12 +146,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < count; i++) ...[
-                if (i > 0) const SizedBox(height: BistreSpacing.s8),
-                row(i),
-              ],
-            ],
+            spacing: BistreSpacing.s8,
+            children: [for (var i = 0; i < count; i++) row(i)],
           );
     final sections = <Widget>[
       if (goal != null)
@@ -183,14 +179,14 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
               _toggle('queued', current: _isOpen('queued', defaultOpen: true)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
-              for (var i = 0; i < steering.length; i++) ...[
-                if (i > 0) const SizedBox(height: 6),
+              for (final item in steering)
                 Row(
                   children: [
                     Expanded(
                       child: InkText.compact(
-                        steering[i].content,
+                        item.content,
                         color: theme.inkPrimary,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -202,11 +198,10 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       dimension: 28,
                       semanticsLabel: l10n.t(L10nKey.shellRemove),
                       onPressed: () =>
-                          unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                          unawaited(ctrl.removeSteeringMessage(item.id)),
                     ),
                   ],
                 ),
-              ],
             ],
           ),
         ),
@@ -265,9 +260,9 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
             Padding(
               padding: BistreSpacing.steb(14, 10, 8, 10),
               child: Row(
+                spacing: 8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.server, size: 15),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: InkText(
                       l10n.t(L10nKey.studioTitle),
@@ -343,6 +338,7 @@ class _NextRequestSectionBody extends StatelessWidget {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         Row(
           children: [
@@ -369,9 +365,7 @@ class _NextRequestSectionBody extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 4),
         InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
-        const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 240),
           child: ColoredBox(
@@ -409,13 +403,13 @@ class _KeepAwakeFooter extends StatelessWidget {
     return Padding(
       padding: BistreSpacing.steb(14, 8, 12, 8),
       child: Row(
+        spacing: 8,
         children: [
           BistreIcon(
             BistreUiIcon.awake,
             size: 13,
             color: isAwake ? theme.accentBrass : theme.inkMuted,
           ),
-          const SizedBox(width: 8),
           Expanded(
             child: InkText.caption(
               isAwake
@@ -425,15 +419,13 @@ class _KeepAwakeFooter extends StatelessWidget {
               singleLine: true,
             ),
           ),
-          if (needsBatteryAction) ...[
-            const SizedBox(width: 8),
+          if (needsBatteryAction)
             EngravedButton(
               label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
               compact: true,
               onPressed: () =>
                   unawaited(controller.requestAndroidBatteryUnrestricted()),
             ),
-          ],
         ],
       ),
     );
@@ -478,6 +470,7 @@ class GroundingSourceRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
+              spacing: 4,
               children: [
                 InkText(
                   source.title.isEmpty ? source.url : source.title,
@@ -486,29 +479,26 @@ class GroundingSourceRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Row(
+                  spacing: 6,
                   children: [
                     Flexible(
                       child: InkText.caption(source.host, singleLine: true),
                     ),
-                    if (turnNumber != null) ...[
-                      const SizedBox(width: 6),
+                    if (turnNumber != null)
                       InkText.caption(
                         l10n.t(L10nKey.chatSourcesTurnLabel, {
                           'turn': turnNumber,
                         }),
                       ),
-                    ],
                   ],
                 ),
-                if (cited != null && cited.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                if (cited != null && cited.isNotEmpty)
                   InkText.compact(
                     cited,
                     color: theme.inkSecondary,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
               ],
             ),
           ),

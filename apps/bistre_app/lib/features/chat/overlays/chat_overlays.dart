@@ -48,9 +48,9 @@ class PinnedRepliesModal extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             Padding(
               padding: BistreSpacing.xy(0, BistreSpacing.s24),
@@ -92,6 +92,7 @@ class PinnedRepliesModal extends StatelessWidget {
       borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s4,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -128,7 +129,6 @@ class PinnedRepliesModal extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s4),
           InkText.compact(
             node.content.trim(),
             maxLines: 4,
@@ -310,6 +310,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                         ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: BistreSpacing.s8,
                             children: [
                               _codeFold(
                                 l10n,
@@ -321,7 +322,6 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                                 ),
                                 showCopy: true,
                               ),
-                              const SizedBox(height: BistreSpacing.s8),
                               _codeFold(
                                 l10n,
                                 L10nKey.chatTurnRawResponse,
@@ -333,13 +333,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                                 showCopy: true,
                               ),
                               if (ex.truncated)
-                                Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    top: BistreSpacing.s4,
-                                  ),
-                                  child: InkText.caption(
-                                    l10n.t(L10nKey.chatTurnRawTruncated),
-                                  ),
+                                InkText.caption(
+                                  l10n.t(L10nKey.chatTurnRawTruncated),
                                 ),
                             ],
                           ),
@@ -624,16 +619,14 @@ Widget _overlayModalFrame(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s12,
           children: [
             Row(
+              spacing: BistreSpacing.s8,
               children: [
                 BistreIcon.accent(icon),
-                const SizedBox(width: BistreSpacing.s8),
                 Expanded(child: title),
-                if (headerTrailing case final trailing?) ...[
-                  trailing,
-                  const SizedBox(width: BistreSpacing.s4),
-                ],
+                ?headerTrailing,
                 BistreIconButton(
                   icon: BistreUiIcon.close,
                   size: 15,
@@ -642,14 +635,9 @@ Widget _overlayModalFrame(
                 ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s12),
             const FolioDivider(),
-            const SizedBox(height: BistreSpacing.s12),
             Flexible(child: body),
-            if (footer case final footerWidget?) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              footerWidget,
-            ],
+            ?footer,
           ],
         ),
       ),

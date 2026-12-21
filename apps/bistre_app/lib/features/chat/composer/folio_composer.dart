@@ -21,7 +21,6 @@ import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
-import 'context_gauge_ring.dart';
 import 'folio_composer_parts.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
@@ -326,20 +325,11 @@ class _FolioComposerState extends State<FolioComposer> {
     final needsShorten =
         ctrl.lastDiagnosticKey == 'diag.provider.context_overflow';
     final scale = textScaleOf(context);
-    Widget gaugeFor(bool compact) => ValueListenableBuilder(
-      valueListenable: ctrl.contextBreakdown,
-      builder: (context, usage, _) => ContextGaugeRing(
-        usage: usage,
-        limitTokens: ctrl.activeContextLimitOrFetch,
-        sessionSpendMicros: ctrl.activeThreadSpendMicros,
-        uploadedFilesCount: ctrl.attachments.length,
-        showLabel: !compact,
-        overLimit: needsShorten,
-        loadWithDraft: () =>
-            ctrl.contextBreakdownWithDraft(_textController.text),
-        onShorten: () => unawaited(ctrl.compactActiveThread()),
-        onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
-      ),
+    Widget gaugeFor(bool compact) => buildComposerContextGauge(
+      ctrl,
+      compact: compact,
+      overLimit: needsShorten,
+      draftText: () => _textController.text,
     );
 
     Widget liveButton(bool compact) => ValueListenableBuilder(
@@ -699,6 +689,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                         breakdown.totalSent > limit);
                                 return Row(
                                   crossAxisAlignment: CrossAxisAlignment.end,
+                                  spacing: BistreSpacing.s8,
                                   children: [
                                     ComposerTrayToggle(
                                       open: _trayOpen,
@@ -716,14 +707,11 @@ class _FolioComposerState extends State<FolioComposer> {
                                         () => _trayOpen = !_trayOpen,
                                       ),
                                     ),
-                                    if (showGaugeInline) ...[
-                                      const SizedBox(width: BistreSpacing.s8),
+                                    if (showGaugeInline)
                                       SizedBox(
                                         height: 36 * iconScaleOf(context),
                                         child: Center(child: gaugeFor(true)),
                                       ),
-                                    ],
-                                    const SizedBox(width: BistreSpacing.s8),
                                     Expanded(
                                       child: ConstrainedBox(
                                         constraints: BoxConstraints(
@@ -736,7 +724,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: BistreSpacing.s4),
                                     ListenableBuilder(
                                       listenable: Listenable.merge(<Listenable>[
                                         _textController,
@@ -750,9 +737,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                             ctrl.attachments.isNotEmpty;
                                         return Row(
                                           mainAxisSize: MainAxisSize.min,
+                                          spacing: 4,
                                           children: [
-                                            if (ctrl.isStreaming &&
-                                                hasText) ...[
+                                            if (ctrl.isStreaming && hasText)
                                               EngravedButton(
                                                 label: l10n.t(
                                                   L10nKey
@@ -762,8 +749,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                                 onPressed: () =>
                                                     unawaited(_steerNow()),
                                               ),
-                                              const SizedBox(width: 4),
-                                            ],
                                             ComposerSendActions(
                                               streaming: ctrl.isStreaming,
                                               hasText: hasText,
@@ -810,6 +795,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                 padding: BistreSpacing.xy(10, 7),
                                 child: ComposerTrayPillScope(
                                   child: Row(
+                                    spacing: 6,
                                     children: [
                                       Expanded(
                                         child: Wrap(
@@ -846,7 +832,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
                                       gaugeFor(true),
                                     ],
                                   ),
@@ -899,6 +884,7 @@ class _FolioComposerState extends State<FolioComposer> {
       padding: BistreSpacing.steb(0, 0, 4, 0),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: 4,
         children: [
           Flexible(
             child: TapTargetExpander(
@@ -912,12 +898,12 @@ class _FolioComposerState extends State<FolioComposer> {
                     padding: BistreSpacing.steb(8, 3, 0, 3),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 5,
                       children: [
                         const BistreIcon.accent(
                           BistreUiIcon.paperclip,
                           size: 11,
                         ),
-                        const SizedBox(width: 5),
                         Flexible(
                           child: InkText.caption(
                             att.name,
@@ -932,7 +918,6 @@ class _FolioComposerState extends State<FolioComposer> {
               ),
             ),
           ),
-          const SizedBox(width: 4),
           BistreIconButton(
             icon: BistreUiIcon.close,
             size: 10,

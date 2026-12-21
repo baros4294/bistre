@@ -303,9 +303,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 else
                   for (final folder in ctrl.workspaceFolders) ...[
                     Row(
+                      spacing: 8,
                       children: [
                         const BistreIcon.accent(BistreUiIcon.folder, size: 13),
-                        const SizedBox(width: 8),
                         Expanded(
                           child: OwnDirection(
                             text: folder,
@@ -489,10 +489,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
                 ),
-                EngravedButton(
-                  label: tr(L10nKey.settingsAgentImportMcpJson),
-                  compact: true,
-                  onPressed: () =>
+                compactBtn(
+                  L10nKey.settingsAgentImportMcpJson,
+                  () =>
                       unawaited(showMcpImportDialog(context, controller: ctrl)),
                 ),
               ];
@@ -515,42 +514,42 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
                 children: [
                   Row(
+                    spacing: 8,
                     children: [
                       const BistreIcon.accent(BistreUiIcon.server),
-                      const SizedBox(width: 8),
                       Expanded(
                         child: SettingsPageHeader(
                           title: tr(L10nKey.settingsAgentMcpTitle),
                           role: InkTextRole.titleMedium,
                         ),
                       ),
-                      if (!narrowMcp) ...[
-                        const SizedBox(width: 8),
+                      if (!narrowMcp)
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           children: secondaryActions,
                         ),
-                      ],
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  if (servers.isNotEmpty) ...[
-                    for (final srv in servers) ...[
-                      McpServerRow(
-                        controller: ctrl,
-                        server: srv,
-                        report: _mcpReports[srv.id],
-                        onDiscover: _discoveringIdBusy
-                            ? null
-                            : () => unawaited(_discoverServer(srv)),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 6),
-                  ],
+                  if (servers.isNotEmpty)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: [
+                        for (final srv in servers)
+                          McpServerRow(
+                            controller: ctrl,
+                            server: srv,
+                            report: _mcpReports[srv.id],
+                            onDiscover: _discoveringIdBusy
+                                ? null
+                                : () => unawaited(_discoverServer(srv)),
+                          ),
+                      ],
+                    ),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: BistreSegmentedControl<String>(
@@ -566,25 +565,19 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ]),
                     ),
                   ),
-                  if (narrowMcp) ...[
-                    const SizedBox(height: 8),
-                    BistreActionBar(secondary: secondaryActions),
-                  ],
-                  const SizedBox(height: 12),
+                  if (narrowMcp) BistreActionBar(secondary: secondaryActions),
                   if (narrowMcp) ...[
                     nameField,
-                    const SizedBox(height: 8),
                     targetField,
                   ] else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
                       children: [
                         Expanded(flex: 2, child: nameField),
-                        const SizedBox(width: 8),
                         Expanded(flex: 3, child: targetField),
                       ],
                     ),
-                  const SizedBox(height: 10),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: EngravedButton(
@@ -596,16 +589,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ),
                   DisclosureReveal(
                     open: _registryOpen,
-                    child: _registryOpen
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 12),
-                            child: BistreSettingAnchor(
-                              anchorKey: 'agent.mcp.registry',
-                              borderRadius: BistreRadius.control,
-                              child: McpRegistryBrowser(controller: ctrl),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                    childBuilder: (_) => BistreSettingAnchor(
+                      anchorKey: 'agent.mcp.registry',
+                      borderRadius: BistreRadius.control,
+                      child: McpRegistryBrowser(controller: ctrl),
+                    ),
                   ),
                 ],
               );

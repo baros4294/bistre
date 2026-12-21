@@ -47,7 +47,7 @@ class AccentSwatchPill extends StatelessWidget {
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
-          padding: BistreSpacing.steb(10, 6, 10, 6),
+          padding: BistreSpacing.xy(10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -108,7 +108,7 @@ class AppearancePreviewCard extends StatelessWidget {
               borderColor: theme.borderHairline,
             ),
             child: Padding(
-              padding: BistreSpacing.steb(12, 9, 12, 9),
+              padding: BistreSpacing.xy(12, 9),
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: InkText(

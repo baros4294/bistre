@@ -185,26 +185,30 @@ class EngineMcpToolUsage {
     required this.name,
     required this.tokens,
     required this.deferred,
+    this.disabled = false,
   });
 
   final String name;
   final int tokens;
   final bool deferred;
+  final bool disabled;
 
   static EngineMcpToolUsage fromJson(Map<String, Object?> m) =>
       EngineMcpToolUsage(
         name: jsonStr(m, 'name'),
         tokens: jsonInt(m, 'tokens'),
         deferred: jsonBool(m, 'deferred'),
+        disabled: jsonBool(m, 'disabled'),
       );
 
   @override
   bool operator ==(Object other) =>
       other is EngineMcpToolUsage &&
-      (other.name, other.tokens, other.deferred) == (name, tokens, deferred);
+      (other.name, other.tokens, other.deferred, other.disabled) ==
+          (name, tokens, deferred, disabled);
 
   @override
-  int get hashCode => Object.hash(name, tokens, deferred);
+  int get hashCode => Object.hash(name, tokens, deferred, disabled);
 }
 
 class EngineMcpServerUsage {

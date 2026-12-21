@@ -258,23 +258,23 @@ pub(crate) fn load_cached_mcp_tools(
     }
 }
 
+pub(crate) use crate::mcp::agent_dispatch::resolve_mcp_tool_permission;
+
 /// Enabled MCP server tools under deterministic collision-free wire names (`<= 64` chars),
-/// minus the ones turned off, sorted by name (`D2-2`).
+/// minus the ones whose effective three-tier permission is `Off`, sorted by name (`D2-2`).
 fn enabled_mcp_entries(
     storage: &StorageHandle,
     permissions: &HashMap<String, ToolPermission>,
 ) -> Vec<(String, McpServerConfig, McpDiscoveredTool)> {
-    if permissions.get("mcp") == Some(&ToolPermission::Off) {
-        return Vec::new();
-    }
     let mut mcp_entries: Vec<(String, McpServerConfig, McpDiscoveredTool)> = Vec::new();
     for srv in load_enabled_mcp_servers(storage) {
         for def in load_cached_mcp_tools(storage, &srv.id) {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
-            if permissions.get(&exposed) == Some(&ToolPermission::Off) {
-                continue;
+            if resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed)
+                != Some(ToolPermission::Off)
+            {
+                mcp_entries.push((exposed, srv.clone(), def));
             }
-            mcp_entries.push((exposed, srv.clone(), def));
         }
     }
     mcp_entries.sort_by(|a, b| a.0.cmp(&b.0));

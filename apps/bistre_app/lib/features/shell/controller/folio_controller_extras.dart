@@ -442,12 +442,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      await runNonFatal<void>(
+      await nonFatalVoid(
         'flush_pending_delete',
         () => ids.length == 1
             ? gateway.deleteThread(ids.first)
             : gateway.deleteThreadsBatch(ids),
-        null,
       );
       if (!session.disposed) dismissToast();
     }

@@ -35,19 +35,16 @@ class SnapshotSyncController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> loadConfig() async {
-    try {
-      config = await _folio.gateway.getSyncConfig();
-      _emit();
-    } catch (e) {
-      _folio.noteNonFatal('load_sync_config', e);
-    }
-  }
+  Future<void> loadConfig() =>
+      _folio.nonFatalVoid('load_sync_config', () async {
+        config = await _folio.gateway.getSyncConfig();
+        _emit();
+      });
 
-  static String? _cleanPassphrase(String? raw) {
-    final clean = raw?.trim();
-    return clean != null && clean.isNotEmpty ? clean : null;
-  }
+  static String? _cleanPassphrase(String? raw) => switch (raw?.trim()) {
+    final s? when s.isNotEmpty => s,
+    _ => null,
+  };
 
   void _finishSuccess(L10nKey toast) {
     _folio.clearSettingsDiagnostic();
@@ -139,14 +136,15 @@ class SnapshotSyncController extends ChangeNotifier {
     _folio.session.health = snap.health;
     _folio.replaceSettings(snap.settings);
     await _folio.onLocaleSynced?.call(_folio.prefs.settings.locale);
-    _folio.catalog.providers = snap.providers;
-    _folio.catalog.assistants = snap.assistants;
-    _folio.threadStore.threads = _folio.withoutPendingDeletes(snap.threads);
-    if (_folio.threadStore.threads.isNotEmpty) {
-      final first = _folio.threadStore.threads.first;
+    _folio.catalog
+      ..providers = snap.providers
+      ..assistants = snap.assistants;
+    final threads = _folio.withoutPendingDeletes(snap.threads);
+    _folio.threadStore.threads = threads;
+    if (threads.isNotEmpty) {
       await _folio.activateThread(
-        first,
-        snapshot: snap.activeThreadId == first.id ? snap : null,
+        threads.first,
+        snapshot: snap.activeThreadId == threads.first.id ? snap : null,
       );
     }
     await _folio.refreshStorageFiles();
@@ -201,52 +199,53 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
     final ctrl = widget.controller;
     return ListenableBuilder(
       listenable: _sync,
-      builder: (context, _) => BistreActionBar(
-        breakpoint: 520,
-        secondary: [
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsStorageBackupDb),
-            compact: true,
-            onPressed: widget.onBackup,
-          ),
-          if (_pendingRestorePath case final restorePath?) ...[
+      builder: (context, _) {
+        final blocked = _sync.busy || ctrl.hasAnyActiveRun;
+        return BistreActionBar(
+          breakpoint: 520,
+          secondary: [
             EngravedButton(
-              key: const Key('storage.restore.confirm'),
-              label: l10n.t(L10nKey.settingsStorageRestoreDbConfirm, {
-                'name': restorePath.split(RegExp(r'[/\\]')).last,
-              }),
+              label: l10n.t(L10nKey.settingsStorageBackupDb),
               compact: true,
-              icon: BistreUiIcon.refresh,
-              iconColor: theme.statusErr,
-              onPressed: _sync.busy || ctrl.hasAnyActiveRun
-                  ? null
-                  : () {
-                      setState(() => _pendingRestorePath = null);
-                      unawaited(_sync.restoreDatabaseFrom(restorePath));
-                    },
+              onPressed: widget.onBackup,
             ),
+            if (_pendingRestorePath case final p?) ...[
+              EngravedButton(
+                key: const Key('storage.restore.confirm'),
+                label: l10n.t(L10nKey.settingsStorageRestoreDbConfirm, {
+                  'name': p.split(RegExp(r'[/\\]')).last,
+                }),
+                compact: true,
+                icon: BistreUiIcon.refresh,
+                iconColor: theme.statusErr,
+                onPressed: blocked
+                    ? null
+                    : () {
+                        setState(() => _pendingRestorePath = null);
+                        unawaited(_sync.restoreDatabaseFrom(p));
+                      },
+              ),
+              EngravedButton(
+                key: const Key('storage.restore.cancel'),
+                label: l10n.t(L10nKey.settingsStorageRestoreDbCancel),
+                compact: true,
+                onPressed: () => setState(() => _pendingRestorePath = null),
+              ),
+            ] else
+              EngravedButton(
+                key: const Key('storage.restore'),
+                label: l10n.t(L10nKey.settingsStorageRestoreDb),
+                compact: true,
+                onPressed: blocked ? null : () => unawaited(_pickRestoreFile()),
+              ),
             EngravedButton(
-              key: const Key('storage.restore.cancel'),
-              label: l10n.t(L10nKey.settingsStorageRestoreDbCancel),
+              label: l10n.t(L10nKey.settingsStorageCleanUnused),
               compact: true,
-              onPressed: () => setState(() => _pendingRestorePath = null),
+              onPressed: () => unawaited(ctrl.cleanUnusedStorageFiles()),
             ),
-          ] else
-            EngravedButton(
-              key: const Key('storage.restore'),
-              label: l10n.t(L10nKey.settingsStorageRestoreDb),
-              compact: true,
-              onPressed: _sync.busy || ctrl.hasAnyActiveRun
-                  ? null
-                  : () => unawaited(_pickRestoreFile()),
-            ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsStorageCleanUnused),
-            compact: true,
-            onPressed: () => unawaited(ctrl.cleanUnusedStorageFiles()),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }

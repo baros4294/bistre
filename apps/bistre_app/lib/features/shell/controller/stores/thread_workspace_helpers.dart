@@ -81,7 +81,7 @@ Future<bool> runThreadCompactionMutation(
   final active = ctrl.threadStore.activeThread;
   if (active == null) return false;
   final gen = ctrl.threadStore.threadGeneration;
-  try {
+  return ctrl.guardOr(false, () async {
     await flushPendingNodeDeletes(active.id);
     if (!ctrl.isStillOn(active.id, gen)) return false;
     await action(active.id);
@@ -94,26 +94,34 @@ Future<bool> runThreadCompactionMutation(
           : StoreMask.thread,
     );
     return true;
-  } catch (e) {
-    ctrl.fail(e);
-    return false;
-  }
+  });
 }
 
-/// Persists a single tool permission override optimistically in KV storage.
+/// Persists or clears (`mode == null`) a single tool permission override optimistically in KV storage.
 Future<void> persistToolPermission(
   FolioControllerBase ctrl,
   String toolId,
-  String mode,
+  String? mode,
 ) async {
-  final next = Map<String, String>.from(ctrl.threadStore.toolPermissions)
-    ..[toolId] = mode;
+  final next = Map<String, String>.from(ctrl.threadStore.toolPermissions);
+  mode == null ? next.remove(toolId) : next[toolId] = mode;
   await persistOptimistic<Map<String, String>>(
     ctrl,
     next,
     () => ctrl.threadStore.toolPermissions,
     (v) => ctrl.threadStore.toolPermissions = v,
-    () => persistControllerKv(ctrl, 'agent.tool_permissions', jsonEncode(next)),
+    () async {
+      final ok = await persistControllerKv(
+        ctrl,
+        'agent.tool_permissions',
+        jsonEncode(next),
+      );
+      if (ok) {
+        ctrl.threadStore.contextUsageKey = null;
+        ctrl.syncContextUsage();
+      }
+      return ok;
+    },
     notifyMask: StoreMask.thread,
   );
 }

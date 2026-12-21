@@ -156,9 +156,11 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               const SizedBox(height: BistreSpacing.s12),
               for (final (titleKey, tokens) in _kSurfaceGroups) ...[
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: BistreSpacing.s8,
-                    bottom: BistreSpacing.s4,
+                  padding: BistreSpacing.steb(
+                    0,
+                    BistreSpacing.s8,
+                    0,
+                    BistreSpacing.s4,
                   ),
                   child: InkText.caption(l10n.t(titleKey)),
                 ),

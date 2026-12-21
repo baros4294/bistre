@@ -172,7 +172,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
+      final copied = await runNonFatal(
         'clipboard_attachments',
         BistreDesktopHost.clipboardAttachments,
         null,

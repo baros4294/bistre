@@ -5,6 +5,8 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
+import '../../settings/agent/mcp_permission_helpers.dart'
+    show loadCachedMcpToolsForServers;
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -72,20 +74,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await flushPendingNodeDeletes(threadId: active.id);
     if (!isStillOn(active.id, generation)) return false;
 
-    final inlineRefs = threadAttachments
-        .where((a) => a.inlineReference.isNotEmpty)
-        .map((a) => a.inlineReference)
-        .toList(growable: false);
-    final fileAttachments = threadAttachments
-        .where((a) => a.inlineReference.isEmpty && a.path.isNotEmpty)
-        .map(
-          (a) => EngineAttachmentInput(
+    final inlineRefs = [
+      for (final a in threadAttachments)
+        if (a.inlineReference.isNotEmpty) a.inlineReference,
+    ];
+    final fileAttachments = [
+      for (final a in threadAttachments)
+        if (a.inlineReference.isEmpty && a.path.isNotEmpty)
+          EngineAttachmentInput(
             name: a.name,
             mimeType: a.mimeType,
             localPath: a.path,
           ),
-        )
-        .toList(growable: false);
+    ];
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
     final fullPrompt = threadStore.quotedExcerpt != null
         ? '$refPrefix> ${threadStore.quotedExcerpt}\n\n$body'
@@ -267,7 +268,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    return guardVoid(() async {
+    await guardVoid(() async {
       session.clearDiagnosticFor(tid);
       final created = await gateway.translateNode(
         threadId: tid,
@@ -398,15 +399,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
     await _startThreadRun(tid, () async {
-      if (guidance.isEmpty) {
-        await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
-      } else {
-        await gateway.regenerateReplyGuided(
-          threadId: tid,
-          userNodeId: parentUserId,
-          guidance: guidance,
-        );
-      }
+      await (guidance.isEmpty
+          ? gateway.regenerateReply(threadId: tid, userNodeId: parentUserId)
+          : gateway.regenerateReplyGuided(
+              threadId: tid,
+              userNodeId: parentUserId,
+              guidance: guidance,
+            ));
       if (session.disposed) return;
       showToast(
         L10nKey.toastRegenerated,
@@ -531,6 +530,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
               .whereType<Map<String, Object?>>()
               .map(EngineMcpServerConfig.fromJson)
               .toList(growable: false);
+          catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
+            this,
+            catalog.mcpServers,
+          );
         }
       });
 

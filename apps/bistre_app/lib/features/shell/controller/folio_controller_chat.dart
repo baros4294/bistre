@@ -62,7 +62,7 @@ mixin FolioChatMixin on FolioControllerBase {
     notify(StoreMask.session);
   }
 
-  Future<void> _updateAndroidPower(
+  Future<void> _requestAndroidPowerPerm(
     Future<AndroidPowerState> Function() request,
     String tag,
   ) async {
@@ -72,7 +72,7 @@ mixin FolioChatMixin on FolioControllerBase {
     await _syncAndroidPower(state, tag);
   }
 
-  Future<void> requestAndroidBatteryUnrestricted() => _updateAndroidPower(
+  Future<void> requestAndroidBatteryUnrestricted() => _requestAndroidPowerPerm(
     BistrePowerGuardHost.requestIgnoreBatteryOptimizations,
     'android_battery_state',
   );
@@ -104,10 +104,11 @@ mixin FolioChatMixin on FolioControllerBase {
     await _syncAndroidPower(power, 'android_power_sync');
   }
 
-  Future<void> requestAndroidNotificationPermission() => _updateAndroidPower(
-    BistrePowerGuardHost.requestNotificationPermission,
-    'android_notif_perm',
-  );
+  Future<void> requestAndroidNotificationPermission() =>
+      _requestAndroidPowerPerm(
+        BistrePowerGuardHost.requestNotificationPermission,
+        'android_notif_perm',
+      );
 
   Future<AndroidTermuxPermissionResult> requestAndroidTermuxPermission() async {
     final res = await BistrePowerGuardHost.requestTermuxPermission();
@@ -384,9 +385,7 @@ mixin FolioChatMixin on FolioControllerBase {
   /// Clears both the core and UI in-memory diagnostic logs.
   Future<void> clearDebugLog() async {
     session.chatState.uiLogEntries.clear();
-    await gateway.clearDiagnosticLog().catchError(
-      (Object e) => noteNonFatal('clear_debug_log', e),
-    );
+    await nonFatalVoid('clear_debug_log', gateway.clearDiagnosticLog);
     notify(StoreMask.session);
   }
 
@@ -458,10 +457,10 @@ mixin FolioChatMixin on FolioControllerBase {
     } catch (e) {
       fail(e, threadId: tid);
       if (!session.disposed && threadStore.activeThread?.id == tid) {
-        await runNonFatal<void>('delete_node_reload', () async {
+        await nonFatalVoid('delete_node_reload', () async {
           await reloadActiveNodes(tid);
           if (!session.disposed) notify(StoreMask.thread);
-        }, null);
+        });
       }
     }
   }
