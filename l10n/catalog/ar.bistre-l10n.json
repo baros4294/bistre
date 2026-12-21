@@ -8365,6 +8365,62 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.subtab.agent.mcp_runtime": {
+      "message": "MCP والتشغيل",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory_schedules": {
+      "message": "الذاكرة والجدولة",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.workspace_tools": {
+      "message": "مساحة العمل والأدوات",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.profile_language": {
+      "message": "الملف الشخصي واللغة",
+      "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.typography_theme": {
+      "message": "الخطوط والمظهر",
+      "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.storage_backup": {
+      "message": "التخزين والنسخ الاحتياطي",
+      "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.sync": {
+      "message": "المزامنة",
+      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.updates": {
+      "message": "التحديثات",
+      "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "settings.sync.access_key": {
       "message": "معرّف مفتاح الوصول",
       "context": "Input label for S3 access key ID",

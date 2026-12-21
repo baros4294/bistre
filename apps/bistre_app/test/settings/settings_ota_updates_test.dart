@@ -50,6 +50,12 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(t, f(L10nKey.settingsOtaReinstall));
       expect(gw.callsTo('reinstallUpdate'), hasLength(1));
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'storage',
+      );
       final lc = await scrollToDiagnosticLog(t);
       Finder inLc(Finder m) => find.descendant(of: lc, matching: m);
       await tapVisible(t, inLc(f(L10nKey.settingsStorageAppLogCopy)));
@@ -296,7 +302,7 @@ void main() {
         );
         expect(s.gateway.callsTo('checkForUpdates'), hasLength(checksBefore));
 
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final nameIn = inputByPlaceholder(
           s.t(L10nKey.settingsAgentMcpServerPlaceholder),
         );
@@ -347,7 +353,12 @@ void main() {
           const EngineSyncTestResult(reachable: true, hasRemoteSnapshot: false),
     );
     await withShell(t, gw: gw, (s) async {
-      await openSettingsTab(t, s.controller, SettingsTab.updates);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'sync',
+      );
       final scroller = find
           .descendant(
             of: find.byType(UpdatesStorageSettingsView),
@@ -436,7 +447,12 @@ void main() {
         ),
       );
       await withShell(t, gw: gw, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.updates,
+          sectionKey: 'sync',
+        );
         final scroller = find
             .descendant(
               of: find.byType(UpdatesStorageSettingsView),
@@ -490,7 +506,7 @@ void main() {
   });
 
   testWidgets('Inline delete confirmation protects storage files', (t) async {
-    final files = <EngineStorageFileEntry>[
+    final files = [
       const EngineStorageFileEntry(
         relPath: 'attachments/notes.txt',
         category: 'attachment',
@@ -506,28 +522,31 @@ void main() {
         return true;
       });
     await withShell(t, gw: gw, (s) async {
-      await openSettingsTab(t, s.controller, SettingsTab.updates);
-      final fileRow = find.byType(StorageFileManagerRow);
-      await scrollSettingsTo(t, fileRow);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'storage',
+      );
+      final row = find.byType(StorageFileManagerRow);
+      await scrollSettingsTo(t, row);
+      Finder inRow(Finder m) => find.descendant(of: row, matching: m);
+      final del = inRow(
+        iconButtonByLabel(
+          s.l10n.t(L10nKey.settingsStorageDeleteFile, {
+            'name': 'attachments/notes.txt',
+          }),
+        ),
+      );
+      final ok = inRow(
+        find.widgetWithText(EngravedButton, s.t(L10nKey.threadConfirmDelete)),
+      );
       expect(
         await exerciseEscapeAndConfirm(
           t,
-          find.descendant(
-            of: fileRow,
-            matching: iconButtonByLabel(
-              s.l10n.t(L10nKey.settingsStorageDeleteFile, {
-                'name': 'attachments/notes.txt',
-              }),
-            ),
-          ),
-          find.descendant(
-            of: fileRow,
-            matching: find.widgetWithText(
-              EngravedButton,
-              s.t(L10nKey.threadConfirmDelete),
-            ),
-          ),
-          () => expect(files.length, 1),
+          del,
+          ok,
+          () => expect(files, hasLength(1)),
         ),
         (true, false),
       );
@@ -535,23 +554,23 @@ void main() {
     });
   });
 
+  (bool, String) liveState(WidgetTester t, Finder f) {
+    final n = t.getSemantics(f);
+    return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+  }
+
+  Finder desc(Finder of, Finder m) => find.descendant(of: of, matching: m);
+
   testWidgets(
     'McpRegistryBrowser debounces empty results and announces failures immediately',
     (tester) async {
       final sem = tester.ensureSemantics();
       try {
-        (bool, String) liveState(Finder f) {
-          final n = tester.getSemantics(f);
-          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
-        }
-
         var shouldFail = false;
         final gw = RecordingStubGateway(seedConnectedOpenAi: true)
           ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
             if (shouldFail) throw StateError('diag.network.unreachable');
-            return const EngineMcpRegistryPage(
-              entries: <EngineMcpRegistryEntry>[],
-            );
+            return const EngineMcpRegistryPage(entries: []);
           });
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
         addTearDown(() async {
@@ -569,30 +588,24 @@ void main() {
           ),
         );
         await tester.pump();
-        final live = find.descendant(
-          of: find.byType(McpRegistryBrowser),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(liveState(live), (true, ''));
+        final browser = find.byType(McpRegistryBrowser);
+        final live = desc(browser, find.byType(BistreLiveStatus));
+        expect(liveState(tester, live), (true, ''));
         await tester.pump(BistreLiveStatus.defaultDebounce);
-        expect(liveState(live), (
+        expect(liveState(tester, live), (
           true,
           l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
         ));
 
         shouldFail = true;
-        final searchInput = find.descendant(
-          of: find.byType(McpRegistryBrowser),
-          matching: find.byType(EditableText),
-        );
-        await tester.tap(searchInput);
+        await tester.tap(desc(browser, find.byType(EditableText)));
         await tester.pump();
         final focusBefore = FocusManager.instance.primaryFocus;
         await tester.tap(
           find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
         );
         await tester.pump();
-        expect(liveState(live), (
+        expect(liveState(tester, live), (
           true,
           l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
         ));
@@ -608,19 +621,13 @@ void main() {
     (tester) async {
       final sem = tester.ensureSemantics();
       try {
-        (bool, String) liveState(Finder f) {
-          final n = tester.getSemantics(f);
-          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
-        }
-
         final gw = RecordingStubGateway(seedConnectedOpenAi: true);
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
-        final searchCtrl = TextEditingController();
-        final searchFocus = FocusNode();
+        final searchCtrl = TextEditingController(), searchFocus = FocusNode();
         addTearDown(() async {
-          searchCtrl.dispose();
-          searchFocus.dispose();
-          ctrl.dispose();
+          for (final d in <ChangeNotifier>[searchCtrl, searchFocus, ctrl]) {
+            d.dispose();
+          }
           await gw.shutdown();
         });
         await ctrl.bootstrap('memory');
@@ -654,11 +661,10 @@ void main() {
           matching: find.byType(EditableText),
         );
         await tester.tap(searchInput);
-        await tester.pump();
         await tester.enterText(searchInput, 'zzzz_no_match');
         await tester.pump();
         await tester.pump(BistreLiveStatus.defaultDebounce);
-        expect(liveState(find.byType(BistreLiveStatus)), (
+        expect(liveState(tester, find.byType(BistreLiveStatus)), (
           true,
           l10n.t(L10nKey.commonNoMatches),
         ));
@@ -677,6 +683,7 @@ void main() {
         await tester.pump(BistreLiveStatus.defaultDebounce);
         expect(
           liveState(
+            tester,
             find.descendant(
               of: find.byType(SpendBreakdownSection),
               matching: find.byType(BistreLiveStatus),

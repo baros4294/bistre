@@ -213,7 +213,12 @@ void main() {
         );
         expect(c.uiPrefs.showUserTimestamp, isFalse);
 
-        await openSettingsTab(t, c, SettingsTab.appearance);
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'shortcuts',
+        );
         await tapScrolled(
           t,
           find.bySemanticsLabel(s.t(L10nKey.shortcutSidebar)),
@@ -230,6 +235,12 @@ void main() {
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.shortcutFor('sidebar'), 'F6');
 
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'appearance',
+        );
         final night = f(L10nKey.settingsAppearancePresetNightBlue);
         await scrollSettingsTo(t, night);
         for (final k in kAllAppearancePresetKeys) {
@@ -255,7 +266,7 @@ void main() {
         s.l10n.setLocale('en');
         t.platformDispatcher.textScaleFactorTestValue = 1.0;
         t.view.physicalSize = const Size(1280, 820);
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
       });
@@ -568,26 +579,36 @@ void main() {
           _quillWithLabel(s.t(L10nKey.settingsAppearanceFontSize)),
           findsOneWidget,
         );
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'profile',
+        );
         expect(
           _quillWithLabel(s.t(L10nKey.settingsProfileName)),
           findsOneWidget,
+        );
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'appearance',
         );
 
         final hexInput = _quillWithLabel(
           s.t(L10nKey.settingsAppearanceCustomAccentHex),
         );
         final hexErr = s.t(L10nKey.settingsAppearanceInvalidHexColor);
+        final applyBtn = find.widgetWithText(
+          EngravedButton,
+          s.t(L10nKey.settingsBudgetApplyAmount),
+        );
         await scrollSettingsTo(t, hexInput);
         final editable = _in(hexInput, find.byType(EditableText));
         await t.enterText(editable, 'bad-hex');
         await t.pump();
-        await tapScrolled(
-          t,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsBudgetApplyAmount),
-          ),
-        );
+        await tapScrolled(t, applyBtn);
         expect(t.widget<QuillInput>(hexInput).errorText, hexErr);
         expect(_hasLiveRegion(find.text(hexErr)), isTrue);
 
@@ -595,13 +616,7 @@ void main() {
         await t.pump();
         expect(t.widget<QuillInput>(hexInput).errorText, isNull);
         expect(find.text(hexErr), findsNothing);
-        await tapScrolled(
-          t,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsBudgetApplyAmount),
-          ),
-        );
+        await tapScrolled(t, applyBtn);
         expect(c.settings.customAccentHex, equals('#8B5014'));
       });
 
@@ -673,8 +688,7 @@ void main() {
             _in(root, find.widgetWithText(EngravedButton, s.t(k)));
         await c.addMcpServer(kStdioLocalFilesMcp);
         await openSettingsTab(t, c, SettingsTab.assistants);
-        final n = c.assistants.length;
-        final av = find.byType(AssistantsSettingsView);
+        final n = c.assistants.length, av = find.byType(AssistantsSettingsView);
         final del = btn(av, L10nKey.settingsAssistantsDeleteAction);
         await t.ensureVisible(del);
         await t.pumpAndSettle();
@@ -685,7 +699,7 @@ void main() {
           () => expect(c.assistants.length, n),
         );
         expect((r1, c.assistants.length), ((true, false), n - 1));
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final ag = find.byType(AgentToolsSettingsView);
         final mcpDel = _in(
           ag,

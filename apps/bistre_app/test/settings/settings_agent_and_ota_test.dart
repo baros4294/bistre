@@ -85,6 +85,7 @@ void main() {
         findsOneWidget,
       );
       expect(isControlStacked(t, rRow), isFalse);
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
       await scrollSettingsTo(t, f(L10nKey.settingsAgentMcpDiscover));
       expect(f(L10nKey.settingsAgentMcpDiscover), findsOneWidget);
       expect(f(L10nKey.providerActionLoadModels), findsNothing);
@@ -96,6 +97,7 @@ void main() {
         isFalse,
       );
 
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'agent');
       final wRow = _k('tool_perm_row_web_search');
       await scrollSettingsTo(t, wRow);
       await tapSettled(t, _in(wRow, f(L10nKey.settingsAgentPermOff)));
@@ -129,6 +131,12 @@ void main() {
         s.t(L10nKey.settingsAgentPermOff),
       );
       expect(s.controller.toolPermissions['web_search'], 'off');
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.agent,
+        sectionKey: 'mcp',
+      );
       await scrollSettingsTo(t, _k('agent_unattended_policy_dropdown'));
       expect(_k('agent_unattended_policy_dropdown'), findsOneWidget);
       final ph = _k('agent_phone_use_row');
@@ -193,7 +201,12 @@ void main() {
       }
 
       await withShell(t, gw: wireMcpRegistryErrorGateway(), (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
         await tapScrolled(
           t,
           find.widgetWithText(
@@ -451,7 +464,7 @@ void main() {
       try {
         await withShell(t, (s) async {
           await openSettingsTab(t, s.controller, SettingsTab.agent);
-          const tools = <(String, L10nKey)>[
+          for (final (toolId, nameKey) in const <(String, L10nKey)>[
             ('read_file', L10nKey.settingsAgentToolReadFile),
             ('edit_file', L10nKey.settingsAgentToolEditFile),
             ('grep', L10nKey.settingsAgentToolGrep),
@@ -461,8 +474,7 @@ void main() {
             ('web_search', L10nKey.settingsAgentWebSearch),
             ('mcp', L10nKey.settingsAgentToolMcp),
             ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
-          ];
-          for (final (toolId, nameKey) in tools) {
+          ]) {
             final row = _k('tool_perm_row_$toolId');
             await scrollSettingsTo(t, row);
             final seg = _in(row, find.byType(BistreSegmentedControl<String>));
@@ -470,6 +482,12 @@ void main() {
             expect(t.getSemantics(seg).label, s.t(nameKey));
           }
 
+          await openSettingsTab(
+            t,
+            s.controller,
+            SettingsTab.agent,
+            sectionKey: 'mcp',
+          );
           final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
           final transportSeg = find.byWidgetPredicate(
             (w) =>
@@ -495,7 +513,12 @@ void main() {
         await s.controller.addMcpServer(
           kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
         );
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
         final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
         await scrollSettingsTo(t, editBtn);
         await tapSettled(t, editBtn);
@@ -515,34 +538,27 @@ void main() {
   testWidgets(
     'MCP server add form and import dialog bind per-field errors, focus first invalid, and clear on edit',
     (t) async {
+      String? err(Finder f) => t.widget<QuillInput>(f).errorText;
+      bool foc(Finder f) => t.widget<QuillInput>(f).focusNode.hasFocus;
       await withShell(t, (s) async {
-        final c = s.controller;
-        await openSettingsTab(t, c, SettingsTab.agent);
-        final view = find.byType(AgentToolsSettingsView);
+        final c = s.controller, view = find.byType(AgentToolsSettingsView);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final addBtn = _in(view, _btn(s.t(L10nKey.settingsAgentMcpAdd)));
         await scrollSettingsTo(t, addBtn);
-
         await tapSettled(t, addBtn);
-        final nameInput = _q(s.t(L10nKey.settingsAgentMcpNameLabel));
-        final urlInput = _q(s.t(L10nKey.settingsAgentMcpUrlLabel));
-        expect(
-          t.widget<QuillInput>(nameInput).errorText,
-          s.t(L10nKey.settingsAgentMcpNameRequired),
-        );
-        expect(
-          t.widget<QuillInput>(urlInput).errorText,
-          s.t(L10nKey.settingsAgentInvalidUrl),
-        );
-        expect(t.widget<QuillInput>(nameInput).focusNode.hasFocus, isTrue);
+        final nameIn = _q(s.t(L10nKey.settingsAgentMcpNameLabel));
+        final urlIn = _q(s.t(L10nKey.settingsAgentMcpUrlLabel));
+        expect(err(nameIn), s.t(L10nKey.settingsAgentMcpNameRequired));
+        expect(err(urlIn), s.t(L10nKey.settingsAgentInvalidUrl));
+        expect(foc(nameIn), isTrue);
 
-        await _type(t, nameInput, 'Docs');
+        await _type(t, nameIn, 'Docs');
         await t.pumpAndSettle();
-        expect(t.widget<QuillInput>(nameInput).errorText, isNull);
-        expect(t.widget<QuillInput>(urlInput).errorText, isNotNull);
+        expect((err(nameIn) == null, err(urlIn) != null), (true, true));
 
         await tapSettled(t, addBtn);
-        expect(t.widget<QuillInput>(urlInput).focusNode.hasFocus, isTrue);
-        await _type(t, urlInput, 'https://mcp.example.com/sse');
+        expect(foc(urlIn), isTrue);
+        await _type(t, urlIn, 'https://mcp.example.com/sse');
         await tapSettled(t, addBtn);
         expect(c.mcpServers.length, 1);
 
@@ -551,30 +567,24 @@ void main() {
           t,
           _in(view, find.text(s.t(L10nKey.settingsAgentTransportStdio))),
         );
-        expect(t.widget<QuillInput>(nameInput).errorText, isNull);
-        final cmdInput = _q(s.t(L10nKey.settingsAgentMcpCmdLabel));
-        await _type(t, nameInput, 'Local');
-        await _type(t, cmdInput, 'npx "unclosed');
+        expect(err(nameIn), isNull);
+        final cmdIn = _q(s.t(L10nKey.settingsAgentMcpCmdLabel));
+        await _type(t, nameIn, 'Local');
+        await _type(t, cmdIn, 'npx "unclosed');
         await tapSettled(t, addBtn);
-        expect(
-          t.widget<QuillInput>(cmdInput).errorText,
-          s.t(L10nKey.settingsAgentMcpInvalidCmd),
-        );
-        expect(t.widget<QuillInput>(cmdInput).focusNode.hasFocus, isTrue);
+        expect(err(cmdIn), s.t(L10nKey.settingsAgentMcpInvalidCmd));
+        expect(foc(cmdIn), isTrue);
 
-        final importBtn = _in(
-          view,
-          _btn(s.t(L10nKey.settingsAgentImportMcpJson)),
-        );
-        await scrollSettingsTo(t, importBtn);
-        await tapSettled(t, importBtn);
-        final dlgInput = _q(s.t(L10nKey.settingsAgentImportMcpJson));
-        await _type(t, dlgInput, '{bad');
+        final impBtn = _in(view, _btn(s.t(L10nKey.settingsAgentImportMcpJson)));
+        await scrollSettingsTo(t, impBtn);
+        await tapSettled(t, impBtn);
+        final dlgIn = _q(s.t(L10nKey.settingsAgentImportMcpJson));
+        await _type(t, dlgIn, '{bad');
         await tapSettled(t, _btn(s.t(L10nKey.settingsAgentMcpImportAction)));
-        expect(t.widget<QuillInput>(dlgInput).errorText, isNotNull);
-        await _type(t, dlgInput, '{}');
+        expect(err(dlgIn), isNotNull);
+        await _type(t, dlgIn, '{}');
         await t.pump();
-        expect(t.widget<QuillInput>(dlgInput).errorText, isNull);
+        expect(err(dlgIn), isNull);
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
       });
@@ -584,44 +594,39 @@ void main() {
   testWidgets(
     'Scheduled tasks add form marks Schedule and Prompt per-field, focuses first invalid, and flags rejected schedules',
     (t) async {
+      String? err(Finder f) => t.widget<QuillInput>(f).errorText;
+      bool foc(Finder f) => t.widget<QuillInput>(f).focusNode.hasFocus;
       final gw = RecordingStubGateway(seedConnectedOpenAi: true)
         ..on<EngineCronJob>('upsertCronJob', (call) {
           final job = call.arg(0) as EngineCronJob;
-          if (job.scheduleExpr == 'bad expr') {
-            throw StateError('invalid schedule');
-          }
+          if (job.scheduleExpr == 'bad expr') throw StateError('invalid');
           return job;
         });
       await withShell(t, gw: gw, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
-        final memView = find.byType(MemorySkillsSettingsView);
-        final schedAdd = _in(memView, _btn(s.t(L10nKey.automationsAddAction)));
-        await scrollSettingsTo(t, schedAdd);
-        await tapSettled(t, schedAdd);
-        final schedInput = _q(s.t(L10nKey.automationsScheduleLabel));
-        final promptInput = _q(s.t(L10nKey.automationsPromptLabel));
-        expect(
-          t.widget<QuillInput>(schedInput).errorText,
-          s.t(L10nKey.automationsScheduleRequired),
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'memory',
         );
-        expect(
-          t.widget<QuillInput>(promptInput).errorText,
-          s.t(L10nKey.automationsPromptRequired),
-        );
-        expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
+        final mv = find.byType(MemorySkillsSettingsView);
+        final add = _in(mv, _btn(s.t(L10nKey.automationsAddAction)));
+        await scrollSettingsTo(t, add);
+        await tapSettled(t, add);
+        final schIn = _q(s.t(L10nKey.automationsScheduleLabel));
+        final prmIn = _q(s.t(L10nKey.automationsPromptLabel));
+        expect(err(schIn), s.t(L10nKey.automationsScheduleRequired));
+        expect(err(prmIn), s.t(L10nKey.automationsPromptRequired));
+        expect(foc(schIn), isTrue);
 
-        await _type(t, schedInput, 'bad expr');
+        await _type(t, schIn, 'bad expr');
         await t.pumpAndSettle();
-        expect(t.widget<QuillInput>(schedInput).errorText, isNull);
-        expect(t.widget<QuillInput>(promptInput).errorText, isNotNull);
+        expect((err(schIn) == null, err(prmIn) != null), (true, true));
 
-        await _type(t, promptInput, 'Summarize');
-        await tapSettled(t, schedAdd);
-        expect(
-          t.widget<QuillInput>(schedInput).errorText,
-          s.t(L10nKey.automationsInvalidSchedule),
-        );
-        expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
+        await _type(t, prmIn, 'Summarize');
+        await tapSettled(t, add);
+        expect(err(schIn), s.t(L10nKey.automationsInvalidSchedule));
+        expect(foc(schIn), isTrue);
       });
     },
   );
