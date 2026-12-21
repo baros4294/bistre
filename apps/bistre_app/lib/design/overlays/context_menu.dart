@@ -25,7 +25,7 @@ class ContextMenuEntry {
 
   final String label;
   final BistreUiIcon icon;
-  final VoidCallback onSelected;
+  final VoidCallback? onSelected;
   final bool destructive;
 }
 
@@ -137,12 +137,14 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   }
 
   void _chooseEntry(ContextMenuEntry entry) {
+    final action = entry.onSelected;
+    if (action == null) return;
     if (entry.destructive) BistreHaptics.destructive();
     AnchoredPopoverRegistry.unregister(_dismiss);
     final prev = _returnFocus;
     _returnFocus = null;
     _menu.hideNow();
-    entry.onSelected();
+    action();
     restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
 
@@ -152,15 +154,14 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     }
     final items = _menuScope.traversalDescendants;
     if (items.isEmpty) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      items.first.requestFocus();
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      items.last.requestFocus();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+    final target = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => items.first,
+      LogicalKeyboardKey.arrowUp => items.last,
+      _ => null,
+    };
+    if (target == null) return KeyEventResult.ignored;
+    target.requestFocus();
+    return KeyEventResult.handled;
   }
 
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
@@ -189,21 +190,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                   borderRadius: 10,
                   boxShadow: theme.floatingShadow,
                   child: ScrollEdgeFade(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (i, e) in widget.entries.indexed)
-                            ContextMenuRow(
-                              icon: e.icon,
-                              label: e.label,
-                              destructive: e.destructive,
-                              autofocus: _openedByKeyboard && i == 0,
-                              onSelected: () => _chooseEntry(e),
-                            ),
-                        ],
-                      ),
+                    child: contextMenuEntryList(
+                      widget.entries,
+                      _chooseEntry,
+                      autofocusFirst: _openedByKeyboard,
                     ),
                   ),
                 ),
@@ -214,11 +204,13 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       );
 
   Widget _buildMenu(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final height = MediaQuery.sizeOf(context).height;
-    final padV = MediaQuery.paddingOf(context).vertical;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final maxH = math.max(0.0, height - padV - insetB - 16);
+    final maxH = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.paddingOf(context).vertical -
+          MediaQuery.viewInsetsOf(context).bottom -
+          16,
+    );
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -234,7 +226,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           // measured, so rows can grow with the text and it still stays inside the window.
           CustomSingleChildLayout(
             delegate: _MenuAt(_at),
-            child: _buildMenuSurface(theme, maxH),
+            child: _buildMenuSurface(BistreTheme.of(context), maxH),
           ),
         ],
       ),
@@ -256,16 +248,14 @@ class _MenuAt extends SingleChildLayoutDelegate {
           .deflate(const EdgeInsets.all(_margin));
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset(
-    at.dx.clamp(
-      _margin,
-      math.max(_margin, size.width - childSize.width - _margin),
-    ),
-    at.dy.clamp(
-      _margin,
-      math.max(_margin, size.height - childSize.height - _margin),
-    ),
-  );
+  Offset getPositionForChild(Size size, Size childSize) {
+    double clamp(double v, double max) =>
+        v.clamp(_margin, math.max(_margin, max - _margin));
+    return Offset(
+      clamp(at.dx, size.width - childSize.width),
+      clamp(at.dy, size.height - childSize.height),
+    );
+  }
 
   @override
   bool shouldRelayout(_MenuAt oldDelegate) => oldDelegate.at != at;
@@ -357,6 +347,125 @@ class ContextMenuRow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Builds a scrollable column of [ContextMenuRow] items from [ContextMenuEntry] records.
+Widget contextMenuEntryList(
+  List<ContextMenuEntry> entries,
+  ValueChanged<ContextMenuEntry> onSelect, {
+  bool autofocusFirst = false,
+}) {
+  var autofocused = false;
+  return SingleChildScrollView(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final e in entries)
+          ContextMenuRow(
+            icon: e.icon,
+            label: e.label,
+            destructive: e.destructive,
+            autofocus:
+                autofocusFirst &&
+                !autofocused &&
+                e.onSelected != null &&
+                (autofocused = true),
+            onSelected: e.onSelected == null ? null : () => onSelect(e),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Three-dot trigger opening a [BistreAnchoredPopover] with keyboard focus restoration.
+class BistreOverflowMenuButton extends StatefulWidget {
+  const BistreOverflowMenuButton({
+    super.key,
+    required this.semanticsLabel,
+    required this.menuBuilder,
+    this.tooltip,
+    this.dimension = 24,
+    this.preferredWidth = 224,
+    this.idleColor,
+    this.reduceMotionOverride = false,
+    this.controller,
+    this.onDismiss,
+  });
+
+  final String semanticsLabel;
+  final Widget Function(
+    BuildContext context,
+    void Function({bool immediate}) close,
+  )
+  menuBuilder;
+  final String? tooltip;
+  final double dimension;
+  final double preferredWidth;
+  final Color? idleColor;
+  final bool reduceMotionOverride;
+  final FolioOverlayController? controller;
+  final VoidCallback? onDismiss;
+
+  @override
+  State<BistreOverflowMenuButton> createState() =>
+      _BistreOverflowMenuButtonState();
+}
+
+class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
+  FolioOverlayController? _ownCtrl;
+  final LayerLink _link = LayerLink();
+
+  FolioOverlayController get _ctrl =>
+      widget.controller ?? (_ownCtrl ??= FolioOverlayController());
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = iconScaleOf(context);
+    final large = widget.dimension >= 30;
+    return anchoredPopoverTrigger(
+      controller: _ctrl,
+      link: _link,
+      overlayBuilder: (ctx) => BistreAnchoredPopover(
+        anchorContext: context,
+        link: _link,
+        onDismiss: () {
+          widget.onDismiss?.call();
+          _ctrl.hide();
+        },
+        preferredWidth: widget.preferredWidth,
+        alignStart: false,
+        preferBelow: true,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        padding: const EdgeInsetsDirectional.all(6),
+        child: widget.menuBuilder(
+          ctx,
+          ({bool immediate = false}) =>
+              immediate ? _ctrl.hideNow() : _ctrl.hide(),
+        ),
+      ),
+      builder: (_, open) => BistreIconButton(
+        semanticsLabel: widget.semanticsLabel,
+        tooltip: widget.tooltip,
+        dimension: widget.dimension,
+        color: open ? null : widget.idleColor,
+        active: open,
+        expanded: open,
+        onPressed: _ctrl.toggle,
+        iconBuilder: (fg) {
+          final dot = DecoratedBox(
+            decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
+            child: SizedBox.square(dimension: (large ? 2.4 : 2.2) * scale),
+          );
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: (large ? 2.6 : 2.2) * scale,
+            children: [dot, dot, dot],
+          );
+        },
       ),
     );
   }
