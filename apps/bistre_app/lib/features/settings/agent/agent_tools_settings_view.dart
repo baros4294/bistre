@@ -568,16 +568,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ),
                   DisclosureReveal(
                     open: _registryOpen,
-                    child: _registryOpen
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 12),
-                            child: BistreSettingAnchor(
-                              anchorKey: 'agent.mcp.registry',
-                              borderRadius: BistreRadius.control,
-                              child: McpRegistryBrowser(controller: ctrl),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                    childBuilder: (_) => Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 12),
+                      child: BistreSettingAnchor(
+                        anchorKey: 'agent.mcp.registry',
+                        borderRadius: BistreRadius.control,
+                        child: McpRegistryBrowser(controller: ctrl),
+                      ),
+                    ),
                   ),
                 ],
               );

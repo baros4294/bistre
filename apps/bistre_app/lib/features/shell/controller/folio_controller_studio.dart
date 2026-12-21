@@ -176,7 +176,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
+      final copied = await runNonFatal(
         'clipboard_attachments',
         BistreDesktopHost.clipboardAttachments,
         null,
@@ -271,12 +271,13 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) => runNonFatal<void>('attachment_size', () async {
-    final sz = await File(path).length();
-    if (!session.disposed && media.updateAttachmentSizeFor(threadId, id, sz)) {
+  }) => nonFatalVoid('attachment_size', () async {
+    final size = await File(path).length();
+    if (session.disposed) return;
+    if (media.updateAttachmentSizeFor(threadId, id, size)) {
       notify(StoreMask.media);
     }
-  }, null);
+  });
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
       runNonFatal('provider_overrides_load', () async {
@@ -314,7 +315,7 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() => runNonFatal<void>(
+  Future<void> refreshMemorySkillsAndCron() => nonFatalVoid(
     'memory_cron_skills_refresh',
     () async {
       final workspaceRoot = threadStore.workspaceRootPath;
@@ -331,17 +332,23 @@ mixin FolioStudioMixin on FolioControllerBase {
       catalog.discoveredSkills = skills;
       notify(StoreMask.catalog);
     },
-    null,
   );
 
-  Future<void> _mutateMemory(
+  Future<void> _mutateCatalog(
     Future<void> Function() action, {
+    bool cron = false,
     L10nKey? toast,
   }) => guardVoid(() async {
     await action();
-    catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-      await gateway.listMemoryEntries(),
-    );
+    if (cron) {
+      catalog.cronJobs = catalog.pendingDeletes.filterCron(
+        await gateway.listCronJobs(),
+      );
+    } else {
+      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
+        await gateway.listMemoryEntries(),
+      );
+    }
     if (toast != null) showToast(toast);
     notify(StoreMask.catalog);
   });
@@ -352,7 +359,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   }) async {
     final clean = content.trim();
     if (clean.isEmpty) return;
-    await _mutateMemory(
+    await _mutateCatalog(
       () => gateway.upsertMemoryEntry(
         scope: scope,
         scopeId: 'default',
@@ -363,7 +370,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     );
   }
 
-  Future<void> toggleMemoryPinned(EngineMemoryEntry e) => _mutateMemory(
+  Future<void> toggleMemoryPinned(EngineMemoryEntry e) => _mutateCatalog(
     () => gateway.upsertMemoryEntry(
       id: e.id,
       scope: e.scope,
@@ -386,21 +393,11 @@ mixin FolioStudioMixin on FolioControllerBase {
           '',
         );
 
-  Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
-      guardVoid(() async {
-        await action();
-        catalog.cronJobs = catalog.pendingDeletes.filterCron(
-          await gateway.listCronJobs(),
-        );
-        if (toast != null) showToast(toast);
-        notify(StoreMask.catalog);
-      });
-
   Future<void> createCronJob({
     required String name,
     required String scheduleExpr,
     required String prompt,
-  }) => _mutateCron(
+  }) => _mutateCatalog(
     () => gateway.upsertCronJob(
       EngineCronJob(
         name: name.trim(),
@@ -412,11 +409,12 @@ mixin FolioStudioMixin on FolioControllerBase {
         useWorktree: prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
       ),
     ),
+    cron: true,
     toast: L10nKey.toastSettingsSaved,
   );
 
   Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) =>
-      _mutateCron(
+      _mutateCatalog(
         () => gateway.upsertCronJob(
           EngineCronJob(
             id: job.id,
@@ -434,6 +432,7 @@ mixin FolioStudioMixin on FolioControllerBase {
             lastStatus: job.lastStatus,
           ),
         ),
+        cron: true,
       );
 
   Future<void> deleteCronJob(String jobId) async =>
@@ -486,24 +485,22 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   String? get inspectedRequestError => threadStore.inspectedRequestError;
 
-  Future<void> _loadInspectedRequest(String tid) async {
-    try {
-      final req = await gateway.inspectNextRequest(threadId: tid, draft: '');
-      if (session.disposed || threadStore.activeThread?.id != tid) return;
-      threadStore.inspectedRequest = req;
-      threadStore.inspectedRequestError = null;
-    } catch (e) {
-      if (session.disposed || threadStore.activeThread?.id != tid) return;
-      threadStore.inspectedRequest = null;
-      threadStore.inspectedRequestError = FolioControllerBase.extractDiagKey(e);
-    }
-  }
-
   Future<void> refreshPromptInspector() async {
-    final active = threadStore.activeThread;
-    if (active == null) return;
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
     await guardVoid(() async {
-      await _loadInspectedRequest(active.id);
+      try {
+        final req = await gateway.inspectNextRequest(threadId: tid, draft: '');
+        if (session.disposed || threadStore.activeThread?.id != tid) return;
+        threadStore.inspectedRequest = req;
+        threadStore.inspectedRequestError = null;
+      } catch (e) {
+        if (session.disposed || threadStore.activeThread?.id != tid) return;
+        threadStore.inspectedRequest = null;
+        threadStore.inspectedRequestError = FolioControllerBase.extractDiagKey(
+          e,
+        );
+      }
       notify(StoreMask.thread);
     });
   }

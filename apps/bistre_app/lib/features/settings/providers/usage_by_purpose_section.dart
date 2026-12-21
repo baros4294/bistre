@@ -8,17 +8,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-
-/// Localized label key for a [EngineSpendPurpose] bucket.
-L10nKey spendPurposeLabelKey(EngineSpendPurpose purpose) => switch (purpose) {
-  EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
-  EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
-  EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
-  EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
-  EngineSpendPurpose.translation =>
-    L10nKey.settingsDefaultModelsUsageTranslation,
-  EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
-};
+import 'spend_breakdown_section.dart' show spendPurposeLabel;
 
 /// What paid requests were for over the last 30 days, so background work (chat names,
 /// shortening, translations, helpers, voice) can be seen beside chats. Shows nothing until
@@ -52,7 +42,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
             children: [
               for (final u in rows)
                 BistreSettingRow(
-                  label: l10n.t(spendPurposeLabelKey(u.purpose)),
+                  label: l10n.t(spendPurposeLabel(u.purpose)),
                   trailing: InkText.caption(
                     l10n.t(L10nKey.settingsDefaultModelsUsageValue, {
                       'requests': u.requests,

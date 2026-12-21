@@ -416,23 +416,33 @@ pub(crate) async fn execute_tool_batch(
             continue;
         }
 
+        let emit_simple_update =
+            |status: &str, summary: String, output_text: String, duration_ms: i64| {
+                emit(
+                    events_tx,
+                    EngineEvent::ToolExecutionUpdated {
+                        thread_id: thread_id.to_owned(),
+                        run_id: run_id.to_owned(),
+                        call_id: call.call_id.clone(),
+                        tool_name: call.name.clone(),
+                        arguments_json: call.arguments_json.clone(),
+                        risk_tier: risk,
+                        status: status.to_owned(),
+                        summary,
+                        output_text,
+                        diff_text: None,
+                        checkpoint_id: None,
+                        duration_ms,
+                    },
+                );
+            };
+
         // Emit live running status to the UI ToolTimelineView.
-        emit(
-            events_tx,
-            EngineEvent::ToolExecutionUpdated {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-                tool_name: call.name.clone(),
-                arguments_json: call.arguments_json.clone(),
-                risk_tier: risk,
-                status: "running".to_owned(),
-                summary: running_tool_summary(&call.name, &parsed_args),
-                output_text: String::new(),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-            },
+        emit_simple_update(
+            "running",
+            running_tool_summary(&call.name, &parsed_args),
+            String::new(),
+            0,
         );
         let started = Instant::now();
         // Pre-tool hooks gate the call across primary + target secondary roots (`A-178`) before
@@ -459,23 +469,7 @@ pub(crate) async fn execute_tool_batch(
         }
         if let Some(msg) = hook_blocked {
             let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            emit(
-                events_tx,
-                EngineEvent::ToolExecutionUpdated {
-                    thread_id: thread_id.to_owned(),
-                    run_id: run_id.to_owned(),
-                    call_id: call.call_id.clone(),
-                    tool_name: call.name.clone(),
-                    arguments_json: call.arguments_json.clone(),
-                    risk_tier: risk,
-                    status: "failed".to_owned(),
-                    summary: msg.clone(),
-                    output_text: msg.clone(),
-                    diff_text: None,
-                    checkpoint_id: None,
-                    duration_ms: hook_duration_ms,
-                },
-            );
+            emit_simple_update("failed", msg.clone(), msg.clone(), hook_duration_ms);
             parent_id = finish_tool_post_dispatch(
                 storage,
                 events_tx,
@@ -663,23 +657,7 @@ pub(crate) async fn execute_tool_batch(
                         duration_ms,
                     }
                 });
-                emit(
-                    events_tx,
-                    EngineEvent::ToolExecutionUpdated {
-                        thread_id: thread_id.to_owned(),
-                        run_id: run_id.to_owned(),
-                        call_id: call.call_id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments_json: call.arguments_json.clone(),
-                        risk_tier: risk,
-                        status: "failed".to_owned(),
-                        summary: err_text.clone(),
-                        output_text: err_text.clone(),
-                        diff_text: None,
-                        checkpoint_id: None,
-                        duration_ms,
-                    },
-                );
+                emit_simple_update("failed", err_text.clone(), err_text.clone(), duration_ms);
                 parent_id = finish_tool_post_dispatch(
                     storage,
                     events_tx,

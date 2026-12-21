@@ -273,7 +273,7 @@ Widget _bulkChipButton(
               BistreIcon(icon, size: 12, color: fg),
               const SizedBox(width: 5),
             ],
-            InkText(label, role: InkTextRole.captionMeta, color: fg),
+            InkText.caption(label, color: fg),
           ],
         ),
       ),
@@ -330,10 +330,9 @@ class SidebarProjectPickerDialog extends StatelessWidget {
               ),
             if (projects.isEmpty)
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
-                child: InkText(
+                padding: BistreSpacing.steb(10, 8, 10, 4),
+                child: InkText.caption(
                   l10n.t(L10nKey.chatInspectorNoProject),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkMuted,
                 ),
               ),

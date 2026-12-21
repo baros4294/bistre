@@ -104,6 +104,9 @@ class EngineRemoteSyncManifest {
   final String deviceId, snapshotObject, contentHash;
   final bool includesProviders;
 
+  static EngineRemoteSyncManifest? tryFromJson(Object? raw) =>
+      raw is Map<String, Object?> ? fromJson(raw) : null;
+
   static EngineRemoteSyncManifest fromJson(Map<String, Object?> m) =>
       EngineRemoteSyncManifest(
         formatVersion: jsonInt(m, 'format_version', 1),
@@ -155,16 +158,14 @@ class EngineSyncTestResult {
   final bool reachable, hasRemoteSnapshot;
   final EngineRemoteSyncManifest? remoteManifest;
 
-  static EngineSyncTestResult fromJson(Map<String, Object?> m) {
-    final rawManifest = m['remote_manifest'];
-    return EngineSyncTestResult(
-      reachable: jsonBool(m, 'reachable'),
-      hasRemoteSnapshot: jsonBool(m, 'has_remote_snapshot'),
-      remoteManifest: rawManifest is Map<String, Object?>
-          ? EngineRemoteSyncManifest.fromJson(rawManifest)
-          : null,
-    );
-  }
+  static EngineSyncTestResult fromJson(Map<String, Object?> m) =>
+      EngineSyncTestResult(
+        reachable: jsonBool(m, 'reachable'),
+        hasRemoteSnapshot: jsonBool(m, 'has_remote_snapshot'),
+        remoteManifest: EngineRemoteSyncManifest.tryFromJson(
+          m['remote_manifest'],
+        ),
+      );
 }
 
 /// Outcome of pushing an encrypted workspace snapshot to the remote backend.
@@ -180,19 +181,14 @@ class EngineSyncPushResult {
 
   bool get isConflict => status == 'conflict';
 
-  static EngineSyncPushResult fromJson(Map<String, Object?> m) {
-    final rawManifest = m['manifest'];
-    final rawRemote = m['remote_manifest'];
-    return EngineSyncPushResult(
-      status: jsonStr(m, 'status'),
-      manifest: rawManifest is Map<String, Object?>
-          ? EngineRemoteSyncManifest.fromJson(rawManifest)
-          : null,
-      remoteManifest: rawRemote is Map<String, Object?>
-          ? EngineRemoteSyncManifest.fromJson(rawRemote)
-          : null,
-    );
-  }
+  static EngineSyncPushResult fromJson(Map<String, Object?> m) =>
+      EngineSyncPushResult(
+        status: jsonStr(m, 'status'),
+        manifest: EngineRemoteSyncManifest.tryFromJson(m['manifest']),
+        remoteManifest: EngineRemoteSyncManifest.tryFromJson(
+          m['remote_manifest'],
+        ),
+      );
 }
 
 /// Outcome of pulling and restoring an encrypted workspace snapshot from the remote backend.

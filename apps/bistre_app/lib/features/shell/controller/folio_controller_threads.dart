@@ -203,13 +203,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ok = !session.disposed;
         return;
       }
-      final parentKey = threadStore.parentKeyOf(committed);
-      final siblings = threadStore.childrenByParent[parentKey];
-      if (siblings != null && siblings.isNotEmpty) {
-        threadStore.selectedChildIndex[parentKey] = siblings.length - 1;
-        threadStore.branchSelectionVersion++;
-        threadStore.branchGeneration++;
-      }
+      _selectBranchChild(committed, last: true);
       notify(StoreMask.threadCtx);
       ok = true;
     });
@@ -262,7 +256,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    return guardVoid(() async {
+    await guardVoid(() async {
       session.clearDiagnosticFor(tid);
       final created = await gateway.translateNode(
         threadId: tid,
@@ -273,16 +267,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       if (isSameBranchState(tid, gen, bGen)) {
         await reloadActiveNodes(tid);
-        if (isSameBranchState(tid, gen, bGen)) {
-          final parentKey = threadStore.parentKeyOf(created);
-          final siblings = threadStore.childrenByParent[parentKey];
-          final idx = siblings?.indexWhere((s) => s.id == created.id) ?? -1;
-          if (idx >= 0) {
-            threadStore.selectedChildIndex[parentKey] = idx;
-            threadStore.branchSelectionVersion++;
-            threadStore.branchGeneration++;
-          }
-        }
+        if (isSameBranchState(tid, gen, bGen)) _selectBranchChild(created);
       }
       final spend = await gateway.getWalletDailySpendMicros();
       if (session.disposed) return;
@@ -307,28 +292,17 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }, threadId: tid);
   }
 
-  Future<void> _finishBranchMutation({
-    required String tid,
-    required int gen,
-    required int bGen,
-    required L10nKey toast,
-    bool refreshStorage = false,
-  }) async {
-    threadStore.bumpThreadRevision(tid);
-    if (isSameBranchState(tid, gen, bGen)) {
-      await reloadActiveNodes(tid);
-      if (isSameBranchState(tid, gen, bGen)) {
-        threadStore.selectedChildIndex.clear();
-        threadStore.branchSelectionVersion++;
-        threadStore.branchGeneration++;
-      }
+  void _selectBranchChild(EngineNode node, {bool last = false}) {
+    final parentKey = threadStore.parentKeyOf(node);
+    final siblings = threadStore.childrenByParent[parentKey];
+    final idx = last
+        ? (siblings?.length ?? 0) - 1
+        : (siblings?.indexWhere((s) => s.id == node.id) ?? -1);
+    if (idx >= 0) {
+      threadStore.selectedChildIndex[parentKey] = idx;
+      threadStore.branchSelectionVersion++;
+      threadStore.branchGeneration++;
     }
-    if (refreshStorage && !session.disposed) {
-      catalog.storageStats = await gateway.getStorageStats();
-    }
-    if (session.disposed) return;
-    showToast(toast);
-    notify(StoreMask.thread | (refreshStorage ? StoreMask.catalog : 0));
   }
 
   Future<void> _mutateBranch(
@@ -343,13 +317,21 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: toast,
-        refreshStorage: refreshStorage,
-      );
+      threadStore.bumpThreadRevision(tid);
+      if (isSameBranchState(tid, gen, bGen)) {
+        await reloadActiveNodes(tid);
+        if (isSameBranchState(tid, gen, bGen)) {
+          threadStore.selectedChildIndex.clear();
+          threadStore.branchSelectionVersion++;
+          threadStore.branchGeneration++;
+        }
+      }
+      if (refreshStorage && !session.disposed) {
+        catalog.storageStats = await gateway.getStorageStats();
+      }
+      if (session.disposed) return;
+      showToast(toast);
+      notify(StoreMask.thread | (refreshStorage ? StoreMask.catalog : 0));
     }, threadId: tid);
   }
 
@@ -393,15 +375,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
     await _startThreadRun(tid, () async {
-      if (guidance.isEmpty) {
-        await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
-      } else {
-        await gateway.regenerateReplyGuided(
-          threadId: tid,
-          userNodeId: parentUserId,
-          guidance: guidance,
-        );
-      }
+      await (guidance.isEmpty
+          ? gateway.regenerateReply(threadId: tid, userNodeId: parentUserId)
+          : gateway.regenerateReplyGuided(
+              threadId: tid,
+              userNodeId: parentUserId,
+              guidance: guidance,
+            ));
       if (session.disposed) return;
       showToast(
         L10nKey.toastRegenerated,
@@ -576,13 +556,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     }
     notify(StoreMask.thread);
-    await runNonFatal<void>('toggle_pin_node', () async {
+    await nonFatalVoid('toggle_pin_node', () async {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
         jsonEncode(next.toList(growable: false)),
       );
       showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
-    }, null);
+    });
   }
 
   void togglePinnedPanel() {
@@ -590,11 +570,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
-  void closePinnedPanel() {
-    if (!prefs.pinnedPanelOpen) return;
-    prefs.pinnedPanelOpen = false;
-    notify(StoreMask.prefs);
-  }
+  void closePinnedPanel() => prefs.pinnedPanelOpen ? togglePinnedPanel() : null;
 
   Future<void> setProfileAvatarPath(String path) {
     final clean = path.trim();
@@ -650,27 +626,24 @@ mixin FolioThreadsMixin on FolioControllerBase {
   void openSentAttachment(EngineNodeAttachment attachment) =>
       openAttachmentPreview(buildSentAttachmentPreview(this, attachment));
 
-  void openAttachmentPreview(ComposerAttachment attachment) {
-    media.previewingAttachment = attachment;
+  void _setMedia(void Function() fn) {
+    fn();
     notify(StoreMask.media);
   }
 
-  void closeAttachmentPreview() {
-    if (media.previewingAttachment == null) return;
-    media.previewingAttachment = null;
-    notify(StoreMask.media);
-  }
+  void openAttachmentPreview(ComposerAttachment a) =>
+      _setMedia(() => media.previewingAttachment = a);
 
-  void openTurnDetails(EngineNode node) {
-    media.inspectingTurnNode = node;
-    notify(StoreMask.media);
-  }
+  void closeAttachmentPreview() => media.previewingAttachment != null
+      ? _setMedia(() => media.previewingAttachment = null)
+      : null;
 
-  void closeTurnDetails() {
-    if (media.inspectingTurnNode == null) return;
-    media.inspectingTurnNode = null;
-    notify(StoreMask.media);
-  }
+  void openTurnDetails(EngineNode node) =>
+      _setMedia(() => media.inspectingTurnNode = node);
+
+  void closeTurnDetails() => media.inspectingTurnNode != null
+      ? _setMedia(() => media.inspectingTurnNode = null)
+      : null;
 
   void clearHighlightedSetting() {
     if (prefs.highlightedSettingKey == null) return;

@@ -5,6 +5,8 @@ import 'dart:io';
 import '../../../../bridge/bistre_engine.dart';
 import '../../../../l10n/l10n_keys.g.dart';
 import '../../../../platform/desktop_host.dart';
+import '../../../settings/agent/mcp_permission_helpers.dart'
+    show loadCachedMcpToolsForServers;
 import '../folio_controller_base.dart';
 import '../folio_controller_models.dart';
 import '../kv_persistence_helper.dart';
@@ -81,7 +83,7 @@ Future<bool> runThreadCompactionMutation(
   final active = ctrl.threadStore.activeThread;
   if (active == null) return false;
   final gen = ctrl.threadStore.threadGeneration;
-  try {
+  return ctrl.guardOr(false, () async {
     await flushPendingNodeDeletes(active.id);
     if (!ctrl.isStillOn(active.id, gen)) return false;
     await action(active.id);
@@ -94,25 +96,34 @@ Future<bool> runThreadCompactionMutation(
           : StoreMask.thread,
     );
     return true;
-  } catch (e) {
-    ctrl.fail(e);
-    return false;
-  }
+  });
 }
 
-/// Persists a single tool permission override optimistically in KV storage.
+/// Persists or clears (`mode == null`) a single tool permission override optimistically in KV storage.
 Future<void> persistToolPermission(
   FolioControllerBase ctrl,
   String toolId,
-  String mode,
-) {
-  final next = {...ctrl.threadStore.toolPermissions, toolId: mode};
-  return persistOptimistic(
+  String? mode,
+) async {
+  final next = Map<String, String>.from(ctrl.threadStore.toolPermissions);
+  mode == null ? next.remove(toolId) : next[toolId] = mode;
+  await persistOptimistic<Map<String, String>>(
     ctrl,
     next,
     () => ctrl.threadStore.toolPermissions,
     (v) => ctrl.threadStore.toolPermissions = v,
-    () => persistControllerKv(ctrl, 'agent.tool_permissions', jsonEncode(next)),
+    () async {
+      final ok = await persistControllerKv(
+        ctrl,
+        'agent.tool_permissions',
+        jsonEncode(next),
+      );
+      if (ok) {
+        ctrl.threadStore.contextUsageKey = null;
+        ctrl.syncContextUsage();
+      }
+      return ok;
+    },
     notifyMask: StoreMask.thread,
   );
 }
@@ -123,37 +134,38 @@ Object? _decodeJson(String? raw) =>
     raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
 /// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
-Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
-  try {
-    final g = ctrl.gateway, ts = ctrl.threadStore;
-    final (root, search, perms, allow, mcp) = await (
-      g.getKvMeta('agent.workspace_root'),
-      g.getKvMeta('agent.web_search'),
-      g.getKvMeta('agent.tool_permissions'),
-      g.getKvMeta(_kShellAllowlistKey),
-      g.getKvMeta('agent.mcp_servers'),
-    ).wait;
-    if (ctrl.session.disposed) return;
-    ts.workspaceRootPath = root ?? '';
-    ctrl.catalog.webSearchEndpoint = search ?? '';
-    ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
-    if (_decodeJson(perms) case final Map<String, Object?> m) {
-      ts.toolPermissions = {
-        for (final e in m.entries)
-          if (e.value is String) e.key: e.value! as String,
-      };
-    }
-    ts.shellPrefixAllowlist = parseShellPrefixAllowlist(allow);
-    if (_decodeJson(mcp) case final List<Object?> s) {
-      ctrl.catalog.mcpServers = [
-        for (final x in s.whereType<Map<String, Object?>>())
-          EngineMcpServerConfig.fromJson(x),
-      ];
-    }
-  } catch (e) {
-    ctrl.noteNonFatal('agent_workspace_config_load', e);
-  }
-}
+Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
+    ctrl.nonFatalVoid('agent_workspace_config_load', () async {
+      final g = ctrl.gateway, ts = ctrl.threadStore;
+      final (root, search, perms, allow, mcp) = await (
+        g.getKvMeta('agent.workspace_root'),
+        g.getKvMeta('agent.web_search'),
+        g.getKvMeta('agent.tool_permissions'),
+        g.getKvMeta(_kShellAllowlistKey),
+        g.getKvMeta('agent.mcp_servers'),
+      ).wait;
+      if (ctrl.session.disposed) return;
+      ts.workspaceRootPath = root ?? '';
+      ctrl.catalog.webSearchEndpoint = search ?? '';
+      ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
+      if (_decodeJson(perms) case final Map<String, Object?> m) {
+        ts.toolPermissions = {
+          for (final e in m.entries)
+            if (e.value is String) e.key: e.value! as String,
+        };
+      }
+      ts.shellPrefixAllowlist = parseShellPrefixAllowlist(allow);
+      if (_decodeJson(mcp) case final List<Object?> s) {
+        ctrl.catalog.mcpServers = [
+          for (final x in s.whereType<Map<String, Object?>>())
+            EngineMcpServerConfig.fromJson(x),
+        ];
+        ctrl.catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
+          ctrl,
+          ctrl.catalog.mcpServers,
+        );
+      }
+    });
 
 /// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
 Map<String, List<String>> parseShellPrefixAllowlist(String? raw) =>
@@ -172,16 +184,13 @@ Map<String, List<String>> parseShellPrefixAllowlist(String? raw) =>
     };
 
 /// Reloads `agent.shell_prefix_allowlist` from KV storage into [ctrl.threadStore].
-Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) async {
-  try {
-    final raw = await ctrl.gateway.getKvMeta(_kShellAllowlistKey);
-    if (ctrl.session.disposed) return;
-    ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(raw);
-    ctrl.notify(StoreMask.thread);
-  } catch (e) {
-    ctrl.noteNonFatal('shell_prefix_allowlist_load', e);
-  }
-}
+Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) =>
+    ctrl.nonFatalVoid('shell_prefix_allowlist_load', () async {
+      final raw = await ctrl.gateway.getKvMeta(_kShellAllowlistKey);
+      if (ctrl.session.disposed) return;
+      ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(raw);
+      ctrl.notify(StoreMask.thread);
+    });
 
 /// Removes one saved shell command prefix (or clears all when [ws] is null).
 Future<void> persistShellPrefixAllowlistUpdate(

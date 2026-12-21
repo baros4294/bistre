@@ -417,14 +417,12 @@ class _KeepAwakeFooter extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: InkText(
+            child: InkText.caption(
               isAwake
                   ? l10n.t(L10nKey.studioPowerActive)
                   : l10n.t(L10nKey.studioPowerGuardTitle),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           if (needsBatteryAction) ...[
@@ -472,11 +470,7 @@ class GroundingSourceRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: citationIndex != null
-                ? InkText(
-                    '[$citationIndex]',
-                    role: InkTextRole.captionMeta,
-                    color: theme.accentBrass,
-                  )
+                ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
                 : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
           ),
           const SizedBox(width: 8),
@@ -494,20 +488,14 @@ class GroundingSourceRow extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: InkText(
-                        source.host,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: InkText.caption(source.host, singleLine: true),
                     ),
                     if (turnNumber != null) ...[
                       const SizedBox(width: 6),
-                      InkText(
-                        l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
+                      InkText.caption(
+                        l10n.t(L10nKey.chatSourcesTurnLabel, {
                           'turn': turnNumber,
                         }),
-                        role: InkTextRole.captionMeta,
                       ),
                     ],
                   ],

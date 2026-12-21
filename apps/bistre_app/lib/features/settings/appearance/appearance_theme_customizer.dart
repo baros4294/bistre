@@ -157,14 +157,13 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               const SizedBox(height: BistreSpacing.s12),
               for (final (titleKey, tokens) in _kSurfaceGroups) ...[
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: BistreSpacing.s8,
-                    bottom: BistreSpacing.s4,
+                  padding: BistreSpacing.steb(
+                    0,
+                    BistreSpacing.s8,
+                    0,
+                    BistreSpacing.s4,
                   ),
-                  child: InkText(
-                    l10n.t(titleKey),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  child: InkText.caption(l10n.t(titleKey)),
                 ),
                 for (final token in tokens)
                   _buildTokenRow(theme, l10n, overrides, token),
@@ -242,9 +241,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           ),
                           Directionality(
                             textDirection: TextDirection.ltr,
-                            child: InkText(
+                            child: InkText.caption(
                               hexLabel,
-                              role: InkTextRole.captionMeta,
                               color: isOverridden
                                   ? theme.accentWax
                                   : theme.inkMuted,

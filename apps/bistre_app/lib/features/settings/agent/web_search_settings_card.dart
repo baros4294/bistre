@@ -52,29 +52,20 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     super.dispose();
   }
 
-  static String _modeOf(String raw) {
+  static (String, String) _parse(String raw) {
     final ep = raw.trim();
-    if (ep.isEmpty) return 'off';
-    if (ep == 'auto' || ep == 'duckduckgo') return 'auto';
-    if (ep.toLowerCase().startsWith('searxng:')) return 'searxng';
-    return 'custom';
-  }
-
-  static String _urlOf(String raw) {
-    final ep = raw.trim();
-    if (ep.isEmpty || ep == 'auto' || ep == 'duckduckgo') return '';
+    if (ep.isEmpty) return ('off', '');
+    if (ep == 'auto' || ep == 'duckduckgo') return ('auto', '');
     if (ep.toLowerCase().startsWith('searxng:')) {
-      return ep.substring('searxng:'.length).trim();
+      return ('searxng', ep.substring('searxng:'.length).trim());
     }
-    return ep;
+    return ('custom', ep);
   }
 
   void _syncFromController(String raw) {
-    _selectedMode = _modeOf(raw);
-    final nextUrl = _urlOf(raw);
-    if (_urlCtrl.text != nextUrl) {
-      _urlCtrl.text = nextUrl;
-    }
+    final (mode, nextUrl) = _parse(raw);
+    _selectedMode = mode;
+    if (_urlCtrl.text != nextUrl) _urlCtrl.text = nextUrl;
   }
 
   Future<void> _saveCurrentUrl() async {
@@ -84,12 +75,12 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
       return;
     }
     if (_urlInvalid) setState(() => _urlInvalid = false);
-    if (_selectedMode == 'searxng') {
+    if (_selectedMode == 'searxng' || _selectedMode == 'custom') {
       await widget.controller.setWebSearchEndpoint(
-        clean.isEmpty ? '' : 'searxng:$clean',
+        _selectedMode == 'searxng' && clean.isNotEmpty
+            ? 'searxng:$clean'
+            : clean,
       );
-    } else if (_selectedMode == 'custom') {
-      await widget.controller.setWebSearchEndpoint(clean);
     }
   }
 
@@ -98,17 +89,19 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
       _selectedMode = next;
       _urlInvalid = false;
     });
-    if (next == 'off') {
+    if (next == 'off' || next == 'auto') {
       if (!isImeComposing(_urlCtrl.value)) _urlCtrl.clear();
-      unawaited(widget.controller.setWebSearchEndpoint(''));
-    } else if (next == 'auto') {
-      if (!isImeComposing(_urlCtrl.value)) _urlCtrl.clear();
-      unawaited(widget.controller.setWebSearchEndpoint('auto'));
+      unawaited(
+        widget.controller.setWebSearchEndpoint(next == 'off' ? '' : 'auto'),
+      );
     } else {
       final clean = _urlCtrl.text.trim();
       if (clean.isNotEmpty && isValidSettingsHttpUrl(clean)) {
-        final target = next == 'searxng' ? 'searxng:$clean' : clean;
-        unawaited(widget.controller.setWebSearchEndpoint(target));
+        unawaited(
+          widget.controller.setWebSearchEndpoint(
+            next == 'searxng' ? 'searxng:$clean' : clean,
+          ),
+        );
       }
     }
   }

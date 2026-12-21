@@ -393,13 +393,11 @@ pub(crate) fn create_hierarchical_compaction(
     keep_recent_tokens: u64,
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
-    let policy =
-        CompactionPolicy::for_cache_ratio(keep_recent_tokens, DEFAULT_MIN_RECENT_TURN_GROUPS, 100);
     create_hierarchical_compaction_with_policy(
         storage,
         thread_id,
         branch,
-        policy,
+        CompactionPolicy::for_cache_ratio(keep_recent_tokens, DEFAULT_MIN_RECENT_TURN_GROUPS, 100),
         custom_summary_text,
     )
 }
