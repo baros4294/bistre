@@ -378,6 +378,25 @@ class RenderReleaseNotesTests(unittest.TestCase):
             encoding="utf-8",
             newline="\n",
         )
+        sbom_hashes = {
+            name: hashlib.sha256(files[name]).hexdigest()
+            for name in (
+                f"bistre-{tag}-daemon.cdx.json",
+                f"bistre-{tag}-engine-android.cdx.json",
+                f"bistre-{tag}-engine-ipc.cdx.json",
+            )
+        }
+        (dist / "sha256sums-sbom.txt").write_text(
+            "".join(f"{digest}  {name}\n" for name, digest in sbom_hashes.items()),
+            encoding="utf-8",
+            newline="\n",
+        )
+        parsed_digests = render_release_notes.parse_checksum_files(dist)
+        self.assertEqual({name: parsed_digests.get(name) for name in sbom_hashes}, sbom_hashes)
+        self.assertEqual(
+            render_release_notes.classify_artifact("sha256sums-sbom.txt"),
+            (60, "Checksums", "sbom", "SHA-256 Digest List", "supply_chain"),
+        )
         raw_notes = self.tmp / "raw-notes.md"
         raw_notes.write_text(
             "## What's Changed\n* feat: ship executive CI summaries by @baros4294 in #101\n",
@@ -415,6 +434,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
         self.assertIn("Signed at publish", rendered)
         self.assertIn("RWSzNjkoCQGmhPhmWgUEVRju0AEHELP3evLMpoKRKRvhlpCZAL43T2Yb", rendered)
         self.assertIn("sha256sum -c sha256sums-linux-x64.txt", rendered)
+        self.assertIn("| Checksums | `sbom` | SHA-256 Digest List | [`sha256sums-sbom.txt`]", rendered)
         self.assertIn(f"Get-FileHash .\\bistre-{tag}-windows-x64-setup.exe -Algorithm SHA256", rendered)
         self.assertIn("gh attestation verify", rendered)
         self.assertIn(linux_deb_sha, rendered)

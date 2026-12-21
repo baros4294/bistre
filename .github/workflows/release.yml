@@ -515,6 +515,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read # checkout source to generate CycloneDX SBOMs
+      id-token: write # OIDC token for the Sigstore build-provenance attestation
+      attestations: write # store the build-provenance attestation on the repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -553,6 +555,12 @@ jobs:
             fi
             cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"
           done
+          (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)
+          cat dist/sha256sums-sbom.txt
+      - name: Attest CycloneDX SBOM provenance (Sigstore)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: "dist/bistre-*.cdx.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bistre-sbom
