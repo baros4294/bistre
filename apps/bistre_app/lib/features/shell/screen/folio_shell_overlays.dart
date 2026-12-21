@@ -17,6 +17,16 @@ import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
 
+/// True when any shell modal overlay (palette, switcher, session tree, rewind, pins, or previews) is open.
+bool hasFolioModalOverlayOpen(FolioController ctrl) =>
+    ctrl.commandPaletteOpen ||
+    ctrl.tabSwitcherOpen ||
+    ctrl.sessionTreeOpen ||
+    ctrl.rewindMenuOpen ||
+    ctrl.pinnedPanelOpen ||
+    ctrl.inspectingTurnNode != null ||
+    ctrl.previewingAttachment != null;
+
 /// Leaf-scoped listener that rebuilds only when [selector] yields a different value.
 class ListenableSelector<T> extends StatefulWidget {
   const ListenableSelector({

@@ -41,20 +41,42 @@ macro_rules! with_rewind_rpc_table {
             Work Idempotent fn preview_rewind(
                 thread_id: String,
                 workspace_root: String,
-                target: RewindTarget,
-            ) -> RewindPreview;
+                target: bistre_protocol::RewindTarget,
+            ) -> bistre_protocol::RewindPreview;
             Work Mutating fn execute_rewind(
                 thread_id: String,
                 workspace_root: String,
-                target: RewindTarget,
-                mode: RewindMode,
+                target: bistre_protocol::RewindTarget,
+                mode: bistre_protocol::RewindMode,
                 overwrite_conflict_paths: Vec<String>,
                 skip_paths: Vec<String>,
-            ) -> RewindExecutionResult;
+            ) -> bistre_protocol::RewindExecutionResult;
         }
     };
 }
 pub(crate) use with_rewind_rpc_table;
+
+macro_rules! rewind_rpc_dispatch {
+    ($($wait:ident $mutability:ident fn $method:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        pub(super) async fn dispatch_rewind_rpc(
+            engine: &dyn crate::EngineClient,
+            method: &str,
+            params: serde_json::Value,
+        ) -> BistreResult<serde_json::Value> {
+            match method {
+                $(stringify!($method) => {
+                    let ($($arg,)*): ($($ty,)*) = super::engine_rpc::parse_params(params)?;
+                    super::engine_rpc::to_payload(&engine.$method($($arg),*).await?)
+                })*
+                _ => Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "unknown_rpc_method",
+                )),
+            }
+        }
+    };
+}
+with_rewind_rpc_table!(rewind_rpc_dispatch);
 
 impl EngineRewindClient for InProcessEngine {
     fn preview_rewind(

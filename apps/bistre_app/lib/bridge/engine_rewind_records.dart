@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 
 /// Which state domains a rewind restores.
@@ -130,4 +133,45 @@ class EngineRewindResult {
         safetyCheckpointIds: jsonStrList(m, 'safety_checkpoint_ids'),
         conversationRewound: jsonBool(m, 'conversation_rewound'),
       );
+}
+
+/// Mixin implementing workspace turn and checkpoint rewind RPCs on [FrbBistreEngineGateway].
+mixin FrbRewindRpcMixin {
+  Future<T> _rewindObj<T>(
+    String method,
+    List<Object?> params,
+    T Function(Map<String, Object?>) parse,
+  ) async {
+    final raw = await frb.rpcCall(
+      method: method,
+      paramsJson: jsonEncode(params),
+    );
+    return parse(jsonDecode(raw)! as Map<String, Object?>);
+  }
+
+  Future<EngineRewindPreview> previewRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+  }) => _rewindObj('preview_rewind', [
+    threadId,
+    workspaceRoot,
+    target.toJson(),
+  ], EngineRewindPreview.fromJson);
+
+  Future<EngineRewindResult> executeRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+    required EngineRewindMode mode,
+    List<String> overwriteConflictPaths = const <String>[],
+    List<String> skipPaths = const <String>[],
+  }) => _rewindObj('execute_rewind', [
+    threadId,
+    workspaceRoot,
+    target.toJson(),
+    mode.wire,
+    overwriteConflictPaths,
+    skipPaths,
+  ], EngineRewindResult.fromJson);
 }

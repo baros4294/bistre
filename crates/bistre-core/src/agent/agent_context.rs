@@ -500,35 +500,19 @@ pub(crate) fn run_workspace_file_tool(
             if args.get("edits").is_some_and(Value::is_array) {
                 return run_fs("fs_multi_edit");
             }
-            let (raw_rel, target, replacement) = (
-                req_str(args, "path")?,
-                req_str(args, "target")?,
-                req_str(args, "replacement")?,
-            );
+            let raw_rel = req_str(args, "path")?;
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let replace_all = args
-                .get("replace_all")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let expected_hash = args.get("expected_hash").and_then(Value::as_str);
-            let current = file_digest(root, rel)?;
-            read_ledger.check_fresh(thread_id, raw_rel, &current)?;
-            let out = crate::tools::tool_edit_with_mode(
+            crate::tools::run_workspace_edit(
                 storage,
+                read_ledger,
                 root,
                 thread_id,
                 run_id,
                 node_id,
+                raw_rel,
                 rel,
-                target,
-                replacement,
-                expected_hash,
-                replace_all,
-            )?;
-            if let Ok(digest) = file_digest(root, rel) {
-                read_ledger.record(thread_id, raw_rel, &digest);
-            }
-            Ok(out)
+                args,
+            )
         }
         "write" => run_fs("write"),
         "grep" => {

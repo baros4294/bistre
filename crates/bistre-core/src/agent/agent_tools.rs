@@ -490,6 +490,12 @@ pub(crate) async fn dispatch_with_progress(
     risk: ToolRiskTier,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    if call.name == "computer_use" {
+        return services
+            .host_actions
+            .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
+            .await;
+    }
     if call.name == "agent_delegate" {
         return crate::delegate::run_helpers(
             storage, services, events_tx, catalog, helper, thread_id, run_id, args,
@@ -513,139 +519,10 @@ pub(crate) async fn dispatch_with_progress(
         )
         .await;
     }
-    dispatch_shell_tool(
+    super::shell_launch::dispatch_shell_tool(
         storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk, args,
     )
     .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context for Android Termux shell execution."
-)]
-async fn dispatch_android_shell(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    catalog: &ActiveToolCatalog,
-    helper: &crate::delegate::HelperContext<'_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    if !storage.load_settings()?.termux_bridge_enabled {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "termux_bridge_disabled",
-        ));
-    }
-    let cmd = args
-        .get("command")
-        .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let timeout_secs = args
-        .get("timeout_secs")
-        .and_then(Value::as_u64)
-        .unwrap_or(60);
-    services
-        .host_actions
-        .execute_termux_shell(
-            events_tx,
-            helper.cancel_flag,
-            thread_id,
-            run_id,
-            cmd,
-            catalog.workspace_root.as_deref(),
-            timeout_secs,
-        )
-        .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context for shell dispatch with progress and backgrounding."
-)]
-async fn dispatch_shell_tool(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    catalog: &ActiveToolCatalog,
-    helper: &crate::delegate::HelperContext<'_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    node_id: Option<&str>,
-    call: &StoredToolCall,
-    risk: ToolRiskTier,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    if !cfg!(target_os = "android") {
-        let force_bg = args
-            .get("background")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let is_daemon = args
-            .get("is_daemon")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
-        let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
-        if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
-            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-            })?;
-            let cmd = args
-                .get("command")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let label = args.get("label").and_then(Value::as_str);
-            let wait_ms = explicit_wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
-            return services
-                .bg_tasks
-                .run_or_background_shell(
-                    ws,
-                    thread_id,
-                    run_id,
-                    cmd,
-                    label,
-                    wait_ms,
-                    force_bg,
-                    is_daemon,
-                    helper.cancel_flag,
-                )
-                .await;
-        }
-    }
-    if cfg!(target_os = "android") {
-        return dispatch_android_shell(
-            storage, services, catalog, helper, events_tx, thread_id, run_id, args,
-        )
-        .await;
-    }
-    let (tx, rx) = tokio::sync::mpsc::channel(crate::shell_progress::SHELL_PROGRESS_QUEUE);
-    let target = crate::shell_progress::ShellProgressTarget {
-        events_tx,
-        thread_id,
-        run_id,
-        call_id: &call.call_id,
-        arguments_json: &call.arguments_json,
-        summary: crate::tool_batch::running_tool_summary(&call.name, args),
-        risk,
-    };
-    let (out, ()) = tokio::join!(
-        dispatch_single_tool(
-            storage,
-            services,
-            catalog,
-            thread_id,
-            run_id,
-            node_id,
-            &call.name,
-            args,
-            Some(tx),
-        ),
-        crate::shell_progress::forward_shell_progress(rx, target),
-    );
-    out
 }
 
 /// Dispatches a pre-approved read-only tool call concurrently from `tool_batch::prefetch_parallel_reads`.
@@ -672,7 +549,7 @@ pub(crate) async fn dispatch_read_only_prefetch(
     clippy::too_many_arguments,
     reason = "Explicit run context plus the optional shell progress channel (P21)."
 )]
-async fn dispatch_single_tool(
+pub(super) async fn dispatch_single_tool(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,

@@ -348,13 +348,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
       !ctrl.settingsOpen &&
       ((!canDockInspector && (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
-          ctrl.commandPaletteOpen ||
-          ctrl.tabSwitcherOpen ||
-          ctrl.sessionTreeOpen ||
-          ctrl.rewindMenuOpen ||
-          ctrl.pinnedPanelOpen ||
-          ctrl.inspectingTurnNode != null ||
-          ctrl.previewingAttachment != null);
+          hasFolioModalOverlayOpen(ctrl));
 
   @override
   Widget build(BuildContext context) {

@@ -28,7 +28,7 @@ typedef FrbEngineGateway = FrbBistreEngineGateway;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin
+    with FrbSyncRpcMixin, FrbRewindRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -768,32 +768,6 @@ class FrbBistreEngineGateway
     required String workspaceRoot,
     required String checkpointId,
   }) => _str('rewind_checkpoint', [workspaceRoot, checkpointId]);
-  @override
-  Future<EngineRewindPreview> previewRewind({
-    required String threadId,
-    required String workspaceRoot,
-    required EngineRewindTarget target,
-  }) => _obj('preview_rewind', EngineRewindPreview.fromJson, [
-    threadId,
-    workspaceRoot,
-    target.toJson(),
-  ]);
-  @override
-  Future<EngineRewindResult> executeRewind({
-    required String threadId,
-    required String workspaceRoot,
-    required EngineRewindTarget target,
-    required EngineRewindMode mode,
-    List<String> overwriteConflictPaths = const <String>[],
-    List<String> skipPaths = const <String>[],
-  }) => _obj('execute_rewind', EngineRewindResult.fromJson, [
-    threadId,
-    workspaceRoot,
-    target.toJson(),
-    mode.wire,
-    overwriteConflictPaths,
-    skipPaths,
-  ]);
   @override
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {

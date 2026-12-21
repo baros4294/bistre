@@ -639,6 +639,53 @@ pub(crate) fn tool_edit_with_mode(
     })
 }
 
+/// Parses arguments and runs a single-target workspace edit with read-ledger freshness checks.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit workspace tool context matching run_workspace_file_tool."
+)]
+pub(crate) fn run_workspace_edit(
+    storage: &StorageHandle,
+    read_ledger: &ReadLedger,
+    root: &Path,
+    thread_id: &str,
+    run_id: Option<&str>,
+    node_id: Option<&str>,
+    raw_rel: &str,
+    rel: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    let req = |k| {
+        args.get(k)
+            .and_then(Value::as_str)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
+    };
+    let (target, replacement) = (req("target")?, req("replacement")?);
+    let replace_all = args
+        .get("replace_all")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let expected_hash = args.get("expected_hash").and_then(Value::as_str);
+    let current = file_digest(root, rel)?;
+    read_ledger.check_fresh(thread_id, raw_rel, &current)?;
+    let out = tool_edit_with_mode(
+        storage,
+        root,
+        thread_id,
+        run_id,
+        node_id,
+        rel,
+        target,
+        replacement,
+        expected_hash,
+        replace_all,
+    )?;
+    if let Ok(digest) = file_digest(root, rel) {
+        read_ledger.record(thread_id, raw_rel, &digest);
+    }
+    Ok(out)
+}
+
 /// Replaces the first (or all, when `replace_all`) `target_text` in `before_text`, keeping a
 /// CRLF file CRLF. A missing target names the nearest line.
 pub(crate) fn apply_replacement(

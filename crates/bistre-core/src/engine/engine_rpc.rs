@@ -12,10 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RewindExecutionResult, RewindMode,
-    RewindPreview, RewindTarget, RpcMutabilityKind, RpcWaitKind, SyncConfigInput, SyncConfigView,
-    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown,
-    classify_rpc_method, lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RpcMutabilityKind, RpcWaitKind,
+    SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
+    ToolApprovalDecision, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -346,12 +345,12 @@ macro_rules! rpc_method_names {
 }
 with_engine_rpc_table!(rpc_method_names);
 
-fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
+pub(super) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
     serde_json::from_value(params)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
-fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
+pub(super) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
     serde_json::to_value(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
 }
@@ -415,34 +414,14 @@ macro_rules! sync_rpc_dispatch {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
-                _ => dispatch_rewind_rpc(engine, method, params).await,
+                _ => {
+                    super::engine_impl_rewind::dispatch_rewind_rpc(engine, method, params).await
+                }
             }
         }
     };
 }
 crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
-
-macro_rules! rewind_rpc_dispatch {
-    ($($wait:ident $mutability:ident fn $method:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        async fn dispatch_rewind_rpc(
-            engine: &dyn EngineClient,
-            method: &str,
-            params: serde_json::Value,
-        ) -> BistreResult<serde_json::Value> {
-            match method {
-                $(stringify!($method) => {
-                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
-                    to_payload(&engine.$method($($arg),*).await?)
-                })*
-                _ => Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "unknown_rpc_method",
-                )),
-            }
-        }
-    };
-}
-crate::engine::engine_impl_rewind::with_rewind_rpc_table!(rewind_rpc_dispatch);
 
 enum RpcCallError {
     /// Failed before opening the pipe/socket: the daemon never saw the request.
