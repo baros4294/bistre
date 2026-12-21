@@ -3,8 +3,6 @@
 //! Guarantees zero lost state across forced sleep, lid-close, Wi-Fi->5G handoff, app crash,
 //! or Android OEM kills while strictly enforcing Wallet Shield precedence and idempotency.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
 use crate::events::{emit, emit_logged};
 use bistre_protocol::{
     AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
@@ -258,7 +256,7 @@ fn reconcile_runs_filtered(
     include_running: bool,
 ) -> BistreResult<Vec<RecoveryAction>> {
     let active_runs = storage.list_agent_runs(None, true, 100)?;
-    let now_ms = now_unix_ms();
+    let now_ms = crate::turn_context::utc_now_unix_ms();
     let wallet_blocked = settings
         .wallet_daily_ceiling_micros
         .is_some_and(|cap| spent_today >= cap);
@@ -444,11 +442,4 @@ fn emit_run_event(
     let tid = Some(run.thread_id.clone());
     let ev = EngineEvent::RunStateChanged { run };
     emit_logged(storage, events_tx, tid, ev);
-}
-
-fn now_unix_ms() -> i64 {
-    let dur = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or(Duration::ZERO);
-    i64::try_from(dur.as_millis()).unwrap_or(i64::MAX)
 }

@@ -161,17 +161,12 @@ fn v18_db_with_story_studio_tables_upgrades_to_v19_preserving_threads() -> TestR
             "INSERT INTO story_thread_state (thread_id, updated_at_ms) VALUES (?1, 1)",
             [&thread_id],
         )?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", 18_u32)?;
     }
 
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    assert!(
-        std::fs::metadata(dir.path().join(format!(
-            "upgrade_v18.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-        )))
-        .is_ok()
-    );
+    assert!(std::fs::metadata(dir.path().join("upgrade_v18.sqlite.pre-v19.bak")).is_ok());
 
     let reader = upgraded.open_reader()?;
     assert_eq!(
@@ -209,7 +204,7 @@ fn v18_to_v19_migration_is_idempotent_when_tables_already_absent() -> TestResult
     }
     {
         let conn = open_writer_connection(&db_path, false)?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", 18_u32)?;
     }
 
     let reopened = StorageHandle::open(&db_path)?;

@@ -7,6 +7,8 @@ pub(crate) mod engine_client;
 pub(crate) mod engine_extras;
 pub(crate) mod engine_failover;
 pub(crate) mod engine_grounding;
+#[cfg(test)]
+mod engine_grounding_tests;
 pub(crate) mod engine_impl;
 pub(crate) mod engine_impl_agent;
 pub(crate) mod engine_queries;
@@ -14,6 +16,8 @@ pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;
 mod engine_runs_outcome;
 mod engine_runs_step;
+#[cfg(test)]
+pub(crate) mod engine_runs_step_tests;
 mod engine_runs_stream;
 pub(crate) mod events;
 pub(crate) mod run_commit;

@@ -2,10 +2,9 @@
 //! `workspace_checkpoints`, `attachments`, `memory_entries`, `cron_jobs`, and `engine_events_log`).
 
 use bistre_protocol::{
-    AgentRunRecord, AttachmentRecord, BistreError, BistreResult, CronJobRecord, CursorEventRecord,
-    DiagnosticKey, EngineEvent, MemoryEntryRecord, MoneyMicros, RunStatus, RunStepKind,
-    RunStepRecord, SteeringMessage, ThreadMode, ToolRiskTier, UnattendedPolicy,
-    WorkspaceCheckpointRecord,
+    AgentRunRecord, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
+    EngineEvent, MemoryEntryRecord, MoneyMicros, RunStatus, RunStepKind, RunStepRecord,
+    SteeringMessage, ThreadMode, ToolRiskTier, UnattendedPolicy, WorkspaceCheckpointRecord,
 };
 use std::sync::atomic::Ordering;
 
@@ -269,26 +268,6 @@ impl StorageHandle {
         })
     }
 
-    /// Updates status, heartbeat, buffers, retry timer, or cost of an `agent_runs` record atomically.
-    /// Appends streamed text to a run's partial buffer (checkpoints write only the new suffix).
-    pub fn append_agent_run_partial_text(
-        &self,
-        run_id: String,
-        suffix: String,
-    ) -> BistreResult<()> {
-        let now = now_unix_ms();
-        self.write(move |conn| {
-            conn.execute(
-                "UPDATE agent_runs SET partial_text_buffer = partial_text_buffer || ?2,
-                                       last_heartbeat_ms = ?3
-                 WHERE id = ?1",
-                params![run_id, suffix, now],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(())
-        })
-    }
-
     /// Non-blocking FIFO group-commit chunk writer for SSE streaming checkpoints (`Schema v15`).
     /// Returns `Ok(true)` if accepted into the writer queue.
     pub fn append_agent_run_chunks_queued(
@@ -350,14 +329,12 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{AGENT_RUN_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        let mut run = stmt
-            .query_row([run_id], map_agent_run_row)
-            .optional()
-            .map_err(map_sqlite_err)?;
-        drop(stmt);
+        let mut run = crate::query_opt(
+            &conn,
+            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+            [run_id],
+            map_agent_run_row,
+        )?;
         if let Some(ref mut rec) = run {
             crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
         }
@@ -475,22 +452,6 @@ impl StorageHandle {
                 now,
             )
         })
-    }
-
-    /// Lazily hydrates a step's full output (the overflow blob when spilled, else `output_json`).
-    pub fn load_run_step_output(&self, step_id: &str) -> BistreResult<Option<String>> {
-        let conn = self.open_reader()?;
-        let row: Option<(String, Option<Vec<u8>>)> = conn
-            .query_row(
-                "SELECT output_json, result_overflow FROM run_steps WHERE id = ?1",
-                [step_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
-        Ok(row.map(|(inline, blob)| {
-            blob.map_or(inline, |b| String::from_utf8_lossy(&b).into_owned())
-        }))
     }
 
     /// Lists all steps for an `agent_runs` execution in order.
@@ -768,23 +729,6 @@ fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceChec
         after_blake3: row.get(6)?,
         pre_image_blob: row.get(7)?,
         created_at_ms: row.get(8)?,
-    })
-}
-
-fn map_attachment_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AttachmentRecord> {
-    let byte_len: i64 = row.get(6)?;
-    Ok(AttachmentRecord {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        node_id: row.get(2)?,
-        kind: row.get(3)?,
-        filename: row.get(4)?,
-        mime_type: row.get(5)?,
-        byte_len: u64::try_from(byte_len).unwrap_or(0),
-        sha256: row.get(7)?,
-        storage_rel_path: row.get(8)?,
-        extracted_text: row.get(9)?,
-        created_at_ms: row.get(10)?,
     })
 }
 

@@ -405,6 +405,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> flushPendingDeletes();
   Future<void> flushPendingNodeDeletes({String? threadId});
   List<EngineThread> withoutPendingDeletes(List<EngineThread> threads);
+  Future<void> persistMcpServers({L10nKey? toast});
   Future<int?> fetchModelsForProvider(
     String providerId, {
     bool showErrorToast = false,
@@ -477,6 +478,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   @override
   void dispose() {
     session.disposed = true;
+    session.chatState.dictationSeq++;
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();

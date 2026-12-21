@@ -216,11 +216,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   Widget _buildMenu(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final mq = MediaQuery.of(context);
-    final maxH = math.max(
-      0.0,
-      mq.size.height - mq.padding.vertical - mq.viewInsets.bottom - 16,
-    );
+    final height = MediaQuery.sizeOf(context).height;
+    final padV = MediaQuery.paddingOf(context).vertical;
+    final insetB = MediaQuery.viewInsetsOf(context).bottom;
+    final maxH = math.max(0.0, height - padV - insetB - 16);
     return modalRouteSemantics(
       child: Stack(
         children: [
