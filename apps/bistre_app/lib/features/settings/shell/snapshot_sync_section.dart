@@ -36,13 +36,17 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   bool _confirmingPull = false;
   bool _dirty = false;
 
-  @override
-  void initState() {
-    super.initState();
+  void _attachSync() {
     _sync = SnapshotSyncController(widget.controller)
       ..addListener(_onSyncChanged);
     _hydrateFromConfig(_sync.config, force: true);
     unawaited(_sync.loadConfig());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attachSync();
   }
 
   @override
@@ -52,10 +56,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       _sync
         ..removeListener(_onSyncChanged)
         ..dispose();
-      _sync = SnapshotSyncController(widget.controller)
-        ..addListener(_onSyncChanged);
-      _hydrateFromConfig(_sync.config, force: true);
-      unawaited(_sync.loadConfig());
+      _attachSync();
     }
   }
 
@@ -334,11 +335,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           key: const Key('sync.push'),
           label: l10n.t(L10nKey.settingsSyncPush),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.exportIcon,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.exportIcon,
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
         EngravedButton(
@@ -347,11 +344,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               ? l10n.t(L10nKey.settingsSyncPullConfirm)
               : l10n.t(L10nKey.settingsSyncPull),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.download,
-            size: 13,
-            color: _confirmingPull ? theme.statusErr : theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.download,
+          iconColor: _confirmingPull ? theme.statusErr : theme.inkSecondary,
           onPressed: _sync.busy || ctrl.hasAnyActiveRun
               ? null
               : () => _confirmingPull
@@ -384,6 +378,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           label: l10n.t(L10nKey.settingsSyncBackend),
           description: statusText,
           trailing: BistreSegmentedControl<String>(
+            semanticsLabel: l10n.t(L10nKey.settingsSyncBackend),
             selected: _backend,
             options: settingsSegmentedOptions<String>(l10n, const [
               ('disabled', L10nKey.settingsSyncBackendOff),

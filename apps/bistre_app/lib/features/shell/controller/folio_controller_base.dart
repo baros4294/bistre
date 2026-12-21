@@ -481,6 +481,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
+  void closeInlineEditor({required bool project, bool respectGuard = false}) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+      notify(StoreMask.prefs);
+  }
+
+  void dismissProjectEditor() =>
+      closeInlineEditor(project: true, respectGuard: true);
+  void dismissAssistantEditor() =>
+      closeInlineEditor(project: false, respectGuard: true);
+
   @override
   void dispose() {
     session.disposed = true;
@@ -488,20 +498,18 @@ abstract class FolioControllerBase extends ChangeNotifier {
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    if (prefs.pendingQuietSettings case final unsaved?)
+      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
-    final activeVoiceId = media.liveVoiceSessionId;
-    media.liveVoiceSessionId = null;
-    if (activeVoiceId != null)
+    if (media.liveVoiceSessionId case final activeVoiceId?) {
+      media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
+    }
     unawaited(flushPendingDeletes());
-    session.dispose();
-    threadStore.dispose();
-    catalog.dispose();
-    media.dispose();
-    prefs.dispose();
+    for (final s in [session, threadStore, catalog, media, prefs]) {
+      s.dispose();
+    }
     super.dispose();
   }
 }

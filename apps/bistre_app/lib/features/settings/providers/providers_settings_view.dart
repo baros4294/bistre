@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -19,7 +18,6 @@ import 'provider_api_keys_section.dart';
 import 'provider_model_config_row.dart';
 import 'provider_share_import.dart';
 import 'provider_subpages.dart';
-import 'provider_verify_helper.dart';
 import 'providers_settings_rows.dart';
 
 /// Full-window Providers & Keys Studio:
@@ -104,14 +102,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   @override
   void didUpdateWidget(covariant ProvidersSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
-      oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleSubpageBack);
-    }
+    rebindListenable(
+      oldWidget.controller,
+      widget.controller,
+      _onControllerChanged,
+    );
+    rebindBackHandler(
+      oldWidget.onRegisterBackHandler,
+      widget.onRegisterBackHandler,
+      _handleSubpageBack,
+    );
     _syncSelection();
     _maybeScrollToPendingSection(fromBuildPhase: true);
   }
@@ -243,12 +243,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       _selectedId = null;
       return true;
     }
-    if (consumePendingProviderSelection(widget.controller, providers)
-        case final match?) {
-      _flushIfDirty(exceptId: match.id);
-      _loadProviderIntoForm(match);
-      if (!_lastWide) _mobileShowingDetail = true;
-      return true;
+    final requestedId = widget.controller.prefs.pendingSettingsProviderId;
+    if (requestedId != null) {
+      widget.controller.prefs.pendingSettingsProviderId = null;
+      final match = providers.where((p) => p.id == requestedId).firstOrNull;
+      if (match != null) {
+        _flushIfDirty(exceptId: match.id);
+        _loadProviderIntoForm(match);
+        if (!_lastWide) _mobileShowingDetail = true;
+        return true;
+      }
     }
     if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
       if (_isComposingAny()) return false;
@@ -585,14 +589,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
             builder: (context, cardBox) {
               final identityHeader = Row(
                 children: [
-                  LabIcon(
-                    iconSlug: p.iconSlug,
-                    customIconPath: p.customIconPath,
-                    dialect: p.dialect,
-                    providerName: p.name,
-                    size: 24,
-                    framed: true,
-                  ),
+                  providerLabIcon(p, size: 24, framed: true),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(

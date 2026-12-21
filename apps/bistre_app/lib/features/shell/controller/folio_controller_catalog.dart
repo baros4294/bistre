@@ -189,55 +189,50 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String providerId,
     String modelId, {
     bool forOpenChat = false,
-  }) async {
-    try {
-      final cleanModel = modelId.trim();
-      final active = threadStore.activeThread;
-      Future<EngineThread> updateModel(String id) => gateway.updateThread(
-        threadId: id,
-        providerIdOverride: providerId,
-        modelIdOverride: cleanModel,
-      );
-      if (forOpenChat) {
-        if (active == null) return false;
-        final updated = await updateModel(active.id);
-        if (session.disposed) return false;
-        threadStore.upsertThread(updated);
-        session.clearDiagnosticFor(active.id);
-        showToast(L10nKey.toastSettingsSaved);
-        notify(StoreMask.thread | StoreMask.sessionComposer);
-        return true;
-      }
-      if (cleanModel.isNotEmpty) {
-        await gateway.updateProvider(
-          providerId: providerId,
-          defaultModel: cleanModel,
-        );
-        catalog.providers = await gateway.listProviders();
-      }
-      await applySettingsPatch(
-        (s) =>
-            s.copyWith(activeProviderId: providerId, activeModelId: cleanModel),
-        showSavedToast: false,
-        notifyUi: false,
-      );
-      final assistant = activeAssistant;
-      final hasOverride =
-          active != null &&
-          ((active.providerIdOverride?.trim().isNotEmpty ?? false) ||
-              (active.modelIdOverride?.trim().isNotEmpty ?? false) ||
-              (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
-              (assistant?.defaultModelId.trim().isNotEmpty ?? false));
-      if (hasOverride) threadStore.upsertThread(await updateModel(active.id));
-      session.lastDiagnosticKey = null;
+  }) => guardOr(false, () async {
+    final cleanModel = modelId.trim();
+    final active = threadStore.activeThread;
+    Future<EngineThread> updateModel(String id) => gateway.updateThread(
+      threadId: id,
+      providerIdOverride: providerId,
+      modelIdOverride: cleanModel,
+    );
+    if (forOpenChat) {
+      if (active == null) return false;
+      final updated = await updateModel(active.id);
+      if (session.disposed) return false;
+      threadStore.upsertThread(updated);
+      session.clearDiagnosticFor(active.id);
       showToast(L10nKey.toastSettingsSaved);
-      notify(StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0));
+      notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
-    } catch (e) {
-      fail(e);
-      return false;
     }
-  }
+    if (cleanModel.isNotEmpty) {
+      await gateway.updateProvider(
+        providerId: providerId,
+        defaultModel: cleanModel,
+      );
+      catalog.providers = await gateway.listProviders();
+    }
+    await applySettingsPatch(
+      (s) =>
+          s.copyWith(activeProviderId: providerId, activeModelId: cleanModel),
+      showSavedToast: false,
+      notifyUi: false,
+    );
+    final assistant = activeAssistant;
+    final hasOverride =
+        active != null &&
+        ((active.providerIdOverride?.trim().isNotEmpty ?? false) ||
+            (active.modelIdOverride?.trim().isNotEmpty ?? false) ||
+            (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
+            (assistant?.defaultModelId.trim().isNotEmpty ?? false));
+    if (hasOverride) threadStore.upsertThread(await updateModel(active.id));
+    session.lastDiagnosticKey = null;
+    showToast(L10nKey.toastSettingsSaved);
+    notify(StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0));
+    return true;
+  });
 
   Future<void> deleteProvider(String providerId) => guardVoid(() async {
     await gateway.deleteProvider(providerId);
@@ -352,28 +347,33 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
   }
 
+  Future<void> _runOta(
+    Future<void> Function() action, {
+    bool recordError = true,
+  }) async {
+    try {
+      await action();
+    } catch (e) {
+      if (recordError) _recordOtaError(e);
+    }
+  }
+
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,
   }) async {
     if (catalog.checkingUpdates) return;
     catalog.checkingUpdates = true;
-    if (!background) {
-      catalog.lastOtaDiagnostic = null;
-      catalog.lastOtaDetail = null;
-    }
+    if (!background) catalog.lastOtaDiagnostic = catalog.lastOtaDetail = null;
     notify(StoreMask.catalog);
-    try {
-      catalog.updateCheck = await gateway.checkForUpdates(
+    await _runOta(
+      () async => catalog.updateCheck = await gateway.checkForUpdates(
         feedUrlOverride: feedUrlOverride,
-      );
-      catalog.checkingUpdates = false;
-      notify(StoreMask.catalog);
-    } catch (e) {
-      catalog.checkingUpdates = false;
-      if (!background) _recordOtaError(e);
-      notify(StoreMask.catalog);
-    }
+      ),
+      recordError: !background,
+    );
+    catalog.checkingUpdates = false;
+    notify(StoreMask.catalog);
   }
 
   Future<void> stageAvailableUpdate() => _stageUpdateImpl(reinstall: false);
@@ -388,8 +388,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         : check.latestVersion;
     catalog.stagingUpdate = true;
     catalog.updateBannerDismissed = false;
-    catalog.lastOtaDiagnostic = null;
-    catalog.lastOtaDetail = null;
+    catalog.lastOtaDiagnostic = catalog.lastOtaDetail = null;
     updateDownloadProgress.value = UpdateDownloadProgress(
       version: targetVersion,
       downloadedBytes: 0,
@@ -398,22 +397,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
     );
     notify(StoreMask.catalog);
     try {
-      if (reinstall) {
-        await gateway.reinstallUpdate(check.currentVersion);
-      } else {
-        await gateway.stageUpdate(check.latestVersion);
-      }
+      await (reinstall
+          ? gateway.reinstallUpdate(check.currentVersion)
+          : gateway.stageUpdate(check.latestVersion));
       if (session.disposed) return;
       catalog.pendingUpdateVersion = targetVersion;
-      catalog.stagingUpdate = false;
       catalog.updateBannerDismissed = false;
-      updateDownloadProgress.value = null;
-      notify(StoreMask.catalog);
     } catch (e) {
       if (session.disposed) return;
       // The reason goes to Updates; the banner's download gets a way there.
-      catalog.stagingUpdate = false;
-      updateDownloadProgress.value = null;
       _recordOtaError(e);
       showToast(
         L10nKey.toastUpdateStageFailed,
@@ -422,18 +414,20 @@ mixin FolioCatalogMixin on FolioControllerBase {
         onAction: () => openSettings(SettingsTab.updates),
         duration: const Duration(seconds: 6),
       );
-      notify(StoreMask.catalog);
     }
+    if (session.disposed) return;
+    catalog.stagingUpdate = false;
+    updateDownloadProgress.value = null;
+    notify(StoreMask.catalog);
   }
 
   /// Loads the staged update left from an earlier session, so Install update survives a
   /// restart.
   Future<void> loadPendingUpdate() async {
-    try {
-      catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion();
-    } catch (e) {
-      _recordOtaError(e);
-    }
+    await _runOta(
+      () async =>
+          catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion(),
+    );
     notify(StoreMask.catalog);
   }
 
@@ -444,10 +438,9 @@ mixin FolioCatalogMixin on FolioControllerBase {
     if (catalog.installingUpdate || catalog.pendingUpdateVersion == null)
       return;
     catalog.installingUpdate = true;
-    catalog.lastOtaDiagnostic = null;
-    catalog.lastOtaDetail = null;
+    catalog.lastOtaDiagnostic = catalog.lastOtaDetail = null;
     notify(StoreMask.catalog);
-    try {
+    await _runOta(() async {
       final apk = await gateway.installStagedUpdate();
       if (apk.isEmpty) {
         catalog.pendingUpdateVersion = null;
@@ -455,9 +448,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       } else if (!await BistreDesktopHost.installUpdate(apk)) {
         throw Exception('diag.ota.install_failed');
       }
-    } catch (e) {
-      _recordOtaError(e);
-    }
+    });
     catalog.installingUpdate = false;
     notify(StoreMask.catalog);
   }

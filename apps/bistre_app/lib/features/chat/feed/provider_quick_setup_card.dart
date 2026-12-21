@@ -100,8 +100,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             starters.firstOrNull;
 
   void _resetError() {
-    _fieldError = null;
-    _errorMessage = null;
+    _fieldError = _errorMessage = null;
     _verificationFailed = false;
   }
 
@@ -421,7 +420,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         children: [
           Row(
             children: [
-              BistreIcon(BistreUiIcon.key, size: 16, color: theme.accentBrass),
+              const BistreIcon.accent(BistreUiIcon.key),
               const SizedBox(width: BistreSpacing.s8),
               Expanded(
                 child: InkText(

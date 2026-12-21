@@ -71,31 +71,32 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
 
   List<_ModelOption> _ensureOptionsAndIndex(FolioController ctrl) {
     final keyBuf = StringBuffer();
-    for (final p in ctrl.providers) {
-      if (!p.isReady) continue;
-      final loaded = ctrl.modelsForProvider(p.id);
-      keyBuf.write('${p.id}:${p.defaultModel}:${loaded.length}:');
-      for (final m in loaded) {
-        keyBuf.write('${m.id},');
-      }
-      keyBuf.write('|');
+    final ready = [
+      for (final p in ctrl.providers)
+        if (p.isReady) (p, ctrl.modelsForProvider(p.id)),
+    ];
+    for (final (p, loaded) in ready) {
+      keyBuf
+        ..write('${p.id}:${p.defaultModel}:${loaded.length}:')
+        ..writeAll(loaded.map((m) => m.id), ',')
+        ..write('|');
     }
     final sig = keyBuf.toString();
     if (_cachedIndex != null && _cachedOptionsKey == sig) return _cachedOptions;
-    final out = <_ModelOption>[];
-    for (final p in ctrl.providers) {
-      if (!p.isReady) continue;
-      final loaded = ctrl.modelsForProvider(p.id);
-      final ids = loaded.isNotEmpty
-          ? loaded.map((m) => m.id).toList(growable: false)
-          : p.defaultModel.trim().isNotEmpty
-          ? <String>[p.defaultModel.trim()]
-          : const <String>[];
-      for (final id in ids) {
-        final vendor = id.contains('/') ? id.split('/').first.trim() : '';
-        out.add((provider: p, modelId: id, vendorGroup: vendor));
-      }
-    }
+    final out = <_ModelOption>[
+      for (final (p, loaded) in ready)
+        for (final id
+            in loaded.isNotEmpty
+                ? loaded.map((m) => m.id)
+                : (p.defaultModel.trim().isNotEmpty
+                      ? <String>[p.defaultModel.trim()]
+                      : const <String>[]))
+          (
+            provider: p,
+            modelId: id,
+            vendorGroup: id.contains('/') ? id.split('/').first.trim() : '',
+          ),
+    ];
     _cachedOptions = out;
     _cachedOptionsKey = sig;
     _cachedIndex = FuzzySearchIndex<_ModelOption>(
@@ -224,12 +225,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     };
     final vendorMap = <String, int>{};
     for (final opt in allOptions) {
-      if (_providerFilter.isNotEmpty && opt.provider.id != _providerFilter) {
+      if (_providerFilter.isNotEmpty && opt.provider.id != _providerFilter)
         continue;
-      }
-      if (opt.vendorGroup.isNotEmpty) {
+      if (opt.vendorGroup.isNotEmpty)
         vendorMap[opt.vendorGroup] = (vendorMap[opt.vendorGroup] ?? 0) + 1;
-      }
     }
     final vendorCounts = vendorMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));

@@ -46,16 +46,18 @@ class AppearanceSettingsView extends StatefulWidget {
 class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _shortcutsKey = GlobalKey();
-  final TextEditingController _hexCtrl = TextEditingController();
-  final TextEditingController _nameCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final TextEditingController _fontSizeCtrl = TextEditingController();
-  final TextEditingController _proseFilterCtrl = TextEditingController();
-  final TextEditingController _monoFilterCtrl = TextEditingController();
-  final FocusNode _hexFocus = FocusNode();
-  final FocusNode _fontSizeFocus = FocusNode();
-  final FocusNode _proseFilterFocus = FocusNode();
-  final FocusNode _monoFilterFocus = FocusNode();
+  late final _c = List.generate(5, (_) => TextEditingController());
+  late final _f = List.generate(5, (_) => FocusNode());
+  TextEditingController get _hexCtrl => _c[0];
+  TextEditingController get _nameCtrl => _c[1];
+  TextEditingController get _fontSizeCtrl => _c[2];
+  TextEditingController get _proseFilterCtrl => _c[3];
+  TextEditingController get _monoFilterCtrl => _c[4];
+  FocusNode get _hexFocus => _f[0];
+  FocusNode get _nameFocus => _f[1];
+  FocusNode get _fontSizeFocus => _f[2];
+  FocusNode get _proseFilterFocus => _f[3];
+  FocusNode get _monoFilterFocus => _f[4];
 
   bool _prosePickerOpen = false;
   bool _monoPickerOpen = false;
@@ -192,19 +194,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _hexCtrl,
-      _nameCtrl,
-      _fontSizeCtrl,
-      _proseFilterCtrl,
-      _monoFilterCtrl,
-      _nameFocus,
-      _hexFocus,
-      _fontSizeFocus,
-      _proseFilterFocus,
-      _monoFilterFocus,
-    ]);
+    disposeNotifiers(<ChangeNotifier>[_scrollCtrl, ..._c, ..._f]);
     super.dispose();
   }
 

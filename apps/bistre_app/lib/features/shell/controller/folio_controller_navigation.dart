@@ -356,7 +356,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   void openAssistantEditor([String? assistantId]) {
     catalog.editingAssistantId = assistantId;
-    openSettings(SettingsTab.assistants);
+    prefs.openInlineEditor(project: false);
+    notify(StoreMask.catalog | StoreMask.prefs);
   }
 
   void closeSettings() =>
@@ -383,6 +384,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final actions = <(bool, VoidCallback)>[
       (media.previewingAttachment != null, closeAttachmentPreview),
       (media.inspectingTurnNode != null, closeTurnDetails),
+      (prefs.projectEditorOpen, dismissProjectEditor),
+      (prefs.assistantEditorOpen, dismissAssistantEditor),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
       (prefs.sessionTreeOpen, closeSessionTree),

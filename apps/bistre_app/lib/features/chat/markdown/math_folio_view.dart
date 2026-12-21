@@ -47,7 +47,7 @@ class MathFolioView extends StatefulWidget {
 }
 
 class _MathFolioViewState extends State<MathFolioView>
-    with CopiedFeedbackMixin<MathFolioView> {
+    with CopiedFeedbackMixin {
   void _copy() {
     widget.onCopyLatex(widget.latex);
     flashCopiedFeedback();
@@ -135,34 +135,27 @@ Widget _buildMathExpr(
   List<MathNode> nodes,
   TextStyle style,
   Color hairlineColor,
-) => Row(
-  mainAxisSize: MainAxisSize.min,
-  children: [for (final n in nodes) _buildMathNode(n, style, hairlineColor)],
-);
-
-Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
-  final rawFontSize = style.fontSize ?? 16.0;
-  final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
+) {
+  final rawSize = style.fontSize ?? 16.0;
+  final fontSize = rawSize.isFinite ? rawSize.clamp(6.0, 72.0) : 16.0;
   double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
-  Widget subExpr(List<MathNode> n, double factor) => _buildMathExpr(
-    n,
-    style.copyWith(fontSize: scaled(factor)),
-    hairlineColor,
-  );
-  Widget glyph(String text, double factor) => Text.rich(
+  Widget sub(List<MathNode> n, double f) =>
+      _buildMathExpr(n, style.copyWith(fontSize: scaled(f)), hairlineColor);
+  Widget glyph(String ch, double f) => Text.rich(
     TextSpan(
-      text: text,
-      style: style.copyWith(fontSize: scaled(factor)),
+      text: ch,
+      style: style.copyWith(fontSize: scaled(f)),
     ),
   );
-  return switch (node) {
+
+  Widget buildNode(MathNode node) => switch (node) {
     MathTextNode(:final text) => Text.rich(TextSpan(text: text, style: style)),
     MathFracNode(:final num, :final den) => Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
       child: MathFractionBox(
         barColor: hairlineColor,
-        numerator: subExpr(num, 0.84),
-        denominator: subExpr(den, 0.84),
+        numerator: sub(num, 0.84),
+        denominator: sub(den, 0.84),
       ),
     ),
     MathSqrtNode(:final body) => Row(
@@ -175,15 +168,15 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
           ),
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
-            child: subExpr(body, 0.94),
+            child: sub(body, 0.94),
           ),
         ),
       ],
     ),
-    MathScriptNode(:final base, :final sup, :final sub) => Row(
+    MathScriptNode(:final base, :final sup, sub: final subExpr) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildMathNode(base, style, hairlineColor),
+        buildNode(base),
         Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -191,12 +184,12 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
             if (sup != null)
               Transform.translate(
                 offset: Offset(0, -fontSize * 0.18),
-                child: subExpr(sup, 0.68),
+                child: sub(sup, 0.68),
               ),
-            if (sub != null)
+            if (subExpr != null)
               Transform.translate(
                 offset: Offset(0, fontSize * 0.14),
-                child: subExpr(sub, 0.68),
+                child: sub(subExpr, 0.68),
               ),
           ],
         ),
@@ -219,7 +212,7 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
                     children: [
                       for (var c = 0; c < row.length; c++) ...[
                         if (c > 0) const SizedBox(width: 12),
-                        subExpr(row[c], 0.92),
+                        sub(row[c], 0.92),
                       ],
                     ],
                   ),
@@ -231,6 +224,11 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
       ],
     ),
   };
+
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [for (final n in nodes) buildNode(n)],
+  );
 }
 
 const int _kMaxMathDepth = 16;

@@ -26,17 +26,23 @@ Future<bool> _runVerifiedFlow(
     if (ctrl.session.disposed) return false;
     ctrl.catalog.modelsByProvider[stagedId] = models;
     unawaited(ctrl.saveCachedModels(stagedId, models));
-    ctrl.catalog.providers = await ctrl.gateway.listProviders();
-    ctrl.replaceSettings(await ctrl.gateway.loadSettings());
+    final (providers, settings) = await (
+      ctrl.gateway.listProviders(),
+      ctrl.gateway.loadSettings(),
+    ).wait;
+    ctrl.catalog.providers = providers;
+    ctrl.replaceSettings(settings);
     await autoSelect(stagedId, models);
-    final provider = ctrl.catalog.providers
-        .where((p) => p.id == stagedId)
-        .firstOrNull;
+    final provider = providers.where((p) => p.id == stagedId).firstOrNull;
     if (provider != null && !(ctrl.activeProvider?.isReady ?? false)) {
       final dm = provider.defaultModel.trim();
-      final model = dm.isNotEmpty ? dm : (pickDefaultTextModel(models) ?? '');
       await ctrl.applySettingsPatch(
-        (s) => s.copyWith(activeProviderId: stagedId, activeModelId: model),
+        (s) => s.copyWith(
+          activeProviderId: stagedId,
+          activeModelId: dm.isNotEmpty
+              ? dm
+              : (pickDefaultTextModel(models) ?? ''),
+        ),
         showSavedToast: false,
         notifyUi: false,
       );
@@ -124,15 +130,4 @@ Future<EngineProvider?> verifyCustomProviderFlow(
       ? null
       : ctrl.catalog.providers.where((p) => p.id == created!.id).firstOrNull ??
             created;
-}
-
-/// Consumes a one-shot Settings provider deep-link request and returns the matched provider.
-EngineProvider? consumePendingProviderSelection(
-  FolioControllerBase ctrl,
-  List<EngineProvider> providers,
-) {
-  final requestedId = ctrl.prefs.pendingSettingsProviderId;
-  if (requestedId == null) return null;
-  ctrl.prefs.pendingSettingsProviderId = null;
-  return providers.where((p) => p.id == requestedId).firstOrNull;
 }

@@ -8,6 +8,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 
 Widget _tile({
   required BistreThemeData theme,
@@ -101,13 +102,7 @@ Widget buildModelPickerUnconfiguredFooter(
                   onTap: () => onSelectProvider(p),
                   child: Row(
                     children: [
-                      LabIcon(
-                        iconSlug: p.iconSlug,
-                        customIconPath: p.customIconPath,
-                        dialect: p.dialect,
-                        providerName: p.name,
-                        size: 14,
-                      ),
+                      providerLabIcon(p, size: 14),
                       const SizedBox(width: 8),
                       Expanded(
                         child: InkText(
@@ -185,15 +180,15 @@ Widget buildModelPickerOptionRow(
   required bool storesReplies,
   required VoidCallback onSelect,
 }) {
-  final iconNamesProvider =
-      provider.customIconPath.trim().isNotEmpty ||
+  final showProviderName =
+      showProviderBadge &&
+      provider.customIconPath.trim().isEmpty &&
       LabIconCatalog.resolve(
             iconSlug: provider.iconSlug,
             dialect: provider.dialect,
             providerName: provider.name,
-          ) !=
+          ) ==
           null;
-  final showProviderName = showProviderBadge && !iconNamesProvider;
   final hasBadges = showProviderName || provider.isLocal || storesReplies;
   return _tile(
     theme: theme,
@@ -213,14 +208,7 @@ Widget buildModelPickerOptionRow(
       children: [
         Padding(
           padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-          child: LabIcon(
-            iconSlug: provider.iconSlug,
-            customIconPath: provider.customIconPath,
-            dialect: provider.dialect,
-            providerName: provider.name,
-            modelId: modelId,
-            size: 15,
-          ),
+          child: providerLabIcon(provider, modelId: modelId, size: 15),
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -250,11 +238,7 @@ Widget buildModelPickerOptionRow(
           const SizedBox(width: 6),
           Padding(
             padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-            child: BistreIcon(
-              BistreUiIcon.check,
-              size: 13,
-              color: theme.accentBrass,
-            ),
+            child: const BistreIcon.accent(BistreUiIcon.check, size: 13),
           ),
         ],
       ],

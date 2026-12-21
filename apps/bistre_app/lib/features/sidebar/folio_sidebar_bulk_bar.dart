@@ -165,7 +165,7 @@ class SidebarBulkActionBar extends StatelessWidget {
         ),
       ),
       if (hasVisibleThreads)
-        _bulkChipButton(
+        _buildBulkChipButton(
           theme,
           label: allVisibleSelected
               ? l10n.t(L10nKey.sidebarBulkDeselectAll)
@@ -192,14 +192,14 @@ class SidebarBulkActionBar extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
-        _bulkChipButton(
+        _buildBulkChipButton(
           theme,
           icon: BistreUiIcon.folder,
           label: l10n.t(L10nKey.sidebarBulkMove),
           enabled: hasSelection,
           onTap: onMove,
         ),
-        _bulkChipButton(
+        _buildBulkChipButton(
           theme,
           icon: allSelectedPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
           label: allSelectedPinned
@@ -208,7 +208,7 @@ class SidebarBulkActionBar extends StatelessWidget {
           enabled: hasSelection,
           onTap: onTogglePin,
         ),
-        _bulkChipButton(
+        _buildBulkChipButton(
           theme,
           icon: BistreUiIcon.trash,
           label: isConfirmingDelete
@@ -224,7 +224,7 @@ class SidebarBulkActionBar extends StatelessWidget {
   }
 }
 
-Widget _bulkChipButton(
+Widget _buildBulkChipButton(
   BistreThemeData theme, {
   BistreUiIcon? icon,
   required String label,
@@ -314,7 +314,7 @@ class SidebarProjectPickerDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _projectPickerRow(
+                _buildProjectPickerRow(
                   theme,
                   icon: BistreUiIcon.chat,
                   label: l10n.t(L10nKey.chatInspectorNoProject),
@@ -323,7 +323,7 @@ class SidebarProjectPickerDialog extends StatelessWidget {
                   onTap: () => onSelect(null),
                 ),
                 for (final project in projects)
-                  _projectPickerRow(
+                  _buildProjectPickerRow(
                     theme,
                     icon: BistreUiIcon.folder,
                     label: project.name,
@@ -348,7 +348,7 @@ class SidebarProjectPickerDialog extends StatelessWidget {
   }
 }
 
-Widget _projectPickerRow(
+Widget _buildProjectPickerRow(
   BistreThemeData theme, {
   required BistreUiIcon icon,
   required String label,
@@ -400,11 +400,7 @@ Widget _projectPickerRow(
                 ),
               ),
               if (selected)
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                const BistreIcon.accent(BistreUiIcon.check, size: 13),
             ],
           ),
         ),

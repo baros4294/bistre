@@ -7,6 +7,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 
 /// Labeled single-line text input with optional reveal toggle for [ProviderQuickSetupCard].
 Widget buildQuickSetupField(
@@ -77,13 +78,7 @@ Widget buildQuickSetupProviderChips(
           'provider': p.name,
         }),
         selected: selected?.id == p.id,
-        leading: LabIcon(
-          iconSlug: p.iconSlug,
-          customIconPath: p.customIconPath,
-          dialect: p.dialect,
-          providerName: p.name,
-          size: 15,
-        ),
+        leading: providerLabIcon(p, size: 15),
         onSelected: () => onSelected(p.id),
       ),
     InkChip(

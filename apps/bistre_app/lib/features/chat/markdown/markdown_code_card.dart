@@ -48,8 +48,27 @@ class FencedCodeCard extends StatefulWidget {
   State<FencedCodeCard> createState() => _FencedCodeCardState();
 }
 
+/// Framed rounded card shared by markdown tables and Mermaid diagrams.
+Widget buildMarkdownCardFrame(
+  BistreThemeData theme, {
+  required List<Widget> children,
+}) => ClipRRect(
+  borderRadius: BistreRadius.card,
+  child: DecoratedBox(
+    decoration: BoxDecoration(
+      color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
+      borderRadius: BistreRadius.card,
+      border: Border.all(color: theme.borderHairline),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  ),
+);
+
 class _FencedCodeCardState extends State<FencedCodeCard>
-    with CopiedFeedbackMixin<FencedCodeCard> {
+    with CopiedFeedbackMixin {
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
 
@@ -209,11 +228,7 @@ class _FencedCodeCardState extends State<FencedCodeCard>
                     padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
                     child: Row(
                       children: [
-                        BistreIcon(
-                          BistreUiIcon.code,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
+                        const BistreIcon.accent(BistreUiIcon.code, size: 13),
                         const SizedBox(width: 7),
                         const Expanded(
                           child: RepaintBoundary(child: CodeLangLabel()),

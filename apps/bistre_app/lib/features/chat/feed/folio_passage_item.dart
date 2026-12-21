@@ -143,9 +143,7 @@ class PassageItem extends StatefulWidget {
 }
 
 class _PassageItemState extends State<PassageItem>
-    with
-        AutomaticKeepAliveClientMixin<PassageItem>,
-        CopiedFeedbackMixin<PassageItem> {
+    with AutomaticKeepAliveClientMixin<PassageItem>, CopiedFeedbackMixin {
   bool _hovered = false;
   bool _focused = false;
   bool _actionFocusWithin = false;
