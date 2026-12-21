@@ -58,7 +58,8 @@ Widget buildContextMcpPage(
           EngravedButton(
             label: l10n.t(L10nKey.chatContextBack),
             compact: true,
-            leading: BistreUiIcon.chevronStart.glyph(11, theme.inkSecondary),
+            icon: BistreUiIcon.chevronStart,
+            iconSize: 11,
             onPressed: onBack,
           ),
           InkText.label(l10n.t(L10nKey.chatContextMcpPageTitle)),
@@ -90,12 +91,9 @@ Widget buildContextMcpPage(
                   ),
               ],
               if (breakdown.mcpTruncated)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 6),
-                  child: InkText.caption(
-                    l10n.t(L10nKey.chatContextMcpTruncated),
-                  ),
-                ),
+                const EdgeInsetsDirectional.only(
+                  top: 6,
+                ).pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
             ],
           ),
         ),

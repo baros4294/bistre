@@ -73,11 +73,9 @@ class SettingsOptionTile extends StatelessWidget {
       onTap: onTap,
       builder: (_, hovered) => ConstrainedBox(
         constraints: BoxConstraints(minHeight: minHeight ?? minTapTarget),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected || highlighted || hovered ? theme.hoverTint : null,
-            borderRadius: BistreRadius.control,
-          ),
+        child: bistrePanel(
+          selected || highlighted || hovered ? theme.hoverTint : null,
+          radius: BistreRadius.control,
           child: Padding(
             padding: compact
                 ? BistreSpacing.sym(8, 6)
@@ -99,7 +97,8 @@ class SettingsOptionTile extends StatelessWidget {
                     overflow: compact ? TextOverflow.ellipsis : null,
                   ),
                 ),
-                if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
+                if (selected)
+                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
               ],
             ),
           ),
@@ -196,7 +195,7 @@ class SettingsEntityTile extends StatelessWidget {
         ],
         if (cardRow) ...[
           const SizedBox(width: 8),
-          BistreIcon(BistreUiIcon.chevronEnd, size: 13, color: theme.inkMuted),
+          BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
         ],
       ],
     );
@@ -215,13 +214,10 @@ class SettingsEntityTile extends StatelessWidget {
         constraints: BoxConstraints(minHeight: minTapTarget),
         child: DecoratedBox(
           decoration: _decoration(theme, hovered),
-          child: Padding(
-            padding: BistreSpacing.sym(
-              cardRow ? BistreSpacing.s16 : 10,
-              cardRow ? 12 : 9,
-            ),
-            child: _buildRow(theme),
-          ),
+          child: BistreSpacing.sym(
+            cardRow ? BistreSpacing.s16 : 10,
+            cardRow ? 12 : 9,
+          ).pad(_buildRow(theme)),
         ),
       ),
     );
@@ -389,7 +385,8 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
                   child: EngravedButton(
                     label: backLabel,
                     compact: true,
-                    leading: BistreUiIcon.arrowBack.glyph(13, theme.inkPrimary),
+                    icon: BistreUiIcon.arrowBack,
+                    iconColor: theme.inkPrimary,
                     onPressed: widget.onMobileBack,
                   ),
                 ),

@@ -39,8 +39,8 @@ class UpdatesStorageSettingsView extends StatefulWidget {
       _UpdatesStorageSettingsViewState();
 }
 
-class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
-    with ListenableSubscriptionMixin<UpdatesStorageSettingsView> {
+class _UpdatesStorageSettingsViewState
+    extends State<UpdatesStorageSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _feedUrlCtrl = TextEditingController();
   final FocusNode _feedUrlFocus = FocusNode();
@@ -48,14 +48,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   bool _feedUrlInvalid = false;
 
   @override
-  Listenable listenableOf(UpdatesStorageSettingsView w) => w.controller;
-
-  @override
-  void onListenableChanged() => _syncFeedUrl();
-
-  @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_syncFeedUrl);
     _syncFeedUrl();
     unawaited(widget.controller.ensureLibraryLoaded());
     unawaited(widget.controller.refreshStorageFiles());
@@ -64,6 +59,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   @override
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    rebindListenable(oldWidget.controller, widget.controller, _syncFeedUrl);
     _syncFeedUrl();
   }
 
@@ -77,6 +73,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
 
   @override
   void dispose() {
+    widget.controller.removeListener(_syncFeedUrl);
     disposeNotifiers(<ChangeNotifier>[
       _scrollCtrl,
       _feedUrlCtrl,
@@ -237,10 +234,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           : l10n.t(L10nKey.settingsOtaCheckButton),
       primary: checkIsPrimary,
       compact: true,
-      leading: BistreUiIcon.download.glyph(
-        13,
-        checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
-      ),
+      icon: BistreUiIcon.download,
+      iconColor: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
       onPressed: ctrl.checkingUpdates
           ? null
           : () => unawaited(_saveFeedAndCheck()),
@@ -340,9 +335,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   ctrl.pendingUpdateVersion != check.latestVersion)
                 ColoredBox(
                   color: theme.bgSurface.withValues(alpha: 0.45),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                    child: Column(
+                  child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Wrap(
@@ -415,14 +409,13 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   ),
                 ),
               if (ctrl.lastOtaDiagnostic case final otaDiag?)
-                Padding(
-                  padding: BistreSpacing.steb(
-                    BistreSpacing.s16,
-                    0,
-                    BistreSpacing.s16,
-                    BistreSpacing.s12,
-                  ),
-                  child: SettingsNoticeBox(
+                BistreSpacing.steb(
+                  BistreSpacing.s16,
+                  0,
+                  BistreSpacing.s16,
+                  BistreSpacing.s12,
+                ).pad(
+                  SettingsNoticeBox(
                     isError: true,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -440,11 +433,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsOtaTechnicalDetails),
                           compact: true,
-                          leading:
-                              (_showOtaDetails
-                                      ? BistreUiIcon.chevronUp
-                                      : BistreUiIcon.chevronDown)
-                                  .glyph(12, theme.inkSecondary),
+                          icon: _showOtaDetails
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown,
+                          iconSize: 12,
                           onPressed: () => setState(
                             () => _showOtaDetails = !_showOtaDetails,
                           ),
@@ -621,7 +613,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 trailing: EngravedButton(
                   label: l10n.t(L10nKey.settingsStorageOpenFolder),
                   compact: true,
-                  leading: BistreUiIcon.folder.glyph(13, theme.accentBrass),
+                  icon: BistreUiIcon.folder,
+                  iconColor: theme.accentBrass,
                   onPressed: () => unawaited(ctrl.openDataFolder()),
                 ),
                 bottom: ctrl.isDevEnvironment

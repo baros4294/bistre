@@ -219,15 +219,12 @@ Widget _buildSyntaxThemeRow(
         ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
       ]),
     ),
-    bottom: DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.codeCardSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(10),
-        child: Directionality(
+    bottom: bistrePanel(
+      theme.codeCardSurface,
+      radius: BistreRadius.control,
+      border: theme.borderHairline,
+      child: const EdgeInsetsDirectional.all(10).pad(
+        Directionality(
           textDirection: TextDirection.ltr,
           child: Text.rich(
             highlightCodeSpans(

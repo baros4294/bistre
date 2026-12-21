@@ -143,10 +143,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     ]);
   }
 
-  static Widget _emptyNote(BistreThemeData theme, String text) => Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: InkText.compact(text, color: theme.inkMuted),
-  );
+  static Widget _emptyNote(BistreThemeData theme, String text) =>
+      const EdgeInsetsDirectional.all(BistreSpacing.s16)
+          .pad(InkText.compact(text, color: theme.inkMuted));
 
   @override
   Widget build(BuildContext context) {
@@ -166,9 +165,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.memory',
           title: l10n.t(L10nKey.memoryTitle),
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: SettingsInputActionBar(
+            const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+              SettingsInputActionBar(
                 controller: _ctrls[0],
                 focusNode: _focus[0],
                 placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
@@ -184,9 +182,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               _emptyNote(theme, l10n.t(L10nKey.memoryEmpty))
             else
               for (final mem in memories)
-                Padding(
-                  padding: BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12),
-                  child: Row(
+                BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
+                  Row(
                     children: [
                       Expanded(
                         child: InkText.compact(
@@ -204,6 +201,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         color: mem.pinned ? theme.accentBrass : theme.inkMuted,
                         semanticsLabel: l10n.t(
                           mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
+                          {'content': mem.content},
                         ),
                         onPressed: () =>
                             unawaited(ctrl.toggleMemoryPinned(mem)),
@@ -212,7 +210,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         icon: BistreUiIcon.trash,
                         size: 14,
                         dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.memoryDelete),
+                        semanticsLabel: l10n.t(L10nKey.memoryDelete, {
+                          'content': mem.content,
+                        }),
                         onPressed: () =>
                             unawaited(ctrl.deleteMemoryEntry(mem.id)),
                       ),
@@ -228,9 +228,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: LayoutBuilder(
+            const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+              LayoutBuilder(
                 builder: (context, box) {
                   final narrow = box.maxWidth < BistreBreakpoints.compactPane;
                   final name = SettingsLabeledInput(
@@ -321,7 +320,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         icon: BistreUiIcon.trash,
                         size: 14,
                         dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.automationsDelete),
+                        semanticsLabel: l10n.t(L10nKey.automationsDelete, {
+                          'name': job.name,
+                        }),
                         onPressed: () => unawaited(ctrl.deleteCronJob(job.id)),
                       ),
                     ],
@@ -337,9 +338,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           title: l10n.t(L10nKey.skillsTitle),
           children: [
             if (skills.isEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                child: Column(
+              const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     InkText.compact(
@@ -365,9 +365,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               )
             else
               for (final sk in skills)
-                Padding(
-                  padding: BistreSpacing.sym(BistreSpacing.s16, 14),
-                  child: Column(
+                BistreSpacing.sym(BistreSpacing.s16, 14).pad(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       PressFeedback(

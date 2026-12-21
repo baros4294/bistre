@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/user_avatar_thumb.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -31,17 +32,21 @@ class SidebarEmptyListState extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return SingleChildScrollView(
       padding: kSidebarListPadding,
-      child: Padding(
-        padding: BistreSpacing.sym(14, 36),
-        child: Column(
+      child: BistreSpacing.sym(14, 36).pad(
+        Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            icon.glyph(20, theme.inkMuted.withValues(alpha: 0.6)),
+            BistreIcon(
+              icon,
+              size: 20,
+              color: theme.inkMuted.withValues(alpha: 0.6),
+            ),
             const SizedBox(height: 8),
-            InkText.caption(
+            BistreLiveStatus.text(
               emptyText,
               color: theme.inkMuted,
               textAlign: TextAlign.center,
+              debounce: BistreLiveStatus.defaultDebounce,
             ),
           ],
         ),
@@ -92,31 +97,31 @@ class SidebarPinnedList extends StatelessWidget {
       addRepaintBoundaries: false,
       itemCount: items.length,
       itemBuilder: (context, index) => switch (items[index]) {
-        PinnedSidebarHeader(isReplies: false) => Padding(
-          padding: BistreSpacing.steb(10, 4, 10, 4),
-          child: InkText.caption(
-            l10n.t(L10nKey.sidebarTabChat),
-            color: theme.inkMuted,
+        PinnedSidebarHeader(isReplies: false) =>
+          BistreSpacing.steb(10, 4, 10, 4).pad(
+            InkText.caption(
+              l10n.t(L10nKey.sidebarTabChat),
+              color: theme.inkMuted,
+            ),
           ),
-        ),
-        PinnedSidebarHeader(isReplies: true, :final isFirst) => Padding(
-          padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: InkText.caption(
-                  l10n.t(L10nKey.chatPinnedRepliesTitle),
-                  color: theme.inkMuted,
+        PinnedSidebarHeader(isReplies: true, :final isFirst) =>
+          BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4).pad(
+            Row(
+              children: [
+                Expanded(
+                  child: InkText.caption(
+                    l10n.t(L10nKey.chatPinnedRepliesTitle),
+                    color: theme.inkMuted,
+                  ),
                 ),
-              ),
-              EngravedButton(
-                label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-                compact: true,
-                onPressed: ctrl.togglePinnedPanel,
-              ),
-            ],
+                EngravedButton(
+                  label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+                  compact: true,
+                  onPressed: ctrl.togglePinnedPanel,
+                ),
+              ],
+            ),
           ),
-        ),
         PinnedSidebarThread(:final thread) => buildThreadRow(thread),
         PinnedSidebarNode(:final node) => _buildPinnedNodeTile(theme, node),
       },
@@ -132,20 +137,15 @@ class SidebarPinnedList extends StatelessWidget {
           onTap: () => onCloseThen(
             () => unawaited(ctrl.revealNode(node.threadId, node.id)),
           ),
-          builder: (_, hovered, focused) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered ? theme.hoverTint : theme.bgCanvas,
-              borderRadius: BistreRadius.control,
-              border: Border.all(
-                color: focused ? theme.accentBrass : theme.borderHairline,
-                width: focused ? 1.5 : 1,
-              ),
-            ),
-            child: Padding(
-              padding: BistreSpacing.steb(10, 7, 10, 7),
-              child: Row(
+          builder: (_, hovered, focused) => bistrePanel(
+            hovered ? theme.hoverTint : theme.bgCanvas,
+            radius: BistreRadius.control,
+            border: focused ? theme.accentBrass : theme.borderHairline,
+            borderWidth: focused ? 1.5 : 1,
+            child: BistreSpacing.steb(10, 7, 10, 7).pad(
+              Row(
                 children: [
-                  BistreUiIcon.pinFilled.glyph(11, theme.accentBrass),
+                  const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
                   const SizedBox(width: 7),
                   Expanded(
                     child: InkText.caption(
@@ -179,9 +179,8 @@ class SidebarQuietFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: BistreSpacing.steb(10, 8, 10, 10),
-      child: Row(
+    return BistreSpacing.steb(10, 8, 10, 10).pad(
+      Row(
         children: [
           if (ctrl.profileAvatarPath.isNotEmpty) ...[
             UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),

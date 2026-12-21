@@ -188,33 +188,27 @@ class _TreeNodeRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final indent = (depth.clamp(0, 4) * 14).toDouble();
 
-    return Padding(
-      padding: BistreSpacing.steb(indent, 3, 0, 3),
-      child: BistreInteractive(
+    return BistreSpacing.steb(indent, 3, 0, 3).pad(
+      BistreInteractive(
         semanticsLabel: '$roleLabel: $summary',
         selected: onActivePath,
         showDefaultFocusRing: false,
         onTap: onSelect,
-        builder: (_, hovered, focused) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: hovered
-                ? theme.hoverTint
-                : onActivePath
-                ? theme.bgSurface.withValues(alpha: 0.72)
-                : null,
-            borderRadius: BistreRadius.card,
-            border: Border.all(
-              color: focused
-                  ? theme.accentBrass
-                  : onActivePath
-                  ? theme.accentBrass.withValues(alpha: 0.55)
-                  : theme.borderHairline.withValues(alpha: 0.6),
-              width: focused ? 1.5 : 1,
-            ),
-          ),
-          child: Padding(
-            padding: BistreSpacing.sym(10, 8),
-            child: Row(
+        builder: (_, hovered, focused) => bistrePanel(
+          hovered
+              ? theme.hoverTint
+              : onActivePath
+              ? theme.bgSurface.withValues(alpha: 0.72)
+              : null,
+          radius: BistreRadius.card,
+          border: focused
+              ? theme.accentBrass
+              : onActivePath
+              ? theme.accentBrass.withValues(alpha: 0.55)
+              : theme.borderHairline.withValues(alpha: 0.6),
+          borderWidth: focused ? 1.5 : 1,
+          child: BistreSpacing.sym(10, 8).pad(
+            Row(
               children: [
                 SizedBox(
                   width: 7,

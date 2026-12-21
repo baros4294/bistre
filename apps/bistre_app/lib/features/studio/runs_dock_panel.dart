@@ -140,8 +140,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       }
     }
 
-    Widget padded(Widget child) =>
-        Padding(padding: BistreSpacing.sym(14, 12), child: child);
+    Widget padded(Widget child) => BistreSpacing.sym(14, 12).pad(child);
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -270,11 +269,10 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: BistreSpacing.steb(14, 10, 8, 10),
-              child: Row(
+            BistreSpacing.steb(14, 10, 8, 10).pad(
+              Row(
                 children: [
-                  BistreUiIcon.server.glyph(15, theme.accentBrass),
+                  const BistreIcon.accent(BistreUiIcon.server, size: 15),
                   const SizedBox(width: 8),
                   Expanded(
                     child: InkText.label(
@@ -351,12 +349,14 @@ class _CollapsibleStudioSection extends StatelessWidget {
           expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
-          child: Padding(
-            padding: BistreSpacing.steb(14, 10, 12, 10),
-            child: Row(
+          child: BistreSpacing.steb(14, 10, 12, 10).pad(
+            Row(
               children: [
-                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                    .glyph(13, theme.inkMuted),
+                BistreIcon(
+                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
+                  size: 13,
+                  color: theme.inkMuted,
+                ),
                 const SizedBox(width: 8),
                 Flexible(
                   child: InkText.label(
@@ -367,18 +367,13 @@ class _CollapsibleStudioSection extends StatelessWidget {
                 ),
                 if (count != null && count! > 0) ...[
                   const SizedBox(width: 6),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgCanvas,
-                      borderRadius: BistreRadius.full,
-                    ),
-                    child: Padding(
-                      padding: BistreSpacing.sym(7, 1),
-                      child: InkText.caption(
-                        '$count',
-                        color: theme.inkSecondary,
-                      ),
-                    ),
+                  bistrePanel(
+                    theme.bgCanvas,
+                    radius: BistreRadius.full,
+                    child: BistreSpacing.sym(
+                      7,
+                      1,
+                    ).pad(InkText.caption('$count', color: theme.inkSecondary)),
                   ),
                 ],
               ],
@@ -387,10 +382,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
         ),
         DisclosureReveal(
           open: open,
-          child: Padding(
-            padding: BistreSpacing.steb(14, 0, 14, 12),
-            child: child,
-          ),
+          child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
         ),
       ],
     );
@@ -487,9 +479,8 @@ class _KeepAwakeFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: BistreSpacing.steb(14, 8, 12, 8),
-      child: Row(
+    return BistreSpacing.steb(14, 8, 12, 8).pad(
+      Row(
         children: [
           BistreUiIcon.awake.glyph(
             13,
@@ -549,11 +540,10 @@ class GroundingSourceRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 2),
-            child: citationIndex != null
+          const EdgeInsetsDirectional.only(top: 2).pad(
+            citationIndex != null
                 ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
-                : BistreUiIcon.globe.glyph(13, theme.accentBrass),
+                : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
           ),
           const SizedBox(width: 8),
           Expanded(

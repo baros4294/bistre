@@ -40,9 +40,8 @@ class FeedSearchResultsList extends StatelessWidget {
                 ? l10n.t(L10nKey.shellRoleAssistant)
                 : l10n.t(L10nKey.shellRoleUser);
             return ReadingColumn(
-              child: Padding(
-                padding: BistreSpacing.steb(0, 0, 0, BistreSpacing.s8),
-                child: PressFeedback(
+              child: BistreSpacing.steb(0, 0, 0, BistreSpacing.s8).pad(
+                PressFeedback(
                   pressScale: kRowPressScale,
                   hoverScale: 1,
                   child: PressableArea(
@@ -56,7 +55,10 @@ class FeedSearchResultsList extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              BistreUiIcon.search.glyph(13, theme.accentBrass),
+                              const BistreIcon.accent(
+                                BistreUiIcon.search,
+                                size: 13,
+                              ),
                               const SizedBox(width: 6),
                               InkText.caption(
                                 roleLabel,

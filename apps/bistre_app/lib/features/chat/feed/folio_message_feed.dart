@@ -572,9 +572,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                                 88)))
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 10),
-                  child: ValueListenableBuilder<bool>(
+                child: const EdgeInsetsDirectional.only(end: 10).pad(
+                  ValueListenableBuilder<bool>(
                     valueListenable: _navRailScrollActive,
                     builder: (context, railScrollActive, _) => MessageNavRail(
                       nodes: visibleNodes,
@@ -627,9 +626,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   alignment: voiceActive
                       ? AlignmentDirectional.bottomCenter
                       : AlignmentDirectional.bottomEnd,
-                  child: Padding(
-                    padding: BistreSpacing.steb(16, 0, 16, BistreSpacing.s12),
-                    child: Column(
+                  child: BistreSpacing.steb(16, 0, 16, BistreSpacing.s12).pad(
+                    Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: voiceActive
                           ? CrossAxisAlignment.center

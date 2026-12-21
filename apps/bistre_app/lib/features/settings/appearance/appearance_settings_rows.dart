@@ -40,20 +40,15 @@ class AccentSwatchPill extends StatelessWidget {
         selected: selected,
         borderRadius: BistreRadius.full,
         onTap: onTap,
-        builder: (_, hovered) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.bgSurface
-                : (hovered ? theme.hoverTint : theme.bgCanvas),
-            borderRadius: BistreRadius.full,
-            border: Border.all(
-              color: selected ? swatch : theme.borderHairline,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Padding(
-            padding: BistreSpacing.sym(10, 6),
-            child: Row(
+        builder: (_, hovered) => bistrePanel(
+          selected
+              ? theme.bgSurface
+              : (hovered ? theme.hoverTint : theme.bgCanvas),
+          radius: BistreRadius.full,
+          border: selected ? swatch : theme.borderHairline,
+          borderWidth: selected ? 1.5 : 1,
+          child: BistreSpacing.sym(10, 6).pad(
+            Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox.square(
@@ -108,15 +103,12 @@ class AppearancePreviewCard extends StatelessWidget {
           const SizedBox(height: 10),
           InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
           const SizedBox(height: 12),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.bgSurface,
-              borderRadius: BistreRadius.control,
-              border: Border.all(color: theme.borderHairline),
-            ),
-            child: Padding(
-              padding: BistreSpacing.sym(12, 9),
-              child: Directionality(
+          bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.control,
+            border: theme.borderHairline,
+            child: BistreSpacing.sym(12, 9).pad(
+              Directionality(
                 textDirection: TextDirection.ltr,
                 child: InkText(
                   _kPreviewCode,
@@ -157,10 +149,8 @@ class AppearanceFontPickerList extends StatelessWidget {
   final VoidCallback onBrowse;
   final ValueChanged<LocalFontEntry> onPickFont;
 
-  Widget _sectionLabel(String text, Color color, {double top = 2}) => Padding(
-    padding: BistreSpacing.steb(6, top, 6, 4),
-    child: InkText.caption(text, color: color),
-  );
+  Widget _sectionLabel(String text, Color color, {double top = 2}) =>
+      BistreSpacing.steb(6, top, 6, 4).pad(InkText.caption(text, color: color));
 
   @override
   Widget build(BuildContext context) {
@@ -321,18 +311,13 @@ Widget _themePreviewCard(
         child: ExcludeSemantics(
           child: SizedBox(
             width: width,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgElevated,
-                borderRadius: BistreRadius.card,
-                border: Border.all(
-                  color: selected ? theme.accentWax : theme.borderHairline,
-                  width: selected ? 1.5 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(6),
-                child: Column(
+            child: bistrePanel(
+              theme.bgElevated,
+              radius: BistreRadius.card,
+              border: selected ? theme.accentWax : theme.borderHairline,
+              borderWidth: selected ? 1.5 : 1,
+              child: const EdgeInsetsDirectional.all(6).pad(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -351,9 +336,8 @@ Widget _themePreviewCard(
                                   child: ColoredBox(color: preview.bgSurface),
                                 ),
                                 Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsetsDirectional.all(8),
-                                    child: Column(
+                                  child: const EdgeInsetsDirectional.all(8).pad(
+                                    Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       mainAxisAlignment:
@@ -369,9 +353,9 @@ Widget _themePreviewCard(
                                           width: 40,
                                           height: 4,
                                           child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: preview.accentWax,
-                                              borderRadius: BistreRadius.full,
+                                            decoration: bistreBox(
+                                              preview.accentWax,
+                                              radius: BistreRadius.full,
                                             ),
                                           ),
                                         ),
@@ -386,9 +370,8 @@ Widget _themePreviewCard(
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Padding(
-                      padding: BistreSpacing.sym(2),
-                      child: InkText.caption(
+                    BistreSpacing.sym(2).pad(
+                      InkText.caption(
                         label,
                         color: selected ? theme.accentWax : theme.inkPrimary,
                         maxLines: 2,

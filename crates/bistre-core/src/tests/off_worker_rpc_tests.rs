@@ -33,6 +33,16 @@ fn assert_runs_on_blocking_pool<T, Fut>(
 where
     Fut: Future<Output = T>,
 {
+    assert_runs_on_blocking_pool_with_check(make_fut, || Ok(()))
+}
+
+fn assert_runs_on_blocking_pool_with_check<T, Fut>(
+    make_fut: impl FnOnce() -> Fut,
+    while_blocked: impl FnOnce() -> TestResult,
+) -> Result<T, Box<dyn std::error::Error>>
+where
+    Fut: Future<Output = T>,
+{
     let rt = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(1)
         .enable_all()
@@ -41,10 +51,11 @@ where
         let (started_tx, started_rx) = mpsc::channel::<()>();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let blocker = tokio::task::spawn_blocking(move || {
-            let sent = started_tx.send(());
-            assert!(sent.is_ok(), "blocker must signal start");
-            let released = release_rx.recv_timeout(Duration::from_secs(5));
-            assert!(released.is_ok(), "async side must release blocking pool");
+            assert!(started_tx.send(()).is_ok(), "blocker must signal start");
+            assert!(
+                release_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+                "async side must release blocking pool"
+            );
         });
         started_rx.recv_timeout(Duration::from_secs(5))?;
 
@@ -52,8 +63,10 @@ where
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         let first_poll = Pin::as_mut(&mut fut).poll(&mut cx);
+        let check_res = while_blocked();
         release_tx.send(())?;
         blocker.await?;
+        check_res?;
 
         assert!(
             matches!(first_poll, Poll::Pending),
@@ -339,4 +352,120 @@ fn two_worker_runtime_avoids_stalls_during_storage_gc_and_request_inspect() -> T
         );
         Ok(())
     })
+}
+
+static LIVE_ATTACHMENT_QUERY_COUNTS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, usize>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+pub(crate) fn record_live_attachment_query(db_path: &std::path::Path) {
+    let mut counts = lock_or_recover(&LIVE_ATTACHMENT_QUERY_COUNTS, "live_att_query_counts");
+    *counts.entry(db_path.to_path_buf()).or_insert(0) += 1;
+}
+
+fn live_attachment_query_count(db_path: &std::path::Path) -> usize {
+    lock_or_recover(&LIVE_ATTACHMENT_QUERY_COUNTS, "live_att_query_counts")
+        .get(db_path)
+        .copied()
+        .unwrap_or(0)
+}
+
+struct SeededBatchAttachments {
+    delete_ids: Vec<String>,
+    shared_fb: std::path::PathBuf,
+    unique_dirs: Vec<std::path::PathBuf>,
+}
+
+fn seed_batch_delete_attachments(
+    engine: &InProcessEngine,
+    dir: &std::path::Path,
+    shared_hex: &str,
+    unique_hexes: &[&str],
+) -> Result<SeededBatchAttachments, Box<dyn std::error::Error>> {
+    let add_att = |tid: &str, hex: &str| {
+        engine.storage.seed_legacy_attachment_for_test(
+            tid,
+            hex,
+            &format!("attachments/{hex}.pdf"),
+            "",
+        )
+    };
+    let att_dir = dir.join("attachments");
+    let make_fb =
+        |hex: &str, body: &[u8]| -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+            let fb = att_dir.join(format!("fallback_{hex}"));
+            std::fs::create_dir_all(&fb)?;
+            bistre_protocol::atomic_write_bytes(&fb.join("page1.png"), body)?;
+            Ok(fb)
+        };
+
+    let keep = engine
+        .storage
+        .create_thread(None, "KeepShared", ThreadMode::Act, None, None)?;
+    add_att(&keep.id, shared_hex)?;
+    let shared_fb = make_fb(shared_hex, b"shared")?;
+
+    let mut delete_ids = Vec::with_capacity(unique_hexes.len());
+    let mut unique_dirs = Vec::with_capacity(unique_hexes.len());
+    for (idx, hex) in unique_hexes.iter().enumerate() {
+        let t = engine.storage.create_thread(
+            None,
+            &format!("BatchDel {idx}"),
+            ThreadMode::Act,
+            None,
+            None,
+        )?;
+        add_att(&t.id, hex)?;
+        add_att(&t.id, shared_hex)?;
+        unique_dirs.push(make_fb(hex, b"unique")?);
+        delete_ids.push(t.id);
+    }
+    Ok(SeededBatchAttachments {
+        delete_ids,
+        shared_fb,
+        unique_dirs,
+    })
+}
+
+#[test]
+fn delete_threads_batch_offloads_to_blocking_pool_and_queries_live_attachments_once() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let unique_hexes = ["1111222233334444", "5555666677778888", "9999aaaabbbbcccc"];
+    let SeededBatchAttachments {
+        delete_ids,
+        shared_fb,
+        unique_dirs,
+    } = seed_batch_delete_attachments(&engine, dir.path(), "a1b2c3d4e5f60718", &unique_hexes)?;
+
+    let before_queries = live_attachment_query_count(engine.storage.db_path());
+    let first_id = delete_ids.first().ok_or("missing first delete id")?.clone();
+    let deleted = assert_runs_on_blocking_pool_with_check(
+        || engine.delete_threads_batch(delete_ids),
+        || {
+            assert!(
+                engine.storage.get_thread(&first_id)?.is_some(),
+                "storage deletion must not run inline on the async worker"
+            );
+            Ok(())
+        },
+    )??;
+
+    assert_eq!(deleted, 3);
+    assert!(engine.storage.get_thread(&first_id)?.is_none());
+    assert!(std::fs::metadata(&shared_fb).is_ok());
+    for fb in &unique_dirs {
+        assert!(matches!(
+            std::fs::metadata(fb),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ));
+    }
+    let after_queries = live_attachment_query_count(engine.storage.db_path());
+    assert_eq!(
+        after_queries.saturating_sub(before_queries),
+        1,
+        "multi-thread batch must query live attachment references at most once"
+    );
+    Ok(())
 }

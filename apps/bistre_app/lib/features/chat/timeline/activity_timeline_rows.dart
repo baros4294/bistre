@@ -163,9 +163,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       children: [
         Semantics(
           container: true,
-          child: Padding(
-            padding: BistreSpacing.symV(2),
-            child: Row(
+          child: BistreSpacing.symV(2).pad(
+            Row(
               children: [
                 Expanded(
                   child: ActivityRowTap(
@@ -346,9 +345,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ? hits
         : hits.sublist(0, 10);
     final remaining = hits.length - shown.length;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 16, top: 2, bottom: 2),
-      child: Column(
+    return const EdgeInsetsDirectional.only(start: 16, top: 2, bottom: 2).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < shown.length; i++) ...[
@@ -356,9 +354,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             PressableArea(
               label: shown[i].title,
               onPressed: () => widget.onOpenLink?.call(shown[i].url),
-              child: Padding(
-                padding: BistreSpacing.sym(6, 3),
-                child: Row(
+              child: BistreSpacing.sym(6, 3).pad(
+                Row(
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
                     const SizedBox(width: 6),
@@ -379,9 +376,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           if (remaining > 0)
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(top: 4),
-                child: EngravedButton(
+              child: const EdgeInsetsDirectional.only(top: 4).pad(
+                EngravedButton(
                   label: l10n.t(L10nKey.chatActivityShowMore, {
                     'count': remaining,
                   }),
@@ -397,10 +393,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
 
   Widget _compactPill(BistreThemeData theme, String text) => Container(
     padding: BistreSpacing.sym(6, 1),
-    decoration: BoxDecoration(
-      color: theme.bgSurface,
-      borderRadius: BistreRadius.full,
-    ),
+    decoration: bistreBox(theme.bgSurface, radius: BistreRadius.full),
     child: InkText.caption(text, color: theme.inkMuted),
   );
 
@@ -466,11 +459,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
       ),
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BistreRadius.chip,
-      ),
+    return bistrePanel(
+      theme.bgCanvas,
+      radius: BistreRadius.chip,
       child: Padding(
         padding: padding,
         child: trailing == null

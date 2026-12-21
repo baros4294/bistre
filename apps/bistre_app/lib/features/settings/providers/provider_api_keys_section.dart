@@ -167,9 +167,8 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
           : l10n.t(L10nKey.providerFieldApiKey),
       subtitle: l10n.t(L10nKey.providerMultiKeyHint),
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: Column(
+        const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (storedKeys.isNotEmpty) ...[

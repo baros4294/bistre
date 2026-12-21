@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../primitives/bistre_icons.dart';
+import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 
@@ -187,21 +188,38 @@ class _BistreTwoPressConfirmButtonState
                   ),
             onPressed: onPressed,
           );
-    return Focus(
-      focusNode: _focusNode,
-      skipTraversal: true,
-      onKeyEvent: (node, event) {
-        if (_armed &&
-            event is KeyDownEvent &&
-            node.hasPrimaryFocus &&
-            (event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.space)) {
-          _handlePress();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: trigger,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: <Widget>[
+        Focus(
+          focusNode: _focusNode,
+          skipTraversal: true,
+          onKeyEvent: (node, event) {
+            if (_armed &&
+                event is KeyDownEvent &&
+                node.hasPrimaryFocus &&
+                (event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.space)) {
+              _handlePress();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: trigger,
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+          child: BistreLiveStatus(
+            announcement: _armed
+                ? (widget.confirmSemanticsLabel ?? widget.confirmLabel)
+                : '',
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      ],
     );
   }
 }

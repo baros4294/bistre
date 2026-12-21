@@ -324,9 +324,8 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             if (canSplit)
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 6),
-                  child: EngravedButton(
+                child: const EdgeInsetsDirectional.only(bottom: 6).pad(
+                  EngravedButton(
                     label: split
                         ? l10n.t(L10nKey.toolDiffUnified)
                         : l10n.t(L10nKey.toolDiffSplit),
@@ -338,10 +337,10 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             SizedBox(
               height: viewportHeight,
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.bgCanvas,
-                  borderRadius: BistreRadius.control,
-                  border: Border.all(color: theme.borderHairline),
+                decoration: bistreBox(
+                  theme.bgCanvas,
+                  radius: BistreRadius.control,
+                  border: theme.borderHairline,
                 ),
                 // Diffs are source code: always left-to-right, even in RTL chats.
                 child: Directionality(
@@ -404,9 +403,8 @@ Widget _diffLine(String line, BistreThemeData theme) {
       : theme.inkSecondary;
   return ColoredBox(
     color: bg ?? theme.bgCanvas.withValues(alpha: 0),
-    child: Padding(
-      padding: BistreSpacing.sym(6, 1),
-      child: Align(
+    child: BistreSpacing.sym(6, 1).pad(
+      Align(
         alignment: AlignmentDirectional.centerStart,
         child: InkText(
           line,

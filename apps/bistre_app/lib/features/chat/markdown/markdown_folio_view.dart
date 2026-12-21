@@ -330,23 +330,26 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         block.text,
         Semantics(
           header: true,
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: widget.compact
-                  ? BistreSpacing.s4
-                  : (block.level <= 2 ? BistreSpacing.s4 : 2),
-            ),
-            child: InlineRichText(
-              text: block.text,
-              baseStyle: _headingStyle(theme, block.level, inQuote: inQuote),
-            ),
-          ),
+          child:
+              EdgeInsetsDirectional.only(
+                top: widget.compact
+                    ? BistreSpacing.s4
+                    : (block.level <= 2 ? BistreSpacing.s4 : 2),
+              ).pad(
+                InlineRichText(
+                  text: block.text,
+                  baseStyle: _headingStyle(
+                    theme,
+                    block.level,
+                    inQuote: inQuote,
+                  ),
+                ),
+              ),
         ),
       ),
-      MdRule() => const Padding(
-        padding: EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s4),
-        child: FolioDivider(),
-      ),
+      MdRule() => BistreSpacing.symV(
+        BistreSpacing.s4,
+      ).pad(const FolioDivider()),
       MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
       MdList() => _buildList(
         context,
@@ -478,9 +481,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         ),
         border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
       ),
-      child: Padding(
-        padding: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8),
-        child: Column(
+      child: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8).pad(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (calloutLabel != null && calloutIcon != null) ...[
@@ -529,9 +531,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       config: theme.typography,
     ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
 
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: listDepth == 0 ? 4 : 16),
-      child: Column(
+    return EdgeInsetsDirectional.only(start: listDepth == 0 ? 4 : 16).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < list.items.length; i++) ...[
@@ -568,9 +569,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         ? TaskCheckbox(checked: item.checked!)
         : ConstrainedBox(
             constraints: BoxConstraints(minWidth: widget.compact ? 16 : 20),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 6),
-              child: Text(
+            child: const EdgeInsetsDirectional.only(end: 6).pad(
+              Text(
                 ordered ? item.marker : bulletGlyph,
                 style: markerStyle,
                 textAlign: ordered ? TextAlign.end : TextAlign.start,

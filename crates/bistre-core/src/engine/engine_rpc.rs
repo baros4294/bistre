@@ -546,7 +546,7 @@ impl LocalIpcEngine {
             .read()
             .await
             .as_ref()
-            .map(|(engine, _)| Arc::clone(engine))
+            .map(|(e, _)| Arc::clone(e))
     }
 
     async fn try_failover(&self) -> Option<Arc<crate::InProcessEngine>> {
@@ -554,16 +554,12 @@ impl LocalIpcEngine {
         activate_failover(dir, &self.failover, &self.failover_lock, &self.events_tx).await
     }
 
-    async fn call_rpc<P, R>(
+    async fn call_rpc<P: Serialize, R: DeserializeOwned>(
         &self,
         method: &str,
         wait: RpcWaitKind,
         params: &P,
-    ) -> Result<R, RpcCallError>
-    where
-        P: Serialize,
-        R: DeserializeOwned,
-    {
+    ) -> Result<R, RpcCallError> {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let request = DaemonRpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
@@ -612,16 +608,13 @@ impl LocalIpcEngine {
         match self.call_rpc(method, wait, params).await {
             Ok(wire) => Ok(Ok(wire)),
             Err(RpcCallError::NotSent(err)) => self.try_failover().await.map(Err).ok_or(err),
-            Err(RpcCallError::Transport(err)) => {
-                // Strict `D5-6`: NEVER auto-replay mutating RPCs after transport drop.
-                if mutability == RpcMutabilityKind::Idempotent {
-                    return self.try_failover().await.map(Err).ok_or(err);
-                }
-                Err(BistreError::with_detail(
-                    DiagnosticKey::RunInterrupted,
-                    "ipc_mutating_rpc_interrupted",
-                ))
+            Err(RpcCallError::Transport(err)) if mutability == RpcMutabilityKind::Idempotent => {
+                self.try_failover().await.map(Err).ok_or(err)
             }
+            Err(RpcCallError::Transport(_)) => Err(BistreError::with_detail(
+                DiagnosticKey::RunInterrupted,
+                "ipc_mutating_rpc_interrupted",
+            )),
             Err(RpcCallError::Remote(err)) => Err(err),
         }
     }
@@ -712,8 +705,10 @@ impl EngineClient for LocalIpcEngine {
         wav_bytes: Vec<u8>,
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
-            let encoded = (to_base64(&wav_bytes),);
-            match self.call_rpc_or_failover(BYTE_METHODS[2], &encoded).await? {
+            match self
+                .call_rpc_or_failover(BYTE_METHODS[2], &(to_base64(&wav_bytes),))
+                .await?
+            {
                 Ok(text) => Ok(text),
                 Err(local) => local.transcribe_dictation_audio(wav_bytes).await,
             }

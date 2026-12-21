@@ -125,11 +125,10 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       for (final t in threads)
         BistreDropdownOption<String>(value: t.id, label: t.title),
     ];
-    return Padding(
-      padding: BistreSpacing.steb(14, 10, 10, 10),
-      child: Row(
+    return BistreSpacing.steb(14, 10, 10, 10).pad(
+      Row(
         children: [
-          BistreIcon(BistreUiIcon.sidebar, size: 14, color: theme.accentBrass),
+          const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
           const SizedBox(width: 8),
           Expanded(
             child: options.isEmpty
@@ -210,9 +209,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 10),
-      child: FolioSurface(
+    return const EdgeInsetsDirectional.only(bottom: 10).pad(
+      FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
         borderRadius: 10,
         child: Column(

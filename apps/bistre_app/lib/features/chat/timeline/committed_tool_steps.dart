@@ -6,6 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../feed/plain_preview.dart';
+import 'activity_timeline_helpers.dart' show readLineRangeLabel;
 import 'tool_timeline_view.dart';
 
 /// What a committed node carries for the feed's tool steps, parsed once per node.
@@ -233,7 +234,7 @@ String _summaryOf(_Call call, {String? diffText}) {
       final s = v.trim().replaceAll('\n', ' ');
       final base = '${call.name} ${clipText(s, 120)}';
       if (call.name == 'read' && key == 'path') {
-        final range = _readLineRangeLabel(args);
+        final range = readLineRangeLabel(args);
         return range == null ? base : '$base $range';
       }
       if ((call.name == 'edit' ||
@@ -247,25 +248,6 @@ String _summaryOf(_Call call, {String? diffText}) {
     }
   }
   return call.name;
-}
-
-String? _readLineRangeLabel(Map<String, Object?> args) {
-  final start =
-      (args['start_line'] as num?)?.toInt() ??
-      (args['offset'] as num?)?.toInt();
-  final end = (args['end_line'] as num?)?.toInt();
-  final limit = (args['limit'] as num?)?.toInt();
-  if (start != null && end != null && end >= start) {
-    return start == end ? 'L$start' : 'L$start-$end';
-  }
-  if (start != null && limit != null && limit > 0) {
-    final computedEnd = start + limit - 1;
-    return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
-  }
-  if (start != null) {
-    return 'L$start+';
-  }
-  return null;
 }
 
 /// A question the assistant asked, with optional short answers.
@@ -286,9 +268,8 @@ class AskUserCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final answer = onAnswer;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
-      child: FolioSurface(
+    return const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12).pad(
+      FolioSurface(
         tone: FolioTone.elevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

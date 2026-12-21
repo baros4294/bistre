@@ -182,17 +182,14 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: theme.statusWarn.withValues(alpha: 0.5)),
-      ),
-      child: Padding(
-        padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
-        child: Row(
+    return bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.surface,
+      border: theme.statusWarn.withValues(alpha: 0.5),
+      child: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6).pad(
+        Row(
           children: [
-            BistreIcon(BistreUiIcon.refresh, size: 13, color: theme.statusWarn),
+            BistreUiIcon.refresh.glyph(13, theme.statusWarn),
             const SizedBox(width: BistreSpacing.s8),
             Expanded(
               child: Column(

@@ -200,14 +200,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
     if (ctrl.settingsOpen) {
       _lastRootBackAt = null;
-      if (_settingsBackHandler?.call() != true) {
-        ctrl.closeSettings();
-      }
+      if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
       return;
     }
     final dismissals = <(bool, VoidCallback)>[
       (ctrl.previewingAttachment != null, ctrl.closeAttachmentPreview),
       (ctrl.inspectingTurnNode != null, ctrl.closeTurnDetails),
+      (ctrl.projectEditorOpen, ctrl.dismissProjectEditor),
+      (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
       (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
       (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
       (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
@@ -655,9 +655,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final activeProv = ctrl.activeProvider;
     final searchHint = l10n.t(L10nKey.shellSearchPlaceholder);
 
-    return Padding(
-      padding: BistreSpacing.sym(BistreSpacing.s16, 8),
-      child: Column(
+    return BistreSpacing.sym(BistreSpacing.s16, 8).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -787,9 +786,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             ChatTabStrip(controller: ctrl),
           ],
           if (ctrl.searchPanelOpen)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-              child: FolioFadeSlide(
+            const EdgeInsetsDirectional.only(top: BistreSpacing.s8).pad(
+              FolioFadeSlide(
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 child: ListenableBuilder(

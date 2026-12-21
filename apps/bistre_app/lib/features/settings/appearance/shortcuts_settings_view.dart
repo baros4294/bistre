@@ -362,14 +362,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               stacked: stacked,
               onTap: () => _startRecording(_kQuickEntryId),
             ),
-            Padding(
-              padding: BistreSpacing.steb(
-                BistreSpacing.s16,
-                0,
-                BistreSpacing.s16,
-                14,
-              ),
-              child: Column(
+            BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
@@ -377,9 +371,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     valueListenable: BistreDesktopHost.quickEntryRefused,
                     builder: (context, refused, _) =>
                         refused && combo.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 6),
-                            child: Semantics(
+                        ? const EdgeInsetsDirectional.only(top: 6).pad(
+                            Semantics(
                               liveRegion: true,
                               child: InkText.caption(
                                 l10n.t(L10nKey.shortcutsQuickEntryRefused),
@@ -458,9 +451,8 @@ class _ShortcutRow extends StatelessWidget {
       onTap: onTap,
       builder: (_, hovered) => ColoredBox(
         color: recording || hovered ? theme.hoverTint : theme.bgElevated,
-        child: Padding(
-          padding: BistreSpacing.sym(BistreSpacing.s16, 13),
-          child: _ShortcutsSettingsViewState._pairLayout(
+        child: BistreSpacing.sym(BistreSpacing.s16, 13).pad(
+          _ShortcutsSettingsViewState._pairLayout(
             stacked: stacked,
             leading: ExcludeSemantics(
               child: InkText.compact(label, color: theme.inkPrimary),
@@ -494,16 +486,16 @@ class _KeycapStrip extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final key in combo.split('+'))
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.chip,
-                border: Border.all(color: theme.borderHairline),
-              ),
-              child: Padding(
-                padding: BistreSpacing.steb(8, 3, 8, 3),
-                child: Text(key, style: style),
-              ),
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.chip,
+              border: theme.borderHairline,
+              child: BistreSpacing.steb(
+                8,
+                3,
+                8,
+                3,
+              ).pad(Text(key, style: style)),
             ),
         ],
       ),

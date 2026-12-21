@@ -171,9 +171,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return SingleChildScrollView(
       child: _col([
         if (hasActive)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-            child: Align(
+          const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8).pad(
+            Align(
               alignment: AlignmentDirectional.centerEnd,
               child: EngravedButton(
                 label: l10n.t(L10nKey.chatMediaReset),
@@ -317,9 +316,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           (c) => emit(img.copyWith(background: c, clearBackground: c == null)),
         ),
         if (img.background == 'transparent')
-          Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-            child: InkText.caption(
+          const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8).pad(
+            InkText.caption(
               l10n.t(L10nKey.chatMediaTransparentPngNote),
               color: theme.accentBrass,
             ),
@@ -551,10 +549,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
     DisclosureReveal(
       open: _moreOpen,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
-        child: _col(children),
-      ),
+      child: const EdgeInsetsDirectional.only(top: BistreSpacing.s12)
+          .pad(_col(children)),
     ),
   ]);
 

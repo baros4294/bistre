@@ -141,9 +141,8 @@ class _CodeSvgPreview extends StatelessWidget {
       svgSource,
       l10n.t(L10nKey.chatSvgA11yFallback),
     );
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(14),
-      child: SizedBox(
+    return const EdgeInsetsDirectional.all(14).pad(
+      SizedBox(
         height: 220,
         child: Semantics(
           container: true,

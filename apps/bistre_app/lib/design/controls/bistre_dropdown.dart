@@ -227,19 +227,16 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             },
             onTap: _toggleMenu,
             builder: (context, hovered, focused) => EaseDecoration(
-              decoration: BoxDecoration(
-                color: _open || hovered ? theme.bgElevated : theme.bgSurface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: focused || _open
-                      ? theme.accentBrass
-                      : theme.borderControl,
-                  width: focused ? 2 : 1,
-                ),
+              decoration: bistreBox(
+                _open || hovered ? theme.bgElevated : theme.bgSurface,
+                radius: BorderRadius.circular(8),
+                border: focused || _open
+                    ? theme.accentBrass
+                    : theme.borderControl,
+                borderWidth: focused ? 2 : 1,
               ),
-              child: Padding(
-                padding: BistreSpacing.sym(10, 7),
-                child: Row(
+              child: BistreSpacing.sym(10, 7).pad(
+                Row(
                   mainAxisSize: widget.expand
                       ? MainAxisSize.max
                       : MainAxisSize.min,
@@ -364,9 +361,8 @@ class _DropdownOptionRow<T> extends StatelessWidget {
             borderRadius: BorderRadius.circular(6),
             border: menuFocusBorder(theme, focused: showFocusBorder || focused),
           ),
-          child: Padding(
-            padding: BistreSpacing.sym(10, 8),
-            child: Row(
+          child: BistreSpacing.sym(10, 8).pad(
+            Row(
               children: [
                 if (option.leading != null) ...[
                   option.leading!,

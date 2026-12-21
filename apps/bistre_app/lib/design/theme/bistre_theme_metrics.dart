@@ -311,3 +311,37 @@ class BistreSpacing {
   static EdgeInsetsDirectional steb(double s, double t, double e, double b) =>
       EdgeInsetsDirectional.fromSTEB(s, t, e, b);
 }
+
+/// Shorthand for wrapping a widget in [Padding] without nesting boilerplate.
+extension BistreEdgeInsetsPad on EdgeInsetsGeometry {
+  Widget pad(Widget child) => Padding(padding: this, child: child);
+}
+
+/// Concise [BoxDecoration] builder for bordered/rounded surfaces.
+BoxDecoration bistreBox(
+  Color? color, {
+  BorderRadiusGeometry? radius,
+  Color? border,
+  double borderWidth = 1,
+}) => BoxDecoration(
+  color: color,
+  borderRadius: radius,
+  border: border == null ? null : Border.all(color: border, width: borderWidth),
+);
+
+/// Shorthand for a [DecoratedBox] styled with [bistreBox].
+Widget bistrePanel(
+  Color? color, {
+  BorderRadiusGeometry? radius,
+  Color? border,
+  double borderWidth = 1,
+  Widget? child,
+}) => DecoratedBox(
+  decoration: bistreBox(
+    color,
+    radius: radius,
+    border: border,
+    borderWidth: borderWidth,
+  ),
+  child: child,
+);

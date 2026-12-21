@@ -64,22 +64,17 @@ class CompactTabBadge extends StatelessWidget {
           onTap: onPressed,
           builder: (_, hovered, focused) => ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: active
-                    ? theme.accentBrass.withValues(alpha: 0.16)
-                    : (hovered ? theme.hoverTint : theme.bgSurface),
-                borderRadius: BistreRadius.chip,
-                border: Border.all(
-                  color: focused || active
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: focused ? 1.8 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: BistreSpacing.sym(6),
-                child: Row(
+            child: bistrePanel(
+              active
+                  ? theme.accentBrass.withValues(alpha: 0.16)
+                  : (hovered ? theme.hoverTint : theme.bgSurface),
+              radius: BistreRadius.chip,
+              border: focused || active
+                  ? theme.accentBrass
+                  : theme.borderHairline,
+              borderWidth: focused ? 1.8 : 1,
+              child: BistreSpacing.sym(6).pad(
+                Row(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -125,9 +120,8 @@ class BootFailedPage extends StatelessWidget {
     return ColoredBox(
       color: theme.bgCanvas,
       child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-          child: Column(
+        child: const EdgeInsetsDirectional.all(BistreSpacing.s24).pad(
+          Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Semantics(
@@ -135,8 +129,9 @@ class BootFailedPage extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    InkText.title(
+                    InkText(
                       l10n.t(L10nKey.bootFailed),
+                      role: InkTextRole.titleMedium,
                       textAlign: TextAlign.center,
                     ),
                     if (detail != null) ...[
@@ -361,8 +356,9 @@ class HeaderTitleRow extends StatelessWidget {
                 onPressed: thread != null ? startEditing : null,
                 child: OwnDirection(
                   text: thread?.title ?? '',
-                  child: InkText.title(
+                  child: InkText(
                     thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                    role: InkTextRole.titleMedium,
                     singleLine: true,
                     softWrap: false,
                   ),

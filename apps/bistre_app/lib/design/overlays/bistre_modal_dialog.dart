@@ -37,9 +37,8 @@ class BistreModalDialog extends StatelessWidget {
     return FolioModalBackdrop(
       onDismiss: onClose,
       reduceMotionOverride: reduceMotionOverride,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        child: GestureDetector(
+      child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+        GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {},
           child: ConstrainedBox(

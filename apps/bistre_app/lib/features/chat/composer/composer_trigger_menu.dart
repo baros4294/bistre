@@ -69,21 +69,21 @@ class ComposerTriggerMenu extends StatelessWidget {
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
       reduceMotionOverride: reduceMotionOverride,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
-        ),
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: const BorderRadius.vertical(top: Radius.circular(15)),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: BistreSpacing.steb(14, 8, 14, 6),
-                child: InkText.caption(title, color: theme.accentBrass),
-              ),
+              BistreSpacing.steb(
+                14,
+                8,
+                14,
+                6,
+              ).pad(InkText.caption(title, color: theme.accentBrass)),
               const FolioDivider(),
               // A row cut at the bottom fades out: the list scrolls.
               Flexible(
@@ -142,14 +142,11 @@ class _TriggerRow extends StatelessWidget {
       onHoverChanged: (inside) {
         if (inside) onHover();
       },
-      builder: (_, _, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.sym(10, 7),
-          child: Row(
+      builder: (_, _, _) => bistrePanel(
+        selected ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.sym(10, 7).pad(
+          Row(
             children: [
               item.icon.glyph(
                 14,
@@ -173,18 +170,12 @@ class _TriggerRow extends StatelessWidget {
               ),
               if (item.badge != null && item.badge!.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BistreRadius.chip,
-                    border: Border.all(color: theme.borderHairline),
-                  ),
-                  child: Padding(
-                    padding: BistreSpacing.sym(6, 2),
-                    child: InkText.caption(
-                      item.badge!,
-                      color: theme.inkSecondary,
-                    ),
+                bistrePanel(
+                  theme.bgSurface,
+                  radius: BistreRadius.chip,
+                  border: theme.borderHairline,
+                  child: BistreSpacing.sym(6, 2).pad(
+                    InkText.caption(item.badge!, color: theme.inkSecondary),
                   ),
                 ),
               ],

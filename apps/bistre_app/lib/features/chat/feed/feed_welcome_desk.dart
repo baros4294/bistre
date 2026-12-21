@@ -56,15 +56,12 @@ class FolioWelcomeDesk extends StatelessWidget {
                 children: [
                   DecoratedBox(
                     decoration: rubricMark(theme),
-                    child: Padding(
-                      padding: BistreSpacing.steb(
-                        BistreSpacing.s12,
-                        BistreSpacing.s4,
-                        BistreSpacing.s8,
-                        BistreSpacing.s4,
-                      ),
-                      child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
-                    ),
+                    child: BistreSpacing.steb(
+                      BistreSpacing.s12,
+                      BistreSpacing.s4,
+                      BistreSpacing.s8,
+                      BistreSpacing.s4,
+                    ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
                   ),
                   if (needsSetup) ...[
                     const SizedBox(height: BistreSpacing.s24),

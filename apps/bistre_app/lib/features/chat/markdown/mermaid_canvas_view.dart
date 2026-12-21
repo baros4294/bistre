@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -9,6 +8,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart'
+    show CopiedFeedbackMixin, buildMarkdownCardFrame;
 import 'mermaid_diagram_model.dart';
 
 export 'mermaid_diagram_model.dart' show MermaidLayoutMetrics;
@@ -96,10 +97,9 @@ class MermaidCanvasView extends StatefulWidget {
   State<MermaidCanvasView> createState() => _MermaidCanvasViewState();
 }
 
-class _MermaidCanvasViewState extends State<MermaidCanvasView> {
-  bool _copied = false;
+class _MermaidCanvasViewState extends State<MermaidCanvasView>
+    with CopiedFeedbackMixin {
   bool _showSource = false;
-  Timer? _copiedTimer;
   late ParsedMermaidDiagram _diagram;
   MermaidLayoutMetrics? _layout;
   Object? _layoutKey;
@@ -122,17 +122,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
 
   void _copy() {
     widget.onCopySource(widget.source);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
+    flashCopied();
   }
 
   static String _formatDiagramHeader(
@@ -163,95 +153,79 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     final canvasSize = layout.canvasSize;
     final headerText = _formatDiagramHeader(l10n, diagram);
 
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ColoredBox(
-              color: theme.bgSurface,
-              child: Padding(
-                padding: BistreSpacing.steb(12, 6, 8, 6),
-                child: Row(
-                  children: [
-                    BistreUiIcon.diagram.glyph(13, theme.accentBrass),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: InkText.caption(
-                        headerText,
-                        color: theme.inkSecondary,
-                      ),
-                    ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.code,
-                      size: 13,
-                      dimension: 26,
-                      active: _showSource,
-                      semanticsLabel: l10n.t(L10nKey.modeCode),
-                      onPressed: () =>
-                          setState(() => _showSource = !_showSource),
-                    ),
-                    const SizedBox(width: 2),
-                    BistreIconButton(
-                      icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
-                      size: 13,
-                      dimension: 26,
-                      color: _copied ? theme.statusOk : theme.inkMuted,
-                      semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                      onPressed: _copy,
-                    ),
-                  ],
+    return buildMarkdownCardFrame(
+      theme,
+      children: [
+        ColoredBox(
+          color: theme.bgSurface,
+          child: BistreSpacing.steb(12, 6, 8, 6).pad(
+            Row(
+              children: [
+                const BistreIcon.accent(BistreUiIcon.diagram, size: 13),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: InkText.caption(headerText, color: theme.inkSecondary),
                 ),
-              ),
+                BistreIconButton(
+                  icon: BistreUiIcon.code,
+                  size: 13,
+                  dimension: 26,
+                  active: _showSource,
+                  semanticsLabel: l10n.t(L10nKey.modeCode),
+                  onPressed: () => setState(() => _showSource = !_showSource),
+                ),
+                const SizedBox(width: 2),
+                BistreIconButton(
+                  icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+                  size: 13,
+                  dimension: 26,
+                  color: copiedFeedback ? theme.statusOk : theme.inkMuted,
+                  semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+                  onPressed: _copy,
+                ),
+              ],
             ),
-            const FolioDivider(),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: _showSource || diagram.nodes.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsetsDirectional.all(12),
-                      child: InkText(
-                        widget.source.trim(),
-                        role: InkTextRole.codeBlock,
-                        color: theme.inkSecondary,
-                      ),
-                    )
-                  : FocusableHorizontalScroller(
-                      padding: const EdgeInsetsDirectional.all(14),
-                      child: Semantics(
-                        image: true,
-                        label: l10n.t(
-                          L10nKey.chatMermaidA11ySummary,
-                          <String, Object?>{
-                            'kind': l10n.t(diagram.kindLabelKey),
-                            'nodes': diagram.nodes.length,
-                            'edges': diagram.edges.length,
-                          },
-                        ),
-                        child: SizedBox(
-                          width: canvasSize.width,
-                          height: canvasSize.height,
-                          child: CustomPaint(
-                            painter: _MermaidPainter(
-                              source: widget.source,
-                              diagram: diagram,
-                              theme: theme,
-                              layout: layout,
-                            ),
-                          ),
+          ),
+        ),
+        const FolioDivider(),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: _showSource || diagram.nodes.isEmpty
+              ? const EdgeInsetsDirectional.all(12).pad(
+                  InkText(
+                    widget.source.trim(),
+                    role: InkTextRole.codeBlock,
+                    color: theme.inkSecondary,
+                  ),
+                )
+              : FocusableHorizontalScroller(
+                  padding: const EdgeInsetsDirectional.all(14),
+                  child: Semantics(
+                    image: true,
+                    label: l10n.t(
+                      L10nKey.chatMermaidA11ySummary,
+                      <String, Object?>{
+                        'kind': l10n.t(diagram.kindLabelKey),
+                        'nodes': diagram.nodes.length,
+                        'edges': diagram.edges.length,
+                      },
+                    ),
+                    child: SizedBox(
+                      width: canvasSize.width,
+                      height: canvasSize.height,
+                      child: CustomPaint(
+                        painter: _MermaidPainter(
+                          source: widget.source,
+                          diagram: diagram,
+                          theme: theme,
+                          layout: layout,
                         ),
                       ),
                     ),
-            ),
-          ],
+                  ),
+                ),
         ),
-      ),
+      ],
     );
   }
 }

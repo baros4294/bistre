@@ -16,6 +16,7 @@ import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
+import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 
@@ -99,126 +100,113 @@ class _GfmTableCardState extends State<GfmTableCard> {
         },
     ];
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
-    final altRowDec = BoxDecoration(
-      color: theme.bgSurface.withValues(alpha: 0.25),
-    );
+    final altRowDec = bistreBox(theme.bgSurface.withValues(alpha: 0.25));
 
-    Widget cell(String text, TextStyle style, int col) => Padding(
-      padding: BistreSpacing.sym(14, 8),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxCellWidth),
-        child: InlineRichText(
-          text: text,
-          baseStyle: style,
-          textAlign: col < widget.alignments.length
-              ? widget.alignments[col]
-              : TextAlign.start,
-        ),
-      ),
-    );
+    Widget cell(String text, TextStyle style, int col) =>
+        BistreSpacing.sym(14, 8).pad(
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxCellWidth),
+            child: InlineRichText(
+              text: text,
+              baseStyle: style,
+              textAlign: col < widget.alignments.length
+                  ? widget.alignments[col]
+                  : TextAlign.start,
+            ),
+          ),
+        );
 
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SelectionContainer.disabled(
-              child: ColoredBox(
-                color: theme.bgSurface,
-                child: Padding(
-                  padding: BistreSpacing.steb(12, 5, 8, 5),
-                  child: Row(
-                    children: [
-                      BistreUiIcon.tableGrid.glyph(13, theme.accentBrass),
-                      const Spacer(),
-                      BistreIconButton(
-                        icon: _copiedMode == 'csv'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.exportIcon,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: _copiedMode == 'csv'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyCsv),
-                        onPressed: () => _copy('csv', _buildCsv()),
-                      ),
-                      BistreIconButton(
-                        icon: _copiedMode == 'md'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.copy,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: _copiedMode == 'md'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyMd),
-                        onPressed: () => _copy('md', widget.rawMarkdown),
-                      ),
-                    ],
+    return buildMarkdownCardFrame(
+      theme,
+      children: [
+        SelectionContainer.disabled(
+          child: ColoredBox(
+            color: theme.bgSurface,
+            child: BistreSpacing.steb(12, 5, 8, 5).pad(
+              Row(
+                children: [
+                  const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
+                  const Spacer(),
+                  BistreIconButton(
+                    icon: _copiedMode == 'csv'
+                        ? BistreUiIcon.check
+                        : BistreUiIcon.exportIcon,
+                    size: 13,
+                    dimension: 28,
+                    semanticsLabel: _copiedMode == 'csv'
+                        ? l10n.t(L10nKey.chatActionCopied)
+                        : l10n.t(L10nKey.chatTableCopyCsv),
+                    onPressed: () => _copy('csv', _buildCsv()),
                   ),
-                ),
+                  BistreIconButton(
+                    icon: _copiedMode == 'md'
+                        ? BistreUiIcon.check
+                        : BistreUiIcon.copy,
+                    size: 13,
+                    dimension: 28,
+                    semanticsLabel: _copiedMode == 'md'
+                        ? l10n.t(L10nKey.chatActionCopied)
+                        : l10n.t(L10nKey.chatTableCopyMd),
+                    onPressed: () => _copy('md', widget.rawMarkdown),
+                  ),
+                ],
               ),
             ),
-            const FolioDivider(),
-            LayoutBuilder(
-              builder: (_, c) => FocusableHorizontalScroller(
-                fadeColor: cardBg,
-                borderRadius: BistreRadius.card,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+          ),
+        ),
+        const FolioDivider(),
+        LayoutBuilder(
+          builder: (_, c) => FocusableHorizontalScroller(
+            fadeColor: cardBg,
+            borderRadius: BistreRadius.card,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+              ),
+              child: Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+                border: TableBorder.symmetric(
+                  inside: BorderSide(
+                    color: theme.borderHairline.withValues(alpha: 0.65),
                   ),
-                  child: Table(
-                    defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-                    border: TableBorder.symmetric(
-                      inside: BorderSide(
-                        color: theme.borderHairline.withValues(alpha: 0.65),
-                      ),
+                ),
+                children: [
+                  TableRow(
+                    decoration: bistreBox(
+                      theme.bgSurface.withValues(alpha: 0.60),
                     ),
                     children: [
-                      TableRow(
-                        decoration: BoxDecoration(
-                          color: theme.bgSurface.withValues(alpha: 0.60),
-                        ),
-                        children: [
-                          for (var c = 0; c < colCount; c++)
-                            Semantics(
-                              header: true,
-                              child: cell(widget.headers[c], headerStyle, c),
-                            ),
-                        ],
-                      ),
-                      for (var r = 0; r < widget.rows.length; r++)
-                        TableRow(
-                          decoration: r.isOdd ? altRowDec : null,
-                          children: [
-                            for (var c = 0; c < colCount; c++)
-                              Semantics(
-                                container: true,
-                                label: headerLabels[c],
-                                child: cell(
-                                  c < widget.rows[r].length
-                                      ? widget.rows[r][c]
-                                      : '',
-                                  cellStyle,
-                                  c,
-                                ),
-                              ),
-                          ],
+                      for (var c = 0; c < colCount; c++)
+                        Semantics(
+                          header: true,
+                          child: cell(widget.headers[c], headerStyle, c),
                         ),
                     ],
                   ),
-                ),
+                  for (var r = 0; r < widget.rows.length; r++)
+                    TableRow(
+                      decoration: r.isOdd ? altRowDec : null,
+                      children: [
+                        for (var c = 0; c < colCount; c++)
+                          Semantics(
+                            container: true,
+                            label: headerLabels[c],
+                            child: cell(
+                              c < widget.rows[r].length
+                                  ? widget.rows[r][c]
+                                  : '',
+                              cellStyle,
+                              c,
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -236,20 +224,15 @@ class TaskCheckbox extends StatelessWidget {
       checked: checked,
       readOnly: true,
       child: SelectionContainer.disabled(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: 3, end: 8),
-          child: SizedBox(
+        child: const EdgeInsetsDirectional.only(top: 3, end: 8).pad(
+          SizedBox(
             width: side,
             height: side,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: checked ? theme.accentWax : theme.bgCanvas,
-                borderRadius: BistreRadius.tiny,
-                border: Border.all(
-                  color: checked ? theme.accentWax : theme.borderHairline,
-                  width: 1.2,
-                ),
-              ),
+            child: bistrePanel(
+              checked ? theme.accentWax : theme.bgCanvas,
+              radius: BistreRadius.tiny,
+              border: checked ? theme.accentWax : theme.borderHairline,
+              borderWidth: 1.2,
               child: checked
                   ? Center(
                       child: BistreUiIcon.check.glyph(
@@ -301,18 +284,18 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               pressScale: 1.0,
               focusBorderRadius: 0,
               onTap: _toggle,
-              builder: (_, hovered, _) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hovered ? theme.hoverTint : null,
-                ),
-                child: Padding(
-                  padding: BistreSpacing.steb(12, 8, 12, 8),
-                  child: Row(
+              builder: (_, hovered, _) => bistrePanel(
+                hovered ? theme.hoverTint : null,
+                child: BistreSpacing.steb(12, 8, 12, 8).pad(
+                  Row(
                     children: [
-                      (_open
-                              ? BistreUiIcon.chevronDown
-                              : BistreUiIcon.chevronEnd)
-                          .glyph(13, theme.inkSecondary),
+                      BistreIcon(
+                        _open
+                            ? BistreUiIcon.chevronDown
+                            : BistreUiIcon.chevronEnd,
+                        size: 13,
+                        color: theme.inkSecondary,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: InlineRichText(
@@ -335,10 +318,8 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const FolioDivider(),
-                Padding(
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
-                  child: widget.child,
-                ),
+                const EdgeInsetsDirectional.all(BistreSpacing.s12)
+                    .pad(widget.child),
               ],
             ),
           ),

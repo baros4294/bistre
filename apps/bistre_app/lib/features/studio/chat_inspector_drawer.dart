@@ -315,11 +315,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => Padding(
-    padding: BistreSpacing.steb(16, 10, 10, 10),
-    child: Row(
+  ) => BistreSpacing.steb(16, 10, 10, 10).pad(
+    Row(
       children: [
-        BistreIcon(BistreUiIcon.sliders, size: 15, color: theme.accentBrass),
+        BistreUiIcon.sliders.glyph(15, theme.accentBrass),
         const SizedBox(width: 8),
         Expanded(
           child: InkText.label(

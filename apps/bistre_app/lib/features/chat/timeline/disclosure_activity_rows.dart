@@ -169,9 +169,8 @@ class _DisclosureActivityRow extends StatelessWidget {
           semanticsLabel: label,
           expanded: open,
           onPressed: onToggle,
-          child: Padding(
-            padding: BistreSpacing.symV(2),
-            child: Row(
+          child: BistreSpacing.symV(2).pad(
+            Row(
               children: [
                 if (leadingIcon case final icon?)
                   BistreIcon(icon, size: 12, color: theme.inkMuted)
@@ -188,10 +187,7 @@ class _DisclosureActivityRow extends StatelessWidget {
         ),
         DisclosureReveal(
           open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-            child: child,
-          ),
+          child: const EdgeInsetsDirectional.only(start: 16, top: 4).pad(child),
         ),
       ],
     );

@@ -510,405 +510,424 @@ class _FolioComposerState extends State<FolioComposer> {
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: readingWidth),
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              BistreSpacing.s24,
-              isCompactHeight(context) ? BistreSpacing.s4 : BistreSpacing.s8,
-              BistreSpacing.s24,
-              isCompactHeight(context) ? BistreSpacing.s8 : BistreSpacing.s16,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final banner in <Widget>[
-                  if (ctrl.backoffRetryAt != null)
-                    ComposerBackoffNotice(
-                      retryAt: ctrl.backoffRetryAt!,
-                      attempt: ctrl.backoffAttempt,
-                      reasonDetail: ctrl.retryReasonDetail,
-                      onRetryNow: () => unawaited(ctrl.retryNow()),
-                    ),
-                  if (ComposerAsides.shows(ctrl))
-                    ComposerAsides(controller: ctrl),
-                  if (ComposerNotice.shows(ctrl))
-                    ComposerNotice(controller: ctrl),
-                ])
-                  Padding(
-                    padding: BistreSpacing.steb(0, 0, 0, BistreSpacing.s8),
-                    child: banner,
-                  ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgElevated,
-                    borderRadius: BistreRadius.sheet,
-                    border: Border.all(
-                      color: _focused
-                          ? theme.accentBrass
-                          : theme.borderHairline,
-                      width: _focused ? 1.5 : 1,
-                    ),
-                    boxShadow: theme.floatingShadow,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (ctrl.pendingSteering.isNotEmpty) ...[
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.bgSurface.withValues(alpha: 0.65),
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(15),
-                            ),
-                          ),
-                          child: Padding(
-                            padding: BistreSpacing.steb(
-                              BistreSpacing.s12,
-                              8,
-                              8,
-                              8,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    WaxSealBadge(
-                                      label: l10n.t(
-                                        L10nKey.composerSteerQueued,
-                                        {'count': ctrl.pendingSteering.length},
-                                      ),
-                                      status: WaxSealStatus.warn,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                for (final item in ctrl.pendingSteering)
-                                  Padding(
-                                    padding: BistreSpacing.steb(0, 3, 0, 0),
-                                    child: Row(
+          child:
+              BistreSpacing.steb(
+                BistreSpacing.s24,
+                isCompactHeight(context) ? BistreSpacing.s4 : BistreSpacing.s8,
+                BistreSpacing.s24,
+                isCompactHeight(context) ? BistreSpacing.s8 : BistreSpacing.s16,
+              ).pad(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final banner in <Widget>[
+                      if (ctrl.backoffRetryAt != null)
+                        ComposerBackoffNotice(
+                          retryAt: ctrl.backoffRetryAt!,
+                          attempt: ctrl.backoffAttempt,
+                          reasonDetail: ctrl.retryReasonDetail,
+                          onRetryNow: () => unawaited(ctrl.retryNow()),
+                        ),
+                      if (ComposerAsides.shows(ctrl))
+                        ComposerAsides(controller: ctrl),
+                      if (ComposerNotice.shows(ctrl))
+                        ComposerNotice(controller: ctrl),
+                    ])
+                      BistreSpacing.steb(0, 0, 0, BistreSpacing.s8).pad(banner),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.bgElevated,
+                        borderRadius: BistreRadius.sheet,
+                        border: Border.all(
+                          color: _focused
+                              ? theme.accentBrass
+                              : theme.borderHairline,
+                          width: _focused ? 1.5 : 1,
+                        ),
+                        boxShadow: theme.floatingShadow,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (ctrl.pendingSteering.isNotEmpty) ...[
+                            bistrePanel(
+                              theme.bgSurface.withValues(alpha: 0.65),
+                              radius: const BorderRadius.vertical(
+                                top: Radius.circular(15),
+                              ),
+                              child:
+                                  BistreSpacing.steb(
+                                    BistreSpacing.s12,
+                                    8,
+                                    8,
+                                    8,
+                                  ).pad(
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Expanded(
-                                          child: InkText.caption(
-                                            item.content,
-                                            color: theme.inkPrimary,
-                                            singleLine: true,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        EngravedButton(
-                                          label: l10n.t(
-                                            L10nKey.composerSteerNowAction,
-                                          ),
-                                          compact: true,
-                                          onPressed: () => unawaited(
-                                            ctrl.promoteQueuedSteeringNow(item),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        BistreIconButton(
-                                          icon: BistreUiIcon.close,
-                                          size: 12,
-                                          dimension: 22,
-                                          semanticsLabel: l10n.t(
-                                            L10nKey.shellRemove,
-                                          ),
-                                          onPressed: () => unawaited(
-                                            ctrl.removeSteeringMessage(item.id),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const FolioDivider(),
-                      ],
-                      if (quote != null)
-                        ComposerQuoteBanner(
-                          quote: quote,
-                          onClear: ctrl.clearQuote,
-                        ),
-                      if (_triggerPrefix.isNotEmpty) ...[
-                        ListenableBuilder(
-                          listenable: ctrl.catalog,
-                          builder: (context, _) {
-                            final items = _buildTriggerItems(l10n, ctrl);
-                            if (items.isEmpty) return const SizedBox.shrink();
-                            final safeIdx = _triggerSelectedIndex.clamp(
-                              0,
-                              items.length - 1,
-                            );
-                            return Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ComposerTriggerMenu(
-                                  title: _triggerPrefix == '/'
-                                      ? l10n.t(L10nKey.composerSlashTitle)
-                                      : l10n.t(L10nKey.composerMentionTitle),
-                                  items: items,
-                                  selectedIndex: safeIdx,
-                                  reduceMotionOverride:
-                                      ctrl.reduceMotionOverride,
-                                  onHoverIndex: (idx) => setState(
-                                    () => _triggerSelectedIndex = idx,
-                                  ),
-                                  onSelect: (item) =>
-                                      _applyTriggerOption(item.token),
-                                ),
-                                const FolioDivider(),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                      if (ctrl.attachments.isNotEmpty) ...[
-                        Padding(
-                          padding: BistreSpacing.steb(
-                            BistreSpacing.s12,
-                            8,
-                            BistreSpacing.s12,
-                            6,
-                          ),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final att in ctrl.attachments)
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth:
-                                        (MediaQuery.sizeOf(context).width - 64)
-                                            .clamp(120.0, 280.0),
-                                  ),
-                                  child: buildComposerAttachmentChip(
-                                    theme,
-                                    l10n,
-                                    ctrl,
-                                    att,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const FolioDivider(),
-                      ],
-                      Padding(
-                        padding: BistreSpacing.steb(
-                          compact ? 10 : BistreSpacing.s16,
-                          compact ? 8 : 12,
-                          compact ? 10 : BistreSpacing.s16,
-                          compact ? 8 : BistreSpacing.s8,
-                        ),
-                        child: compact
-                            ? Builder(
-                                builder: (context) {
-                                  final breakdown = ctrl.contextBreakdown.value;
-                                  final limit =
-                                      breakdown.limitTokens ??
-                                      ctrl.activeContextLimitOrFetch;
-                                  final gaugeFraction =
-                                      (limit == null || limit <= 0)
-                                      ? 0.0
-                                      : breakdown.totalSent / limit;
-                                  final showGaugeInline =
-                                      gaugeFraction >= 0.75 ||
-                                      (limit != null &&
-                                          breakdown.totalSent > limit);
-                                  return Row(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      ComposerTrayToggle(
-                                        open: _trayOpen,
-                                        marked:
-                                            isExplicitThinkingValue(
-                                              ctrl.settings.reasoningEffort,
-                                            ) ||
-                                            ctrl.activeThreadMode == 'plan' ||
-                                            !ctrl.isPersistentMode ||
-                                            (info != null &&
-                                                ctrl.mediaOptions.hasActiveFor(
-                                                  info,
-                                                )),
-                                        onToggle: () => setState(
-                                          () => _trayOpen = !_trayOpen,
-                                        ),
-                                      ),
-                                      if (showGaugeInline) ...[
-                                        const SizedBox(width: BistreSpacing.s8),
-                                        SizedBox(
-                                          height: 36 * iconScaleOf(context),
-                                          child: Center(child: gaugeFor(true)),
-                                        ),
-                                      ],
-                                      const SizedBox(width: BistreSpacing.s8),
-                                      Expanded(
-                                        child: ConstrainedBox(
-                                          constraints: BoxConstraints(
-                                            minHeight:
-                                                36 * iconScaleOf(context),
-                                          ),
-                                          child: Align(
-                                            alignment: AlignmentDirectional
-                                                .centerStart,
-                                            child: composerField,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: BistreSpacing.s4),
-                                      ListenableBuilder(
-                                        listenable: Listenable.merge(
-                                          <Listenable>[
-                                            _textController,
-                                            ctrl.voiceState,
+                                        Row(
+                                          children: [
+                                            WaxSealBadge(
+                                              label: l10n.t(
+                                                L10nKey.composerSteerQueued,
+                                                {
+                                                  'count': ctrl
+                                                      .pendingSteering
+                                                      .length,
+                                                },
+                                              ),
+                                              status: WaxSealStatus.warn,
+                                            ),
                                           ],
                                         ),
-                                        builder: (context, _) {
-                                          final hasText =
-                                              _textController.text
-                                                  .trim()
-                                                  .isNotEmpty ||
-                                              ctrl.attachments.isNotEmpty;
-                                          return Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (ctrl.isStreaming &&
-                                                  hasText) ...[
+                                        const SizedBox(height: 6),
+                                        for (final item in ctrl.pendingSteering)
+                                          BistreSpacing.steb(0, 3, 0, 0).pad(
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: InkText.caption(
+                                                    item.content,
+                                                    color: theme.inkPrimary,
+                                                    singleLine: true,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
                                                 EngravedButton(
                                                   label: l10n.t(
                                                     L10nKey
                                                         .composerSteerNowAction,
                                                   ),
                                                   compact: true,
-                                                  onPressed: () =>
-                                                      unawaited(_steerNow()),
-                                                ),
-                                                const SizedBox(width: 4),
-                                              ],
-                                              ComposerSendActions(
-                                                streaming: ctrl.isStreaming,
-                                                hasText: hasText,
-                                                dictating: ctrl.dictatingActive,
-                                                canDictate: BistreDesktopHost
-                                                    .canDictate,
-                                                onSend: () => unawaited(
-                                                  _submit(fromSendButton: true),
-                                                ),
-                                                onStop: () => unawaited(
-                                                  ctrl.cancelStreaming(),
-                                                ),
-                                                onDictate: () =>
-                                                    unawaited(_dictate()),
-                                              ),
-                                            ],
-                                          );
-                                        },
-                                      ),
-                                    ],
-                                  );
-                                },
-                              )
-                            : composerField,
-                      ),
-                      if (compact)
-                        DisclosureReveal(
-                          open: _trayOpen,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const FolioDivider(),
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: theme.bgSurface.withValues(
-                                    alpha: theme.isDark ? 0.45 : 0.50,
-                                  ),
-                                  borderRadius: const BorderRadius.vertical(
-                                    bottom: Radius.circular(15),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: BistreSpacing.sym(10, 7),
-                                  child: ComposerTrayPillScope(
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Wrap(
-                                            spacing: 4,
-                                            runSpacing: 6,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            children: [
-                                              attachButton(),
-                                              promptsButton(),
-                                              ComposerFolderButton(
-                                                controller: ctrl,
-                                              ),
-                                              if (BistreDesktopHost
-                                                  .canCaptureMic)
-                                                liveButton(true),
-                                              Padding(
-                                                padding: BistreSpacing.sym(2),
-                                                child: SizedBox(
-                                                  width: 1,
-                                                  height: 16,
-                                                  child: ColoredBox(
-                                                    color: theme.borderHairline,
+                                                  onPressed: () => unawaited(
+                                                    ctrl.promoteQueuedSteeringNow(
+                                                      item,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              ComposerToolsControl(
-                                                controller: ctrl,
-                                                compact: true,
-                                              ),
-                                              ...buildComposerModelControls(
-                                                ctrl,
-                                                info,
-                                                compact: true,
-                                              ),
-                                            ],
+                                                const SizedBox(width: 4),
+                                                BistreIconButton(
+                                                  icon: BistreUiIcon.close,
+                                                  size: 12,
+                                                  dimension: 22,
+                                                  semanticsLabel: l10n.t(
+                                                    L10nKey.shellRemove,
+                                                  ),
+                                                  onPressed: () => unawaited(
+                                                    ctrl.removeSteeringMessage(
+                                                      item.id,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        gaugeFor(true),
                                       ],
                                     ),
                                   ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        Padding(
-                          padding: BistreSpacing.steb(10, 0, 10, 10),
-                          child: ComposerToolbar(
-                            // The model decides which chips show (Thinking, Format). Streaming
-                            // stays out of the key so starting a reply never bounces the toolbar
-                            // back through form 0 -> 1 -> 2 across the first streaming frames.
-                            measureKey: (
-                              scale,
-                              l10n.activeLocale,
-                              info?.writesText,
-                              info?.reasoning,
-                              info?.hasMediaChoices,
                             ),
-                            gauge: gaugeFor,
-                            leading: leadingFor,
-                            trailing: trailingFor,
+                            const FolioDivider(),
+                          ],
+                          if (quote != null)
+                            ComposerQuoteBanner(
+                              quote: quote,
+                              onClear: ctrl.clearQuote,
+                            ),
+                          if (_triggerPrefix.isNotEmpty) ...[
+                            ListenableBuilder(
+                              listenable: ctrl.catalog,
+                              builder: (context, _) {
+                                final items = _buildTriggerItems(l10n, ctrl);
+                                if (items.isEmpty)
+                                  return const SizedBox.shrink();
+                                final safeIdx = _triggerSelectedIndex.clamp(
+                                  0,
+                                  items.length - 1,
+                                );
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    ComposerTriggerMenu(
+                                      title: _triggerPrefix == '/'
+                                          ? l10n.t(L10nKey.composerSlashTitle)
+                                          : l10n.t(
+                                              L10nKey.composerMentionTitle,
+                                            ),
+                                      items: items,
+                                      selectedIndex: safeIdx,
+                                      reduceMotionOverride:
+                                          ctrl.reduceMotionOverride,
+                                      onHoverIndex: (idx) => setState(
+                                        () => _triggerSelectedIndex = idx,
+                                      ),
+                                      onSelect: (item) =>
+                                          _applyTriggerOption(item.token),
+                                    ),
+                                    const FolioDivider(),
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                          if (ctrl.attachments.isNotEmpty) ...[
+                            BistreSpacing.steb(
+                              BistreSpacing.s12,
+                              8,
+                              BistreSpacing.s12,
+                              6,
+                            ).pad(
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final att in ctrl.attachments)
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth:
+                                            (MediaQuery.sizeOf(context).width -
+                                                    64)
+                                                .clamp(120.0, 280.0),
+                                      ),
+                                      child: buildComposerAttachmentChip(
+                                        theme,
+                                        l10n,
+                                        ctrl,
+                                        att,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const FolioDivider(),
+                          ],
+                          BistreSpacing.steb(
+                            compact ? 10 : BistreSpacing.s16,
+                            compact ? 8 : 12,
+                            compact ? 10 : BistreSpacing.s16,
+                            compact ? 8 : BistreSpacing.s8,
+                          ).pad(
+                            compact
+                                ? Builder(
+                                    builder: (context) {
+                                      final breakdown =
+                                          ctrl.contextBreakdown.value;
+                                      final limit =
+                                          breakdown.limitTokens ??
+                                          ctrl.activeContextLimitOrFetch;
+                                      final gaugeFraction =
+                                          (limit == null || limit <= 0)
+                                          ? 0.0
+                                          : breakdown.totalSent / limit;
+                                      final showGaugeInline =
+                                          gaugeFraction >= 0.75 ||
+                                          (limit != null &&
+                                              breakdown.totalSent > limit);
+                                      return Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          ComposerTrayToggle(
+                                            open: _trayOpen,
+                                            marked:
+                                                isExplicitThinkingValue(
+                                                  ctrl.settings.reasoningEffort,
+                                                ) ||
+                                                ctrl.activeThreadMode ==
+                                                    'plan' ||
+                                                !ctrl.isPersistentMode ||
+                                                (info != null &&
+                                                    ctrl.mediaOptions
+                                                        .hasActiveFor(info)),
+                                            onToggle: () => setState(
+                                              () => _trayOpen = !_trayOpen,
+                                            ),
+                                          ),
+                                          if (showGaugeInline) ...[
+                                            const SizedBox(
+                                              width: BistreSpacing.s8,
+                                            ),
+                                            SizedBox(
+                                              height: 36 * iconScaleOf(context),
+                                              child: Center(
+                                                child: gaugeFor(true),
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(
+                                            width: BistreSpacing.s8,
+                                          ),
+                                          Expanded(
+                                            child: ConstrainedBox(
+                                              constraints: BoxConstraints(
+                                                minHeight:
+                                                    36 * iconScaleOf(context),
+                                              ),
+                                              child: Align(
+                                                alignment: AlignmentDirectional
+                                                    .centerStart,
+                                                child: composerField,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(
+                                            width: BistreSpacing.s4,
+                                          ),
+                                          ListenableBuilder(
+                                            listenable: Listenable.merge(
+                                              <Listenable>[
+                                                _textController,
+                                                ctrl.voiceState,
+                                              ],
+                                            ),
+                                            builder: (context, _) {
+                                              final hasText =
+                                                  _textController.text
+                                                      .trim()
+                                                      .isNotEmpty ||
+                                                  ctrl.attachments.isNotEmpty;
+                                              return Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  if (ctrl.isStreaming &&
+                                                      hasText) ...[
+                                                    EngravedButton(
+                                                      label: l10n.t(
+                                                        L10nKey
+                                                            .composerSteerNowAction,
+                                                      ),
+                                                      compact: true,
+                                                      onPressed: () =>
+                                                          unawaited(
+                                                            _steerNow(),
+                                                          ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                  ],
+                                                  ComposerSendActions(
+                                                    streaming: ctrl.isStreaming,
+                                                    hasText: hasText,
+                                                    dictating:
+                                                        ctrl.dictatingActive,
+                                                    canDictate:
+                                                        BistreDesktopHost
+                                                            .canDictate,
+                                                    onSend: () => unawaited(
+                                                      _submit(
+                                                        fromSendButton: true,
+                                                      ),
+                                                    ),
+                                                    onStop: () => unawaited(
+                                                      ctrl.cancelStreaming(),
+                                                    ),
+                                                    onDictate: () =>
+                                                        unawaited(_dictate()),
+                                                  ),
+                                                ],
+                                              );
+                                            },
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  )
+                                : composerField,
                           ),
-                        ),
-                    ],
-                  ),
+                          if (compact)
+                            DisclosureReveal(
+                              open: _trayOpen,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const FolioDivider(),
+                                  bistrePanel(
+                                    theme.bgSurface.withValues(
+                                      alpha: theme.isDark ? 0.45 : 0.50,
+                                    ),
+                                    radius: const BorderRadius.vertical(
+                                      bottom: Radius.circular(15),
+                                    ),
+                                    child: BistreSpacing.sym(10, 7).pad(
+                                      ComposerTrayPillScope(
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Wrap(
+                                                spacing: 4,
+                                                runSpacing: 6,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  attachButton(),
+                                                  promptsButton(),
+                                                  ComposerFolderButton(
+                                                    controller: ctrl,
+                                                  ),
+                                                  if (BistreDesktopHost
+                                                      .canCaptureMic)
+                                                    liveButton(true),
+                                                  BistreSpacing.sym(2).pad(
+                                                    SizedBox(
+                                                      width: 1,
+                                                      height: 16,
+                                                      child: ColoredBox(
+                                                        color: theme
+                                                            .borderHairline,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  ComposerToolsControl(
+                                                    controller: ctrl,
+                                                    compact: true,
+                                                  ),
+                                                  ...buildComposerModelControls(
+                                                    ctrl,
+                                                    info,
+                                                    compact: true,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            gaugeFor(true),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            BistreSpacing.steb(10, 0, 10, 10).pad(
+                              ComposerToolbar(
+                                // The model decides which chips show (Thinking, Format). Streaming
+                                // stays out of the key so starting a reply never bounces the toolbar
+                                // back through form 0 -> 1 -> 2 across the first streaming frames.
+                                measureKey: (
+                                  scale,
+                                  l10n.activeLocale,
+                                  info?.writesText,
+                                  info?.reasoning,
+                                  info?.hasMediaChoices,
+                                ),
+                                gauge: gaugeFor,
+                                leading: leadingFor,
+                                trailing: trailingFor,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
         ),
       ),
     );

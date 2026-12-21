@@ -59,25 +59,21 @@ Widget buildSettingsModalDialog(
   required double maxWidthCap,
   required double maxHeightFactor,
   required List<Widget> body,
-  required List<Widget> actions,
+  List<Widget> actions = const <Widget>[],
+  Widget? headerTrailing,
+  Widget? footer,
 }) {
   final theme = BistreTheme.of(context);
   final l10n = BistreLocalizations.of(context);
   final media = MediaQuery.sizeOf(context);
-  return BistreModalDialog(
-    title: title,
-    closeLabel: l10n.t(L10nKey.shellClose),
-    onClose: onClose,
-    maxWidth: (media.width - 32).clamp(280.0, maxWidthCap),
-    maxHeight: media.height * maxHeightFactor,
-    reduceMotionOverride: controller.reduceMotionOverride,
-    child: ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgElevated,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ...body,
+  final scroll = ScrollEdgeFade.singleChild(
+    fadeColor: theme.bgElevated,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...body,
+        if (actions.isNotEmpty) ...[
           const SizedBox(height: BistreSpacing.s16),
           Wrap(
             alignment: WrapAlignment.end,
@@ -86,8 +82,32 @@ Widget buildSettingsModalDialog(
             children: actions,
           ),
         ],
-      ),
+      ],
     ),
+  );
+  return BistreModalDialog(
+    title: title,
+    closeLabel: l10n.t(L10nKey.shellClose),
+    onClose: onClose,
+    maxWidth: (media.width - 32).clamp(280.0, maxWidthCap),
+    maxHeight: media.height * maxHeightFactor,
+    reduceMotionOverride: controller.reduceMotionOverride,
+    headerTrailing: headerTrailing,
+    child: footer == null
+        ? scroll
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const FolioDivider(),
+              Flexible(
+                child: BistreSpacing.symV(BistreSpacing.s12).pad(scroll),
+              ),
+              const FolioDivider(),
+              const SizedBox(height: BistreSpacing.s12),
+              footer,
+            ],
+          ),
   );
 }
 

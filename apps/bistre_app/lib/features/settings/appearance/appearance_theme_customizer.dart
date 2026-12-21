@@ -162,9 +162,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
       bottom: DisclosureReveal(
         open: _open,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
-          child: Column(
+        child: const EdgeInsetsDirectional.only(top: BistreSpacing.s12).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -206,15 +205,12 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               ],
               const SizedBox(height: BistreSpacing.s12),
               for (final (titleKey, tokens) in _kSurfaceGroups) ...[
-                Padding(
-                  padding: BistreSpacing.steb(
-                    0,
-                    BistreSpacing.s8,
-                    0,
-                    BistreSpacing.s4,
-                  ),
-                  child: InkText.caption(l10n.t(titleKey)),
-                ),
+                BistreSpacing.steb(
+                  0,
+                  BistreSpacing.s8,
+                  0,
+                  BistreSpacing.s4,
+                ).pad(InkText.caption(l10n.t(titleKey))),
                 for (final token in tokens)
                   _buildTokenRow(
                     theme: theme,
@@ -243,9 +239,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
     final ctrl = widget.controller;
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 6),
-      child: BistreColorPickerButton(
+    return const EdgeInsetsDirectional.only(bottom: 6).pad(
+      BistreColorPickerButton(
         color: liveColor,
         semanticsLabel: l10n.t(labelKey),
         contrastAgainst: checkContrast ? theme.bgCanvas : null,
@@ -254,19 +249,14 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
         onChanged: (hex) =>
             _updateOverrides(overrides.withToken(tokenKey, hex)),
         triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
-          builder: (_, hovered, hasFocusWithin) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: isOpen || hovered ? theme.hoverTint : theme.bgElevated,
-              borderRadius: BistreRadius.control,
-              border: Border.all(
-                color: isOpen || hasFocusWithin
-                    ? theme.accentBrass
-                    : theme.borderHairline,
-              ),
-            ),
-            child: Padding(
-              padding: BistreSpacing.steb(10, 8, 6, 8),
-              child: Row(
+          builder: (_, hovered, hasFocusWithin) => bistrePanel(
+            isOpen || hovered ? theme.hoverTint : theme.bgElevated,
+            radius: BistreRadius.control,
+            border: isOpen || hasFocusWithin
+                ? theme.accentBrass
+                : theme.borderHairline,
+            child: BistreSpacing.steb(10, 8, 6, 8).pad(
+              Row(
                 children: [
                   Expanded(
                     child: PressableArea(
@@ -279,10 +269,10 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           SizedBox.square(
                             dimension: 22,
                             child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: liveColor,
-                                borderRadius: BistreRadius.chip,
-                                border: Border.all(color: theme.borderHairline),
+                              decoration: bistreBox(
+                                liveColor,
+                                radius: BistreRadius.chip,
+                                border: theme.borderHairline,
                               ),
                             ),
                           ),

@@ -326,9 +326,8 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       BistreSettingsSection(
         title: l10n.t(L10nKey.chatReasoningEffort),
         children: [
-          Padding(
-            padding: BistreSpacing.sym(BistreSpacing.s16, 14),
-            child: Column(
+          BistreSpacing.sym(BistreSpacing.s16, 14).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (isExplicitThinkingValue(_cfg.defaultThinkingEffort)) ...[
@@ -663,9 +662,8 @@ class _ProviderModelConfigSubpageState
                 _priceLabels[i],
                 L10nKey.placeholderPricePerMillion,
               ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Align(
+            const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+              Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: EngravedButton(
                   label: l10n.t(L10nKey.threadSave),

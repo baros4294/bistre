@@ -473,8 +473,8 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       value: semanticValue,
       child: SizedBox(
         height: widget.height,
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: theme.borderHairline),
+        child: bistrePanel(
+          theme.borderHairline,
           child: ClipRect(
             child: _isIndeterminate
                 ? Align(
@@ -572,9 +572,8 @@ class FolioTopBanner extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: BistreSpacing.steb(16, 6, 12, 6),
-                child: Row(
+              BistreSpacing.steb(16, 6, 12, 6).pad(
+                Row(
                   children: [
                     BistreIcon(icon, size: 15, color: accent),
                     const SizedBox(width: 10),

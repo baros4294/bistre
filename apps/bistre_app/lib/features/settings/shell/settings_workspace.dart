@@ -225,14 +225,15 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     color: theme.bgCanvas,
     child: BistreSafeArea(
       bottom: false,
-      child: Padding(
-        padding: BistreSpacing.sym(BistreSpacing.s16, 10),
-        child: Row(
+      child: BistreSpacing.sym(BistreSpacing.s16, 10).pad(
+        Row(
           children: [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
               compact: true,
-              leading: BistreUiIcon.arrowBack.glyph(14, theme.inkPrimary),
+              icon: BistreUiIcon.arrowBack,
+              iconSize: 14,
+              iconColor: theme.inkPrimary,
               onPressed: ctrl.closeSettings,
             ),
             const SizedBox(width: 14),
@@ -292,24 +293,20 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     required VoidCallback onPressed,
     bool active = false,
     bool accent = false,
-  }) => Padding(
-    padding: EdgeInsetsDirectional.only(start: 30, bottom: accent ? 4 : 2),
-    child: PressFeedback(
+  }) => EdgeInsetsDirectional.only(start: 30, bottom: accent ? 4 : 2).pad(
+    PressFeedback(
       pressScale: kRowPressScale,
       hoverScale: 1,
       child: PressableArea(
         label: label,
         onPressed: onPressed,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: active
-                ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
-                : null,
-            borderRadius: BistreRadius.control,
-          ),
-          child: Padding(
-            padding: BistreSpacing.sym(8, accent ? 4 : 5),
-            child: InkText(
+        child: bistrePanel(
+          active
+              ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
+              : null,
+          radius: BistreRadius.control,
+          child: BistreSpacing.sym(8, accent ? 4 : 5).pad(
+            InkText(
               label,
               role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
               color: accent
@@ -429,25 +426,27 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         border: selected ? Border.all(color: theme.borderHairline) : null,
         boxShadow: selected ? theme.cardShadow : null,
       ),
-      child: Padding(
-        padding: BistreSpacing.sym(11, 9),
-        child: Row(
+      child: BistreSpacing.sym(11, 9).pad(
+        Row(
           children: [
             if (selected)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: SizedBox(
+              const EdgeInsetsDirectional.only(end: 8).pad(
+                SizedBox(
                   width: kRubricMarkWidth,
                   height: 16,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.accentWax,
-                      borderRadius: BistreRadius.tiny,
+                    decoration: bistreBox(
+                      theme.accentWax,
+                      radius: BistreRadius.tiny,
                     ),
                   ),
                 ),
               ),
-            icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+            BistreIcon(
+              icon,
+              size: 15,
+              color: selected ? theme.accentBrass : theme.inkSecondary,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: InkText(

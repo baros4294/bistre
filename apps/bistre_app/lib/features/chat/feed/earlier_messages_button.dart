@@ -28,15 +28,12 @@ class PassageBranchPager extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.full,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: BistreSpacing.sym(3, 1),
-        child: Row(
+    return bistrePanel(
+      theme.bgSurface,
+      radius: BistreRadius.full,
+      border: theme.borderHairline,
+      child: BistreSpacing.sym(3, 1).pad(
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             BistreIconButton(
@@ -46,9 +43,8 @@ class PassageBranchPager extends StatelessWidget {
               semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
               onPressed: index > 0 ? () => onDelta(-1) : null,
             ),
-            Padding(
-              padding: BistreSpacing.sym(3),
-              child: InkText.caption(
+            BistreSpacing.sym(3).pad(
+              InkText.caption(
                 l10n.t(L10nKey.chatBranchIndicator, <String, Object?>{
                   'current': index + 1,
                   'total': total,
@@ -185,9 +181,8 @@ class EarlierMessagesButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: BistreSpacing.symV(BistreSpacing.s12),
-      child: Center(
+    return BistreSpacing.symV(BistreSpacing.s12).pad(
+      Center(
         child: EngravedButton(
           label: l10n.t(L10nKey.chatShowEarlierMessages),
           compact: true,

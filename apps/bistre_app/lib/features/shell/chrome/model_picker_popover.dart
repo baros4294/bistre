@@ -9,10 +9,12 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
 
@@ -147,11 +149,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     key: ValueKey<String>(keyName),
     label: label,
     compact: true,
-    trailing:
-        (_openFilterMenu == menuId
-                ? BistreUiIcon.chevronUp
-                : BistreUiIcon.chevronDown)
-            .glyph(11, theme.inkMuted),
+    trailing: BistreIcon(
+      _openFilterMenu == menuId
+          ? BistreUiIcon.chevronUp
+          : BistreUiIcon.chevronDown,
+      size: 11,
+      color: theme.inkMuted,
+    ),
     onPressed: () => setState(() {
       _openFilterMenu = _openFilterMenu == menuId ? '' : menuId;
     }),
@@ -166,9 +170,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     ValueChanged<(String, String)> onSelected,
   ) => DisclosureReveal(
     open: open,
-    child: Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: VerticalFuzzyPicker<(String, String)>(
+    child: const EdgeInsetsDirectional.only(top: 6).pad(
+      VerticalFuzzyPicker<(String, String)>(
         searchFieldKey: ValueKey<String>(searchKey),
         items: items,
         maxHeight: 180,
@@ -355,16 +358,16 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ],
           // Bounded scrollable model list.
           if (filtered.isEmpty)
-            Padding(
+            BistreLiveStatus.text(
+              _queryCtrl.text.trim().isEmpty
+                  ? l10n.t(L10nKey.providerStatusNotConnected)
+                  : l10n.t(L10nKey.chatModelNoMatches, {
+                      'query': _queryCtrl.text.trim(),
+                    }),
+              role: InkTextRole.bodyCompact,
+              color: theme.inkMuted,
               padding: BistreSpacing.symV(BistreSpacing.s12),
-              child: InkText.compact(
-                _queryCtrl.text.trim().isEmpty
-                    ? l10n.t(L10nKey.providerStatusNotConnected)
-                    : l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-                        'query': _queryCtrl.text.trim(),
-                      }),
-                color: theme.inkMuted,
-              ),
+              debounce: BistreLiveStatus.defaultDebounce,
             )
           else
             Flexible(
@@ -450,33 +453,21 @@ class _ModelOptionRow extends StatelessWidget {
             })
           : option.modelId,
       onTap: onSelect,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentBrass.withValues(alpha: 0.12)
-              : hovered
-              ? theme.hoverTint
-              : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.sym(10, 7),
-          child: Row(
+      builder: (_, hovered, _) => bistrePanel(
+        selected
+            ? theme.accentBrass.withValues(alpha: 0.12)
+            : hovered
+            ? theme.hoverTint
+            : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.sym(10, 7).pad(
+          Row(
             crossAxisAlignment: hasBadges
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [
-              Padding(
-                padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-                child: LabIcon(
-                  iconSlug: p.iconSlug,
-                  customIconPath: p.customIconPath,
-                  dialect: p.dialect,
-                  providerName: p.name,
-                  modelId: option.modelId,
-                  size: 15,
-                ),
-              ),
+              EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0)
+                  .pad(providerLabIcon(p, modelId: option.modelId, size: 15)),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -490,9 +481,8 @@ class _ModelOptionRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (hasBadges)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(top: 3),
-                        child: Wrap(
+                      const EdgeInsetsDirectional.only(top: 3).pad(
+                        Wrap(
                           spacing: 5,
                           runSpacing: 4,
                           children: [
@@ -519,10 +509,8 @@ class _ModelOptionRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 6),
-                Padding(
-                  padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-                  child: BistreUiIcon.check.glyph(13, theme.accentBrass),
-                ),
+                EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0)
+                    .pad(const BistreIcon.accent(BistreUiIcon.check, size: 13)),
               ],
             ],
           ),
@@ -540,19 +528,17 @@ class _ModelBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.11),
-        borderRadius: BistreRadius.chip,
-        border: Border.all(color: color),
-      ),
-      child: Padding(
-        padding: BistreSpacing.sym(5, 1),
-        child: InkText.caption(
+    return bistrePanel(
+      color.withValues(alpha: 0.11),
+      radius: BistreRadius.chip,
+      border: color,
+      child: BistreSpacing.sym(5, 1).pad(
+        InkText.caption(
           label,
           color: color,
-          singleLine: true,
+          maxLines: 1,
           softWrap: false,
+          overflow: TextOverflow.ellipsis,
         ),
       ),
     );

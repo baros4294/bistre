@@ -471,11 +471,9 @@ EnginePromptTemplate _patchPrompt(
 
 int _importPrompts(RecordingStubGateway gw, String raw) {
   final d = jsonDecode(raw);
-  final items = d is Map<String, Object?> ? (d['prompts'] as List? ?? []) : d;
+  final items = d is Map<String, Object?> ? d['prompts'] : d;
   if (items is! List) return 0;
   final maps = items.whereType<Map<String, Object?>>().toList();
-  for (final e in maps) {
-    _savePrompt(gw, EnginePromptTemplate.fromJson(e));
-  }
+  maps.forEach((e) => _savePrompt(gw, EnginePromptTemplate.fromJson(e)));
   return maps.length;
 }

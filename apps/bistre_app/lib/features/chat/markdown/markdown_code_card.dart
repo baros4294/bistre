@@ -49,11 +49,47 @@ class FencedCodeCard extends StatefulWidget {
   State<FencedCodeCard> createState() => _FencedCodeCardState();
 }
 
-class _FencedCodeCardState extends State<FencedCodeCard> {
-  bool _copied = false;
+/// Mixin for stateful widgets that briefly show a copied confirmation after copying.
+mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
+  bool copiedFeedback = false;
+  Timer? _copiedFeedbackTimer;
+
+  void flashCopied() {
+    setState(() => copiedFeedback = true);
+    _copiedFeedbackTimer?.cancel();
+    _copiedFeedbackTimer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => copiedFeedback = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _copiedFeedbackTimer?.cancel();
+    super.dispose();
+  }
+}
+
+/// Framed rounded card shared by markdown tables and Mermaid diagrams.
+Widget buildMarkdownCardFrame(
+  BistreThemeData theme, {
+  required List<Widget> children,
+}) => ClipRRect(
+  borderRadius: BistreRadius.card,
+  child: bistrePanel(
+    theme.isDark ? theme.bgCanvas : theme.bgElevated,
+    radius: BistreRadius.card,
+    border: theme.borderHairline,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  ),
+);
+
+class _FencedCodeCardState extends State<FencedCodeCard>
+    with CopiedFeedbackMixin {
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
-  Timer? _copiedTimer;
 
   final CodeChunkController _chunks = CodeChunkController();
   final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
@@ -69,12 +105,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     }
   }
 
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
-
   String get _resolvedCode => widget.sourceRope != null
       ? widget.sourceRope!.sliceRange(widget.codeStart, widget.codeEnd)
       : (widget.sourceBuffer != null
@@ -87,11 +117,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     } else {
       widget.onCopy?.call();
     }
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
+    flashCopied();
   }
 
   @override
@@ -153,7 +179,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       l10n.currentCatalog,
       wrap,
       _folded,
-      _copied,
+      copiedFeedback,
       isSvg,
       _previewSvg,
       overrides,
@@ -200,28 +226,23 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
               onSelected: () => widget.onSave!(_resolvedCode, widget.language),
             ),
         ],
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: codeSurface,
-            borderRadius: BistreRadius.card,
-            border: Border.all(color: theme.borderHairline),
-          ),
+        child: bistrePanel(
+          codeSurface,
+          radius: BistreRadius.card,
+          border: theme.borderHairline,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SelectionContainer.disabled(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: headerSurface,
-                    borderRadius: _folded
-                        ? BistreRadius.card
-                        : BorderRadius.vertical(top: BistreRadius.card.topLeft),
-                  ),
-                  child: Padding(
-                    padding: BistreSpacing.steb(12, 5, 8, 5),
-                    child: Row(
+                child: bistrePanel(
+                  headerSurface,
+                  radius: _folded
+                      ? BistreRadius.card
+                      : BorderRadius.vertical(top: BistreRadius.card.topLeft),
+                  child: BistreSpacing.steb(12, 5, 8, 5).pad(
+                    Row(
                       children: [
-                        BistreUiIcon.code.glyph(13, theme.accentBrass),
+                        const BistreIcon.accent(BistreUiIcon.code, size: 13),
                         const SizedBox(width: 7),
                         const Expanded(
                           child: RepaintBoundary(child: CodeLangLabel()),
@@ -282,15 +303,15 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                   ),
                                 ),
                               BistreIconButton(
-                                icon: _copied
+                                icon: copiedFeedback
                                     ? BistreUiIcon.check
                                     : BistreUiIcon.copy,
                                 size: 13,
                                 dimension: 26,
-                                color: _copied
+                                color: copiedFeedback
                                     ? theme.statusOk
                                     : theme.inkSecondary,
-                                semanticsLabel: _copied
+                                semanticsLabel: copiedFeedback
                                     ? l10n.t(L10nKey.chatActionCopied)
                                     : l10n.t(L10nKey.chatCodeCopy),
                                 onPressed: _handleCopy,

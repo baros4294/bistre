@@ -229,12 +229,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         else
           title,
         const SizedBox(height: BistreSpacing.s8),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgSurface,
-            borderRadius: BistreRadius.tiny,
-            border: Border.all(color: theme.borderControl),
-          ),
+        bistrePanel(
+          theme.bgSurface,
+          radius: BistreRadius.tiny,
+          border: theme.borderControl,
           child: ClipRRect(
             borderRadius: BistreRadius.tiny,
             child: SizedBox(
@@ -291,9 +289,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           },
         ),
         if (widget.uploadedFilesCount > 0)
-          Padding(
-            padding: BistreSpacing.symV(3),
-            child: InkText.caption(
+          BistreSpacing.symV(3).pad(
+            InkText.caption(
               l10n.t(L10nKey.chatContextFiles, {
                 'count': widget.uploadedFilesCount,
               }),
@@ -374,9 +371,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
 
     final tokW = meta(r.t, theme.inkMuted, lo.tokW);
     final pctW = meta(r.p, theme.inkSecondary, lo.pctW);
-    final content = Padding(
-      padding: BistreSpacing.symV(4),
-      child: LabelControlLayout(
+    final content = BistreSpacing.symV(4).pad(
+      LabelControlLayout(
         gap: 6,
         stackGap: 2,
         forceStacked: lo.stack,
@@ -397,10 +393,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ],
         ),
         control: lo.stack
-            ? Padding(
-                padding: const EdgeInsetsDirectional.only(start: 16),
-                child: Wrap(spacing: 8, runSpacing: 2, children: [tokW, pctW]),
-              )
+            ? const EdgeInsetsDirectional.only(start: 16)
+                  .pad(Wrap(spacing: 8, runSpacing: 2, children: [tokW, pctW]))
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

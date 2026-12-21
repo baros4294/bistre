@@ -154,10 +154,12 @@ class SliverSettingsSection extends StatelessWidget {
       slivers: [
         if (title.isNotEmpty)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: BistreSpacing.steb(0, 0, 0, BistreSpacing.s12),
-              child: _buildSectionHeading(theme, title, subtitle),
-            ),
+            child: BistreSpacing.steb(
+              0,
+              0,
+              0,
+              BistreSpacing.s12,
+            ).pad(_buildSectionHeading(theme, title, subtitle)),
           ),
         DecoratedSliver(
           decoration: BoxDecoration(

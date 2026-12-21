@@ -163,29 +163,31 @@ class ComposerGhostChip extends StatelessWidget {
                       )
                     : null,
               ),
-              child: Padding(
-                padding: BistreSpacing.sym(
-                  hasText ? (tonal ? 8 : 9) : 8,
-                  tonal ? 4 : 5,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    leading,
-                    if (hasText) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: InkText.label(
-                          label,
-                          singleLine: true,
-                          softWrap: false,
-                          color: active ? theme.inkPrimary : theme.inkSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              child:
+                  BistreSpacing.sym(
+                    hasText ? (tonal ? 8 : 9) : 8,
+                    tonal ? 4 : 5,
+                  ).pad(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        leading,
+                        if (hasText) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: InkText.label(
+                              label,
+                              singleLine: true,
+                              softWrap: false,
+                              color: active
+                                  ? theme.inkPrimary
+                                  : theme.inkSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
             ),
           ),
         ),

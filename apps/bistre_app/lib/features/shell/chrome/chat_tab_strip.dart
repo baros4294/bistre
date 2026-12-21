@@ -140,9 +140,8 @@ class _ChatTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
-      child: ContextMenuRegion(
+    return const EdgeInsetsDirectional.only(end: BistreSpacing.s4).pad(
+      ContextMenuRegion(
         entries: <ContextMenuEntry>[
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellCloseTab),
@@ -173,9 +172,8 @@ class _ChatTab extends StatelessWidget {
                           ? Border.all(color: theme.borderHairline)
                           : null),
               ),
-              child: Padding(
-                padding: BistreSpacing.steb(10, 2, 2, 2),
-                child: Row(
+              child: BistreSpacing.steb(10, 2, 2, 2).pad(
+                Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     BistreInteractive(
@@ -184,38 +182,44 @@ class _ChatTab extends StatelessWidget {
                       showDefaultFocusRing: false,
                       semanticsLabel: thread.title,
                       onTap: onSelect,
-                      builder: (_, _, _) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (streaming) ...[
-                            StreamingPulseDot(
-                              color: theme.accentBrass,
-                              reduceMotionOverride: reduceMotionOverride,
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 200),
-                            child: OwnDirection(
-                              text: thread.title,
-                              child: InkText.caption(
-                                thread.title,
-                                color: selected
-                                    ? theme.inkPrimary
-                                    : theme.inkSecondary,
-                                singleLine: true,
-                                softWrap: false,
+                      builder: (_, _, _) => ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 24),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (streaming) ...[
+                              StreamingPulseDot(
+                                color: theme.accentBrass,
+                                reduceMotionOverride: reduceMotionOverride,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 200),
+                              child: OwnDirection(
+                                text: thread.title,
+                                child: InkText.caption(
+                                  thread.title,
+                                  color: selected
+                                      ? theme.inkPrimary
+                                      : theme.inkSecondary,
+                                  singleLine: true,
+                                  softWrap: false,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 4),
                     BistreIconButton(
                       icon: BistreUiIcon.close,
                       size: 11,
                       dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                      semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                        'title': thread.title,
+                      }),
                       onPressed: onClose,
                     ),
                   ],

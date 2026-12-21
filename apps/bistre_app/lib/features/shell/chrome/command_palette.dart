@@ -215,147 +215,148 @@ class _CommandPaletteState extends State<CommandPalette> {
       onDismiss: ctrl.closeCommandPalette,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: BistreSpacing.steb(
-          BistreSpacing.s16,
-          68,
-          BistreSpacing.s16,
-          BistreSpacing.s16,
-        ),
-        child: Focus(
-          onKeyEvent: (_, event) {
-            // Arrows and Enter belong to the IME while it composes.
-            if (event is! KeyDownEvent ||
-                isImeComposing(_queryController.value)) {
-              return KeyEventResult.ignored;
-            }
-            if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-                entries.isNotEmpty) {
-              _selectAndReveal((clampedIndex + 1) % entries.length);
-              return KeyEventResult.handled;
-            }
-            if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                entries.isNotEmpty) {
-              _selectAndReveal(
-                (clampedIndex - 1 + entries.length) % entries.length,
-              );
-              return KeyEventResult.handled;
-            }
-            if (event.logicalKey == LogicalKeyboardKey.enter &&
-                entries.isNotEmpty) {
-              _runEntry(entries[clampedIndex]);
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 580, maxHeight: 460),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BistreRadius.surface,
-                boxShadow: theme.floatingShadow,
-              ),
-              child: ClipRRect(
-                borderRadius: BistreRadius.surface,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: EdgeInsetsDirectional.zero,
-                  borderRadius: 14,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: BistreSpacing.steb(16, 13, 12, 13),
-                        child: Row(
-                          children: [
-                            BistreUiIcon.search.glyph(16, theme.accentBrass),
-                            const SizedBox(width: BistreSpacing.s12),
-                            Expanded(
-                              child: QuillInput(
-                                controller: _queryController,
-                                focusNode: _queryFocus,
-                                placeholder: placeholder,
-                                semanticsLabel: placeholder,
-                                maxLines: 1,
-                                submitOnEnter: false,
-                                frameless: true,
-                                onSubmitted: () {
-                                  if (entries.isNotEmpty)
-                                    _runEntry(entries[clampedIndex]);
-                                },
-                                onChanged: (q) => setState(() {
-                                  _query = q;
-                                  _selectedIndex = 0;
-                                }),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const FolioDivider(),
-                      Flexible(
-                        child: entries.isEmpty
-                            ? BistreLiveStatus.text(
-                                l10n.t(L10nKey.paletteEmpty),
-                                role: InkTextRole.bodyCompact,
-                                color: theme.inkMuted,
-                                textAlign: TextAlign.center,
-                                padding: const EdgeInsetsDirectional.all(
-                                  BistreSpacing.s24,
-                                ),
-                                debounce: BistreLiveStatus.defaultDebounce,
-                              )
-                            : ScrollEdgeFade.singleChild(
-                                fadeColor: theme.bgElevated,
-                                controller: _scrollCtrl,
-                                padding: BistreSpacing.steb(8, 6, 8, 10),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (
-                                      var index = 0;
-                                      index < entries.length;
-                                      index++
-                                    )
-                                      _buildPaletteRow(
-                                        theme,
-                                        entries,
-                                        index,
-                                        clampedIndex,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                      ),
-                      if (!isTouchPlatform) ...[
-                        const FolioDivider(),
-                        ColoredBox(
-                          color: theme.bgSurface,
-                          child: Padding(
-                            padding: BistreSpacing.sym(14, 7),
-                            child: Row(
+      child:
+          BistreSpacing.steb(
+            BistreSpacing.s16,
+            68,
+            BistreSpacing.s16,
+            BistreSpacing.s16,
+          ).pad(
+            Focus(
+              onKeyEvent: (_, event) {
+                // Arrows and Enter belong to the IME while it composes.
+                if (event is! KeyDownEvent ||
+                    isImeComposing(_queryController.value)) {
+                  return KeyEventResult.ignored;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                    entries.isNotEmpty) {
+                  _selectAndReveal((clampedIndex + 1) % entries.length);
+                  return KeyEventResult.handled;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                    entries.isNotEmpty) {
+                  _selectAndReveal(
+                    (clampedIndex - 1 + entries.length) % entries.length,
+                  );
+                  return KeyEventResult.handled;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.enter &&
+                    entries.isNotEmpty) {
+                  _runEntry(entries[clampedIndex]);
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 580,
+                  maxHeight: 460,
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BistreRadius.surface,
+                    boxShadow: theme.floatingShadow,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BistreRadius.surface,
+                    child: FolioSurface(
+                      tone: FolioTone.elevated,
+                      padding: EdgeInsetsDirectional.zero,
+                      borderRadius: 14,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          BistreSpacing.steb(16, 13, 12, 13).pad(
+                            Row(
                               children: [
-                                _paletteKeycaps(theme, _kArrowsKey),
-                                const SizedBox(width: 10),
-                                _paletteKeycaps(theme, _kEnterKey),
-                                const Spacer(),
-                                _paletteKeycaps(theme, _kEscKey),
+                                const BistreIcon.accent(BistreUiIcon.search),
+                                const SizedBox(width: BistreSpacing.s12),
+                                Expanded(
+                                  child: QuillInput(
+                                    controller: _queryController,
+                                    focusNode: _queryFocus,
+                                    placeholder: placeholder,
+                                    semanticsLabel: placeholder,
+                                    maxLines: 1,
+                                    submitOnEnter: false,
+                                    frameless: true,
+                                    onSubmitted: () {
+                                      if (entries.isNotEmpty)
+                                        _runEntry(entries[clampedIndex]);
+                                    },
+                                    onChanged: (q) => setState(() {
+                                      _query = q;
+                                      _selectedIndex = 0;
+                                    }),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                        ),
-                      ],
-                    ],
+                          const FolioDivider(),
+                          Flexible(
+                            child: entries.isEmpty
+                                ? BistreLiveStatus.text(
+                                    l10n.t(L10nKey.paletteEmpty),
+                                    role: InkTextRole.bodyCompact,
+                                    color: theme.inkMuted,
+                                    textAlign: TextAlign.center,
+                                    padding: const EdgeInsetsDirectional.all(
+                                      BistreSpacing.s24,
+                                    ),
+                                    debounce: BistreLiveStatus.defaultDebounce,
+                                  )
+                                : ScrollEdgeFade.singleChild(
+                                    fadeColor: theme.bgElevated,
+                                    controller: _scrollCtrl,
+                                    padding: BistreSpacing.steb(8, 6, 8, 10),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (
+                                          var index = 0;
+                                          index < entries.length;
+                                          index++
+                                        )
+                                          _buildPaletteRow(
+                                            theme,
+                                            entries,
+                                            index,
+                                            clampedIndex,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                          ),
+                          if (!isTouchPlatform) ...[
+                            const FolioDivider(),
+                            ColoredBox(
+                              color: theme.bgSurface,
+                              child: BistreSpacing.sym(14, 7).pad(
+                                Row(
+                                  children: [
+                                    _paletteKeycaps(theme, _kArrowsKey),
+                                    const SizedBox(width: 10),
+                                    _paletteKeycaps(theme, _kEnterKey),
+                                    const Spacer(),
+                                    _paletteKeycaps(theme, _kEscKey),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
     );
   }
 
@@ -378,10 +379,12 @@ class _CommandPaletteState extends State<CommandPalette> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showHeader)
-          Padding(
-            padding: BistreSpacing.steb(10, index == 0 ? 4 : 10, 10, 4),
-            child: InkText.caption(entry.section),
-          ),
+          BistreSpacing.steb(
+            10,
+            index == 0 ? 4 : 10,
+            10,
+            4,
+          ).pad(InkText.caption(entry.section)),
         BistreInteractive(
           semanticsLabel: entry.label,
           selected: isSelected,
@@ -399,13 +402,13 @@ class _CommandPaletteState extends State<CommandPalette> {
                   ? Border.all(color: theme.borderControl)
                   : null,
             ),
-            child: Padding(
-              padding: BistreSpacing.sym(10, 7),
-              child: Row(
+            child: BistreSpacing.sym(10, 7).pad(
+              Row(
                 children: [
-                  entry.icon.glyph(
-                    14,
-                    isSelected ? theme.accentBrass : theme.inkSecondary,
+                  BistreIcon(
+                    entry.icon,
+                    size: 14,
+                    color: isSelected ? theme.accentBrass : theme.inkSecondary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -446,15 +449,12 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
       children: [
         for (var i = 0; i < keys.length; i++) ...[
           if (i > 0) const SizedBox(width: 3),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.bgSurface,
-              borderRadius: BistreRadius.chip,
-              border: Border.all(color: theme.borderHairline),
-            ),
-            child: Padding(
-              padding: BistreSpacing.sym(6, 2),
-              child: Text(
+          bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.chip,
+            border: theme.borderHairline,
+            child: BistreSpacing.sym(6, 2).pad(
+              Text(
                 keys[i],
                 style: BistreTypography.codeBlock(
                   theme.inkMuted,

@@ -99,14 +99,11 @@ class InspectorDisclosureSection extends StatelessWidget {
           semanticsLabel: label,
           expanded: open,
           onTap: onToggle,
-          builder: (_, hovered, _) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered ? theme.hoverTint : null,
-              borderRadius: BistreRadius.control,
-            ),
-            child: Padding(
-              padding: BistreSpacing.sym(4, 8),
-              child: Row(
+          builder: (_, hovered, _) => bistrePanel(
+            hovered ? theme.hoverTint : null,
+            radius: BistreRadius.control,
+            child: BistreSpacing.sym(4, 8).pad(
+              Row(
                 children: [
                   Expanded(
                     child: InkText.label(
@@ -135,10 +132,10 @@ class InspectorDisclosureSection extends StatelessWidget {
         DisclosureReveal(
           open: open,
           reduceMotionOverride: reduceMotionOverride,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(top: 10, bottom: 6),
-            child: child,
-          ),
+          child: const EdgeInsetsDirectional.only(
+            top: 10,
+            bottom: 6,
+          ).pad(child),
         ),
       ],
     );

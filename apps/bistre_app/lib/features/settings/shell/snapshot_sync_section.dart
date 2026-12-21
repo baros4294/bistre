@@ -47,13 +47,17 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   bool _confirmingPull = false;
   bool _dirty = false;
 
-  @override
-  void initState() {
-    super.initState();
+  void _attachSync() {
     _sync = SnapshotSyncController(widget.controller)
       ..addListener(_onSyncChanged);
     _hydrateFromConfig(_sync.config, force: true);
     unawaited(_sync.loadConfig());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attachSync();
   }
 
   @override
@@ -63,10 +67,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       _sync
         ..removeListener(_onSyncChanged)
         ..dispose();
-      _sync = SnapshotSyncController(widget.controller)
-        ..addListener(_onSyncChanged);
-      _hydrateFromConfig(_sync.config, force: true);
-      unawaited(_sync.loadConfig());
+      _attachSync();
     }
   }
 
@@ -184,9 +185,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     FocusNode focus, {
     String placeholder = '',
     bool obscure = false,
-  }) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 10),
-    child: Column(
+  }) => const EdgeInsetsDirectional.only(bottom: 10).pad(
+    Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkText.caption(label, color: theme.inkMuted),
@@ -214,9 +214,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   ) {
     final isS3 = _backend == 's3';
     final savedHint = l10n.t(L10nKey.settingsSyncSecretSavedHint);
-    return Padding(
-      padding: BistreSpacing.steb(16, 16, 16, 6),
-      child: Column(
+    return BistreSpacing.steb(16, 16, 16, 6).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _field(
@@ -300,9 +299,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     EngineRemoteSyncManifest conflict,
   ) => ColoredBox(
     color: theme.bgSurface.withValues(alpha: 0.55),
-    child: Padding(
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-      child: Column(
+    child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkText.caption(
@@ -344,9 +342,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: BistreActionBar(
+  ) => const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+    BistreActionBar(
       breakpoint: 520,
       primary: EngravedButton(
         key: const Key('sync.save'),
@@ -366,7 +363,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           key: const Key('sync.push'),
           label: l10n.t(L10nKey.settingsSyncPush),
           compact: true,
-          leading: BistreUiIcon.exportIcon.glyph(13, theme.inkSecondary),
+          icon: BistreUiIcon.exportIcon,
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
         EngravedButton(
@@ -375,10 +372,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               ? l10n.t(L10nKey.settingsSyncPullConfirm)
               : l10n.t(L10nKey.settingsSyncPull),
           compact: true,
-          leading: BistreUiIcon.download.glyph(
-            13,
-            _confirmingPull ? theme.statusErr : theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.download,
+          iconColor: _confirmingPull ? theme.statusErr : theme.inkSecondary,
           onPressed: _sync.busy || ctrl.hasAnyActiveRun
               ? null
               : () => _confirmingPull
@@ -411,6 +406,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           label: l10n.t(L10nKey.settingsSyncBackend),
           description: statusText,
           trailing: BistreSegmentedControl<String>(
+            semanticsLabel: l10n.t(L10nKey.settingsSyncBackend),
             selected: _backend,
             options: settingsSegmentedOptions<String>(l10n, const [
               ('disabled', L10nKey.settingsSyncBackendOff),
@@ -449,9 +445,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             _buildConflictBanner(theme, l10n, ctrl, conflict),
           _buildActionBar(theme, l10n, ctrl),
         ] else if (_dirty)
-          Padding(
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            child: Align(
+          const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+            Align(
               alignment: AlignmentDirectional.centerStart,
               child: EngravedButton(
                 key: const Key('sync.save'),

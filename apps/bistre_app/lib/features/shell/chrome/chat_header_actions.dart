@@ -141,10 +141,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
             shortcutId: 'palette',
           ),
           if (thread != null && (thread.isPinned || hasMsg)) ...[
-            const Padding(
-              padding: EdgeInsetsDirectional.symmetric(vertical: 4),
-              child: FolioDivider(),
-            ),
+            BistreSpacing.symV(4).pad(const FolioDivider()),
             row(
               thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
               thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,

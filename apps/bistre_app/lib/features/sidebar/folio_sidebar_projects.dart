@@ -237,9 +237,8 @@ class ProjectHeaderRow extends StatelessWidget {
     return BistreActionRow(
       builder: (_, hovered, hasFocusWithin) {
         final showActions = hovered || hasFocusWithin || isTouchPlatform;
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: 2, bottom: 2),
-          child: Row(
+        return const EdgeInsetsDirectional.only(top: 2, bottom: 2).pad(
+          Row(
             children: [
               Expanded(
                 child: BistreInteractive(
@@ -250,21 +249,24 @@ class ProjectHeaderRow extends StatelessWidget {
                   onTap: onToggle,
                   builder: (_, _, _) => ConstrainedBox(
                     constraints: BoxConstraints(minHeight: minTapTarget),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.card,
-                      ),
-                      child: Padding(
-                        padding: BistreSpacing.steb(8, 6, 6, 6),
-                        child: Row(
+                    child: bistrePanel(
+                      hovered ? theme.hoverTint : null,
+                      radius: BistreRadius.card,
+                      child: BistreSpacing.steb(8, 6, 6, 6).pad(
+                        Row(
                           children: [
-                            (isCollapsed
-                                    ? BistreUiIcon.chevronEnd
-                                    : BistreUiIcon.chevronDown)
-                                .glyph(11, theme.inkMuted),
+                            BistreIcon(
+                              isCollapsed
+                                  ? BistreUiIcon.chevronEnd
+                                  : BistreUiIcon.chevronDown,
+                              size: 11,
+                              color: theme.inkMuted,
+                            ),
                             const SizedBox(width: 6),
-                            BistreUiIcon.folder.glyph(14, theme.accentBrass),
+                            const BistreIcon.accent(
+                              BistreUiIcon.folder,
+                              size: 14,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: OwnDirection(

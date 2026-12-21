@@ -259,9 +259,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           open: effectiveOpen,
         ),
         if (images.isNotEmpty)
-          Padding(
-            padding: BistreSpacing.steb(18, 6, 0, 4),
-            child: ToolResultImages(
+          BistreSpacing.steb(18, 6, 0, 4).pad(
+            ToolResultImages(
               images: images,
               pathResolver: widget.attachmentPathResolver,
               onOpen: widget.onOpenAttachment,
@@ -273,18 +272,16 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         DisclosureReveal(
           open: effectiveOpen,
           reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) => Padding(
-            padding: BistreSpacing.steb(6, 4, 0, 4),
-            child: hasTools
+          childBuilder: (_) => BistreSpacing.steb(6, 4, 0, 4).pad(
+            hasTools
                 ? _buildExpandedToolRail(theme, l10n, _allSteps())
                 : _buildDirectThoughtBody(theme, l10n),
           ),
         ),
       ],
     );
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-      child: _hasPendingApproval
+    return const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8).pad(
+      _hasPendingApproval
           ? _startBorderBox(theme.accentWax, 2, 8, bodyCol)
           : bodyCol,
     );
@@ -313,9 +310,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: Padding(
-          padding: BistreSpacing.symV(4),
-          child: Row(
+        child: BistreSpacing.symV(4).pad(
+          Row(
             children: [
               AnimatedRotation(
                 turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
@@ -328,9 +324,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               ),
               const SizedBox(width: 6),
               if (widget.isStreaming)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: SizedBox.square(
+                const EdgeInsetsDirectional.only(end: 6).pad(
+                  SizedBox.square(
                     dimension: 6,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -384,9 +379,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ? peek.preview
         : (!peek.isToolActive ? headline : '');
     final fadeBase = widget.peekFadeColor ?? theme.bgCanvas;
-    return Padding(
-      padding: BistreSpacing.steb(6, 4, 0, 4),
-      child: _startBorderBox(
+    return BistreSpacing.steb(6, 4, 0, 4).pad(
+      _startBorderBox(
         theme.accentBrass.withValues(alpha: 0.45),
         1.5,
         10,
@@ -395,9 +389,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (peek.isToolActive && headline.isNotEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(bottom: 4),
-                child: InkText.caption(
+              const EdgeInsetsDirectional.only(bottom: 4).pad(
+                InkText.caption(
                   headline,
                   color: theme.inkPrimary,
                   singleLine: true,
@@ -442,10 +435,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         start: BorderSide(color: color, width: width),
       ),
     ),
-    child: Padding(
-      padding: EdgeInsetsDirectional.only(start: startPad),
-      child: child,
-    ),
+    child: EdgeInsetsDirectional.only(start: startPad).pad(child),
   );
 
   Widget _railBody(BistreThemeData theme, Widget child) => _startBorderBox(
@@ -506,9 +496,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             isStreaming: widget.isStreaming,
           ),
           if (widget.onQuoteThinking != null || showBottomCollapse)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 4),
-              child: Row(
+            const EdgeInsetsDirectional.only(top: 4).pad(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   if (showBottomCollapse) _collapseBtn(l10n),

@@ -11,6 +11,24 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'studio_run_card.dart' show runModeKey, runStatusBadge, runStatusKey;
+
+/// Maps a thread goal's engine status string to its localized label key.
+L10nKey goalStatusKey(String status) => switch (status) {
+  'checking' => L10nKey.studioGoalStatusVerifying,
+  'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
+  'completed' => L10nKey.studioGoalStatusCompleted,
+  'stopped' => L10nKey.studioGoalStatusStopped,
+  _ => L10nKey.studioGoalStatusActive,
+};
+
+/// Maps a thread goal's engine status string to its [WaxSealStatus] tone.
+WaxSealStatus goalStatusBadge(String status) => switch (status) {
+  'completed' => WaxSealStatus.ok,
+  'checking' || 'waiting_tasks' => WaxSealStatus.warn,
+  'stopped' => WaxSealStatus.error,
+  _ => WaxSealStatus.neutral,
+};
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
@@ -18,15 +36,13 @@ Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
       children: [
         InkText.caption(title, color: theme.inkMuted),
         const SizedBox(width: 6),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgCanvas,
-            borderRadius: BistreRadius.full,
-          ),
-          child: Padding(
-            padding: BistreSpacing.sym(6, 1),
-            child: InkText.caption('$count', color: theme.inkSecondary),
-          ),
+        bistrePanel(
+          theme.bgCanvas,
+          radius: BistreRadius.full,
+          child: BistreSpacing.sym(
+            6,
+            1,
+          ).pad(InkText.caption('$count', color: theme.inkSecondary)),
         ),
       ],
     );
@@ -76,25 +92,11 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     setState(() => _editing = false);
   }
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final g = widget.goal;
-    final badgeStatus = switch (g.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
 
@@ -241,8 +243,8 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   WaxSealBadge(
-                    label: l10n.t(_statusKey(g.status)),
-                    status: badgeStatus,
+                    label: l10n.t(goalStatusKey(g.status)),
+                    status: goalStatusBadge(g.status),
                   ),
                   if (g.checkCount > 0)
                     InkText.caption(
@@ -442,14 +444,11 @@ class _StudioBackgroundTasksSectionState
             ),
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.bgCanvas,
-                  borderRadius: BistreRadius.chip,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: InkText(
+              bistrePanel(
+                theme.bgCanvas,
+                radius: BistreRadius.chip,
+                child: const EdgeInsetsDirectional.all(8).pad(
+                  InkText(
                     task.outputTail.trim(),
                     role: InkTextRole.codeBlock,
                     color: theme.inkSecondary,
@@ -479,17 +478,6 @@ class StudioSubagentsSection extends StatefulWidget {
 class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
   final Set<String> _expandedIds = <String>{};
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioRunStatusRunning,
-    'waiting_approval' => L10nKey.studioRunStatusWaitingApproval,
-    'waiting_for_tasks' => L10nKey.studioRunStatusWaitingForTasks,
-    'backoff_wait' => L10nKey.studioRunStatusBackoffWait,
-    'sleep_paused' => L10nKey.studioRunStatusSleepPaused,
-    'completed' => L10nKey.studioRunStatusCompleted,
-    'cancelled' => L10nKey.studioRunStatusCancelled,
-    _ => L10nKey.studioRunStatusFailed,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -518,22 +506,12 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     EngineAgentRun run,
   ) {
     final expanded = _expandedIds.contains(run.id);
-    final modeLabel = switch (run.mode) {
-      'act' || 'chat' || 'code' || 'build' => l10n.t(L10nKey.modeAct),
-      'plan' => l10n.t(L10nKey.modePlan),
-      _ => l10n.t(L10nKey.studioSectionSubagents),
-    };
+    final modeLabel = l10n.t(
+      runModeKey(run.mode) ?? L10nKey.studioSectionSubagents,
+    );
     final thinking = run.partialThinkingBuffer.trim();
     final preview = run.partialTextBuffer.trim();
     final title = thinking.isNotEmpty ? thinking : modeLabel;
-    final badgeStatus = switch (run.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'indeterminate_halt' => WaxSealStatus.error,
-      'waiting_approval' ||
-      'waiting_for_tasks' ||
-      'backoff_wait' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
       formatMicrosUsd(
@@ -552,8 +530,8 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
           active: run.isActive,
           title: title,
           expanded: expanded,
-          badgeLabel: l10n.t(_statusKey(run.status)),
-          badgeStatus: badgeStatus,
+          badgeLabel: l10n.t(runStatusKey(run.status)),
+          badgeStatus: runStatusBadge(run.status),
         ),
         const SizedBox(height: 4),
         InkText.caption(meta, color: theme.inkMuted),

@@ -114,7 +114,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
       label: l10n.t(L10nKey.shellTabsNewTab),
       primary: true,
       compact: true,
-      leading: BistreUiIcon.plus.glyph(13, theme.onAccentWax),
+      icon: BistreUiIcon.plus,
       onPressed: () {
         widget.onClose();
         unawaited(ctrl.createNewFolio());
@@ -157,13 +157,14 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                 // Keep the close button pinned to the top-end corner at every width.
                 Row(
                   children: [
-                    BistreUiIcon.chat.glyph(17, theme.accentBrass),
+                    const BistreIcon.accent(BistreUiIcon.chat, size: 17),
                     const SizedBox(width: BistreSpacing.s8),
                     Expanded(
                       child: Semantics(
                         header: true,
-                        child: InkText.title(
+                        child: InkText(
                           l10n.joinMeta(headingParts),
+                          role: InkTextRole.titleMedium,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -349,17 +350,13 @@ class _TabCard extends StatelessWidget {
         final borderColor = hasFocusWithin || selected || hovered
             ? theme.accentBrass
             : theme.borderControl;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.bgSurface
-                : (hovered ? theme.hoverTint : theme.bgCanvas),
-            borderRadius: BistreRadius.surface,
-            border: Border.all(
-              color: borderColor,
-              width: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
-            ),
-          ),
+        return bistrePanel(
+          selected
+              ? theme.bgSurface
+              : (hovered ? theme.hoverTint : theme.bgCanvas),
+          radius: BistreRadius.surface,
+          border: borderColor,
+          borderWidth: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
           child: Stack(
             children: [
               BistreInteractive(
@@ -367,60 +364,59 @@ class _TabCard extends StatelessWidget {
                 showDefaultFocusRing: false,
                 semanticsLabel: thread.title,
                 onTap: onSelect,
-                builder: (_, _, _) => Padding(
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 30),
-                        child: InkText.label(
-                          thread.title,
-                          color: selected
-                              ? theme.accentBrass
-                              : theme.inkPrimary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(height: BistreSpacing.s4),
-                      InkText.caption(
-                        assistantName,
-                        color: theme.accentBrass,
-                        singleLine: true,
-                      ),
-                      if (modelLabel.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        InkText.caption(
-                          modelLabel,
-                          color: theme.inkMuted,
-                          singleLine: true,
-                        ),
-                      ],
-                      if (streaming) ...[
-                        const SizedBox(height: BistreSpacing.s8),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            StreamingPulseDot(
-                              color: theme.accentBrass,
-                              reduceMotionOverride: reduceMotionOverride,
+                builder: (_, _, _) =>
+                    const EdgeInsetsDirectional.all(BistreSpacing.s12).pad(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const EdgeInsetsDirectional.only(end: 30).pad(
+                            InkText.label(
+                              thread.title,
+                              color: selected
+                                  ? theme.accentBrass
+                                  : theme.inkPrimary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: InkText.caption(
-                                l10n.t(L10nKey.shellTabsReplyingBackground),
-                                color: theme.accentBrass,
-                                singleLine: true,
-                              ),
+                          ),
+                          const SizedBox(height: BistreSpacing.s4),
+                          InkText.caption(
+                            assistantName,
+                            color: theme.accentBrass,
+                            singleLine: true,
+                          ),
+                          if (modelLabel.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            InkText.caption(
+                              modelLabel,
+                              color: theme.inkMuted,
+                              singleLine: true,
                             ),
                           ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                          if (streaming) ...[
+                            const SizedBox(height: BistreSpacing.s8),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                StreamingPulseDot(
+                                  color: theme.accentBrass,
+                                  reduceMotionOverride: reduceMotionOverride,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: InkText.caption(
+                                    l10n.t(L10nKey.shellTabsReplyingBackground),
+                                    color: theme.accentBrass,
+                                    singleLine: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
               ),
               PositionedDirectional(
                 top: 8,
@@ -429,7 +425,9 @@ class _TabCard extends StatelessWidget {
                   icon: BistreUiIcon.close,
                   size: 12,
                   dimension: 26,
-                  semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                  semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                    'title': thread.title,
+                  }),
                   onPressed: onClose,
                 ),
               ),

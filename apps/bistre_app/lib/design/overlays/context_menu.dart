@@ -329,9 +329,8 @@ class ContextMenuRow extends StatelessWidget {
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minTapTarget),
-          child: Padding(
-            padding: BistreSpacing.sym(10, 4),
-            child: Row(
+          child: BistreSpacing.sym(10, 4).pad(
+            Row(
               children: [
                 BistreIcon(icon, size: 14, color: color),
                 const SizedBox(width: 10),

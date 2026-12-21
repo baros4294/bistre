@@ -9,6 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/markdown_folio_view.dart';
@@ -29,13 +30,12 @@ class PinnedContextBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 4, bottom: 6),
-      child: Row(
+    return const EdgeInsetsDirectional.only(top: 4, bottom: 6).pad(
+      Row(
         children: [
           const Expanded(child: FolioDivider()),
           const SizedBox(width: 10),
-          BistreUiIcon.pinFilled.glyph(12, theme.accentBrass),
+          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
           const SizedBox(width: 5),
           InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
@@ -158,16 +158,15 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 () => unawaited(ctrl.undoCompaction(widget.node.id)),
               ),
           ];
-    return Padding(
-      padding: BistreSpacing.symV(10),
-      child: FolioSurface(
+    return BistreSpacing.symV(10).pad(
+      FolioSurface(
         padding: BistreSpacing.steb(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                BistreUiIcon.document.glyph(14, theme.accentBrass),
+                const BistreIcon.accent(BistreUiIcon.document, size: 14),
                 const SizedBox(width: 8),
                 Expanded(
                   child: InkText.label(
@@ -264,14 +263,7 @@ class StreamingPassageCard extends StatelessWidget {
     final staticHeaderPrefix = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        LabIcon(
-          iconSlug: provider?.iconSlug,
-          customIconPath: provider?.customIconPath,
-          dialect: provider?.dialect,
-          providerName: provider?.name,
-          modelId: modelId,
-          size: 15,
-        ),
+        providerLabIcon(provider, modelId: modelId, size: 15),
         const SizedBox(width: BistreSpacing.s8),
         Flexible(
           child: InkText.label(
@@ -377,11 +369,10 @@ class StreamingPassageCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: contentChildren,
               );
-        return Padding(
-          padding: BistreSpacing.symV(
-            isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
-          ),
-          child: Column(
+        return BistreSpacing.symV(
+          isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
+        ).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               headerRow,
@@ -412,7 +403,7 @@ class ReadingColumn extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
-        child: Padding(padding: BistreSpacing.sym(horizontalPad), child: child),
+        child: BistreSpacing.sym(horizontalPad).pad(child),
       ),
     );
   }
@@ -481,9 +472,8 @@ class _FeedSystemNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: BistreSpacing.symV(BistreSpacing.s8),
-      child: Row(
+    return BistreSpacing.symV(BistreSpacing.s8).pad(
+      Row(
         children: [
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),

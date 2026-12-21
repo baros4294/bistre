@@ -23,9 +23,8 @@ class StorageFileManagerRow extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 4),
-    child: FolioSurface(
+  ) => const EdgeInsetsDirectional.only(bottom: 4).pad(
+    FolioSurface(
       borderRadius: BistreRadius.r8,
       padding: BistreSpacing.steb(10, 5, 6, 5),
       child: Row(
@@ -45,7 +44,10 @@ class StorageFileManagerRow extends StatelessWidget {
               key: ValueKey<String>('storage_delete_${f.relPath}'),
               icon: BistreUiIcon.trash,
               iconSize: 12,
-              semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile),
+              semanticsLabel: l10n.t(
+                L10nKey.settingsStorageDeleteFile,
+                <String, Object?>{'name': f.relPath},
+              ),
               confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
               onConfirmed: () =>
                   unawaited(controller.deleteStorageFile(f.relPath)),

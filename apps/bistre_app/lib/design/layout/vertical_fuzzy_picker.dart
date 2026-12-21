@@ -6,6 +6,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../controls/press_feedback.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
+import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'fuzzy_search.dart';
@@ -149,15 +150,12 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         }
         return KeyEventResult.ignored;
       },
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-          child: Column(
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(10),
+        border: theme.borderHairline,
+        child: const EdgeInsetsDirectional.all(BistreSpacing.s8).pad(
+          Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -202,9 +200,10 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                 const SizedBox(height: 6),
               ],
               if (filtered.isEmpty)
-                Padding(
+                BistreLiveStatus.text(
+                  l10n.t(L10nKey.commonNoMatches),
                   padding: BistreSpacing.sym(8, 10),
-                  child: InkText.caption(l10n.t(L10nKey.commonNoMatches)),
+                  debounce: BistreLiveStatus.defaultDebounce,
                 )
               else
                 ConstrainedBox(
@@ -218,8 +217,11 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                         for (var index = 0; index < filtered.length; index++)
                           Padding(
                             key: _itemKeys.putIfAbsent(index, GlobalKey.new),
-                            padding: EdgeInsetsDirectional.only(
-                              top: index == 0 ? 0 : 2,
+                            padding: BistreSpacing.steb(
+                              0,
+                              index == 0 ? 0 : 2,
+                              0,
+                              0,
                             ),
                             child: _buildItemRow(
                               theme,
@@ -266,9 +268,8 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               ? Border.all(color: theme.accentWax)
               : null,
         ),
-        child: Padding(
-          padding: BistreSpacing.sym(10, 7),
-          child: Row(
+        child: BistreSpacing.sym(10, 7).pad(
+          Row(
             children: [
               if (leading != null) ...[leading, const SizedBox(width: 8)],
               Expanded(

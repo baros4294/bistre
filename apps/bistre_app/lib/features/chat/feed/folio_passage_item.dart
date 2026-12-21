@@ -16,6 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
 import '../timeline/turn_timeline.dart';
@@ -143,7 +144,7 @@ class PassageItem extends StatefulWidget {
 }
 
 class _PassageItemState extends State<PassageItem>
-    with AutomaticKeepAliveClientMixin<PassageItem> {
+    with AutomaticKeepAliveClientMixin<PassageItem>, CopiedFeedbackMixin {
   bool _hovered = false;
   bool _focused = false;
   bool _actionFocusWithin = false;
@@ -159,14 +160,11 @@ class _PassageItemState extends State<PassageItem>
 
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
-  bool _copiedMessage = false;
-  Timer? _copiedReset;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
 
   @override
   void dispose() {
-    _copiedReset?.cancel();
     _editCtrl.dispose();
     _editFocus.dispose();
     super.dispose();
@@ -174,11 +172,7 @@ class _PassageItemState extends State<PassageItem>
 
   void _copyMessage() {
     widget.onCopy();
-    _copiedReset?.cancel();
-    setState(() => _copiedMessage = true);
-    _copiedReset = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedMessage = false);
-    });
+    flashCopied();
   }
 
   /// An open inline edit keeps its card alive, so scrolling it out of view (with the
@@ -279,9 +273,8 @@ class _PassageItemState extends State<PassageItem>
                   isAssistant,
                 ),
               if (isAssistant && widget.node.isIncomplete)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 8),
-                  child: Row(
+                const EdgeInsetsDirectional.only(top: 8).pad(
+                  Row(
                     children: [
                       BistreUiIcon.info.glyph(13, theme.statusWarn),
                       const SizedBox(width: 6),
@@ -311,9 +304,8 @@ class _PassageItemState extends State<PassageItem>
               // own pictures and media always show: they are the reply.
               if (widget.node.attachments.isNotEmpty &&
                   (isAssistant || widget.prefs.showSentFiles))
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 8),
-                  child: Wrap(
+                const EdgeInsetsDirectional.only(top: 8).pad(
+                  Wrap(
                     spacing: BistreSpacing.s8,
                     runSpacing: BistreSpacing.s4,
                     children: [
@@ -375,12 +367,8 @@ class _PassageItemState extends State<PassageItem>
                     start: BorderSide(color: theme.borderHairline, width: 2),
                   ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 10),
-                  child: BistreTheme(
-                    data: excludedMutedTheme(theme),
-                    child: readBody,
-                  ),
+                child: const EdgeInsetsDirectional.only(start: 10).pad(
+                  BistreTheme(data: excludedMutedTheme(theme), child: readBody),
                 ),
               ),
             ],
@@ -394,20 +382,12 @@ class _PassageItemState extends State<PassageItem>
       if (isAssistant) {
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
-        inner = Padding(
-          padding: BistreSpacing.symV(6),
-          child: Column(
+        inner = BistreSpacing.symV(6).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: BistreSpacing.sym(4),
-                child: _buildSpeakerHeader(
-                  theme,
-                  speaker,
-                  true,
-                  usage,
-                  headerActions,
-                ),
+              BistreSpacing.sym(4).pad(
+                _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
               ),
               const SizedBox(height: 6),
               FolioSurface(
@@ -431,13 +411,8 @@ class _PassageItemState extends State<PassageItem>
       } else {
         inner = Align(
           alignment: AlignmentDirectional.centerEnd,
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: 6,
-              bottom: 6,
-              start: phone ? 28 : 48,
-            ),
-            child: ConstrainedBox(
+          child: BistreSpacing.steb(phone ? 28 : 48, 6, 0, 6).pad(
+            ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -446,9 +421,8 @@ class _PassageItemState extends State<PassageItem>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Padding(
-                          padding: BistreSpacing.sym(4),
-                          child: _buildSpeakerHeader(
+                        BistreSpacing.sym(4).pad(
+                          _buildSpeakerHeader(
                             theme,
                             speaker,
                             false,
@@ -486,15 +460,10 @@ class _PassageItemState extends State<PassageItem>
         );
       }
     } else if (!isAssistant) {
-      inner = Padding(
-        padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s12),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgSurface.withValues(
-              alpha: theme.isDark ? 0.58 : 0.65,
-            ),
-            borderRadius: BistreRadius.surface,
-          ),
+      inner = BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s12).pad(
+        bistrePanel(
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
+          radius: BistreRadius.surface,
           child: Padding(
             padding: phone
                 ? BistreSpacing.steb(12, 10, 12, 12)
@@ -512,9 +481,8 @@ class _PassageItemState extends State<PassageItem>
         ),
       );
     } else {
-      inner = Padding(
-        padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s16),
-        child: Column(
+      inner = BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s16).pad(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
@@ -706,7 +674,7 @@ class _PassageItemState extends State<PassageItem>
               fallbackColor: theme.inkSecondary,
             )
           else
-            BistreIcon(BistreUiIcon.user, size: 14, color: theme.inkSecondary),
+            BistreUiIcon.user.glyph(14, theme.inkSecondary),
           const SizedBox(width: BistreSpacing.s8),
         ],
         // One line: the name, then the model label, which shortens first. The free room
@@ -875,12 +843,12 @@ class _PassageItemState extends State<PassageItem>
             ),
           ?_actionBtn(
             l10n,
-            _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-            _copiedMessage ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
+            copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+            copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
             size: 14,
-            active: _copiedMessage,
-            color: _copiedMessage ? theme.accentBrass : null,
+            active: copiedFeedback,
+            color: copiedFeedback ? theme.accentBrass : null,
           ),
           ?_actionBtn(
             l10n,
@@ -927,7 +895,7 @@ class _PassageItemState extends State<PassageItem>
     );
     return BistreLiveStatus(
       excludeSemantics: false,
-      announcement: _copiedMessage
+      announcement: copiedFeedback
           ? l10n.t(L10nKey.chatActionCopied)
           : _regenerateArmed
           ? l10n.t(L10nKey.chatActionRegenerateConfirm)

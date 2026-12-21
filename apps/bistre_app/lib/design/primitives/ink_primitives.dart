@@ -7,7 +7,7 @@ import '../overlays/bistre_selection_controls.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
-import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
+import 'bistre_icons.dart';
 import 'ink_primitive_painters.dart';
 import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
@@ -41,22 +41,17 @@ class BistreScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final bottomAvoidance = insets.bottom > pad.bottom
-        ? insets.bottom
-        : pad.bottom;
-
     return ColoredBox(
-      color: theme.bgCanvas,
+      color: BistreTheme.of(context).bgCanvas,
       child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: pad.top,
-          start: isRtl ? pad.right : pad.left,
-          end: isRtl ? pad.left : pad.right,
-          bottom: bottomAvoidance,
+        padding: BistreSpacing.steb(
+          isRtl ? pad.right : pad.left,
+          pad.top,
+          isRtl ? pad.left : pad.right,
+          insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,15 +93,13 @@ class FolioSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final color = switch (tone) {
-      FolioTone.canvas => theme.bgCanvas,
-      FolioTone.surface => theme.bgSurface,
-      FolioTone.elevated => theme.bgElevated,
-    };
-
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: color,
+        color: switch (tone) {
+          FolioTone.canvas => theme.bgCanvas,
+          FolioTone.surface => theme.bgSurface,
+          FolioTone.elevated => theme.bgElevated,
+        },
         borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
@@ -148,9 +141,9 @@ class InkText extends StatelessWidget {
     this.maxLines,
     this.overflow,
     this.softWrap,
-    this.textAlign,
     this.singleLine = false,
-  }) : role = InkTextRole.labelStrong;
+  }) : role = InkTextRole.labelStrong,
+       textAlign = null;
 
   const InkText.compact(
     this.data, {
@@ -158,21 +151,21 @@ class InkText extends StatelessWidget {
     this.color,
     this.maxLines,
     this.overflow,
-    this.softWrap,
-    this.textAlign,
     this.singleLine = false,
-  }) : role = InkTextRole.bodyCompact;
+  }) : role = InkTextRole.bodyCompact,
+       softWrap = null,
+       textAlign = null;
 
   const InkText.title(
     this.data, {
     super.key,
     this.color,
-    this.maxLines,
-    this.overflow,
-    this.softWrap,
-    this.textAlign,
     this.singleLine = false,
-  }) : role = InkTextRole.titleMedium;
+  }) : role = InkTextRole.titleMedium,
+       maxLines = null,
+       overflow = null,
+       softWrap = null,
+       textAlign = null;
 
   final String data;
   final InkTextRole role;
@@ -208,6 +201,9 @@ class EngravedButton extends StatefulWidget {
     this.primary = false,
     this.destructive = false,
     this.leading,
+    this.icon,
+    this.iconSize,
+    this.iconColor,
     this.trailing,
     this.compact = false,
     this.semanticsLabel,
@@ -226,6 +222,9 @@ class EngravedButton extends StatefulWidget {
   final bool primary;
   final bool destructive;
   final Widget? leading;
+  final BistreUiIcon? icon;
+  final double? iconSize;
+  final Color? iconColor;
   final bool compact;
   final bool? expanded;
 
@@ -295,6 +294,15 @@ class _EngravedButtonState extends State<EngravedButton> {
                 ? theme.statusErr
                 : theme.borderControl;
             final secondaryFocus = focused && !widget.primary;
+            final leadingWidget =
+                widget.leading ??
+                BistreIcon.optional(
+                  widget.icon,
+                  size: widget.iconSize ?? (widget.compact ? 13 : 14),
+                  color:
+                      widget.iconColor ??
+                      (widget.primary ? fg : theme.inkSecondary),
+                );
             Widget tint(Widget w) =>
                 enabled ? w : BistreIconTintScope(color: fg, child: w);
             return Listener(
@@ -331,8 +339,8 @@ class _EngravedButtonState extends State<EngravedButton> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.leading != null) ...[
-                            tint(widget.leading!),
+                          if (leadingWidget != null) ...[
+                            tint(leadingWidget),
                             if (widget.label.isNotEmpty)
                               const SizedBox(width: 7),
                           ],
@@ -549,28 +557,15 @@ class _QuillInputState extends State<QuillInput>
     if (isEmpty != _wasEmpty) setState(() => _wasEmpty = isEmpty);
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    _idleCursor.wake(focused: _focused);
-    // Never intercept Enter while an IME composition (Vietnamese/CJK) is active.
-    if (event.logicalKey != LogicalKeyboardKey.enter ||
-        isImeComposing(widget.controller.value)) {
-      return KeyEventResult.ignored;
-    }
-    final keys = HardwareKeyboard.instance;
-    if (keys.isShiftPressed) return KeyEventResult.ignored;
-    // Ctrl+Enter (Cmd+Enter) always submits; plain Enter only when [submitOnEnter].
-    if (!widget.submitOnEnter &&
-        !keys.isControlPressed &&
-        !keys.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-    if (_imeGuard.recentlyEndedComposing()) {
-      return KeyEventResult.handled;
-    }
-    widget.onSubmitted();
-    return KeyEventResult.handled;
-  }
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) =>
+      handleQuillSubmitKeyEvent(
+        event: event,
+        value: widget.controller.value,
+        submitOnEnter: widget.submitOnEnter,
+        imeGuard: _imeGuard,
+        onWakeCursor: () => _idleCursor.wake(focused: _focused),
+        onSubmitted: widget.onSubmitted,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -589,16 +584,9 @@ class _QuillInputState extends State<QuillInput>
           : AlignmentDirectional.centerStart,
       children: [
         if (isEmpty)
-          IgnorePointer(
-            // The field carries the name; the drawn placeholder is not read twice.
-            child: ExcludeSemantics(
-              child: InkText.compact(
-                widget.placeholder,
-                color: theme.inkMuted,
-                maxLines: wrapsPlaceholder ? widget.maxLines : 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+          QuillPlaceholder(
+            text: widget.placeholder,
+            maxLines: wrapsPlaceholder ? widget.maxLines : 1,
           ),
         Semantics(
           label: widget.semanticsLabel,
@@ -685,11 +673,11 @@ class _QuillInputState extends State<QuillInput>
           ),
         ),
         child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: BistreSpacing.s12,
-            end: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
-            top: vPad,
-            bottom: vPad,
+          padding: BistreSpacing.steb(
+            BistreSpacing.s12,
+            vPad,
+            trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
+            vPad,
           ),
           child: surface,
         ),
@@ -732,14 +720,11 @@ class FolioDivider extends StatelessWidget {
   final bool vertical;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SizedBox(
-      width: vertical ? 1 : double.infinity,
-      height: vertical ? double.infinity : 1,
-      child: ColoredBox(color: theme.borderHairline),
-    );
-  }
+  Widget build(BuildContext context) => SizedBox(
+    width: vertical ? 1 : double.infinity,
+    height: vertical ? double.infinity : 1,
+    child: ColoredBox(color: BistreTheme.of(context).borderHairline),
+  );
 }
 
 /// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics & focus ring.
@@ -796,10 +781,8 @@ class InkChip extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (leading case final lead?) ...[
-                        lead,
-                        const SizedBox(width: 6),
-                      ],
+                      if (leading != null) leading!,
+                      if (leading != null) const SizedBox(width: 6),
                       Flexible(
                         child: InkText.caption(
                           label,
@@ -835,32 +818,29 @@ class FolioOverlay extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: controller,
-      overlayChildBuilder: (ctx) => Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape &&
-              !isPrimaryFocusImeComposing()) {
-            if (HoverHint.dismissActive()) return KeyEventResult.handled;
-            controller.hide();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: switch (controller) {
-          final FolioOverlayController c => FolioOverlayFade(
-            controller: c,
-            child: overlayBuilder(ctx),
-          ),
-          _ => overlayBuilder(ctx),
-        },
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: controller,
+    overlayChildBuilder: (ctx) => Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape &&
+            !isPrimaryFocusImeComposing()) {
+          if (!HoverHint.dismissActive()) controller.hide();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: switch (controller) {
+        final FolioOverlayController c => FolioOverlayFade(
+          controller: c,
+          child: overlayBuilder(ctx),
+        ),
+        _ => overlayBuilder(ctx),
+      },
+    ),
+    child: child,
+  );
 }
 
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled

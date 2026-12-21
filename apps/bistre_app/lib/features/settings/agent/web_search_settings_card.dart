@@ -134,7 +134,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
               label: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  BistreUiIcon.globe.glyph(16, theme.accentBrass),
+                  const BistreIcon.accent(BistreUiIcon.globe),
                   const SizedBox(width: 8),
                   Flexible(
                     child: InkText.title(

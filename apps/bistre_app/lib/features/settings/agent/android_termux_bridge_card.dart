@@ -87,7 +87,7 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                BistreUiIcon.code.glyph(16, theme.accentBrass),
+                const BistreIcon.accent(BistreUiIcon.code),
                 const SizedBox(width: 8),
                 Expanded(
                   child: InkText.title(

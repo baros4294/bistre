@@ -20,6 +20,10 @@ pub use dialect::{
 };
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
+pub mod path_utils;
+pub use path_utils::{
+    canonicalize_existing_ancestor, normalize_path_lexical, normalize_windows_verbatim,
+};
 pub mod presets;
 pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};
 mod prompts;

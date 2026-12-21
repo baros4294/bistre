@@ -415,16 +415,11 @@ class _MessageNavRailState extends State<MessageNavRail> {
           setState(() => _selectedRow = rowIdx);
       },
       onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered || focused || rowIdx == _selectedRow
-              ? theme.hoverTint
-              : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.sym(8),
-          child: Row(
+      builder: (_, hovered, focused) => bistrePanel(
+        hovered || focused || rowIdx == _selectedRow ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.sym(8).pad(
+          Row(
             children: [
               InkText.caption(
                 turnNum,

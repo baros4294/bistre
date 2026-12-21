@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/formatters.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -160,14 +161,11 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
             ),
           ],
         ),
-        if (_invalid)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 4),
-            child: InkText.caption(
-              l10n.t(L10nKey.settingsBudgetInvalidAmount),
-              color: theme.statusErr,
-            ),
-          ),
+        BistreLiveStatus.text(
+          _invalid ? l10n.t(L10nKey.settingsBudgetInvalidAmount) : '',
+          color: theme.statusErr,
+          padding: const EdgeInsetsDirectional.only(top: 4),
+        ),
       ],
     );
   }

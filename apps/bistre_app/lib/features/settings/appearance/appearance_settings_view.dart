@@ -711,9 +711,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                   expanded: _moreDisplayOpen,
                   onPressed: () =>
                       setState(() => _moreDisplayOpen = !_moreDisplayOpen),
-                  child: Padding(
-                    padding: BistreSpacing.sym(4, 10),
-                    child: Row(
+                  child: BistreSpacing.sym(4, 10).pad(
+                    Row(
                       children: [
                         (_moreDisplayOpen
                                 ? BistreUiIcon.chevronDown

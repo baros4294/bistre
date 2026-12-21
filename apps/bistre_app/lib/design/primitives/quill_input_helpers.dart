@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
@@ -15,6 +16,32 @@ bool isPrimaryFocusImeComposing() {
   if (ctx == null || !ctx.mounted) return false;
   final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
   return editable != null && isImeComposing(editable.controller.value);
+}
+
+/// Handles Enter / Ctrl+Enter submission for [QuillInput] without breaking IME composition.
+KeyEventResult handleQuillSubmitKeyEvent({
+  required KeyEvent event,
+  required TextEditingValue value,
+  required bool submitOnEnter,
+  required ImeSubmitGuard imeGuard,
+  required VoidCallback onWakeCursor,
+  required VoidCallback onSubmitted,
+}) {
+  if (event is! KeyDownEvent) return KeyEventResult.ignored;
+  onWakeCursor();
+  // Never intercept Enter while an IME composition (Vietnamese/CJK) is active.
+  if (event.logicalKey != LogicalKeyboardKey.enter || isImeComposing(value)) {
+    return KeyEventResult.ignored;
+  }
+  final keys = HardwareKeyboard.instance;
+  if (keys.isShiftPressed) return KeyEventResult.ignored;
+  // Ctrl+Enter (Cmd+Enter) always submits; plain Enter only when [submitOnEnter].
+  if (!submitOnEnter && !keys.isControlPressed && !keys.isMetaPressed) {
+    return KeyEventResult.ignored;
+  }
+  if (imeGuard.recentlyEndedComposing()) return KeyEventResult.handled;
+  onSubmitted();
+  return KeyEventResult.handled;
 }
 
 class QuillSelectionGestureDetectorBuilder
@@ -34,6 +61,31 @@ class QuillSelectionGestureDetectorBuilder
   }
 }
 
+/// Non-interactive placeholder drawn behind an empty [QuillInput].
+class QuillPlaceholder extends StatelessWidget {
+  const QuillPlaceholder({
+    super.key,
+    required this.text,
+    required this.maxLines,
+  });
+
+  final String text;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    // The field carries the name; the drawn placeholder is not read twice.
+    child: ExcludeSemantics(
+      child: InkText.compact(
+        text,
+        color: BistreTheme.of(context).inkMuted,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+  );
+}
+
 /// Accessible live-region inline validation error rendered beneath a [QuillInput].
 class QuillInlineError extends StatelessWidget {
   const QuillInlineError({super.key, required this.message});
@@ -43,9 +95,8 @@ class QuillInlineError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: Semantics(
+    return const EdgeInsetsDirectional.only(top: 6).pad(
+      Semantics(
         liveRegion: true,
         child: InkText.caption(message, color: theme.statusErr),
       ),

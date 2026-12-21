@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -16,6 +17,22 @@ export 'settings_master_detail.dart'
 
 const int _kMaxShareCodeBytes = 16 * 1024;
 int _uniqueIdCounter = 0;
+
+/// Builds a [LabIcon] configured from an [EngineProvider]'s icon fields.
+Widget providerLabIcon(
+  EngineProvider? provider, {
+  double size = 16,
+  String? modelId,
+  bool framed = false,
+}) => LabIcon(
+  iconSlug: provider?.iconSlug,
+  customIconPath: provider?.customIconPath,
+  dialect: provider?.dialect,
+  providerName: provider?.name,
+  modelId: modelId,
+  size: size,
+  framed: framed,
+);
 
 /// Disposes a batch of [ChangeNotifier] controllers / focus nodes in `State.dispose`.
 void disposeNotifiers(Iterable<ChangeNotifier> items) {
@@ -51,6 +68,28 @@ mixin ListenableSubscriptionMixin<T extends StatefulWidget> on State<T> {
     listenableOf(widget).removeListener(onListenableChanged);
     super.dispose();
   }
+}
+
+/// Rebinds [listener] when a widget's [Listenable] instance changes in `didUpdateWidget`.
+void rebindListenable(
+  Listenable oldListenable,
+  Listenable newListenable,
+  VoidCallback listener,
+) {
+  if (identical(oldListenable, newListenable)) return;
+  oldListenable.removeListener(listener);
+  newListenable.addListener(listener);
+}
+
+/// Rebinds a mobile back-navigation handler when the registration callback changes.
+void rebindBackHandler(
+  void Function(bool Function()? handler)? oldRegistrar,
+  void Function(bool Function()? handler)? newRegistrar,
+  bool Function() handler,
+) {
+  if (oldRegistrar == newRegistrar) return;
+  oldRegistrar?.call(null);
+  newRegistrar?.call(handler);
 }
 
 /// Returns [child] directly when [embedded], or wrapped in a padded [ScrollEdgeFade] scroll page.
@@ -242,11 +281,9 @@ class SettingsDirtyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
-      child: FolioSurface(
+    return const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12).pad(
+      FolioSurface(
         padding: BistreSpacing.sym(BistreSpacing.s12, BistreSpacing.s8),
         child: Wrap(
           spacing: BistreSpacing.s8,
@@ -271,7 +308,7 @@ class SettingsDirtyBar extends StatelessWidget {
                   label: l10n.t(L10nKey.threadSave),
                   primary: true,
                   compact: true,
-                  leading: BistreUiIcon.check.glyph(13, theme.onAccentWax),
+                  icon: BistreUiIcon.check,
                   onPressed: onSave,
                 ),
               ],

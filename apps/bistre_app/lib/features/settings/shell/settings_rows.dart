@@ -35,7 +35,8 @@ class SettingsSubpageHeader extends StatelessWidget {
         EngravedButton(
           label: l10n.t(L10nKey.settingsBack),
           compact: true,
-          leading: BistreUiIcon.arrowBack.glyph(13, theme.inkPrimary),
+          icon: BistreUiIcon.arrowBack,
+          iconColor: theme.inkPrimary,
           onPressed: onBack,
         ),
         if (title case final heading?) ...[
@@ -326,18 +327,12 @@ class SettingsNoticeBox extends StatelessWidget {
     final accent = isError ? theme.statusErr : theme.statusWarn;
     return Semantics(
       liveRegion: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.card,
-          border: Border.all(
-            color: accent.withValues(alpha: isError ? 0.45 : 0.55),
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-          child: child ?? InkText.caption(message!, color: accent),
-        ),
+      child: bistrePanel(
+        theme.bgSurface,
+        radius: BistreRadius.card,
+        border: accent.withValues(alpha: isError ? 0.45 : 0.55),
+        child: EdgeInsetsDirectional.all(isError ? 12 : 10)
+            .pad(child ?? InkText.caption(message!, color: accent)),
       ),
     );
   }

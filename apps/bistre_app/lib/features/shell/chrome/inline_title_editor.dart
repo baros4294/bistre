@@ -24,16 +24,13 @@ class ManageProvidersRow extends StatelessWidget {
     return BistreInteractive(
       semanticsLabel: label,
       onTap: onTap,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.sym(10, 8),
-          child: Row(
+      builder: (_, hovered, _) => bistrePanel(
+        hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.sym(10, 8).pad(
+          Row(
             children: [
-              BistreUiIcon.settings.glyph(14, theme.accentBrass),
+              const BistreIcon.accent(BistreUiIcon.settings, size: 14),
               const SizedBox(width: 8),
               Expanded(
                 child: InkText.label(

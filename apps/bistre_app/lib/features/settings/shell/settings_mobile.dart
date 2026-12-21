@@ -174,7 +174,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final backButton = EngravedButton(
       label: l10n.t(L10nKey.settingsTitle),
       compact: true,
-      leading: BistreUiIcon.chevronStart.glyph(13, theme.inkSecondary),
+      icon: BistreUiIcon.chevronStart,
       onPressed: _closeMobilePage,
     );
     final chatButton = EngravedButton(
@@ -185,7 +185,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final rootHeading = Row(
       mainAxisSize: stackTitle ? MainAxisSize.min : MainAxisSize.max,
       children: [
-        BistreIcon(BistreUiIcon.settings, size: 17, color: theme.accentBrass),
+        const BistreIcon.accent(BistreUiIcon.settings, size: 17),
         const SizedBox(width: BistreSpacing.s8),
         Flexible(
           child: SettingsPageHeader(
@@ -203,9 +203,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       color: theme.bgSurface,
       child: BistreSafeArea(
         bottom: false,
-        child: Padding(
-          padding: BistreSpacing.sym(BistreSpacing.s12, 10),
-          child: Column(
+        child: BistreSpacing.sym(BistreSpacing.s12, 10).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (stackTitle)
@@ -278,7 +277,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         top: false,
         includeKeyboard: true,
       );
-      final listPad = EdgeInsetsDirectional.fromSTEB(
+      final listPad = BistreSpacing.steb(
         BistreSpacing.s12 + safeBody.start,
         BistreSpacing.s12,
         BistreSpacing.s12 + safeBody.end,

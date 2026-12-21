@@ -56,7 +56,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return runControllerNonFatal(this, 'thread_grounding', () async {
+    return runNonFatal('thread_grounding', () async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       threadStore.threadGrounding = sources;
@@ -138,10 +138,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> loadExtendedKvPrefs() => runControllerNonFatal<void>(
-    this,
-    'load_extended_prefs',
-    () async {
+  Future<void> loadExtendedKvPrefs() async {
+    try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
       final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
         gateway.getKvMeta('settings.default_models'),
@@ -183,9 +181,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!session.disposed) unawaited(refreshGitBranch());
       });
-    },
-    null,
-  );
+    } catch (e) {
+      noteNonFatal('load_extended_prefs', e);
+    }
+  }
 
   /// Saves the composer's format choice across image, video, and audio modalities.
   Future<void> setMediaOptions(MediaOptions next) => persistOptimistic(
@@ -233,7 +232,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
-      runControllerNonFatal(this, 'load_provider_adv', () async {
+      runNonFatal('load_provider_adv', () async {
         final decoded = decodeKvJsonMap(
           await gateway.getKvMeta('provider.adv:$providerId'),
         );
@@ -335,7 +334,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Imports MCP servers from pasted or read `.mcp.json` / `mcpServers` JSON text
   /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
   Future<int> importMcpJsonText(String rawJson) =>
-      runControllerNonFatal(this, 'mcp_import', () async {
+      runNonFatal('mcp_import', () async {
         final entries = parseMcpJsonEntries(rawJson);
         if (entries.isEmpty) return 0;
         for (final entry in entries) {
@@ -352,17 +351,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
       }, 0);
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
-  Future<int> importMcpJsonFile(String filePath) => runControllerNonFatal(
-    this,
-    'mcp_import',
-    () async => importMcpJsonText(
-      await readFileStringCapped(File(filePath), kMaxMcpConfigBytes),
-    ),
-    0,
-  );
+  Future<int> importMcpJsonFile(String filePath) =>
+      runNonFatal('mcp_import', () async {
+        final raw = await readFileStringCapped(
+          File(filePath),
+          kMaxMcpConfigBytes,
+        );
+        return importMcpJsonText(raw);
+      }, 0);
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
-      runControllerNonFatal(this, 'split_preview_nodes', () async {
+      runNonFatal('split_preview_nodes', () async {
         final page = await loadNodes(threadId);
         return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
       }, const <EngineNode>[]);
@@ -453,8 +452,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      await runControllerNonFatal<void>(
-        this,
+      await runNonFatal<void>(
         'flush_pending_delete',
         () => ids.length == 1
             ? gateway.deleteThread(ids.first)
@@ -498,13 +496,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) =>
-      runControllerNonFatal(
-        this,
-        'checkpoint_blob',
-        () => gateway.getCheckpointBlob(checkpointId),
-        null,
-      );
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => runNonFatal(
+    'checkpoint_blob',
+    () => gateway.getCheckpointBlob(checkpointId),
+    null,
+  );
 
   Future<void> toggleContextStartPin(String nodeId) async {
     final active = threadStore.activeThread;

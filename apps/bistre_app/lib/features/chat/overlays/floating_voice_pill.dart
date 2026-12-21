@@ -121,9 +121,7 @@ class FloatingVoicePill extends StatelessWidget {
             SizedBox(
               width: 1,
               height: 18,
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: theme.borderHairline),
-              ),
+              child: DecoratedBox(decoration: bistreBox(theme.borderHairline)),
             ),
             const SizedBox(width: BistreSpacing.s4),
             if (!isLive) ...[
@@ -238,16 +236,13 @@ class _PillTextAction extends StatelessWidget {
           semanticsLabel: label,
           focusBorderRadius: BistreRadius.r16,
           onTap: onPressed,
-          builder: (_, hovered, _) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered ? theme.hoverTint : null,
-              borderRadius: BistreRadius.sheet,
-            ),
+          builder: (_, hovered, _) => bistrePanel(
+            hovered ? theme.hoverTint : null,
+            radius: BistreRadius.sheet,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 32),
-              child: Padding(
-                padding: BistreSpacing.sym(10, 6),
-                child: Center(
+              child: BistreSpacing.sym(10, 6).pad(
+                Center(
                   widthFactor: 1,
                   heightFactor: 1,
                   child: InkText.caption(

@@ -168,50 +168,50 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
         : null;
     return Align(
       alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: safe.top + (phone ? 56.0 : BistreSpacing.s12),
-          start: safe.start + BistreSpacing.s16,
-          end: safe.end + BistreSpacing.s16,
-        ),
-        child: FolioFadeSlide(
-          beginOffset: const Offset(0, -0.45),
-          beginScale: 0.9,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          child: Semantics(
-            liveRegion: true,
-            label: warningLabel,
-            child: MouseRegion(
-              onEnter: (_) {
-                _hovered = true;
-                _syncPaused();
-              },
-              onExit: (_) {
-                _hovered = false;
-                _syncPaused();
-              },
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onFocusChange: (focused) {
-                  _focused = focused;
-                  _syncPaused();
-                },
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: FolioSurface(
-                    tone: FolioTone.elevated,
-                    padding: BistreSpacing.steb(14, 7, 8, 7),
-                    borderRadius: hasExtend ? 24 : 999,
-                    boxShadow: theme.floatingShadow,
-                    child: _buildBody(theme, hasExtend: hasExtend),
+      child:
+          EdgeInsetsDirectional.only(
+            top: safe.top + (phone ? 56.0 : BistreSpacing.s12),
+            start: safe.start + BistreSpacing.s16,
+            end: safe.end + BistreSpacing.s16,
+          ).pad(
+            FolioFadeSlide(
+              beginOffset: const Offset(0, -0.45),
+              beginScale: 0.9,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              child: Semantics(
+                liveRegion: true,
+                label: warningLabel,
+                child: MouseRegion(
+                  onEnter: (_) {
+                    _hovered = true;
+                    _syncPaused();
+                  },
+                  onExit: (_) {
+                    _hovered = false;
+                    _syncPaused();
+                  },
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onFocusChange: (focused) {
+                      _focused = focused;
+                      _syncPaused();
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: FolioSurface(
+                        tone: FolioTone.elevated,
+                        padding: BistreSpacing.steb(14, 7, 8, 7),
+                        borderRadius: hasExtend ? 24 : 999,
+                        boxShadow: theme.floatingShadow,
+                        child: _buildBody(theme, hasExtend: hasExtend),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
     );
   }
 }

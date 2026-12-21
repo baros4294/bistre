@@ -157,24 +157,30 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     ],
   );
 
-  Widget _buildKeyRow(BistreLocalizationController l10n, String key) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 4),
-    child: Row(
-      children: [
-        Expanded(
-          child: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
+  Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
+      const EdgeInsetsDirectional.only(bottom: 4).pad(
+        Row(
+          children: [
+            Expanded(
+              child: InkText(
+                key,
+                role: InkTextRole.codeBlock,
+                singleLine: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            BistreIconButton(
+              icon: BistreUiIcon.trash,
+              size: 14,
+              dimension: 40,
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+                'name': key,
+              }),
+              onPressed: () => unawaited(_removeVariable(key)),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        BistreIconButton(
-          icon: BistreUiIcon.trash,
-          size: 14,
-          dimension: 40,
-          semanticsLabel: l10n.t(L10nKey.shellRemove),
-          onPressed: () => unawaited(_removeVariable(key)),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget _buildEditorActions(BistreLocalizationController l10n) => Wrap(
     spacing: 8,

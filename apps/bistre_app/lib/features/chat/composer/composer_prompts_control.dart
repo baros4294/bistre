@@ -280,11 +280,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     List<EnginePromptTemplate> filtered,
   ) {
     if (filtered.isEmpty) {
-      return Padding(
-        padding: BistreSpacing.symV(BistreSpacing.s24),
-        child: Center(
-          child: InkText.caption(l10n.t(L10nKey.composerPromptsEmpty)),
-        ),
+      return BistreSpacing.symV(BistreSpacing.s24).pad(
+        Center(child: InkText.caption(l10n.t(L10nKey.composerPromptsEmpty))),
       );
     }
     return ScrollEdgeFade(
@@ -334,14 +331,11 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               widget.onSelectPrompt(prompt);
             },
             semanticsLabel: prompt.title,
-            builder: (_, hovered, _) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: hovered ? theme.hoverTint : null,
-                borderRadius: BistreRadius.control,
-              ),
-              child: Padding(
-                padding: BistreSpacing.sym(8, 6),
-                child: Column(
+            builder: (_, hovered, _) => bistrePanel(
+              hovered ? theme.hoverTint : null,
+              radius: BistreRadius.control,
+              child: BistreSpacing.sym(8, 6).pad(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
