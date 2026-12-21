@@ -27,10 +27,8 @@ class ProviderListRow extends StatelessWidget {
   });
 
   final EngineProvider provider;
-  final bool selected;
-  final bool isActiveGlobal;
+  final bool selected, isActiveGlobal, cardRow;
   final VoidCallback onTap;
-  final bool cardRow;
 
   @override
   Widget build(BuildContext context) {
@@ -64,9 +62,7 @@ class SelectableModelRow extends StatelessWidget {
 
   final EngineProviderModel model;
   final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onConfigure;
-  final VoidCallback onHide;
+  final VoidCallback onTap, onConfigure, onHide;
 
   @override
   Widget build(BuildContext context) {
@@ -160,16 +156,12 @@ class ProviderIconRow extends StatelessWidget {
   });
 
   final Key searchFieldKey;
-  final String iconSlug;
-  final String customIconPath;
-  final String dialect;
-  final String providerName;
+  final String iconSlug, customIconPath, dialect, providerName;
   final bool open;
   final double maxHeight;
   final VoidCallback onToggle;
   final ValueChanged<LabIconEntry> onSelected;
-  final VoidCallback? onUploadCustom;
-  final VoidCallback? onClearCustom;
+  final VoidCallback? onUploadCustom, onClearCustom;
 
   @override
   Widget build(BuildContext context) {
@@ -252,8 +244,8 @@ Widget buildProviderEmptyState(
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      InkText(
-        l10n.t(L10nKey.providerEmptyTitle),
+      SettingsPageHeader(
+        title: l10n.t(L10nKey.providerEmptyTitle),
         role: InkTextRole.titleMedium,
       ),
       const SizedBox(height: 6),
@@ -309,10 +301,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
   final TextEditingController _urlCtrl = TextEditingController();
   final TextEditingController _modelCtrl = TextEditingController();
   final TextEditingController _keyCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _urlFocus = FocusNode();
-  final FocusNode _modelFocus = FocusNode();
-  final FocusNode _keyFocus = FocusNode();
+  final FocusNode _nameFocus = FocusNode(), _urlFocus = FocusNode();
+  final FocusNode _modelFocus = FocusNode(), _keyFocus = FocusNode();
   String _dialect = 'custom_openai';
   String _iconSlug = 'openai';
   bool _iconPickerOpen = false;

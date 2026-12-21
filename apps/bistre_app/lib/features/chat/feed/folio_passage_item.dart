@@ -93,9 +93,11 @@ class PassageItem extends StatefulWidget {
   final bool isSpeaking, isExcluded;
   final VoidCallback onCopy, onReply;
   final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
-  final VoidCallback? onToggleContextPin, onTogglePinReply, onTranslate;
-  final VoidCallback? onInspectTurnDetails, onSpeak, onToggleExcluded;
-  final VoidCallback? onRegenerate, onContinue, onDelete;
+  final VoidCallback? onToggleContextPin,
+      onTogglePinReply,
+      onInspectTurnDetails;
+  final VoidCallback? onTranslate, onSpeak, onToggleExcluded, onRegenerate;
+  final VoidCallback? onContinue, onDelete;
   final ValueChanged<String> onCopyCode, onQuoteThinking;
   final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
   final Future<void> Function(String code, String language) onSaveCode;
@@ -111,8 +113,16 @@ class PassageItem extends StatefulWidget {
 class _PassageItemState extends State<PassageItem>
     with AutomaticKeepAliveClientMixin<PassageItem>, CopiedFeedbackMixin {
   bool _hovered = false, _focused = false, _actionFocusWithin = false;
+
+  /// Touch screens have no hover: a tap on the message shows or hides its actions.
   bool _revealed = false, _editing = false, _saving = false;
-  bool _moreActionsOpen = false, _longOpen = false, _regenerateArmed = false;
+  bool _moreActionsOpen = false;
+
+  /// A long message you sent shows its start until opened (`kLongMessageChars`).
+  bool _longOpen = false;
+
+  /// Settings > Confirm before regenerating: the first press arms Regenerate.
+  bool _regenerateArmed = false;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
 

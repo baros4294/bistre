@@ -45,15 +45,11 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
   static const Duration defaultArmTimeout = Duration(seconds: 5);
 
   final BistreUiIcon? icon;
-  final String? idleLabel;
+  final String? idleLabel, semanticsLabel, confirmSemanticsLabel;
   final String confirmLabel;
-  final String? semanticsLabel;
-  final String? confirmSemanticsLabel;
-  final double iconSize;
-  final double dimension;
-  final bool compact;
+  final double iconSize, dimension;
+  final bool compact, enabled;
   final Duration armTimeout;
-  final bool enabled;
   final VoidCallback onConfirmed;
 
   @override
@@ -65,8 +61,7 @@ class _BistreTwoPressConfirmButtonState
     extends State<BistreTwoPressConfirmButton> {
   static VoidCallback? _activeDisarm;
   final _focusNode = FocusNode(debugLabel: 'bistre_two_press');
-  bool _armed = false;
-  bool _listening = false;
+  bool _armed = false, _listening = false;
   Timer? _armTimer;
 
   @override

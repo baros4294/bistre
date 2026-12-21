@@ -112,10 +112,8 @@ class SidebarBulkActionBar extends StatelessWidget {
   });
 
   final int selectedCount;
-  final bool allVisibleSelected,
-      allSelectedPinned,
-      isConfirmingDelete,
-      hasVisibleThreads;
+  final bool allVisibleSelected, allSelectedPinned, isConfirmingDelete;
+  final bool hasVisibleThreads;
   final VoidCallback onToggleSelectAll, onMove, onTogglePin, onDelete, onCancel;
 
   @override
@@ -356,9 +354,8 @@ class _ProjectPickerRow extends StatelessWidget {
 
   final BistreUiIcon icon;
   final String label;
-  final bool selected;
+  final bool selected, autofocus;
   final VoidCallback onTap;
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {

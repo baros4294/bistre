@@ -56,11 +56,8 @@ class McpEnvEditor extends StatefulWidget {
 class _McpEnvEditorState extends State<McpEnvEditor> {
   final TextEditingController _keyCtrl = TextEditingController();
   final TextEditingController _valCtrl = TextEditingController();
-  final FocusNode _keyFocus = FocusNode();
-  final FocusNode _valFocus = FocusNode();
-  bool _editing = false;
-  bool _keyInvalid = false;
-  bool _valInvalid = false;
+  final FocusNode _keyFocus = FocusNode(), _valFocus = FocusNode();
+  bool _editing = false, _keyInvalid = false, _valInvalid = false;
 
   @override
   void didUpdateWidget(covariant McpEnvEditor oldWidget) {

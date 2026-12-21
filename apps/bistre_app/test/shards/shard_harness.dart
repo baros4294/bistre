@@ -48,6 +48,8 @@ void _resetIsolatedState() {
   BistreDesktopHost.debugOnCopyPictureBuffer = null;
   BistreDesktopHost.debugLinuxHostCallOverride = null;
   BistreDesktopHost.quickEntryRefused.value = false;
+  BistreQuickAskHost.quickEntryUnsupported.value = false;
+  BistreQuickAskHost.debugInvokeOverride = null;
   BistreFileTransferHost.requireSafCommitOverride = null;
   debugDefaultTargetPlatformOverride = null;
   final messenger =

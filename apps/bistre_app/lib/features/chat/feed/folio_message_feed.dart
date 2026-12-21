@@ -62,25 +62,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   );
   bool _autoFollow = true;
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
-  bool _liveScrollScheduled = false;
-  bool _programmaticScroll = false;
+  bool _liveScrollScheduled = false, _programmaticScroll = false;
   bool _jumpingToLatest = false;
   final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _completionNotice = ValueNotifier<bool>(false);
-  bool _navRailHovering = false;
-  bool _wasStreaming = false;
-  Timer? _navRailHideTimer;
-  Timer? _wheelIdleTimer;
-  double? _lastViewport;
-  double? _lastMaxExtent;
+  bool _navRailHovering = false, _wasStreaming = false;
+  Timer? _navRailHideTimer, _wheelIdleTimer;
+  double? _lastViewport, _lastMaxExtent;
   late int _lastNodeCount;
-  String? _lastHeadId;
-  String? _lastTailId;
+  String? _lastHeadId, _lastTailId;
   late int _lastStreamLen;
   String? _lastThreadId;
   List<EngineNode>? _groupedForNodes;
-  bool _groupedStreaming = false;
-  bool _groupedThinking = false;
+  bool _groupedStreaming = false, _groupedThinking = false;
   bool _groupedTools = false;
   GroupedVisibleFeed? _cachedGroupedFeed;
 
@@ -668,9 +662,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     FolioController ctrl,
   ) {
     if (ctrl.searchQuery.isNotEmpty) {
-      return FeedSearchResultsList(
+      return FeedSearchResultsList.forController(
+        controller: ctrl,
         scrollController: _scrollController,
-        hits: ctrl.searchHits,
         onSelectHit: widget.onSelectSearchHit,
       );
     }

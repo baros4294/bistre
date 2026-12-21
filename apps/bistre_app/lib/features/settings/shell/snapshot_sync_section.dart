@@ -42,10 +42,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   TextEditingController _ctrl(_SyncField f) => _fields[f]!.$1;
 
   String _backend = 'disabled';
-  bool _includeProviders = false;
-  bool _rememberPassphrase = false;
-  bool _confirmingPull = false;
-  bool _dirty = false;
+  bool _includeProviders = false, _rememberPassphrase = false;
+  bool _confirmingPull = false, _dirty = false;
 
   void _attachSync() {
     _sync = SnapshotSyncController(widget.controller)

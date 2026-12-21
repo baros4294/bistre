@@ -44,8 +44,7 @@ class CompactTabBadge extends StatelessWidget {
   });
 
   final int count;
-  final bool backgroundStreaming;
-  final bool reduceMotionOverride;
+  final bool backgroundStreaming, reduceMotionOverride;
   final String semanticsLabel;
   final VoidCallback onPressed;
 
@@ -431,11 +430,8 @@ class ShellChatColumn extends StatelessWidget {
     required this.composer,
   });
 
-  final bool centerEmpty;
-  final bool splitDocked;
-  final bool hideComposer;
-  final Widget feed;
-  final Widget composer;
+  final bool centerEmpty, splitDocked, hideComposer;
+  final Widget feed, composer;
 
   @override
   Widget build(BuildContext context) => SidebarDockSlideFollower(
@@ -456,4 +452,17 @@ class ShellChatColumn extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Live-region status announcement for the shell message search bar.
+String folioSearchLiveStatusText(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) {
+  if (ctrl.searchQuery.isEmpty) return '';
+  if (ctrl.searchLoading) return l10n.t(L10nKey.asyncPanelLoading);
+  if (ctrl.searchError != null) return l10n.t(L10nKey.asyncPanelLoadFailed);
+  return l10n.t(L10nKey.shellSearchResults, <String, Object?>{
+    'count': ctrl.searchHits.length,
+  });
 }

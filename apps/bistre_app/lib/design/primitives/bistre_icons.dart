@@ -386,35 +386,29 @@ class LabIconEntry {
 class LabIconCatalog {
   const LabIconCatalog._();
 
-  static final List<LabIconEntry> all = [
-    for (final raw
-        in 'openai:OpenAI*|gemini:Gemini|google:Google|claude:Claude|'
-                'anthropic:Anthropic*|deepseek:DeepSeek|qwen:Qwen|'
-                'mistral:Mistral|meta:Meta|ollama:Ollama*|'
-                'openrouter:OpenRouter|xai:xAI*|grok:Grok*|groq:Groq*|'
-                'cohere:Cohere|perplexity:Perplexity|together:Together|'
-                'fireworks:Fireworks|huggingface:Hugging Face|'
-                'azureai:Azure AI|azure:Azure|bedrock:Bedrock|'
-                'vertexai:Vertex AI|kimi:Kimi|moonshot:Moonshot*|'
-                'zhipu:Zhipu|nvidia:NVIDIA|cloudflare:Cloudflare|'
-                'github:GitHub*|lmstudio:LM Studio*|vllm:vLLM|'
-                'sambanova:SambaNova|cerebras:Cerebras|reka:Reka*|yi:Yi|'
-                'minimax:MiniMax|siliconcloud:SiliconCloud|vercel:Vercel*|'
-                'deepinfra:DeepInfra|novita:Novita|replicate:Replicate*|'
-                'hyperbolic:Hyperbolic'
-            .split('|'))
-      () {
-        final mono = raw.endsWith('*');
-        final parts = (mono ? raw.substring(0, raw.length - 1) : raw).split(
-          ':',
-        );
-        return LabIconEntry(
-          slug: parts[0],
-          displayName: parts[1],
-          isMonochromeBrand: mono,
-        );
-      }(),
-  ];
+  static final List<LabIconEntry> all = List<LabIconEntry>.unmodifiable(
+    '*openai:OpenAI,gemini:Gemini,google:Google,claude:Claude,'
+            '*anthropic:Anthropic,deepseek:DeepSeek,qwen:Qwen,mistral:Mistral,'
+            'meta:Meta,*ollama:Ollama,openrouter:OpenRouter,*xai:xAI,*grok:Grok,'
+            '*groq:Groq,cohere:Cohere,perplexity:Perplexity,together:Together,'
+            'fireworks:Fireworks,huggingface:Hugging Face,azureai:Azure AI,'
+            'azure:Azure,bedrock:Bedrock,vertexai:Vertex AI,kimi:Kimi,'
+            '*moonshot:Moonshot,zhipu:Zhipu,nvidia:NVIDIA,cloudflare:Cloudflare,'
+            '*github:GitHub,*lmstudio:LM Studio,vllm:vLLM,sambanova:SambaNova,'
+            'cerebras:Cerebras,*reka:Reka,yi:Yi,minimax:MiniMax,'
+            'siliconcloud:SiliconCloud,*vercel:Vercel,deepinfra:DeepInfra,'
+            'novita:Novita,*replicate:Replicate,hyperbolic:Hyperbolic'
+        .split(',')
+        .map((e) {
+          final mono = e.startsWith('*');
+          final parts = (mono ? e.substring(1) : e).split(':');
+          return LabIconEntry(
+            slug: parts[0],
+            displayName: parts[1],
+            isMonochromeBrand: mono,
+          );
+        }),
+  );
 
   static final Map<String, LabIconEntry> _bySlug = <String, LabIconEntry>{
     for (final e in all) e.slug: e,
@@ -445,23 +439,18 @@ class LabIconCatalog {
     return null;
   }
 
-  static final List<(String, String)> _probeAliases = [
-    for (final pair
-        in 'claude=claude|anthropic=claude|gemini=gemini|google=google|'
-                'deepseek=deepseek|qwen=qwen|mistral=mistral|mixtral=mistral|'
-                'llama=meta|meta=meta|ollama=ollama|openrouter=openrouter|'
-                'grok=grok|xai=xai|x.ai=xai|groq=groq|cohere=cohere|'
-                'command-r=cohere|perplexity=perplexity|sonar=perplexity|'
-                'together=together|fireworks=fireworks|hugging=huggingface|'
-                'kimi=kimi|moonshot=moonshot|zhipu=zhipu|glm=zhipu|'
-                'nvidia=nvidia|bedrock=bedrock|vertex=vertexai|azure=azureai|'
-                'lmstudio=lmstudio|lm studio=lmstudio|vllm=vllm|openai=openai'
-            .split('|'))
-      () {
-        final kv = pair.split('=');
-        return (kv[0], kv[1]);
-      }(),
-  ];
+  static final List<(String, String)> _probeAliases =
+      'claude,anthropic:claude,gemini,google,deepseek,qwen,mistral,mixtral:mistral,'
+              'llama:meta,meta,ollama,openrouter,grok,xai,x.ai:xai,groq,cohere,'
+              'command-r:cohere,perplexity,sonar:perplexity,together,fireworks,'
+              'hugging:huggingface,kimi,moonshot,zhipu,glm:zhipu,nvidia,bedrock,'
+              'vertex:vertexai,azure:azureai,lmstudio,lm studio:lmstudio,vllm,openai'
+          .split(',')
+          .map((e) {
+            final p = e.split(':');
+            return (p[0], p.length > 1 ? p[1] : p[0]);
+          })
+          .toList(growable: false);
 
   /// An `o1`/`o3`/`o4` model id (optionally after a `vendor/` prefix), never a name that
   /// merely contains those letters ("solo1", "pro3").

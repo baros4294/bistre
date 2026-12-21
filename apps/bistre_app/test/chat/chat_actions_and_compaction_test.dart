@@ -8,8 +8,6 @@ import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
-import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
-import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
@@ -19,11 +17,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'turn_rewind_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
-Finder _key(String k) => find.byKey(ValueKey<String>(k));
 Finder _ed(String x) =>
     find.byWidgetPredicate((w) => w is EditableText && w.controller.text == x);
 List<String> _texts(ShellHarness s) =>
@@ -489,55 +488,7 @@ void main() {
     },
   );
 
-  testWidgets(
-    'slash /rewind and double-Esc open TurnRewindOverlay with diff preview and modes',
-    (t) async {
-      final gw = _seedRewindGateway();
-      await _open(t, gw, (s) async {
-        final input = find.byType(EditableText).first;
-        await t.tap(input);
-        await pumpFrames(t);
-        await t.enterText(input, '/rewind');
-        await pumpFrames(t, 4);
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await _settle(t);
-
-        expect(find.byType(TurnRewindOverlay), findsOneWidget);
-        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
-        expect(find.text(s.t(L10nKey.rewindConflictWarning)), findsOneWidget);
-
-        await _tap(t, _key('rewind_action_both'));
-        await _settle(t);
-        final first = gw.callsTo('executeRewind').single;
-        expect(first.args['mode'], EngineRewindMode.codeAndConversation);
-        expect(first.args['skipPaths'], <String>['src/app.dart']);
-        expect(find.byType(TurnRewindOverlay), findsNothing);
-
-        await t.tap(input);
-        await pumpFrames(t);
-        await t.sendKeyEvent(LogicalKeyboardKey.escape);
-        await pumpFrames(t, 2);
-        expect(find.byType(TurnRewindOverlay), findsNothing);
-        await t.sendKeyEvent(LogicalKeyboardKey.escape);
-        await _settle(t);
-        expect(find.byType(TurnRewindOverlay), findsOneWidget);
-
-        await _tap(t, _btn(s.t(L10nKey.rewindConflictOverwrite)));
-        await _tap(t, _key('rewind_action_code_only'));
-        await _settle(t);
-        final second = gw.callsTo('executeRewind').last;
-        expect(second.args['mode'], EngineRewindMode.codeOnly);
-        expect(second.args['overwriteConflictPaths'], <String>['src/app.dart']);
-
-        s.controller.openRewindMenu();
-        await _settle(t);
-        await _tap(t, _key('rewind_action_conversation_only'));
-        await _settle(t);
-        final third = gw.callsTo('executeRewind').last;
-        expect(third.args['mode'], EngineRewindMode.conversationOnly);
-      });
-    },
-  );
+  registerTurnRewindTests();
 
   testWidgets(
     'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
@@ -693,32 +644,50 @@ void main() {
       expect(pos.pixels, 0);
     },
   );
-}
 
-RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)
-  ..on<EngineRewindPreview>(
-    'previewRewind',
-    (_) => const EngineRewindPreview(
-      files: <EngineRewindFilePreview>[
-        EngineRewindFilePreview(
-          filePath: 'src/app.dart',
-          action: EngineRewindFileAction.restore,
-          diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
-          hasExternalConflict: true,
-        ),
-        EngineRewindFilePreview(
-          filePath: 'src/extra.dart',
-          action: EngineRewindFileAction.delete,
-          diffText:
-              '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
-        ),
-      ],
-    ),
-  )
-  ..on<EngineRewindResult>(
-    'executeRewind',
-    (c) => EngineRewindResult(
-      restoredFiles: const <String>['src/app.dart', 'src/extra.dart'],
-      conversationRewound: c.args['mode'] != EngineRewindMode.codeOnly,
-    ),
-  );
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
+}

@@ -247,8 +247,7 @@ class SettingsDirtyBar extends StatelessWidget {
     required this.onDiscard,
   });
 
-  final VoidCallback onSave;
-  final VoidCallback onDiscard;
+  final VoidCallback onSave, onDiscard;
 
   @override
   Widget build(BuildContext context) {

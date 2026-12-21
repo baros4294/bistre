@@ -64,49 +64,33 @@ const String kComposerAttachmentFilterSpec =
     '*.flac;*.mp4;*.webm;*.mov;*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.yaml;'
     '*.yml;*.rs;*.dart;*.py;*.js;*.ts';
 
+final Map<String, String> _kExtMimeTypes = <String, String>{
+  for (final pair
+      in 'png:image/png,jpg:image/jpeg,jpeg:image/jpeg,webp:image/webp,'
+              'gif:image/gif,pdf:application/pdf,'
+              'docx:${_kOpenXml}wordprocessingml.document,'
+              'dotx:${_kOpenXml}wordprocessingml.template,'
+              'doc:application/msword,'
+              'xlsx:${_kOpenXml}spreadsheetml.sheet,'
+              'xls:application/vnd.ms-excel,'
+              'pptx:${_kOpenXml}presentationml.presentation,'
+              'ppt:application/vnd.ms-powerpoint,odt:${_kOpenDoc}text,'
+              'ods:${_kOpenDoc}spreadsheet,odp:${_kOpenDoc}presentation,'
+              'mp3:audio/mpeg,wav:audio/wav,ogg:audio/ogg,m4a:audio/mp4,'
+              'aac:audio/aac,flac:audio/flac,mp4:video/mp4,webm:video/webm,'
+              'mov:video/quicktime,csv:text/csv,tsv:text/tab-separated-values,'
+              'json:application/json,xml:application/xml'
+          .split(','))
+    pair.split(':')[0]: pair.split(':')[1],
+};
+
 /// Infers attachment MIME type and image flag from [fileName]'s extension.
 ({String mimeType, bool isImage}) inferAttachmentFileMeta(String fileName) {
   final ext = fileName.contains('.')
       ? fileName.split('.').last.toLowerCase()
       : '';
-  final isImage =
-      ext == 'png' ||
-      ext == 'jpg' ||
-      ext == 'jpeg' ||
-      ext == 'webp' ||
-      ext == 'gif';
-  final mimeType = switch (ext) {
-    'png' => 'image/png',
-    'jpg' || 'jpeg' => 'image/jpeg',
-    'webp' => 'image/webp',
-    'gif' => 'image/gif',
-    'pdf' => 'application/pdf',
-    'docx' => '${_kOpenXml}wordprocessingml.document',
-    'dotx' => '${_kOpenXml}wordprocessingml.template',
-    'doc' => 'application/msword',
-    'xlsx' => '${_kOpenXml}spreadsheetml.sheet',
-    'xls' => 'application/vnd.ms-excel',
-    'pptx' => '${_kOpenXml}presentationml.presentation',
-    'ppt' => 'application/vnd.ms-powerpoint',
-    'odt' => '${_kOpenDoc}text',
-    'ods' => '${_kOpenDoc}spreadsheet',
-    'odp' => '${_kOpenDoc}presentation',
-    'mp3' => 'audio/mpeg',
-    'wav' => 'audio/wav',
-    'ogg' => 'audio/ogg',
-    'm4a' => 'audio/mp4',
-    'aac' => 'audio/aac',
-    'flac' => 'audio/flac',
-    'mp4' => 'video/mp4',
-    'webm' => 'video/webm',
-    'mov' => 'video/quicktime',
-    'csv' => 'text/csv',
-    'tsv' => 'text/tab-separated-values',
-    'json' => 'application/json',
-    'xml' => 'application/xml',
-    _ => 'text/plain',
-  };
-  return (mimeType: mimeType, isImage: isImage);
+  final mimeType = _kExtMimeTypes[ext] ?? 'text/plain';
+  return (mimeType: mimeType, isImage: mimeType.startsWith('image/'));
 }
 
 /// Manages private, owner-only temp staging for pasted composer attachments (`A-042`).
@@ -126,8 +110,7 @@ class PastedFileStaging {
     'bistre_pasted_file_staging',
   );
 
-  String? _dataDir;
-  String? _stageDirPath;
+  String? _dataDir, _stageDirPath;
   bool _wipedDir = false;
   Future<void> _cleanupQueue = Future<void>.value();
   final Set<String> _trackedPaths = <String>{};

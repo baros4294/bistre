@@ -339,8 +339,7 @@ final class _RopeStreamMemo {
   final Object streamId;
   final IncrementalMarkdownParser parser;
   int version = -1;
-  int consumedLength = 0;
-  int parserConsumedLength = 0;
+  int consumedLength = 0, parserConsumedLength = 0;
   int openFenceCodeStart = -1;
   ParsedMarkdownDoc doc = const ParsedMarkdownDoc(<MdBlock>[], {}, null, false);
 }

@@ -12,8 +12,10 @@ import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
+import 'quick_ask_host.dart';
 
 export 'desktop_window_bounds.dart';
+export 'quick_ask_host.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -53,8 +55,7 @@ class BistreDesktopHost {
   static bool _channelHandlerAttached = false;
   static File? _chimeTempFile;
   static const String _kChimeTempPrefix = 'bistre_chime_';
-  static const int _kMaxStaleChimeSweep = 32;
-  static const int _kMaxTempDirScan = 512;
+  static const int _kMaxStaleChimeSweep = 32, _kMaxTempDirScan = 512;
 
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
   /// holds it); Settings > Shortcuts says so.
@@ -125,8 +126,12 @@ class BistreDesktopHost {
       case 'onWindowBoundsChanged':
         final bounds = _parseWindowBounds(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
+      default:
+        BistreQuickAskHost.handleHostCall(call);
     }
   }
+
+  static void ensureChannelHandler() => _ensureChannelHandler();
 
   static void _ensureChannelHandler() {
     // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
@@ -212,7 +217,15 @@ class BistreDesktopHost {
   /// shortcut, replacing the previous one; `''` turns it off. Windows only; elsewhere
   /// nothing is registered.
   static Future<void> setQuickEntryHotkey(String combo) async {
+    if (Platform.isLinux) {
+      await BistreQuickAskHost.syncLinuxQuickEntryHotkey(
+        combo,
+        quickEntryRefused,
+      );
+      return;
+    }
     if (!Platform.isWindows) return;
+    BistreQuickAskHost.quickEntryUnsupported.value = false;
     final ok = await _invoke<bool?>(
       'setQuickEntryHotkey',
       args: <String, Object?>{'combo': combo},
@@ -439,43 +452,26 @@ class BistreDesktopHost {
   static String linuxAutostartEntry(String executable) =>
       linuxAutostartEntryImpl(executable);
 
-  /// The tray menu's labels (Open, Quit) in the app's language.
+  /// The tray menu's labels (Quick Ask, Open, Quit) in the app's language.
   static Future<void> setTrayLabels({
+    required String quickAsk,
     required String open,
     required String quit,
   }) async {
     if (Platform.isLinux) {
-      try {
-        await core.rpcCall(
-          method: 'set_kv_meta',
-          paramsJson: jsonEncode(<Object?>[
-            'settings.tray_labels',
-            jsonEncode(<String, String>{'open': open, 'quit': quit}),
-          ]),
-        );
-      } on Object catch (e) {
-        debugPrint('[bistre] non-fatal linux_tray_labels: $e');
-      }
+      await BistreQuickAskHost.setLinuxTrayLabels(
+        quickAsk: quickAsk,
+        open: open,
+        quit: quit,
+      );
       return;
     }
     if (!Platform.isWindows) return;
-    await _invokeBool('setTrayLabels', {'open': open, 'quit': quit});
-  }
-
-  /// Brings the desktop window to the foreground (Linux GTK honors Wayland [activationToken]).
-  static Future<void> presentWindow({String? activationToken}) async {
-    if (!Platform.isLinux) return;
-    await _invokeBool('presentWindow', {
-      if (activationToken != null && activationToken.isNotEmpty)
-        'activationToken': activationToken,
+    await _invokeBool('setTrayLabels', {
+      'quickAsk': quickAsk,
+      'open': open,
+      'quit': quit,
     });
-  }
-
-  /// Requests a clean exit of the Linux GTK application window (triggered by tray Quit).
-  static Future<void> quitWindow() async {
-    if (!Platform.isLinux) return;
-    await cleanupChimeTempFiles();
-    await _invokeBool('quitWindow');
   }
 
   /// Enables or disables the native system tray icon.

@@ -144,8 +144,7 @@ final RegExp _hunkHeaderRe = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 /// or `null` when no hunk header is present.
 String? diffLineRangeLabel(String? diffText) {
   if (diffText == null || diffText.isEmpty) return null;
-  int? minStart;
-  int? maxEnd;
+  int? minStart, maxEnd;
   for (final line in diffText.split('\n')) {
     final m = _hunkHeaderRe.firstMatch(line);
     if (m == null) continue;

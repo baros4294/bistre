@@ -65,8 +65,7 @@ class _FolioComposerState extends State<FolioComposer> {
   int _syncedDraftEpoch = -1;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
   bool _focused = false;
-  String _triggerPrefix = '';
-  String _triggerQuery = '';
+  String _triggerPrefix = '', _triggerQuery = '';
   int _triggerSelectedIndex = 0;
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 

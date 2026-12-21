@@ -56,8 +56,7 @@ class BistreInteractive extends StatefulWidget {
 }
 
 class _BistreInteractiveState extends State<BistreInteractive> {
-  bool _hovered = false;
-  bool _focused = false;
+  bool _hovered = false, _focused = false;
 
   void _activate() {
     if (widget.enabled) widget.onTap?.call();
@@ -143,7 +142,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
 class PressableArea extends StatelessWidget {
   const PressableArea({
     super.key,
-    required this.label,
+    this.label,
     required this.onPressed,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
@@ -154,7 +153,7 @@ class PressableArea extends StatelessWidget {
     this.focusNode,
   });
 
-  final String label;
+  final String? label;
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;

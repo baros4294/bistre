@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
+import '../../design/controls/bistre_dropdown.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -191,6 +193,7 @@ class InspectorUsageSpendSection extends StatelessWidget {
         InkText(
           l10n.t(L10nKey.chatInspectorUsageSpendLimit),
           role: InkTextRole.captionMeta,
+          isHeader: true,
         ),
         if (hasUsage) ...[
           const SizedBox(height: 8),
@@ -302,35 +305,45 @@ class InspectorActionsSection extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final hasNodes = controller.visibleBranchNodes.isNotEmpty;
     final canMutate = !controller.isStreaming && hasNodes;
+    Widget actionBtn(
+      L10nKey key,
+      BistreUiIcon icon,
+      VoidCallback? onPressed, {
+      Color? iconColor,
+    }) => EngravedButton(
+      label: l10n.t(key),
+      compact: true,
+      leading: BistreIcon(icon, size: 13, color: iconColor),
+      onPressed: onPressed,
+    );
+    Widget exportBtn(String format, L10nKey key, BistreUiIcon icon) =>
+        actionBtn(
+          key,
+          icon,
+          () => unawaited(
+            controller.exportActiveThreadToFileOrClipboard(
+              format,
+              saveTitle: l10n.t(key),
+            ),
+          ),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.chatCompactAction),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.document,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed:
-              !controller.isStreaming &&
-                  controller.visibleBranchNodes.length > 4
+        actionBtn(
+          L10nKey.chatCompactAction,
+          BistreUiIcon.document,
+          !controller.isStreaming && controller.visibleBranchNodes.length > 4
               ? () => unawaited(controller.compactActiveThread())
               : null,
+          iconColor: theme.inkSecondary,
         ),
         const SizedBox(height: 8),
-        EngravedButton(
-          label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.newChat,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: canMutate
-              ? () => unawaited(controller.summarizeIntoNewChat())
-              : null,
+        actionBtn(
+          L10nKey.chatInspectorSummarizeNewChat,
+          BistreUiIcon.newChat,
+          canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
+          iconColor: theme.inkSecondary,
         ),
         const SizedBox(height: 12),
         InkText(
@@ -338,19 +351,13 @@ class InspectorActionsSection extends StatelessWidget {
           role: InkTextRole.captionMeta,
         ),
         const SizedBox(height: 8),
-        _exportBtn(
-          l10n,
+        exportBtn(
           'markdown',
           L10nKey.chatInspectorExportMd,
           BistreUiIcon.exportIcon,
         ),
         const SizedBox(height: 8),
-        _exportBtn(
-          l10n,
-          'json',
-          L10nKey.chatInspectorExportJson,
-          BistreUiIcon.code,
-        ),
+        exportBtn('json', L10nKey.chatInspectorExportJson, BistreUiIcon.code),
         const SizedBox(height: 12),
         // Clearing cannot be undone: the first press asks, the second clears.
         BistreTwoPressConfirmButton.labeled(
@@ -365,21 +372,52 @@ class InspectorActionsSection extends StatelessWidget {
       ],
     );
   }
+}
 
-  Widget _exportBtn(
-    BistreLocalizationController l10n,
-    String format,
-    L10nKey key,
-    BistreUiIcon icon,
-  ) => EngravedButton(
-    label: l10n.t(key),
-    compact: true,
-    leading: BistreIcon(icon, size: 13),
-    onPressed: () => unawaited(
-      controller.exportActiveThreadToFileOrClipboard(
-        format,
-        saveTitle: l10n.t(key),
-      ),
+/// Project assignment dropdown shown in [ChatInspectorDrawer].
+Widget buildInspectorProjectDropdown(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  EngineThread thread,
+) {
+  final selectedId = ctrl.projectOf(thread)?.id ?? '';
+  final options = <BistreDropdownOption<String>>[
+    BistreDropdownOption<String>(
+      value: '',
+      label: l10n.t(L10nKey.chatInspectorNoProject),
     ),
+    for (final p in ctrl.projects)
+      BistreDropdownOption<String>(
+        value: p.id,
+        label: p.name,
+        leading: BistreIcon(
+          BistreUiIcon.folder,
+          size: 13,
+          color: selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+        ),
+      ),
+  ];
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      InkText(
+        l10n.t(L10nKey.chatInspectorProject),
+        role: InkTextRole.captionMeta,
+        isHeader: true,
+      ),
+      const SizedBox(height: 6),
+      BistreDropdown<String>(
+        options: options,
+        selected: selectedId,
+        semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
+        alignStart: true,
+        expand: true,
+        minMenuWidth: 240,
+        onSelected: (id) => unawaited(
+          ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
+        ),
+      ),
+    ],
   );
 }

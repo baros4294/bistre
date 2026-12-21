@@ -114,10 +114,9 @@ class DisclosureReveal extends StatefulWidget {
          'Provide exactly one of child or childBuilder.',
        );
 
-  final bool open;
+  final bool open, reduceMotionOverride;
   final Widget? child;
   final WidgetBuilder? childBuilder;
-  final bool reduceMotionOverride;
 
   @override
   State<DisclosureReveal> createState() => _DisclosureRevealState();
@@ -264,8 +263,7 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
     required super.child,
   });
 
-  final double factor;
-  final double dpr;
+  final double factor, dpr;
 
   @override
   _RenderPixelSnappedDisclosureBox createRenderObject(BuildContext context) =>
@@ -337,9 +335,8 @@ class SliverDisclosureReveal extends StatefulWidget {
     this.reduceMotionOverride = false,
   });
 
-  final bool open;
+  final bool open, reduceMotionOverride;
   final Widget sliver;
-  final bool reduceMotionOverride;
 
   @override
   State<SliverDisclosureReveal> createState() => _SliverDisclosureRevealState();
@@ -389,8 +386,7 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
     required Widget sliver,
   }) : super(child: sliver);
 
-  final double factor;
-  final double dpr;
+  final double factor, dpr;
 
   @override
   _RenderSliverClipReveal createRenderObject(BuildContext context) =>

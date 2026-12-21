@@ -65,9 +65,9 @@ class EngineSyncConfigInput {
   });
 
   final String backend, endpoint, remotePrefix, username, bucket, region;
-  final String? secret, cachedPassphrase;
   final bool includeProviders, rememberPassphrase, clearSecret;
   final bool clearCachedPassphrase;
+  final String? secret, cachedPassphrase;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'backend': backend,

@@ -13,32 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/composer_asides.dart' show goalStatusPresentation;
 import 'studio_run_card.dart' show runModeKey, runStatusPresentation;
-
-/// Section header with title and compact count badge for Studio Overview groups.
-Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
-    Row(
-      children: [
-        InkText(title, role: InkTextRole.captionMeta, color: theme.inkMuted),
-        const SizedBox(width: 6),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgCanvas,
-            borderRadius: BistreRadius.full,
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 6,
-              vertical: 1,
-            ),
-            child: InkText(
-              '$count',
-              role: InkTextRole.captionMeta,
-              color: theme.inkSecondary,
-            ),
-          ),
-        ),
-      ],
-    );
+import 'studio_section_header.dart';
 
 /// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
@@ -58,8 +33,7 @@ class StudioGoalSection extends StatefulWidget {
 }
 
 class _StudioGoalSectionState extends State<StudioGoalSection> {
-  bool _expanded = false;
-  bool _editing = false;
+  bool _expanded = false, _editing = false;
   late int _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
   final TextEditingController _objCtrl = TextEditingController();
   final FocusNode _objFocus = FocusNode();
@@ -112,13 +86,14 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
+        studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
         const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
           padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
               if (_editing) ...[
                 QuillInput(
@@ -130,7 +105,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   maxLines: 4,
                   onSubmitted: _commitEdit,
                 ),
-                const SizedBox(height: 6),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -139,13 +113,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         InkText(
                           l10n.t(L10nKey.studioGoalMaxChecks),
                           role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronStart,
                           L10nKey.studioGoalDecreaseMaxChecks,
@@ -153,12 +127,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        const SizedBox(width: 6),
                         InkText(
                           '$_editMaxChecks',
                           role: InkTextRole.labelStrong,
                         ),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronEnd,
                           L10nKey.studioGoalIncreaseMaxChecks,
@@ -170,13 +142,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         EngravedButton(
                           label: l10n.t(L10nKey.threadCancel),
                           compact: true,
                           onPressed: () => setState(() => _editing = false),
                         ),
-                        const SizedBox(width: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.threadSave),
                           primary: true,
@@ -227,7 +199,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                   ],
                 ),
-              const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -248,7 +219,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
-                const SizedBox(height: 6),
                 if (g.summary.trim().isNotEmpty)
                   InkText(
                     g.summary,
@@ -257,15 +227,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (g.verification.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                if (g.verification.trim().isNotEmpty)
                   InkText(
                     g.verification,
                     role: InkTextRole.captionMeta,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
               ],
             ],
           ),
@@ -352,7 +320,7 @@ class _StudioBackgroundTasksSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
@@ -485,7 +453,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionSubagents),
           subs.length,

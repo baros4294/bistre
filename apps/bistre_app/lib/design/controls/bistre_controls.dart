@@ -324,8 +324,7 @@ class BistreSliderPainter extends CustomPainter {
     this.focusHaloColor,
   }) : super(repaint: animation);
 
-  static const double _thumbSize = 16.0;
-  static const double _trackHeight = 4.0;
+  static const double _thumbSize = 16.0, _trackHeight = 4.0;
   static const double _thumbInset =
       (_thumbSize / 2.0) * 1.15 + kDualFocusInnerWidth + kDualFocusOuterWidth;
 
@@ -608,8 +607,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
   final bool expand;
   final String? semanticsLabel;
 
-  static const double _tilePadH = 9.0;
-  static const double _tileGap = 2.0;
+  static const double _tilePadH = 9.0, _tileGap = 2.0;
   static const int _kMaxWidthCacheEntries = 64;
   static final Map<Object, double> _widthCache = <Object, double>{};
 

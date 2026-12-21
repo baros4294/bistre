@@ -50,7 +50,8 @@ class UiDisplayPrefs {
   final bool confirmBeforeRegenerating, showChatListDates;
   final bool desktopNotifyOnComplete, desktopNotifySound, runOnStartup;
   final bool systemTrayEnabled, computerUseEnabled, newChatOnLaunch;
-  final bool newChatOnAssistantSwitch, newChatAfterDelete, followWhileStreaming;
+  final bool newChatOnAssistantSwitch, newChatAfterDelete;
+  final bool followWhileStreaming;
   final BistreCustomThemeOverrides customTheme;
 
   UiDisplayPrefs copyWith({

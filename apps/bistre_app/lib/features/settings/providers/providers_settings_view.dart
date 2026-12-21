@@ -51,12 +51,8 @@ enum _ProviderField {
 
 class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   String? _selectedId;
-  bool _creating = false;
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  bool _showKey = false;
-  bool _iconPickerOpen = false;
-  bool _shareWithKey = false;
+  bool _creating = false, _mobileShowingDetail = false, _lastWide = true;
+  bool _showKey = false, _iconPickerOpen = false, _shareWithKey = false;
   EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
   String? _editingModelId;
@@ -66,9 +62,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   List<String> _storedKeys = const <String>[];
   int _lastKeysRevision = -1;
   final Set<int> _revealedKeyIndices = <int>{};
-  String _syncedName = '';
-  String _syncedBaseUrl = '';
-  String _syncedModel = '';
+  String _syncedName = '', _syncedBaseUrl = '', _syncedModel = '';
 
   final ScrollController _masterScrollCtrl = ScrollController();
   final ScrollController _detailScrollCtrl = ScrollController();
@@ -592,8 +586,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            InkText(
-                              p.name,
+                            SettingsPageHeader(
+                              title: p.name,
                               role: InkTextRole.titleMedium,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

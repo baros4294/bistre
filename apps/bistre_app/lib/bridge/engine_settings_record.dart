@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 int jsonInt(Map<String, Object?> m, String k, [int fallback = 0]) =>
     (m[k] as num?)?.toInt() ?? fallback;
 int? jsonOptInt(Map<String, Object?> m, String k) => (m[k] as num?)?.toInt();
@@ -273,13 +275,11 @@ class EngineSettings {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! EngineSettings) return false;
-    final a = toJson();
-    final b = other.toJson();
+    final a = toJson(), b = other.toJson();
     for (final k in a.keys) {
-      final av = a[k];
-      final bv = b[k];
+      final av = a[k], bv = b[k];
       if (av is List<String> && bv is List<String>) {
-        if (!_strListEquals(av, bv)) return false;
+        if (!listEquals(av, bv)) return false;
       } else if (av != bv) {
         return false;
       }
@@ -291,13 +291,4 @@ class EngineSettings {
   int get hashCode => Object.hashAll(<Object?>[
     for (final v in toJson().values) v is List<String> ? Object.hashAll(v) : v,
   ]);
-}
-
-bool _strListEquals(List<String> a, List<String> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
 }

@@ -619,8 +619,7 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
   final trimmed = lines[i].text.trim();
   String latex;
   bool closed;
-  int endIdx;
-  int nextIndex;
+  int endIdx, nextIndex;
   if (trimmed.length >= 4 && trimmed.endsWith(closeDelim)) {
     latex = trimmed.substring(2, trimmed.length - 2).trim();
     closed = true;
