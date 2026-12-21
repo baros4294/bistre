@@ -14,6 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'context_breakdown_popover.dart';
+import 'context_mcp_page.dart';
 
 /// Compact radial conversation-limit gauge (`docs/DESIGN.md` §8) that opens a breakdown
 /// of what fills the conversation context window.
@@ -32,6 +33,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.loadWithDraft,
     this.onShorten,
     this.onOpenPrices,
+    this.onToggleMcpTool,
     this.showLabel = true,
     this.overLimit = false,
   });
@@ -55,6 +57,7 @@ class ContextGaugeRing extends StatefulWidget {
   final int uploadedFilesCount;
   final Future<EngineContextBreakdown> Function()? loadWithDraft;
   final VoidCallback? onShorten, onOpenPrices;
+  final ContextMcpToolToggle? onToggleMcpTool;
 
   @override
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
@@ -76,13 +79,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
 
   void _hidePopover() => _popover.hide();
 
-  void _toggle() {
-    if (_popover.isShowing) {
-      _hidePopover();
-      return;
-    }
-    _withDraft = null;
-    _popover.show();
+  void _refreshWithDraft() {
     final load = widget.loadWithDraft;
     if (load == null) return;
     final seq = ++_loadSeq;
@@ -106,6 +103,23 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
   }
 
+  Future<void> _handleToggleMcpTool(String sid, String tool, bool on) async {
+    if (widget.onToggleMcpTool case final toggle?) {
+      await toggle(sid, tool, on);
+      if (mounted) _refreshWithDraft();
+    }
+  }
+
+  void _toggle() {
+    if (_popover.isShowing) {
+      _hidePopover();
+      return;
+    }
+    _withDraft = null;
+    _popover.show();
+    _refreshWithDraft();
+  }
+
   static double _fraction(int used, int? limit) =>
       (limit == null || limit <= 0) ? 0.0 : (used / limit).clamp(0.0, 1.0);
 
@@ -121,13 +135,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         : fraction >= 0.75
         ? theme.statusWarn
         : theme.accentBrass;
-    final label = limit == null
-        ? l10n.t(L10nKey.chatContextGaugeUsed, {
-            'used': l10n.compactCount(used),
-          })
+    final usedStr = l10n.compactCount(used);
+    final limitStr = limit == null ? null : l10n.compactCount(limit);
+    final label = limitStr == null
+        ? l10n.t(L10nKey.chatContextGaugeUsed, {'used': usedStr})
         : l10n.t(L10nKey.chatContextGaugeOfLimit, {
-            'used': l10n.compactCount(used),
-            'limit': l10n.compactCount(limit),
+            'used': usedStr,
+            'limit': limitStr,
           });
     final ring = RepaintBoundary(
       // The fill eases to a new value (DESIGN §6: counters ease, never snap).
@@ -148,10 +162,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
       ),
     );
     final shortLabel = (limit == null || limit <= 0)
-        ? (used == 0 ? null : l10n.compactCount(used))
+        ? (used == 0 ? null : usedStr)
         : l10n.t(L10nKey.chatContextGaugeShort, {
-            'used': l10n.compactCount(used),
-            'limit': l10n.compactCount(limit),
+            'used': usedStr,
+            'limit': limitStr,
             'percent': contextPercent(used, limit),
           });
     final estCostMicros = widget.usage.estimatedRequestCostMicros;
@@ -203,28 +217,29 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
   }
 
-  Widget _buildPopover(BuildContext context) {
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      link: _link,
-      onDismiss: _hidePopover,
-      preferredWidth: 360,
-      minWidth: 300,
-      preferredMaxHeight: 420,
-      minAboveBeforeFlip: 260,
-      alignStart: false,
-      scrollable: true,
-      child: ContextBreakdownPanel(
-        breakdown: _withDraft ?? widget.usage,
-        limitTokens: widget.limitTokens,
-        sessionSpendMicros: widget.sessionSpendMicros,
-        uploadedFilesCount: widget.uploadedFilesCount,
-        onClose: _hidePopover,
-        onShorten: widget.onShorten,
-        onOpenPrices: widget.onOpenPrices,
-      ),
-    );
-  }
+  Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
+    anchorContext: this.context,
+    link: _link,
+    onDismiss: _hidePopover,
+    preferredWidth: 360,
+    minWidth: 300,
+    preferredMaxHeight: 420,
+    minAboveBeforeFlip: 260,
+    alignStart: false,
+    scrollable: true,
+    child: ContextBreakdownPanel(
+      breakdown: _withDraft ?? widget.usage,
+      limitTokens: widget.limitTokens,
+      sessionSpendMicros: widget.sessionSpendMicros,
+      uploadedFilesCount: widget.uploadedFilesCount,
+      onClose: _hidePopover,
+      onShorten: widget.onShorten,
+      onOpenPrices: widget.onOpenPrices,
+      onToggleMcpTool: widget.onToggleMcpTool == null
+          ? null
+          : _handleToggleMcpTool,
+    ),
+  );
 }
 
 class _GaugePainter extends CustomPainter {
@@ -243,29 +258,26 @@ class _GaugePainter extends CustomPainter {
     final rect = Offset.zero & size;
     final arcRect = rect.deflate(stroke / 2);
     final radius = arcRect.width / 2;
-    final trackPaint = Paint()
+    final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..isAntiAlias = true
       ..color = track;
     // Use drawCircle for the full 360-degree track to avoid Impeller/Skia drawArc seam artifacts.
-    canvas.drawCircle(rect.center, radius, trackPaint);
+    canvas.drawCircle(rect.center, radius, paint);
     if (fraction > 0) {
-      final fillPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
+      paint
         ..strokeCap = StrokeCap.round
-        ..isAntiAlias = true
         ..color = fill;
       if (fraction >= 0.999) {
-        canvas.drawCircle(rect.center, radius, fillPaint);
+        canvas.drawCircle(rect.center, radius, paint);
       } else {
         canvas.drawArc(
           arcRect,
           -math.pi / 2,
           math.pi * 2 * fraction,
           false,
-          fillPaint,
+          paint,
         );
       }
     }

@@ -5,6 +5,8 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
+import '../../settings/agent/mcp_permission_helpers.dart'
+    show loadCachedMcpToolsForServers;
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -72,20 +74,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await flushPendingNodeDeletes(threadId: active.id);
     if (!isStillOn(active.id, generation)) return false;
 
-    final inlineRefs = threadAttachments
-        .where((a) => a.inlineReference.isNotEmpty)
-        .map((a) => a.inlineReference)
-        .toList(growable: false);
-    final fileAttachments = threadAttachments
-        .where((a) => a.inlineReference.isEmpty && a.path.isNotEmpty)
-        .map(
-          (a) => EngineAttachmentInput(
+    final inlineRefs = [
+      for (final a in threadAttachments)
+        if (a.inlineReference.isNotEmpty) a.inlineReference,
+    ];
+    final fileAttachments = [
+      for (final a in threadAttachments)
+        if (a.inlineReference.isEmpty && a.path.isNotEmpty)
+          EngineAttachmentInput(
             name: a.name,
             mimeType: a.mimeType,
             localPath: a.path,
           ),
-        )
-        .toList(growable: false);
+    ];
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
     final fullPrompt = threadStore.quotedExcerpt != null
         ? '$refPrefix> ${threadStore.quotedExcerpt}\n\n$body'
@@ -187,16 +188,23 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isSameBranchState(tid, gen, bGen)) return false;
-    return _startThreadRunOr(tid, () async {
+    var ok = false;
+    await _startThreadRun(tid, () async {
       final committed = await gateway.editUserNodeAndStream(
         threadId: tid,
         nodeId: nodeId,
         newContent: clean,
       );
       threadStore.bumpThreadRevision(tid);
-      if (!isSameBranchState(tid, gen, bGen)) return !session.disposed;
+      if (!isSameBranchState(tid, gen, bGen)) {
+        ok = !session.disposed;
+        return;
+      }
       await reloadActiveNodes(tid);
-      if (!isSameBranchState(tid, gen, bGen)) return !session.disposed;
+      if (!isSameBranchState(tid, gen, bGen)) {
+        ok = !session.disposed;
+        return;
+      }
       final parentKey = threadStore.parentKeyOf(committed);
       final siblings = threadStore.childrenByParent[parentKey];
       if (siblings != null && siblings.isNotEmpty) {
@@ -205,8 +213,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.branchGeneration++;
       }
       notify(StoreMask.threadCtx);
-      return true;
-    }, false);
+      ok = true;
+    });
+    return ok;
   }
 
   /// Asks core's Title model (Settings > Default models) for a short title for [threadId].
@@ -259,7 +268,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    return guardVoid(() async {
+    await guardVoid(() async {
       session.clearDiagnosticFor(tid);
       final created = await gateway.translateNode(
         threadId: tid,
@@ -333,10 +342,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
     Future<void> Function() action, {
     required L10nKey toast,
     bool refreshStorage = false,
-  }) async {
+  }) {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    await guardVoid(() async {
+    return guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
@@ -390,15 +399,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
     await _startThreadRun(tid, () async {
-      if (guidance.isEmpty) {
-        await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
-      } else {
-        await gateway.regenerateReplyGuided(
-          threadId: tid,
-          userNodeId: parentUserId,
-          guidance: guidance,
-        );
-      }
+      await (guidance.isEmpty
+          ? gateway.regenerateReply(threadId: tid, userNodeId: parentUserId)
+          : gateway.regenerateReplyGuided(
+              threadId: tid,
+              userNodeId: parentUserId,
+              guidance: guidance,
+            ));
       if (session.disposed) return;
       showToast(
         L10nKey.toastRegenerated,
@@ -419,25 +426,17 @@ mixin FolioThreadsMixin on FolioControllerBase {
     });
   }
 
-  Future<T> _startThreadRunOr<T>(
-    String tid,
-    Future<T> Function() run,
-    T fallback,
-  ) async {
+  Future<void> _startThreadRun(String tid, Future<void> Function() run) async {
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify(StoreMask.run);
     try {
-      return await run();
+      await run();
     } catch (e) {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
-      return fallback;
     }
   }
-
-  Future<void> _startThreadRun(String tid, Future<void> Function() run) =>
-      _startThreadRunOr<void>(tid, run, null);
 
   /// Resumes an interrupted or length-truncated assistant turn without adding a user message.
   Future<void> continueTurn(EngineNode assistantNode) async {
@@ -509,7 +508,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
   Future<void> loadAgentWorkspaceConfig() =>
-      tryNonFatalVoid('agent_workspace_config_load', () async {
+      nonFatalVoid('agent_workspace_config_load', () async {
         final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
           gateway.getKvMeta('agent.workspace_root'),
           gateway.getKvMeta('agent.web_search'),
@@ -531,6 +530,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
               .whereType<Map<String, Object?>>()
               .map(EngineMcpServerConfig.fromJson)
               .toList(growable: false);
+          catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
+            this,
+            catalog.mcpServers,
+          );
         }
       });
 
@@ -539,7 +542,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
-  }) {
+  }) async {
     final startVersion = ++threadStore.threadExtrasVersion;
     bool isStale() =>
         generation != threadStore.threadGeneration ||
@@ -607,7 +610,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     }
     notify(StoreMask.thread);
-    await tryNonFatalVoid('toggle_pin_node', () async {
+    await nonFatalVoid('toggle_pin_node', () async {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
         jsonEncode(next.toList(growable: false)),

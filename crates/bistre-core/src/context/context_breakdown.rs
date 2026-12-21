@@ -72,6 +72,8 @@ pub struct McpToolUsage {
     pub name: String,
     pub tokens: u64,
     pub deferred: bool,
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -329,39 +331,27 @@ fn tool_rows(
         truncated: false,
         tools_enabled: catalog.trust_preset != bistre_protocol::TrustPreset::Off,
     };
-    let mut listed = 0_usize;
-    let mut add = |rows: &mut ToolRows, exposed: &str, tokens: u64, deferred: bool| {
+    let mut sink = crate::mcp::agent_dispatch::McpUsageSink {
+        servers: &mut rows.servers,
+        truncated: &mut rows.truncated,
+        listed: 0,
+        max_servers: MAX_SERVERS,
+        max_tools: MAX_TOOLS,
+    };
+    let add = |sink: &mut crate::mcp::agent_dispatch::McpUsageSink<'_>,
+               exposed: &str,
+               tokens: u64,
+               deferred: bool| {
         let Some((srv, remote)) = catalog.mcp_dispatch.get(exposed) else {
             return;
         };
-        if listed >= MAX_TOOLS {
-            rows.truncated = true;
-            return;
-        }
-        let server = if let Some(existing) = rows.servers.iter_mut().find(|s| s.server_id == srv.id)
-        {
-            existing
-        } else {
-            if rows.servers.len() >= MAX_SERVERS {
-                rows.truncated = true;
-                return;
-            }
-            rows.servers.push(McpServerUsage {
-                server_id: srv.id.clone(),
-                label: srv.name.clone(),
-                tools: Vec::new(),
-            });
-            let Some(last) = rows.servers.last_mut() else {
-                return;
-            };
-            last
-        };
-        server.tools.push(McpToolUsage {
+        let tool = McpToolUsage {
             name: remote.clone(),
             tokens,
             deferred,
-        });
-        listed += 1;
+            disabled: false,
+        };
+        sink.push(srv, tool);
     };
     let bump =
         |acc: (u64, u32), tokens: u64| (acc.0.saturating_add(tokens), acc.1.saturating_add(1));
@@ -370,7 +360,7 @@ fn tool_rows(
         let tokens = tool_schema_tokens(schema, model);
         if name.starts_with("mcp__") || name == "mcp_schema" || name == "mcp_call" {
             rows.mcp_sent = bump(rows.mcp_sent, tokens);
-            add(&mut rows, name, tokens, false);
+            add(&mut sink, name, tokens, false);
         } else {
             rows.built_in = bump(rows.built_in, tokens);
         }
@@ -383,8 +373,9 @@ fn tool_rows(
             .get(exposed)
             .map_or(0, |s| tool_schema_tokens(s, model));
         rows.deferred = bump(rows.deferred, tokens);
-        add(&mut rows, exposed, tokens, true);
+        add(&mut sink, exposed, tokens, true);
     }
+    crate::mcp::agent_dispatch::append_disabled_mcp_tools(storage, &catalog, &mut sink);
     Ok(rows)
 }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart';
 
 /// Debounces live composer draft text changes by 250 ms before asking core for
 /// an updated context breakdown, dropping out-of-order and stale-thread replies.
@@ -20,7 +21,7 @@ class DraftBreakdownDebouncer {
     _timer = Timer(
       const Duration(milliseconds: 250),
       () => unawaited(
-        _controller.tryNonFatalVoid('draft_context_breakdown', () async {
+        _controller.nonFatalVoid('draft_context_breakdown', () async {
           final breakdown = await _controller.contextBreakdownWithDraft(text);
           if (_disposed ||
               !isMounted() ||

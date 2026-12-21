@@ -47,13 +47,14 @@ Future<void> cancelActiveRunsBounded(
   String logKey,
 ) => runBoundedConcurrency<String>(
   threadIds,
-  (id) => ctrl.gateway
-      .cancelActiveRun(id)
-      .then<void>((_) {}, onError: (Object e) => ctrl.noteNonFatal(logKey, e)),
+  (id) => ctrl.nonFatalVoid(logKey, () => ctrl.gateway.cancelActiveRun(id)),
 );
 
-/// Shared error-toast async guard extension on [FolioControllerBase].
+/// Shared non-fatal and error-toast async guard extension on [FolioControllerBase].
 extension FolioControllerNonFatalExt on FolioControllerBase {
+  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
+      runNonFatal<void>(where, action, null);
+
   /// Runs [action], failing with an error toast and returning [fallback] on error.
   Future<T> guardToastOr<T>(
     T fallback,

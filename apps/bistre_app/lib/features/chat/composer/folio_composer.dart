@@ -21,7 +21,6 @@ import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
-import 'context_gauge_ring.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
@@ -327,20 +326,11 @@ class _FolioComposerState extends State<FolioComposer> {
     final needsShorten =
         ctrl.lastDiagnosticKey == 'diag.provider.context_overflow';
     final scale = textScaleOf(context);
-    Widget gaugeFor(bool compact) => ValueListenableBuilder(
-      valueListenable: ctrl.contextBreakdown,
-      builder: (context, usage, _) => ContextGaugeRing(
-        usage: usage,
-        limitTokens: ctrl.activeContextLimitOrFetch,
-        sessionSpendMicros: ctrl.activeThreadSpendMicros,
-        uploadedFilesCount: ctrl.attachments.length,
-        showLabel: !compact,
-        overLimit: needsShorten,
-        loadWithDraft: () =>
-            ctrl.contextBreakdownWithDraft(_textController.text),
-        onShorten: () => unawaited(ctrl.compactActiveThread()),
-        onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
-      ),
+    Widget gaugeFor(bool compact) => buildComposerContextGauge(
+      ctrl,
+      compact: compact,
+      overLimit: needsShorten,
+      draftText: () => _textController.text,
     );
 
     Widget liveButton(bool compact) => ValueListenableBuilder(

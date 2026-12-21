@@ -339,7 +339,4 @@ extension FolioControllerGuardExt on FolioControllerBase {
       return fallback;
     }
   }
-
-  Future<void> tryNonFatalVoid(String tag, Future<void> Function() action) =>
-      runNonFatal<void>(tag, action, null);
 }

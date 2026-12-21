@@ -271,6 +271,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     ),
   );
 
+  static String _usd(int micros, bool rtl) =>
+      formatMicrosUsd(micros, showSubCent: true, isolateLtr: rtl);
+
   Widget _buildRows(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -279,14 +282,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   ) {
     final rows = _activeRows(data, l10n, rtl);
     if (rows.isEmpty && data.byDay.isEmpty) return _buildEmptyNote(theme, l10n);
-    String usd(int micros) =>
-        formatMicrosUsd(micros, showSubCent: true, isolateLtr: rtl);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (data.byDay.isNotEmpty)
-          _buildDailyStrip(theme, l10n, data.byDay, rtl, usd),
+          _buildDailyStrip(theme, l10n, data.byDay, rtl, (m) => _usd(m, rtl)),
         if (data.byDay.isNotEmpty && rows.isNotEmpty) const FolioDivider(),
         if (rows.isEmpty)
           _buildEmptyNote(theme, l10n)
@@ -303,7 +304,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 },
               ),
               trailing: InkText(
-                usd(rows[i].$4),
+                _usd(rows[i].$4, rtl),
                 role: InkTextRole.bodyCompact,
                 color: theme.inkPrimary,
               ),
@@ -318,13 +319,11 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final rtl = l10n.textDirection == TextDirection.rtl;
-    String usd(int micros) =>
-        formatMicrosUsd(micros, showSubCent: true, isolateLtr: rtl);
     final (totalCostLabel, badgeStatus) = switch (_state) {
       AsyncPanelLoading() || AsyncPanelError() => ('--', WaxSealStatus.neutral),
-      AsyncPanelEmpty() => (usd(0), WaxSealStatus.ok),
+      AsyncPanelEmpty() => (_usd(0, rtl), WaxSealStatus.ok),
       AsyncPanelReady(:final data) || AsyncPanelRefreshing(:final data) => (
-        usd(data.totalCostMicros),
+        _usd(data.totalCostMicros, rtl),
         WaxSealStatus.ok,
       ),
     };

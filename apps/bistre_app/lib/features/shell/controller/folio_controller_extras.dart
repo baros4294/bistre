@@ -126,7 +126,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> loadExtendedKvPrefs() => tryNonFatalVoid(
+  Future<void> loadExtendedKvPrefs() => nonFatalVoid(
     'load_extended_prefs',
     () async {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
@@ -223,9 +223,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
         final decoded = decodeKvJsonMap(
           await gateway.getKvMeta('provider.adv:$providerId'),
         );
-        return decoded == null
-            ? const ProviderAdvancedConfig()
-            : ProviderAdvancedConfig.fromJson(decoded);
+        return decoded != null
+            ? ProviderAdvancedConfig.fromJson(decoded)
+            : const ProviderAdvancedConfig();
       }, const ProviderAdvancedConfig());
 
   Future<bool> saveProviderAdvanced(
@@ -438,7 +438,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      await tryNonFatalVoid(
+      await nonFatalVoid(
         'flush_pending_delete',
         () => ids.length == 1
             ? gateway.deleteThread(ids.first)

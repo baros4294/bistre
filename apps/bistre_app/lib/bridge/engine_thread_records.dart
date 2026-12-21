@@ -62,24 +62,23 @@ class EngineThread {
   EngineThread withWorkspace(String workspace) =>
       copyWith(workspaceId: workspace);
 
-  static EngineThread fromJson(Map<String, Object?> m) => EngineThread(
-    id: jsonStr(m, 'id'),
-    workspaceId: jsonStr(m, 'workspace_id'),
-    title: jsonStr(m, 'title'),
-    mode: jsonStr(m, 'mode', 'act'),
-    topic: jsonStr(m, 'topic', 'general'),
-    assistantId: jsonStr(m, 'assistant_id', 'default_assistant'),
-    isPinned: jsonBool(m, 'is_pinned'),
-    activeHeadNodeId: m['active_head_node_id'] as String?,
-    providerIdOverride: m['provider_id_override'] as String?,
-    modelIdOverride: m['model_id_override'] as String?,
-    systemPromptOverride: m['system_prompt_override'] as String?,
-    temperatureMilli: jsonOptInt(m, 'temperature_milli'),
-    maxOutputTokens: jsonOptInt(m, 'max_output_tokens'),
-    topPMilli: jsonOptInt(m, 'top_p_milli'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-    updatedAtMs: jsonInt(m, 'updated_at_ms'),
-  );
+  EngineThread.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      workspaceId = jsonStr(m, 'workspace_id'),
+      title = jsonStr(m, 'title'),
+      mode = jsonStr(m, 'mode', 'act'),
+      topic = jsonStr(m, 'topic', 'general'),
+      assistantId = jsonStr(m, 'assistant_id', 'default_assistant'),
+      isPinned = jsonBool(m, 'is_pinned'),
+      activeHeadNodeId = m['active_head_node_id'] as String?,
+      providerIdOverride = m['provider_id_override'] as String?,
+      modelIdOverride = m['model_id_override'] as String?,
+      systemPromptOverride = m['system_prompt_override'] as String?,
+      temperatureMilli = jsonOptInt(m, 'temperature_milli'),
+      maxOutputTokens = jsonOptInt(m, 'max_output_tokens'),
+      topPMilli = jsonOptInt(m, 'top_p_milli'),
+      createdAtMs = jsonInt(m, 'created_at_ms'),
+      updatedAtMs = jsonInt(m, 'updated_at_ms');
 }
 
 class EngineProject {
@@ -114,13 +113,12 @@ class EngineProject {
     'created_at_ms': createdAtMs,
   };
 
-  static EngineProject fromJson(Map<String, Object?> m) => EngineProject(
-    id: jsonStr(m, 'id'),
-    name: jsonStr(m, 'name'),
-    folderPath: jsonStr(m, 'folder_path'),
-    instructions: jsonStr(m, 'instructions'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-  );
+  EngineProject.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      name = jsonStr(m, 'name'),
+      folderPath = jsonStr(m, 'folder_path'),
+      instructions = jsonStr(m, 'instructions'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineNode {
@@ -155,26 +153,20 @@ class EngineNode {
 
   static final Expando<_UsageBox> _usageCache = Expando<_UsageBox>('usageMeta');
 
-  static EngineNode fromJson(Map<String, Object?> m) {
-    final rawAtt = m['attachments'];
-    return EngineNode(
-      id: jsonStr(m, 'id'),
-      threadId: jsonStr(m, 'thread_id'),
-      parentId: m['parent_id'] as String?,
-      role: jsonStr(m, 'role', 'user'),
-      content: jsonStr(m, 'content'),
-      providerMetaJson: m['provider_meta_json'] as String?,
-      createdAtMs: jsonInt(m, 'created_at_ms'),
-      attachments: rawAtt is List<Object?>
-          ? [
-              for (final a in rawAtt.whereType<Map<String, Object?>>())
-                EngineNodeAttachment.fromJson(a),
-            ]
-          : const [],
-      interrupted: jsonBool(m, 'interrupted'),
-      truncated: jsonBool(m, 'truncated'),
-    );
-  }
+  EngineNode.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      threadId = jsonStr(m, 'thread_id'),
+      parentId = m['parent_id'] as String?,
+      role = jsonStr(m, 'role', 'user'),
+      content = jsonStr(m, 'content'),
+      providerMetaJson = m['provider_meta_json'] as String?,
+      createdAtMs = jsonInt(m, 'created_at_ms'),
+      attachments = jsonMapList(
+        m['attachments'],
+        EngineNodeAttachment.fromJson,
+      ),
+      interrupted = jsonBool(m, 'interrupted'),
+      truncated = jsonBool(m, 'truncated');
 }
 
 class _UsageBox {
@@ -193,13 +185,11 @@ class EngineNodeAttachment {
   final String name, mimeType, blobRelPath;
   final int sizeBytes;
 
-  static EngineNodeAttachment fromJson(Map<String, Object?> m) =>
-      EngineNodeAttachment(
-        name: jsonStr(m, 'name'),
-        mimeType: jsonStr(m, 'mime_type'),
-        sizeBytes: jsonInt(m, 'size_bytes'),
-        blobRelPath: jsonStr(m, 'blob_rel_path'),
-      );
+  EngineNodeAttachment.fromJson(Map<String, Object?> m)
+    : name = jsonStr(m, 'name'),
+      mimeType = jsonStr(m, 'mime_type'),
+      sizeBytes = jsonInt(m, 'size_bytes'),
+      blobRelPath = jsonStr(m, 'blob_rel_path');
 }
 
 class EngineSearchHit {
@@ -216,15 +206,14 @@ class EngineSearchHit {
   final String nodeId, threadId, threadTitle, workspaceId, role, snippet;
   final int createdAtMs;
 
-  static EngineSearchHit fromJson(Map<String, Object?> m) => EngineSearchHit(
-    nodeId: jsonStr(m, 'node_id'),
-    threadId: jsonStr(m, 'thread_id'),
-    threadTitle: jsonStr(m, 'thread_title'),
-    workspaceId: jsonStr(m, 'workspace_id'),
-    role: jsonStr(m, 'role', 'user'),
-    snippet: jsonStr(m, 'snippet'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-  );
+  EngineSearchHit.fromJson(Map<String, Object?> m)
+    : nodeId = jsonStr(m, 'node_id'),
+      threadId = jsonStr(m, 'thread_id'),
+      threadTitle = jsonStr(m, 'thread_title'),
+      workspaceId = jsonStr(m, 'workspace_id'),
+      role = jsonStr(m, 'role', 'user'),
+      snippet = jsonStr(m, 'snippet'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineAgentRun {
@@ -313,15 +302,13 @@ class EngineSteeringMessage {
   final String? runId;
   final int createdAtMs;
 
-  static EngineSteeringMessage fromJson(Map<String, Object?> m) =>
-      EngineSteeringMessage(
-        id: jsonStr(m, 'id'),
-        threadId: jsonStr(m, 'thread_id'),
-        runId: m['run_id'] as String?,
-        content: jsonStr(m, 'content'),
-        status: jsonStr(m, 'status'),
-        createdAtMs: jsonInt(m, 'created_at_ms'),
-      );
+  EngineSteeringMessage.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      threadId = jsonStr(m, 'thread_id'),
+      runId = m['run_id'] as String?,
+      content = jsonStr(m, 'content'),
+      status = jsonStr(m, 'status'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EnginePowerGuardStatus {

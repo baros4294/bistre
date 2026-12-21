@@ -10,6 +10,7 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 
@@ -241,79 +242,82 @@ mixin FolioBootMixin on FolioControllerBase {
   /// Hydrates minimal post-boot metadata (wallet totals, storage stats, active runs, power
   /// status, KV prefs, custom fonts) after first paint. Full historical `agent_runs`, cached
   /// model catalogs, and library contents load lazily when their panels open.
-  Future<void> _hydratePostBootMetadata() =>
-      tryNonFatalVoid('post_boot_metadata', () async {
-        final activeTid = threadStore.activeThread?.id;
-        final (
-          dailySpend,
-          stats,
-          activeRuns,
-          activeThreadRun,
-          power,
-          bgTasks,
-        ) = await (
-          gateway.getWalletDailySpendMicros(),
-          gateway.getStorageStats(),
-          gateway.listAgentRuns(onlyActive: true, limit: 8),
-          activeTid == null
-              ? Future<List<EngineAgentRun>>.value(const <EngineAgentRun>[])
-              : gateway.listAgentRuns(threadId: activeTid, limit: 1),
-          gateway.powerGuardStatus(),
-          gateway.listBackgroundTasks(threadId: activeTid),
-        ).wait;
-        if (session.disposed) return;
-        final seenRunIds = <String>{};
-        final runs = <EngineAgentRun>[
-          for (final r in activeRuns)
-            if (seenRunIds.add(r.id)) r,
-          for (final r in activeThreadRun)
-            if (seenRunIds.add(r.id)) r,
-        ];
-        final changed =
-            dailySpend != catalog.walletDailySpendMicros ||
-            runs.isNotEmpty ||
-            bgTasks.isNotEmpty;
-        catalog.walletDailySpendMicros = dailySpend;
-        catalog.storageStats = stats;
-        session.agentRuns = runs;
-        session.fullAgentRunsLoaded = false;
-        session.powerStatus = power;
-        session.chatState.backgroundTasks = bgTasks;
-        // Run independent post-boot KV/workspace/font hydrations concurrently instead of
-        // paying serial FFI roundtrips after first paint; defer cached models & library.
-        await Future.wait<void>(<Future<void>>[
-          restoreUnreadDone(),
-          loadAgentWorkspaceConfig(),
-          loadExtendedKvPrefs(),
-          loadAllAssistantTools(),
-          if (!session.safeMode) prefs.hydrateCustomFonts(),
-        ]);
-        if (session.disposed) return;
-        unawaited(loadPendingUpdate());
-        unawaited(restorePendingApprovals());
-        if (prefs.settings.otaAutoCheck &&
-            !session.safeMode &&
-            !session.disposed) {
-          unawaited(checkForUpdates(background: true));
+  Future<void> _hydratePostBootMetadata() async {
+    try {
+      final activeTid = threadStore.activeThread?.id;
+      final (
+        dailySpend,
+        stats,
+        activeRuns,
+        activeThreadRun,
+        power,
+        bgTasks,
+      ) = await (
+        gateway.getWalletDailySpendMicros(),
+        gateway.getStorageStats(),
+        gateway.listAgentRuns(onlyActive: true, limit: 8),
+        activeTid == null
+            ? Future<List<EngineAgentRun>>.value(const <EngineAgentRun>[])
+            : gateway.listAgentRuns(threadId: activeTid, limit: 1),
+        gateway.powerGuardStatus(),
+        gateway.listBackgroundTasks(threadId: activeTid),
+      ).wait;
+      if (session.disposed) return;
+      final seenRunIds = <String>{};
+      final runs = <EngineAgentRun>[
+        for (final r in activeRuns)
+          if (seenRunIds.add(r.id)) r,
+        for (final r in activeThreadRun)
+          if (seenRunIds.add(r.id)) r,
+      ];
+      final changed =
+          dailySpend != catalog.walletDailySpendMicros ||
+          runs.isNotEmpty ||
+          bgTasks.isNotEmpty;
+      catalog.walletDailySpendMicros = dailySpend;
+      catalog.storageStats = stats;
+      session.agentRuns = runs;
+      session.fullAgentRunsLoaded = false;
+      session.powerStatus = power;
+      session.chatState.backgroundTasks = bgTasks;
+      // Run independent post-boot KV/workspace/font hydrations concurrently instead of
+      // paying serial FFI roundtrips after first paint; defer cached models & library.
+      await Future.wait([
+        restoreUnreadDone(),
+        loadAgentWorkspaceConfig(),
+        loadExtendedKvPrefs(),
+        loadAllAssistantTools(),
+        if (!session.safeMode) prefs.hydrateCustomFonts(),
+      ]);
+      if (session.disposed) return;
+      unawaited(loadPendingUpdate());
+      unawaited(restorePendingApprovals());
+      if (prefs.settings.otaAutoCheck &&
+          !session.safeMode &&
+          !session.disposed) {
+        unawaited(checkForUpdates(background: true));
+      }
+      if (BistrePowerGuardHost.isAndroid) {
+        session.chatState.androidKeepReadyInBackground =
+            prefs.settings.androidKeepReady;
+        await refreshAndroidHostStates();
+        if (session.chatState.androidKeepReadyInBackground) {
+          await syncAndroidService();
         }
-        if (BistrePowerGuardHost.isAndroid) {
-          session.chatState.androidKeepReadyInBackground =
-              prefs.settings.androidKeepReady;
-          await refreshAndroidHostStates();
-          if (session.chatState.androidKeepReadyInBackground) {
-            await syncAndroidService();
-          }
-          BistrePowerGuardHost.attachPowerEventListener((eventKind) {
-            unawaited(gateway.notifyPowerEvent(eventKind));
-          });
-        }
-        if (!session.disposed && changed) {
-          notify(
-            StoreMask.catalog |
-                (runs.isNotEmpty || bgTasks.isNotEmpty ? StoreMask.session : 0),
-          );
-        }
-      });
+        BistrePowerGuardHost.attachPowerEventListener((eventKind) {
+          unawaited(gateway.notifyPowerEvent(eventKind));
+        });
+      }
+      if (!session.disposed && changed) {
+        notify(
+          StoreMask.catalog |
+              (runs.isNotEmpty || bgTasks.isNotEmpty ? StoreMask.session : 0),
+        );
+      }
+    } catch (e) {
+      debugPrint('Bistre: post-boot metadata hydration skipped: $e');
+    }
+  }
 
   /// Flushes pending work (deleted chats, window bounds, quiet settings) and shuts the engine
   /// down, which checkpoints the WAL and lets cancelled runs record their final state.
@@ -322,7 +326,7 @@ mixin FolioBootMixin on FolioControllerBase {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     prefs.settingsSaveTimer?.cancel();
-    await tryNonFatalVoid('shutdown_flush', () async {
+    await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
@@ -332,6 +336,6 @@ mixin FolioBootMixin on FolioControllerBase {
       if (pendingSave != null) await pendingSave;
       if (unsaved != null) await gateway.saveSettings(unsaved);
     });
-    await tryNonFatalVoid('engine_shutdown', gateway.shutdown);
+    await nonFatalVoid('engine_shutdown', gateway.shutdown);
   }
 }

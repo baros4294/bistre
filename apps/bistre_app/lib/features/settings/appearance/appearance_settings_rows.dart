@@ -47,7 +47,7 @@ class AccentSwatchPill extends StatelessWidget {
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+          padding: BistreSpacing.xy(10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -62,11 +62,9 @@ class AccentSwatchPill extends StatelessWidget {
               ),
               const SizedBox(width: 7),
               Flexible(
-                child: InkText(
+                child: InkText.caption(
                   label,
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                   color: selected ? theme.inkPrimary : theme.inkSecondary,
                 ),
               ),
@@ -97,22 +95,20 @@ class AppearancePreviewCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.settingsAppearancePreviewTitle),
-            role: InkTextRole.captionMeta,
             color: theme.accentBrass,
           ),
           const SizedBox(height: 10),
           InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
           const SizedBox(height: 12),
           DecoratedBox(
-            decoration: BoxDecoration(
+            decoration: bistreBox(
               color: theme.bgSurface,
-              borderRadius: BistreRadius.control,
-              border: Border.all(color: theme.borderHairline),
+              borderColor: theme.borderHairline,
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 12, 9),
+              padding: BistreSpacing.xy(12, 9),
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: InkText(
@@ -153,8 +149,8 @@ class AppearanceFontPickerList extends StatelessWidget {
   final ValueChanged<LocalFontEntry> onPickFont;
 
   Widget _sectionLabel(String text, Color color, {double top = 2}) => Padding(
-    padding: EdgeInsetsDirectional.fromSTEB(6, top, 6, 4),
-    child: InkText(text, role: InkTextRole.captionMeta, color: color),
+    padding: BistreSpacing.steb(6, top, 6, 4),
+    child: InkText.caption(text, color: color),
   );
 
   @override
@@ -371,12 +367,9 @@ Widget _themePreviewCard(
                   ),
                   const SizedBox(height: 6),
                   Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 2,
-                    ),
-                    child: InkText(
+                    padding: BistreSpacing.xy(2, 0),
+                    child: InkText.caption(
                       label,
-                      role: InkTextRole.captionMeta,
                       color: selected ? theme.accentWax : theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -411,11 +404,7 @@ Widget appearanceSliderSettingRow({
   trailing: Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      InkText(
-        valueText,
-        role: InkTextRole.captionMeta,
-        color: theme.inkSecondary,
-      ),
+      InkText.caption(valueText, color: theme.inkSecondary),
       if (onReset != null) ...[
         const SizedBox(width: 8),
         EngravedButton(
