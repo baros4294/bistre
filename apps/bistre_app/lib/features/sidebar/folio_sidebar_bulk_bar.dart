@@ -6,6 +6,7 @@ import '../../design/controls/bistre_interactive.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -132,6 +133,12 @@ class SidebarBulkActionBar extends StatelessWidget {
             _buildHeaderRow(theme, l10n),
             const SizedBox(height: 6),
             _buildActionsWrap(l10n),
+            BistreLiveStatus(
+              announcement: isConfirmingDelete
+                  ? l10n.t(L10nKey.threadConfirmDelete)
+                  : '',
+              child: const SizedBox.shrink(),
+            ),
           ],
         ),
       ),
@@ -144,14 +151,11 @@ class SidebarBulkActionBar extends StatelessWidget {
   ) => Row(
     children: [
       Expanded(
-        child: InkText(
-          l10n.t(L10nKey.sidebarBulkSelectedCount, <String, Object?>{
-            'count': selectedCount,
-          }),
+        child: BistreLiveStatus.text(
+          l10n.t(L10nKey.sidebarBulkSelectedCount, {'count': selectedCount}),
           role: InkTextRole.labelStrong,
           color: theme.inkPrimary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          singleLine: true,
         ),
       ),
       if (hasVisibleThreads)

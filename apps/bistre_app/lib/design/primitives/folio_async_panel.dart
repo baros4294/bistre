@@ -140,7 +140,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
 
     return BistreLiveStatus(
       announcement: announcement,
-      excludeSemantics: false,
+      excludeSemantics: state is AsyncPanelEmpty<T> && announcement.isNotEmpty,
       child: content,
     );
   }
