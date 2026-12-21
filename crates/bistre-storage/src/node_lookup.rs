@@ -10,6 +10,7 @@ use rusqlite::{Connection, params, params_from_iter};
 
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
+use crate::schema_v20;
 use crate::thread_repo::map_node_row;
 
 /// Maximum node IDs accepted in a single [`StorageHandle::get_node_roles`] lookup.
@@ -103,35 +104,19 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT provider_meta_json FROM nodes
-             WHERE thread_id = ?1 AND provider_meta_json LIKE '%\"attachments\"%'",
+            schema_v20::LIST_THREAD_ATTACHMENT_META_SQL,
             [thread_id],
-            |row| row.get::<_, String>(0),
+            |r| r.get(0),
         )
     }
 
     /// Collects live attachment relative paths and attachment-bearing node metadata JSON across
     /// the database inside a single consistent `BEGIN DEFERRED` snapshot.
     pub fn collect_live_attachment_refs(&self) -> BistreResult<LiveAttachmentRefs> {
-        with_deferred_snapshot(self, "live_attachment_refs", |conn| {
-            let attachment_rel_paths = crate::query_all(
-                conn,
-                "SELECT storage_rel_path FROM attachments WHERE storage_rel_path != ''",
-                [],
-                |row| row.get::<_, String>(0),
-            )?
-            .into_iter()
-            .collect();
-            let node_meta_jsons = crate::query_all(
-                conn,
-                "SELECT provider_meta_json FROM nodes WHERE provider_meta_json LIKE '%\"attachments\"%'",
-                [],
-                |row| row.get::<_, String>(0),
-            )?;
-            Ok(LiveAttachmentRefs {
-                attachment_rel_paths,
-                node_meta_jsons,
-            })
-        })
+        with_deferred_snapshot(
+            self,
+            "live_attachment_refs",
+            schema_v20::collect_live_attachment_refs_on,
+        )
     }
 }

@@ -382,9 +382,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, thread_id, parent_id, role, provider_meta_json, created_at_ms
-             FROM nodes WHERE thread_id = ?1 AND provider_meta_json LIKE '%\"attachments\"%'
-             ORDER BY rowid DESC LIMIT ?2",
+            crate::schema_v20::LIST_NODES_WITH_FILES_SQL,
             params![thread_id, cap],
             |row| {
                 let role_raw: String = row.get(3)?;
