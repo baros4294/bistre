@@ -143,23 +143,6 @@ fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -
         .unwrap_or(TrustPreset::Off)
 }
 
-fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut String) {
-    if roots.is_empty() {
-        return;
-    }
-    let harness = crate::harness_prompt::build_harness_prompt(
-        mode,
-        roots,
-        crate::process_util::preferred_shell(),
-    );
-    if !harness.is_empty() {
-        if !prompt.trim().is_empty() {
-            prompt.push_str("\n\n");
-        }
-        prompt.push_str(&harness);
-    }
-}
-
 /// Returns `true` when any bound workspace folder contains at least one indexed `SKILL.md`.
 pub(crate) fn workspace_has_any_skills(storage: &StorageHandle) -> bool {
     load_workspace_roots(storage)
@@ -190,7 +173,7 @@ pub(crate) fn append_agent_prompt_context(
                 Vec::new()
             }
         };
-        append_harness_prompt(mode, &roots, prompt);
+        crate::harness_prompt::append_harness_prompt(mode, &roots, prompt);
         let mut instr = String::new();
         for root in &roots {
             for (path, text) in skills::discover_workspace_instructions(root) {

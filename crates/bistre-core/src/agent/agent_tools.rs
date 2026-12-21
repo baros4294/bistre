@@ -33,23 +33,7 @@ pub(crate) const MAX_DIRECT_MCP_TOOLS: usize = 6;
 /// Consecutive tool failures that trip the loop safety breaker.
 pub(crate) const MAX_CONSECUTIVE_TOOL_FAILURES: u32 = 4;
 
-/// Per-tool user permission policy stored in `kv_meta["agent.tool_permissions"]`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolPermission {
-    Allow,
-    Ask,
-    Off,
-}
-
-impl ToolPermission {
-    fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "allow" | "auto" | "on" => Self::Allow,
-            "off" | "deny" | "disabled" => Self::Off,
-            _ => Self::Ask,
-        }
-    }
-}
+pub use crate::approval::ToolPermission;
 
 /// Active tools available for the current run step, ready for wire serialization and dispatch.
 #[derive(Debug, Clone)]

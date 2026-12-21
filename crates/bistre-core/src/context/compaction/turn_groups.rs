@@ -4,7 +4,9 @@
 use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::{Value, json};
 
-use super::{estimate_tokens_for_text, parse_meta_json, replayed_meta_tokens};
+use crate::tokenizer::{count_node_tokens, count_tokens};
+
+use super::{estimate_tokens_for_text, parse_meta_json, tool_compaction};
 
 /// Default minimum atomic turn groups preserved verbatim at the tail during compaction.
 pub(crate) const DEFAULT_MIN_RECENT_TURN_GROUPS: usize = 4;
@@ -228,4 +230,39 @@ pub(crate) fn split_branch_with_policy(
     (split_group > 0)
         .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
         .filter(|&idx| idx > 0 && idx < regular.len())
+}
+
+/// Counts total context tokens across system prompt and active branch history using the
+/// universal embedded BPE tokenizer.
+pub(crate) fn estimate_branch_tokens_for_model(
+    system_prompt: &str,
+    history: &[NodeRecord],
+    model_id: Option<&str>,
+) -> u64 {
+    #[cfg(test)]
+    crate::engine::engine_runs_step_tests::note_full_branch_token_estimate();
+    count_tokens(system_prompt).saturating_add(estimate_history_tokens_for_model(history, model_id))
+}
+
+/// Counts tokens for a single replayed history node using the embedded BPE tokenizer.
+pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, _model_id: Option<&str>) -> u64 {
+    count_node_tokens(node, replayed_meta_tokens)
+}
+
+/// Counts total tokens across a slice of history nodes using the embedded BPE tokenizer.
+pub(crate) fn estimate_history_tokens_for_model(
+    history: &[NodeRecord],
+    model_id: Option<&str>,
+) -> u64 {
+    history.iter().fold(0_u64, |acc, node| {
+        acc.saturating_add(estimate_node_tokens_for_model(node, model_id))
+    })
+}
+
+/// What replay sends besides the text: tool calls (name + arguments), a tool result's
+/// output, and reasoning blocks (their text, or their opaque payload, which the provider counts
+/// too). Over-counting an opaque payload only makes compaction start a little early.
+fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
+    let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
+    tool_compaction::replayed_meta_tokens_from_parsed(&meta)
 }

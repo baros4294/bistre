@@ -10,6 +10,24 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde_json::Value;
 
+/// Per-tool user permission policy stored in `kv_meta["agent.tool_permissions"]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolPermission {
+    Allow,
+    Ask,
+    Off,
+}
+
+impl ToolPermission {
+    pub(crate) fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "allow" | "auto" | "on" => Self::Allow,
+            "off" | "deny" | "disabled" => Self::Off,
+            _ => Self::Ask,
+        }
+    }
+}
+
 /// One-use permission for one exact tool call.
 #[derive(Debug)]
 pub(crate) struct ToolExecutionPermit {

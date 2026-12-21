@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -178,3 +179,17 @@ Future<void> handleKeyboardImageInsertion(
     if (isMounted() && !controller.disposed) controller.fail(e);
   }
 }
+
+/// Decodes a JSON object stored in `kv_meta`, returning `null` when absent or not a map.
+Map<String, Object?>? decodeControllerKvMap(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  return decoded is Map<String, Object?> ? decoded : null;
+}
+
+/// Encodes [value] as JSON and persists it to `kv_meta` under [key].
+Future<bool> saveControllerKvJson(
+  FolioControllerBase ctrl,
+  String key,
+  Object value,
+) => persistControllerKv(ctrl, key, jsonEncode(value));

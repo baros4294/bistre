@@ -16,7 +16,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, Node
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
-use crate::tokenizer::{count_node_tokens, count_tokens};
+use crate::tokenizer::count_tokens;
 use tool_compaction::read_header_path;
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
@@ -28,7 +28,8 @@ pub(crate) use tool_compaction::{
 };
 pub(crate) use turn_groups::{
     CompactionPolicy, DEFAULT_MIN_RECENT_TURN_GROUPS, enforce_role_alternation_parsed,
-    partition_atomic_turn_groups, split_branch_with_policy,
+    estimate_branch_tokens_for_model, estimate_history_tokens_for_model,
+    estimate_node_tokens_for_model, partition_atomic_turn_groups, split_branch_with_policy,
 };
 #[cfg(test)]
 pub(crate) use turn_groups::{enforce_role_alternation, enforce_role_alternation_with};
@@ -41,41 +42,6 @@ pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
 /// Exact offline BPE token count (`o200k_base` universal tokenizer).
 pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
     count_tokens(text)
-}
-
-/// Counts total context tokens across system prompt and active branch history using the
-/// universal embedded BPE tokenizer.
-pub(crate) fn estimate_branch_tokens_for_model(
-    system_prompt: &str,
-    history: &[NodeRecord],
-    model_id: Option<&str>,
-) -> u64 {
-    #[cfg(test)]
-    crate::engine::engine_runs_step_tests::note_full_branch_token_estimate();
-    count_tokens(system_prompt).saturating_add(estimate_history_tokens_for_model(history, model_id))
-}
-
-/// Counts tokens for a single replayed history node using the embedded BPE tokenizer.
-pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, _model_id: Option<&str>) -> u64 {
-    count_node_tokens(node, replayed_meta_tokens)
-}
-
-/// Counts total tokens across a slice of history nodes using the embedded BPE tokenizer.
-pub(crate) fn estimate_history_tokens_for_model(
-    history: &[NodeRecord],
-    model_id: Option<&str>,
-) -> u64 {
-    history.iter().fold(0_u64, |acc, node| {
-        acc.saturating_add(estimate_node_tokens_for_model(node, model_id))
-    })
-}
-
-/// What replay sends besides the text: tool calls (name + arguments), a tool result's
-/// output, and reasoning blocks (their text, or their opaque payload, which the provider counts
-/// too). Over-counting an opaque payload only makes compaction start a little early.
-fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
-    let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-    tool_compaction::replayed_meta_tokens_from_parsed(&meta)
 }
 
 /// The lowest and highest fill (percent of the context window) the user may pick for auto
