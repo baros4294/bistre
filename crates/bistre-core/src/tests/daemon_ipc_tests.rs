@@ -34,14 +34,19 @@ fn test_endpoint(dir: &Path) -> String {
     dir.join("d.sock").to_string_lossy().into_owned()
 }
 
-/// Serves `engine` at `endpoint` the way the daemon does. Listening starts before this
-/// returns, so a client may connect at once; aborting the task closes every connection it
-/// accepted.
-fn serve(
-    engine: Arc<InProcessEngine>,
+#[cfg(windows)]
+type TestStream = tokio::net::windows::named_pipe::NamedPipeServer;
+#[cfg(unix)]
+type TestStream = tokio::net::UnixStream;
+
+fn spawn_test_listener<F, Fut>(
     endpoint: &str,
-    apps: Arc<AttachedApps>,
-) -> std::io::Result<tokio::task::JoinHandle<std::io::Result<()>>> {
+    handler: F,
+) -> std::io::Result<tokio::task::JoinHandle<std::io::Result<()>>>
+where
+    F: Fn(TestStream) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
     #[cfg(windows)]
     let mut server = tokio::net::windows::named_pipe::ServerOptions::new().create(endpoint)?;
     #[cfg(windows)]
@@ -52,6 +57,7 @@ fn serve(
             .map_err(|err| std::io::Error::other(err.to_string()))?;
         tokio::net::UnixListener::bind(endpoint)?
     };
+    let handler = Arc::new(handler);
     Ok(tokio::spawn(async move {
         let mut conns = tokio::task::JoinSet::new();
         loop {
@@ -64,12 +70,25 @@ fn serve(
             };
             #[cfg(unix)]
             let (stream, _) = listener.accept().await?;
-            let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
-            conns.spawn(async move {
-                serve_ipc_connection(engine.as_ref(), stream, &apps).await;
-            });
+            conns.spawn(handler(stream));
         }
     }))
+}
+
+/// Serves `engine` at `endpoint` the way the daemon does. Listening starts before this
+/// returns, so a client may connect at once; aborting the task closes every connection it
+/// accepted.
+fn serve(
+    engine: Arc<InProcessEngine>,
+    endpoint: &str,
+    apps: Arc<AttachedApps>,
+) -> std::io::Result<tokio::task::JoinHandle<std::io::Result<()>>> {
+    spawn_test_listener(endpoint, move |stream| {
+        let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
+        async move {
+            serve_ipc_connection(engine.as_ref(), stream, &apps).await;
+        }
+    })
 }
 
 /// Waits up to 10 s for `check` to hold.
@@ -348,53 +367,151 @@ async fn a_running_daemon_is_used_instead_of_the_database() -> TestResult {
     Ok(())
 }
 
-/// Dictation WAV clips travel as base64 over IPC so 30 s clips stay well under the 4 MiB frame cap,
-/// while legacy JSON byte-array arguments still decode cleanly.
+/// `transcribe_dictation_audio` decodes a single base64 WAV argument, rejects invalid base64
+/// with `rpc_base64`, and rejects legacy JSON integer arrays with `rpc_params`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn transcribe_dictation_audio_uses_base64_under_frame_cap() -> TestResult {
+async fn transcribe_dictation_audio_decodes_base64_and_rejects_bad_params() -> TestResult {
     use base64::Engine as _;
 
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
-    let endpoint = test_endpoint(dir.path());
-    let server = serve(
-        Arc::clone(&engine),
-        &endpoint,
-        Arc::new(AttachedApps::default()),
-    )?;
-    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
 
-    // 30 s of 16 kHz 16-bit mono PCM + 44-byte WAV header = 960,044 bytes.
-    let wav_30s = vec![0_u8; 44 + 30 * 16_000 * 2];
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&wav_30s);
-    let wire_json = serde_json::to_vec(&serde_json::json!([encoded]))?;
-    assert!(
-        wire_json.len() < 2 * 1024 * 1024,
-        "30 s base64 WAV RPC must stay well under the 4 MiB IPC frame limit (got {} bytes)",
-        wire_json.len()
-    );
-
-    // Base64 IPC call reaches engine transcription (fails with ProviderNotConfigured, not rpc_params/frame_too_large).
-    let Err(err) = ipc.transcribe_dictation_audio(wav_30s).await else {
-        return Err(
-            "without configured dictation provider, engine returns ProviderNotConfigured".into(),
+    for (params, expected_detail) in [
+        (serde_json::json!([""]), "dictation_empty"),
+        (serde_json::json!(["not!valid!base64"]), "rpc_base64"),
+        (serde_json::json!([[82, 73, 70, 70]]), "rpc_params"),
+    ] {
+        let err = dispatch_engine_rpc(engine.as_ref(), "transcribe_dictation_audio", params)
+            .await
+            .err();
+        assert_eq!(
+            err.as_ref().map(|e| e.key),
+            Some(DiagnosticKey::InvalidInput)
         );
-    };
-    assert_eq!(err.key, DiagnosticKey::ProviderNotConfigured);
+        assert_eq!(
+            err.and_then(|e| e.detail_code).as_deref(),
+            Some(expected_detail)
+        );
+    }
 
-    // Legacy JSON integer-array payload still decodes cleanly via dispatch_engine_rpc.
-    let Err(legacy_err) = dispatch_engine_rpc(
+    let sample_wav = b"RIFFtest-wav-payload".to_vec();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&sample_wav);
+    let via_rpc = dispatch_engine_rpc(
         engine.as_ref(),
         "transcribe_dictation_audio",
-        serde_json::json!([[82, 73, 70, 70]]),
+        serde_json::json!([encoded]),
     )
     .await
-    else {
-        return Err("legacy byte array should reach engine transcription".into());
-    };
-    assert_eq!(legacy_err.key, DiagnosticKey::ProviderNotConfigured);
+    .err();
+    let direct = engine.transcribe_dictation_audio(sample_wav).await.err();
+    assert!(via_rpc.is_some());
+    assert_eq!(via_rpc, direct);
+    Ok(())
+}
+
+type CapturedRpc = (usize, bistre_protocol::DaemonRpcRequest);
+type CaptureServer = (
+    tokio::task::JoinHandle<std::io::Result<()>>,
+    tokio::sync::oneshot::Receiver<CapturedRpc>,
+);
+
+/// Serves one `SUBSCRIBE_EVENTS` stream and captures the first multiplexed RPC request along with
+/// its serialized JSON byte length, replying with `reply_payload`.
+fn serve_capture_one_rpc(
+    endpoint: &str,
+    reply_payload: serde_json::Value,
+) -> std::io::Result<CaptureServer> {
+    use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
+    use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION};
+
+    let (req_tx, req_rx) = tokio::sync::oneshot::channel();
+    let req_tx = Arc::new(tokio::sync::Mutex::new(Some(req_tx)));
+    let handle = spawn_test_listener(endpoint, move |mut stream| {
+        let (req_tx, reply_payload) = (Arc::clone(&req_tx), reply_payload.clone());
+        async move {
+            let Ok(first) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let ack = DaemonRpcResponse {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: first.request_id,
+                payload: serde_json::Value::Bool(true),
+                error: None,
+            };
+            if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                return;
+            }
+            if first.method == SUBSCRIBE_EVENTS {
+                std::future::pending::<()>().await;
+            }
+            if first.method != crate::ipc_client::IPC_MUX_OPEN {
+                return;
+            }
+            let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let Ok(serialized) = serde_json::to_vec(&req) else {
+                return;
+            };
+            let resp = DaemonRpcResponse {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: req.request_id,
+                payload: reply_payload,
+                error: None,
+            };
+            if let Some(tx) = req_tx.lock().await.take()
+                && tx.send((serialized.len(), req)).is_err()
+            {
+                return;
+            }
+            if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                tracing::debug!("capture mock response write failed");
+            }
+        }
+    })?;
+    Ok((handle, req_rx))
+}
+
+/// Captures the wire `DaemonRpcRequest` sent by `LocalIpcEngine::transcribe_dictation_audio` for a
+/// 30-second 16 kHz mono WAV clip (960,044 bytes) and verifies the serialized JSON request stays
+/// under 1.35 MiB instead of expanding to ~3.4 MiB as a JSON integer array.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transcribe_dictation_audio_ipc_uses_compact_base64_wire_payload() -> TestResult {
+    use base64::Engine as _;
+
+    const MAX_DESKTOP_WAV_BYTES: usize = 960_000 + 44;
+    const MAX_SERIALIZED_JSON_BYTES: usize = 1_350 * 1024;
+
+    let dir = tempfile::tempdir()?;
+    let endpoint = test_endpoint(dir.path());
+    let (mock_server, req_rx) = serve_capture_one_rpc(
+        &endpoint,
+        serde_json::Value::String("transcribed ok".to_owned()),
+    )?;
+
+    let wav: Vec<u8> = (0..MAX_DESKTOP_WAV_BYTES)
+        .map(|i| u8::try_from(i % 251))
+        .collect::<Result<Vec<u8>, _>>()?;
+    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
+    let transcript = ipc.transcribe_dictation_audio(wav.clone()).await?;
+    assert_eq!(transcript, "transcribed ok");
+
+    let (serialized_len, captured) = req_rx.await?;
+    assert_eq!(captured.method, "transcribe_dictation_audio");
+    assert!(
+        serialized_len < MAX_SERIALIZED_JSON_BYTES,
+        "expected serialized IPC request < {MAX_SERIALIZED_JSON_BYTES} bytes, got {serialized_len}"
+    );
+    let encoded = captured
+        .params
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(serde_json::Value::as_str)
+        .ok_or("expected single base64 string parameter")?;
+    let decoded = base64::engine::general_purpose::STANDARD.decode(encoded)?;
+    assert_eq!(decoded, wav);
 
     ipc.shutdown().await?;
-    server.abort();
+    mock_server.abort();
     Ok(())
 }

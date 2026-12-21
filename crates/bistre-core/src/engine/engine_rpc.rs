@@ -8,14 +8,13 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, SyncConfigInput, SyncConfigView,
-    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown,
-    lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RpcMutabilityKind, RpcWaitKind,
+    SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
+    ToolApprovalDecision, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -44,34 +43,6 @@ use crate::{
     skills,
 };
 pub(crate) use bistre_ipc_client::{DaemonRelauncher, SUBSCRIBE_EVENTS};
-
-/// How long a call may wait for the daemon's reply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RpcWait {
-    /// A quick read or write: [`IPC_REPLY_TIMEOUT`].
-    Reply,
-    /// Long work in the daemon (a run, a download, a tool call): [`IPC_WORK_REPLY_TIMEOUT`].
-    Work,
-}
-
-impl RpcWait {
-    const fn limit(self) -> Duration {
-        match self {
-            Self::Reply => IPC_REPLY_TIMEOUT,
-            Self::Work => IPC_WORK_REPLY_TIMEOUT,
-        }
-    }
-}
-
-/// Replay safety classification for every local IPC RPC (`D5-6`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RpcMutability {
-    /// Pure read / query / export with zero side effects: safe to replay after a dropped transport.
-    Idempotent,
-    /// State mutation, turn submission, tool execution, or wallet spend: NEVER auto-replayed on
-    /// transport failure after the request was written to the daemon.
-    Mutating,
-}
 
 /// The methods written by hand on both sides, because their bytes travel as base64.
 const BYTE_METHODS: [&str; 3] = [
@@ -394,14 +365,6 @@ fn to_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-fn parse_dictation_wav_params(params: serde_json::Value) -> BistreResult<Vec<u8>> {
-    let (arg,): (serde_json::Value,) = parse_params(params)?;
-    if let Some(encoded) = arg.as_str() {
-        return from_base64(encoded);
-    }
-    parse_params(arg)
-}
-
 macro_rules! rpc_dispatch {
     ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Answers one call by name with the engine's own method. An unknown name is refused
@@ -428,7 +391,8 @@ macro_rules! rpc_dispatch {
                     to_payload(&blob.map(|bytes| to_base64(&bytes)))
                 }
                 "transcribe_dictation_audio" => {
-                    let wav_bytes = parse_dictation_wav_params(params)?;
+                    let (wav_b64,): (String,) = parse_params(params)?;
+                    let wav_bytes = from_base64(&wav_b64)?;
                     to_payload(&engine.transcribe_dictation_audio(wav_bytes).await?)
                 }
                 _ => dispatch_sync_rpc(engine, method, params).await,
@@ -467,14 +431,6 @@ enum RpcCallError {
     Transport(BistreError),
     /// The daemon answered with an application error.
     Remote(BistreError),
-}
-
-impl RpcCallError {
-    fn into_error(self) -> BistreError {
-        match self {
-            Self::NotSent(e) | Self::Transport(e) | Self::Remote(e) => e,
-        }
-    }
 }
 
 /// The app's engine on desktop when `bistre-daemon` owns the data folder: every call goes to
@@ -598,7 +554,7 @@ impl LocalIpcEngine {
     async fn call_rpc<P, R>(
         &self,
         method: &str,
-        wait: RpcWait,
+        wait: RpcWaitKind,
         params: &P,
     ) -> Result<R, RpcCallError>
     where
@@ -612,11 +568,15 @@ impl LocalIpcEngine {
             method: method.to_owned(),
             params: to_payload(params).map_err(RpcCallError::Remote)?,
         };
+        let limit = match wait {
+            RpcWaitKind::Reply => IPC_REPLY_TIMEOUT,
+            RpcWaitKind::Work => IPC_WORK_REPLY_TIMEOUT,
+        };
         let response = self
             .pool
             .call(
                 request,
-                wait.limit(),
+                limit,
                 &self.coordinator,
                 self.data_dir.as_deref(),
                 self.relaunch.as_ref(),
@@ -635,6 +595,32 @@ impl LocalIpcEngine {
                 "rpc_decode",
             ))
         })
+    }
+
+    async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: &P,
+    ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
+        if let Some(local) = self.fallback_engine().await {
+            return Ok(Err(local));
+        }
+        let (wait, mutability) = classify_rpc_method(method);
+        match self.call_rpc(method, wait, params).await {
+            Ok(wire) => Ok(Ok(wire)),
+            Err(RpcCallError::NotSent(err)) => self.try_failover().await.map(Err).ok_or(err),
+            Err(RpcCallError::Transport(err)) => {
+                // Strict `D5-6`: NEVER auto-replay mutating RPCs after transport drop.
+                if mutability == RpcMutabilityKind::Idempotent {
+                    return self.try_failover().await.map(Err).ok_or(err);
+                }
+                Err(BistreError::with_detail(
+                    DiagnosticKey::RunInterrupted,
+                    "ipc_mutating_rpc_interrupted",
+                ))
+            }
+            Err(RpcCallError::Remote(err)) => Err(err),
+        }
     }
 
     fn stop_following(&self) {
@@ -658,35 +644,13 @@ macro_rules! rpc_client_methods {
     ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> {
             Box::pin(async move {
-                if let Some(local) = self.fallback_engine().await {
-                    return local.$name($($arg),*).await;
-                }
                 let params = ($($arg,)*);
-                match self.call_rpc(stringify!($name), RpcWait::$wait, &params).await {
+                match self.call_rpc_or_failover(stringify!($name), &params).await? {
                     Ok(res) => Ok(res),
-                    Err(RpcCallError::NotSent(err)) => {
-                        // Daemon never received the request: failing over executes it at most once.
-                        if let Some(local) = self.try_failover().await {
-                            let ($($arg,)*) = params;
-                            return local.$name($($arg),*).await;
-                        }
-                        Err(err)
+                    Err(local) => {
+                        let ($($arg,)*) = params;
+                        local.$name($($arg),*).await
                     }
-                    Err(RpcCallError::Transport(err)) => {
-                        // Strict `D5-6`: NEVER auto-replay mutating RPCs after transport drop.
-                        if RpcMutability::$mutability == RpcMutability::Idempotent {
-                            if let Some(local) = self.try_failover().await {
-                                let ($($arg,)*) = params;
-                                return local.$name($($arg),*).await;
-                            }
-                            return Err(err);
-                        }
-                        Err(BistreError::with_detail(
-                            DiagnosticKey::RunInterrupted,
-                            "ipc_mutating_rpc_interrupted",
-                        ))
-                    }
-                    Err(RpcCallError::Remote(err)) => Err(err),
                 }
             })
         })*
@@ -708,32 +672,19 @@ impl EngineClient for LocalIpcEngine {
         voice: Option<String>,
     ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
         Box::pin(async move {
-            if let Some(local) = self.fallback_engine().await {
-                return local
-                    .synthesize_speech(provider_id, model_id, text, voice)
-                    .await;
-            }
             let params = (provider_id, model_id, text, voice);
-            let audio: String = match self.call_rpc(BYTE_METHODS[0], RpcWait::Work, &params).await {
-                Ok(audio) => audio,
-                Err(RpcCallError::NotSent(err)) => {
-                    if let Some(local) = self.try_failover().await {
-                        let (provider_id, model_id, text, voice) = params;
-                        return local
-                            .synthesize_speech(provider_id, model_id, text, voice)
-                            .await;
-                    }
-                    return Err(err);
+            match self
+                .call_rpc_or_failover::<_, String>(BYTE_METHODS[0], &params)
+                .await?
+            {
+                Ok(audio) => from_base64(&audio),
+                Err(local) => {
+                    let (provider_id, model_id, text, voice) = params;
+                    local
+                        .synthesize_speech(provider_id, model_id, text, voice)
+                        .await
                 }
-                Err(RpcCallError::Transport(_)) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::RunInterrupted,
-                        "ipc_mutating_rpc_interrupted",
-                    ));
-                }
-                Err(err) => return Err(err.into_error()),
-            };
-            from_base64(&audio)
+            }
         })
     }
 
@@ -742,25 +693,14 @@ impl EngineClient for LocalIpcEngine {
         checkpoint_id: String,
     ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
         Box::pin(async move {
-            if let Some(local) = self.fallback_engine().await {
-                return local.get_checkpoint_blob(checkpoint_id).await;
-            }
             let params = (checkpoint_id,);
-            let encoded: Option<String> = match self
-                .call_rpc(BYTE_METHODS[1], RpcWait::Reply, &params)
-                .await
+            match self
+                .call_rpc_or_failover::<_, Option<String>>(BYTE_METHODS[1], &params)
+                .await?
             {
-                Ok(blob) => blob,
-                Err(RpcCallError::NotSent(err) | RpcCallError::Transport(err)) => {
-                    if let Some(local) = self.try_failover().await {
-                        let (checkpoint_id,) = params;
-                        return local.get_checkpoint_blob(checkpoint_id).await;
-                    }
-                    return Err(err);
-                }
-                Err(RpcCallError::Remote(err)) => return Err(err),
-            };
-            encoded.map(|raw| from_base64(&raw)).transpose()
+                Ok(encoded) => encoded.map(|raw| from_base64(&raw)).transpose(),
+                Err(local) => local.get_checkpoint_blob(params.0).await,
+            }
         })
     }
 
@@ -769,23 +709,10 @@ impl EngineClient for LocalIpcEngine {
         wav_bytes: Vec<u8>,
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
-            if let Some(local) = self.fallback_engine().await {
-                return local.transcribe_dictation_audio(wav_bytes).await;
-            }
-            let params = (to_base64(&wav_bytes),);
-            match self.call_rpc(BYTE_METHODS[2], RpcWait::Work, &params).await {
+            let encoded = (to_base64(&wav_bytes),);
+            match self.call_rpc_or_failover(BYTE_METHODS[2], &encoded).await? {
                 Ok(text) => Ok(text),
-                Err(RpcCallError::NotSent(err)) => {
-                    if let Some(local) = self.try_failover().await {
-                        return local.transcribe_dictation_audio(wav_bytes).await;
-                    }
-                    Err(err)
-                }
-                Err(RpcCallError::Transport(_)) => Err(BistreError::with_detail(
-                    DiagnosticKey::RunInterrupted,
-                    "ipc_mutating_rpc_interrupted",
-                )),
-                Err(err) => Err(err.into_error()),
+                Err(local) => local.transcribe_dictation_audio(wav_bytes).await,
             }
         })
     }

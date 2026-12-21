@@ -104,14 +104,7 @@ impl ActiveEngine {
     ) -> BistreResult<String> {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
-            Self::Ipc(client) => {
-                let payload = client
-                    .call_with_base64_arg("transcribe_dictation_audio", &wav_bytes)
-                    .await?;
-                serde_json::from_value(payload).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode")
-                })
-            }
+            Self::Ipc(client) => client.transcribe_dictation_audio(&wav_bytes).await,
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.transcribe_dictation_audio(wav_bytes).await,
         }

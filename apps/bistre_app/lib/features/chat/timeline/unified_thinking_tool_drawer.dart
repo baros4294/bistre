@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
@@ -10,12 +11,16 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/sent_picture_thumb.dart';
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
+import 'disclosure_activity_rows.dart'
+    show ToolResultImages, TopPeekFadePainter;
 import 'tool_timeline_view.dart';
 import 'turn_timeline.dart';
+
+export 'disclosure_activity_rows.dart' show ToolResultImages;
 
 /// Borderless Thinking + Tool activity timeline (ADR-0022).
 ///
@@ -30,6 +35,9 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
     super.key,
     required this.steps,
     this.liveThinking = '',
+    this.liveThinkingRope,
+    this.liveThinkingVersion = 0,
+    this.liveThinkingStreamId,
     this.totalDurationMs = 0,
     this.isStreaming = false,
     this.hasSignature = false,
@@ -53,6 +61,9 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
 
   final List<TurnTimelineStep> steps;
   final String liveThinking;
+  final LiveTextRope? liveThinkingRope;
+  final int liveThinkingVersion;
+  final Object? liveThinkingStreamId;
   final int totalDurationMs;
   final bool isStreaming;
   final bool hasSignature;
@@ -73,6 +84,9 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final ValueChanged<EngineNodeAttachment>? onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPathResolver;
 
+  @visibleForTesting
+  static int debugBodyBuildCount = 0;
+
   @override
   State<UnifiedThinkingToolDrawer> createState() =>
       _UnifiedThinkingToolDrawerState();
@@ -81,14 +95,92 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
 class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   late bool _expanded = widget.isStreaming
       ? false
-      : !widget.autoCollapse &&
-            (widget.steps.isNotEmpty || widget.liveThinking.trim().isNotEmpty);
+      : !widget.autoCollapse && (widget.steps.isNotEmpty || _hasLiveThinking);
   bool _userToggled = false;
   bool _showAllSteps = false;
+  List<TurnTimelineStep>? _headerSteps;
+  Object? _headerKey;
+  String? _cachedHeader;
+  List<TurnTimelineStep>? _peekSteps;
+  Object? _peekKey;
+  LiveAgentPeekInfo? _cachedPeek;
+  Object? _peekViewKey;
+  Widget? _cachedPeekView;
+
+  bool get _hasLiveThinking =>
+      (widget.liveThinkingRope?.isNotEmpty ?? false) ||
+      widget.liveThinking.trim().isNotEmpty;
 
   bool get _hasPendingApproval => widget.steps.any(
     (s) => s is ToolTimelineStep && s.entry.status == 'awaiting_approval',
   );
+
+  void _handleCopyCode(String code) => widget.onCopyCode(code);
+  void _handleOpenLink(String url) => widget.onOpenLink?.call(url);
+
+  Widget _resolvePeekMarkdownView(String bodyMarkdown) {
+    final key = (bodyMarkdown, widget.renderMath, widget.onOpenLink != null);
+    if (_cachedPeekView != null && _peekViewKey == key) return _cachedPeekView!;
+    _peekViewKey = key;
+    return _cachedPeekView = MarkdownFolioView(
+      markdown: bodyMarkdown,
+      onCopyCode: _handleCopyCode,
+      onOpenLink: widget.onOpenLink == null ? null : _handleOpenLink,
+      renderMath: widget.renderMath,
+      foldCodeBlocks: true,
+      compact: true,
+      isStreaming: true,
+    );
+  }
+
+  int get _effectiveDurationMs =>
+      widget.isStreaming && widget.liveStatusWidget == null
+      ? (widget.totalDurationMs ~/ 1000) * 1000
+      : widget.totalDurationMs;
+
+  String _resolveHeaderLabel(
+    BistreLocalizationController l10n,
+    int toolCount,
+    int durMs,
+  ) {
+    final key = (
+      widget.isStreaming,
+      !widget.isStreaming && toolCount == 0 ? durMs : 0,
+      l10n.currentCatalog,
+    );
+    if (_cachedHeader != null &&
+        _headerKey == key &&
+        listEquals(_headerSteps, widget.steps)) {
+      return _cachedHeader!;
+    }
+    _headerSteps = widget.steps;
+    _headerKey = key;
+    return _cachedHeader = consequenceHeaderLabel(
+      steps: widget.steps,
+      totalDurationMs: durMs,
+      isStreaming: widget.isStreaming,
+      l10n: l10n,
+    );
+  }
+
+  LiveAgentPeekInfo _resolvePeek() {
+    final rope = widget.liveThinkingRope;
+    final key = rope != null
+        ? (widget.liveThinkingStreamId, widget.liveThinkingVersion, rope.length)
+        : widget.liveThinking;
+    if (_cachedPeek != null &&
+        _peekKey == key &&
+        listEquals(_peekSteps, widget.steps)) {
+      return _cachedPeek!;
+    }
+    _peekSteps = widget.steps;
+    _peekKey = key;
+    return _cachedPeek = extractLatestAgentPeek(
+      steps: widget.steps,
+      liveThinking: widget.liveThinking,
+      liveThinkingRope: rope,
+    );
+  }
 
   @override
   void didUpdateWidget(covariant UnifiedThinkingToolDrawer oldWidget) {
@@ -106,7 +198,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   }
 
   List<TurnTimelineStep> _allSteps() {
-    final cleanLive = widget.liveThinking.trim();
+    final cleanLive = (widget.liveThinkingRope?.text ?? widget.liveThinking)
+        .trim();
     if (cleanLive.isEmpty) return widget.steps;
     final thoughtCount =
         widget.steps.whereType<ThoughtTimelineStep>().length + 1;
@@ -120,116 +213,89 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     ];
   }
 
-  List<EngineNodeAttachment> _toolImages(List<TurnTimelineStep> all) {
-    final imgs = <EngineNodeAttachment>[];
-    for (final s in all) {
-      if (s is ToolTimelineStep) {
-        for (final att in s.entry.attachments) {
-          if (att.mimeType.startsWith('image/')) imgs.add(att);
-        }
-      }
-    }
-    return imgs;
-  }
+  List<EngineNodeAttachment> _toolImages(List<TurnTimelineStep> all) =>
+      <EngineNodeAttachment>[
+        for (final s in all)
+          if (s is ToolTimelineStep)
+            for (final att in s.entry.attachments)
+              if (att.mimeType.startsWith('image/')) att,
+      ];
 
   @override
   Widget build(BuildContext context) {
-    final all = _allSteps();
-    if (all.isEmpty) return const SizedBox.shrink();
+    if (widget.steps.isEmpty && !_hasLiveThinking) {
+      return const SizedBox.shrink();
+    }
 
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final effectiveOpen = _expanded || _hasPendingApproval;
-    final toolCount = all.whereType<ToolTimelineStep>().length;
+    final toolCount = widget.steps.whereType<ToolTimelineStep>().length;
     final hasTools = toolCount > 0;
-    final images = _toolImages(all);
+    final images = _toolImages(widget.steps);
 
-    final headerLabel = consequenceHeaderLabel(
-      steps: all,
-      totalDurationMs: widget.totalDurationMs,
-      isStreaming: widget.isStreaming,
-      l10n: l10n,
-    );
+    final durMs = _effectiveDurationMs;
+    final headerLabel = _resolveHeaderLabel(l10n, toolCount, durMs);
     final trailingParts = <String>[
       if (!effectiveOpen && toolCount >= 2)
         l10n.t(L10nKey.chatActivityActionsCount, <String, Object?>{
           'count': toolCount,
         }),
-      if (hasTools && widget.totalDurationMs >= 100)
-        l10n.formatDuration(widget.totalDurationMs, subSecondDecimals: true),
+      if (hasTools && durMs >= 100)
+        l10n.formatDuration(durMs, subSecondDecimals: true),
     ];
     final durLabel = l10n.joinMeta(trailingParts);
 
-    final peek = widget.isStreaming && !effectiveOpen
-        ? extractLatestAgentPeek(
-            steps: widget.steps,
-            liveThinking: widget.liveThinking,
-          )
-        : null;
+    final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
 
-    // Thoughts-only turns expand straight into the merged thought prose without a nested
-    // Thought sub-row.
-    final Widget body = hasTools
-        ? _buildExpandedToolRail(theme, l10n, all)
-        : _buildDirectThoughtBody(theme, l10n, all);
-
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-      child: DecoratedBox(
-        decoration: _hasPendingApproval
-            ? BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(color: theme.accentWax, width: 2),
-                ),
-              )
-            : const BoxDecoration(),
-        child: Padding(
-          padding: _hasPendingApproval
-              ? const EdgeInsetsDirectional.only(start: 8)
-              : EdgeInsetsDirectional.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildTrigger(
-                theme: theme,
-                l10n: l10n,
-                label: headerLabel,
-                durationLabel: durLabel,
-                open: effectiveOpen,
-              ),
-              if (images.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: 18,
-                    top: 6,
-                    bottom: 4,
-                  ),
-                  child: ToolResultImages(
-                    images: images,
-                    pathResolver: widget.attachmentPathResolver,
-                    onOpen: widget.onOpenAttachment,
-                  ),
-                ),
-              if (peek != null &&
-                  (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
-                _buildCollapsedLivePeek(theme, l10n, peek),
-              DisclosureReveal(
-                open: effectiveOpen,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: 6,
-                    top: 4,
-                    bottom: 4,
-                  ),
-                  child: body,
-                ),
-              ),
-            ],
+    final bodyCol = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTrigger(
+          theme: theme,
+          l10n: l10n,
+          label: headerLabel,
+          durationLabel: durLabel,
+          open: effectiveOpen,
+        ),
+        if (images.isNotEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: 18,
+              top: 6,
+              bottom: 4,
+            ),
+            child: ToolResultImages(
+              images: images,
+              pathResolver: widget.attachmentPathResolver,
+              onOpen: widget.onOpenAttachment,
+            ),
+          ),
+        if (peek != null &&
+            (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
+          _buildCollapsedLivePeek(theme, l10n, peek),
+        DisclosureReveal(
+          open: effectiveOpen,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          childBuilder: (_) => Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: 6,
+              top: 4,
+              bottom: 4,
+            ),
+            child: hasTools
+                ? _buildExpandedToolRail(theme, l10n, _allSteps())
+                : _buildDirectThoughtBody(theme, l10n),
           ),
         ),
-      ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
+      child: _hasPendingApproval
+          ? _startBorderBox(theme.accentWax, 2, 8, bodyCol)
+          : bodyCol,
     );
   }
 
@@ -241,6 +307,16 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     required bool open,
   }) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
+      flex: flex,
+      child: InkText(
+        text,
+        role: InkTextRole.captionMeta,
+        color: color,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
     void toggle() => setState(() {
       _userToggled = true;
       _expanded = !open;
@@ -285,29 +361,13 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                     ),
                   ),
                 ),
-              Flexible(
-                flex: 2,
-                child: InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              metaText(label, color: theme.inkSecondary, flex: 2),
               if (widget.isStreaming && widget.liveStatusWidget != null) ...[
                 const SizedBox(width: 8),
                 Flexible(child: widget.liveStatusWidget!),
               ] else if (durationLabel.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                Flexible(
-                  child: InkText(
-                    durationLabel,
-                    role: InkTextRole.captionMeta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                metaText(durationLabel),
               ],
               if (widget.hasSignature) ...[
                 const SizedBox(width: 6),
@@ -317,14 +377,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                   color: theme.inkMuted,
                 ),
                 const SizedBox(width: 3),
-                Flexible(
-                  child: InkText(
-                    l10n.t(L10nKey.chatPeekSignatureVerified),
-                    role: InkTextRole.captionMeta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                metaText(l10n.t(L10nKey.chatPeekSignatureVerified)),
               ],
             ],
           ),
@@ -356,79 +409,75 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final fadeBase = widget.peekFadeColor ?? theme.bgCanvas;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 0, 4),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: BorderDirectional(
-            start: BorderSide(
-              color: theme.accentBrass.withValues(alpha: 0.45),
-              width: 1.5,
-            ),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(start: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (peek.isToolActive && headline.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 4),
-                  child: InkText(
-                    headline,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+      child: _startBorderBox(
+        theme.accentBrass.withValues(alpha: 0.45),
+        1.5,
+        10,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (peek.isToolActive && headline.isNotEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 4),
+                child: InkText(
+                  headline,
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkPrimary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              if (bodyMarkdown.isNotEmpty)
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 128),
-                  child: ClipRect(
-                    child: Stack(
-                      children: [
-                        SingleChildScrollView(
-                          reverse: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          child: MarkdownFolioView(
-                            markdown: bodyMarkdown,
-                            onCopyCode: widget.onCopyCode,
-                            onOpenLink: widget.onOpenLink,
-                            renderMath: widget.renderMath,
-                            foldCodeBlocks: true,
-                            compact: true,
-                            isStreaming: true,
+              ),
+            if (bodyMarkdown.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 128),
+                child: ClipRect(
+                  child: Stack(
+                    children: [
+                      SingleChildScrollView(
+                        reverse: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: _resolvePeekMarkdownView(bodyMarkdown),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: TopPeekFadePainter(fadeBase),
                           ),
                         ),
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              painter: _TopPeekFadePainter(fadeBase),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _railBody(BistreThemeData theme, Widget child) => DecoratedBox(
+  Widget _startBorderBox(
+    Color color,
+    double width,
+    double startPad,
+    Widget child,
+  ) => DecoratedBox(
     decoration: BoxDecoration(
-      border: BorderDirectional(start: BorderSide(color: theme.borderHairline)),
+      border: BorderDirectional(
+        start: BorderSide(color: color, width: width),
+      ),
     ),
     child: Padding(
-      padding: EdgeInsetsDirectional.only(
-        start: isPhoneWidth(context) ? 8.0 : 12.0,
-      ),
+      padding: EdgeInsetsDirectional.only(start: startPad),
       child: child,
     ),
+  );
+
+  Widget _railBody(BistreThemeData theme, Widget child) => _startBorderBox(
+    theme.borderHairline,
+    1,
+    isPhoneWidth(context) ? 8.0 : 12.0,
+    child,
   );
 
   Widget _collapseBtn(BistreLocalizationController l10n) => EngravedButton(
@@ -443,14 +492,25 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   Widget _buildDirectThoughtBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    List<TurnTimelineStep> all,
   ) {
-    final merged = all
-        .whereType<ThoughtTimelineStep>()
-        .map((t) => t.text.trim())
-        .where((t) => t.isNotEmpty)
-        .join('\n\n');
-    final showBottomCollapse = merged.length > 600;
+    UnifiedThinkingToolDrawer.debugBodyBuildCount++;
+    final rope = widget.liveThinkingRope;
+    final useRopeStream =
+        widget.isStreaming &&
+        rope != null &&
+        widget.liveThinkingStreamId != null &&
+        !widget.steps.any(
+          (s) => s is ThoughtTimelineStep && s.text.trim().isNotEmpty,
+        );
+    final merged = useRopeStream
+        ? ''
+        : _allSteps()
+              .whereType<ThoughtTimelineStep>()
+              .map((t) => t.text.trim())
+              .where((t) => t.isNotEmpty)
+              .join('\n\n');
+    final showBottomCollapse =
+        (useRopeStream ? rope.length : merged.length) > 600;
     return _railBody(
       theme,
       Column(
@@ -458,6 +518,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         children: [
           MarkdownFolioView(
             markdown: merged,
+            streamRope: useRopeStream ? rope : null,
+            streamId: useRopeStream
+                ? (widget.liveThinkingStreamId!, 'thinking')
+                : null,
+            streamVersion: useRopeStream ? widget.liveThinkingVersion : 0,
             onCopyCode: widget.onCopyCode,
             onOpenLink: widget.onOpenLink,
             renderMath: widget.renderMath,
@@ -479,7 +544,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                       size: 12,
                       dimension: 26,
                       semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                      onPressed: () => widget.onQuoteThinking!(merged),
+                      onPressed: () => widget.onQuoteThinking!(
+                        useRopeStream ? rope.text.trim() : merged,
+                      ),
                     ),
                   ],
                 ],
@@ -495,6 +562,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     BistreLocalizationController l10n,
     List<TurnTimelineStep> all,
   ) {
+    UnifiedThinkingToolDrawer.debugBodyBuildCount++;
     final cap = widget.isStreaming ? 12 : 24;
     final hiddenCount = !_showAllSteps && all.length > cap
         ? all.length - cap
@@ -561,44 +629,33 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
 
       // Group 2+ consecutive completed Reads or skill loads into one expandable row.
       final readGroup = _takeCompletedGroup(visible, i, isReadTool);
-      final skillGroup = readGroup.length >= 2
-          ? const <ToolActivityEntry>[]
+      final isReads = readGroup.length >= 2;
+      final groupEntries = isReads
+          ? readGroup
           : _takeCompletedGroup(
               visible,
               i,
               (name) => name.toLowerCase() == 'skill_load',
             );
-      final grouped = readGroup.length >= 2
-          ? (
-              prefix: 'reads',
-              icon: BistreUiIcon.document,
-              key: L10nKey.chatPeekQuietReadCount,
-              entries: readGroup,
-            )
-          : skillGroup.length >= 2
-          ? (
-              prefix: 'skills',
-              icon: BistreUiIcon.bookOpen,
-              key: L10nKey.toolNameLoadedSkillsCount,
-              entries: skillGroup,
-            )
-          : null;
-      if (grouped != null) {
+      if (groupEntries.length >= 2) {
         rows.add(
           GroupedActionRow(
             key: ValueKey<String>(
-              '${grouped.prefix}:${grouped.entries.first.id}:${grouped.entries.length}',
+              '${isReads ? 'reads' : 'skills'}:${groupEntries.first.id}:${groupEntries.length}',
             ),
-            icon: grouped.icon,
-            label: l10n.t(grouped.key, <String, Object?>{
-              'count': grouped.entries.length,
-            }),
-            entries: grouped.entries,
+            icon: isReads ? BistreUiIcon.document : BistreUiIcon.bookOpen,
+            label: l10n.t(
+              isReads
+                  ? L10nKey.chatPeekQuietReadCount
+                  : L10nKey.toolNameLoadedSkillsCount,
+              <String, Object?>{'count': groupEntries.length},
+            ),
+            entries: groupEntries,
             onOpenLink: widget.onOpenLink,
             onRewindCheckpoint: widget.onRewindCheckpoint,
           ),
         );
-        i += grouped.entries.length;
+        i += groupEntries.length;
         continue;
       }
 
@@ -654,60 +711,5 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       group.add(entry);
     }
     return group;
-  }
-}
-
-/// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.
-class _TopPeekFadePainter extends CustomPainter {
-  const _TopPeekFadePainter(this.baseColor);
-
-  final Color baseColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final fadeHeight = size.height < 28 ? size.height * 0.4 : 24.0;
-    final rect = Rect.fromLTWH(0, 0, size.width, fadeHeight);
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[baseColor, baseColor.withValues(alpha: 0)],
-      ).createShader(rect);
-    canvas.drawRect(rect, paint);
-  }
-
-  @override
-  bool shouldRepaint(_TopPeekFadePainter oldDelegate) =>
-      oldDelegate.baseColor != baseColor;
-}
-
-/// Clickable strip of images returned by tool calls (e.g. `read` on a workspace image).
-@visibleForTesting
-class ToolResultImages extends StatelessWidget {
-  const ToolResultImages({
-    super.key,
-    required this.images,
-    this.pathResolver,
-    this.onOpen,
-  });
-
-  final List<EngineNodeAttachment> images;
-  final String Function(EngineNodeAttachment)? pathResolver;
-  final ValueChanged<EngineNodeAttachment>? onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      children: [
-        for (final img in images)
-          SentPictureThumb(
-            path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
-            name: img.name,
-            onOpen: () => onOpen?.call(img),
-          ),
-      ],
-    );
   }
 }
