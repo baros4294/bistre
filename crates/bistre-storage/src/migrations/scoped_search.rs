@@ -52,25 +52,26 @@ impl StorageHandle {
             );
         }
         let and_query = sanitize_fts_query(trimmed);
-        match run_scoped_fts_query(&conn, &and_query, scope, capped_limit, &needle) {
-            Ok(hits) if !hits.is_empty() => return Ok(hits),
-            Ok(_) if terms.len() > 1 => {
-                let or_query = sanitize_fts_or_query(trimmed);
-                match run_scoped_fts_query(&conn, &or_query, scope, capped_limit, &needle) {
-                    Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {}
-                    other => return other,
-                }
-            }
-            Ok(_) => return Ok(Vec::new()),
-            Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {}
-            Err(err) => return Err(err),
+        let mut fts_res = run_scoped_fts_query(&conn, &and_query, scope, capped_limit, &needle);
+        if let Ok(hits) = &fts_res
+            && hits.is_empty()
+            && terms.len() != 1
+        {
+            let or_query = sanitize_fts_or_query(trimmed);
+            fts_res = run_scoped_fts_query(&conn, &or_query, scope, capped_limit, &needle);
         }
-        search_nodes_by_scan(
-            &conn,
-            &terms,
-            (!scope.allow_cross_thread).then_some(scope.thread_id),
-            capped_limit,
-        )
+        match fts_res {
+            Ok(hits) => Ok(hits),
+            Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
+                search_nodes_by_scan(
+                    &conn,
+                    &terms,
+                    (!scope.allow_cross_thread).then_some(scope.thread_id),
+                    capped_limit,
+                )
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// Searches `memory_entries` via `memory_entries_fts` BM25 with NUL stripping and

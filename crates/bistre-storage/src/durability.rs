@@ -262,9 +262,7 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
                 [],
             )
         {
-            if table == "nodes_fts" {
-                word_enabled = false;
-            }
+            word_enabled = false;
             tracing::warn!(
                 table,
                 error = %err,
@@ -316,7 +314,7 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
     read_pool: Option<&ReadPool>,
 ) -> BistreResult<CheckpointStats> {
     let mut backoff = Duration::from_millis(5);
-    let mut drained_idle = false;
+    let mut pending_pool = read_pool;
     for attempt in 0..=max_retries {
         let stats = conn
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
@@ -330,9 +328,8 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
         if stats.busy == 0 {
             return Ok(stats);
         }
-        if !drained_idle && let Some(pool) = read_pool {
+        if let Some(pool) = pending_pool.take() {
             pool.drain_idle();
-            drained_idle = true;
             continue;
         }
         if attempt < max_retries {

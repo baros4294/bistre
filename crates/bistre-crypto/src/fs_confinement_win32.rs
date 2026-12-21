@@ -14,9 +14,9 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_NAME_NORMALIZED, FileDispositionInfo, GetFileInformationByHandle,
-    GetFinalPathNameByHandleW, MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileInformationByHandle,
-    VOLUME_NAME_DOS, WRITE_DAC,
+    FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FileDispositionInfo, GetFileInformationByHandle,
+    GetFinalPathNameByHandleW, MOVEFILE_WRITE_THROUGH, MoveFileExW, READ_CONTROL,
+    SetFileInformationByHandle, VOLUME_NAME_DOS, WRITE_DAC,
 };
 
 pub(super) fn handle_info(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
@@ -81,7 +81,12 @@ pub(super) fn open_confined(
                 .create_new(true)
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
             if private {
-                opts.access_mode(windows_sys::Win32::Foundation::GENERIC_WRITE | WRITE_DAC);
+                opts.access_mode(
+                    windows_sys::Win32::Foundation::GENERIC_WRITE
+                        | READ_CONTROL
+                        | WRITE_DAC
+                        | FILE_READ_ATTRIBUTES,
+                );
             }
             let file = opts.open(&full)?;
             if is_handle_reparse_point(&file)? {
@@ -100,7 +105,7 @@ pub(super) fn unlink_confined(canon_root: &Path, parts: &[OsString]) -> io::Resu
     verify_ancestors(canon_root, parts)?;
     let full = join_parts(canon_root, parts);
     let file = std::fs::OpenOptions::new()
-        .access_mode(DELETE | windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES)
+        .access_mode(DELETE | FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(&full)?;
     if is_handle_reparse_point(&file)? {
