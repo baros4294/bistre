@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
-import '../../design/layout/formatters.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -12,7 +11,6 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/composer_asides.dart' show goalStatusPresentation;
-import 'studio_run_card.dart' show runModeKey, runStatusPresentation;
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
@@ -460,107 +458,6 @@ class _StudioBackgroundTasksSectionState
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Child helper subagents spawned via `agent_delegate`, shown separately from top-level runs.
-class StudioSubagentsSection extends StatefulWidget {
-  const StudioSubagentsSection({super.key, required this.subagents});
-
-  final List<EngineAgentRun> subagents;
-
-  @override
-  State<StudioSubagentsSection> createState() => _StudioSubagentsSectionState();
-}
-
-class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
-  final Set<String> _expandedIds = <String>{};
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final subs = widget.subagents;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _studioSectionHeader(
-          theme,
-          l10n.t(L10nKey.studioSectionSubagents),
-          subs.length,
-        ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < subs.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _buildSubagentRow(theme, l10n, subs[i]),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildSubagentRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    EngineAgentRun run,
-  ) {
-    final expanded = _expandedIds.contains(run.id);
-    final modeLabel = l10n.t(
-      runModeKey(run.mode) ?? L10nKey.studioSectionSubagents,
-    );
-    final thinking = run.partialThinkingBuffer.trim();
-    final preview = run.partialTextBuffer.trim();
-    final title = thinking.isNotEmpty ? thinking : modeLabel;
-    final (statusKey, badgeStatus) = runStatusPresentation(run.status);
-    final meta = l10n.joinMeta(<String>[
-      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
-      formatMicrosUsd(
-        run.costMicros,
-        showSubCent: true,
-        isolateLtr: l10n.textDirection == TextDirection.rtl,
-      ),
-    ]);
-
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _studioItemHeaderRow(
-          theme,
-          icon: BistreUiIcon.server,
-          active: run.isActive,
-          title: title,
-          expanded: expanded,
-          badgeLabel: l10n.t(statusKey),
-          badgeStatus: badgeStatus,
-        ),
-        const SizedBox(height: 4),
-        InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
-        if (expanded && preview.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          InkText(
-            preview,
-            role: InkTextRole.captionMeta,
-            color: theme.inkSecondary,
-            maxLines: 6,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ],
-    );
-
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
-      child: preview.isNotEmpty
-          ? PressableArea(
-              label: title,
-              expanded: expanded,
-              onPressed: () => setState(() {
-                if (!_expandedIds.remove(run.id)) _expandedIds.add(run.id);
-              }),
-              child: body,
-            )
-          : body,
     );
   }
 }

@@ -6720,27 +6720,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "settings.desktop.sound_bell": {
-      "message": "Tiếng chuông êm",
-      "context": "Platform-neutral notification sound option: soft bell",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.desktop.sound_chime": {
-      "message": "Chuông nhẹ",
-      "context": "Platform-neutral notification sound option: gentle chime",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.desktop.sound_none": {
-      "message": "Im lặng",
-      "context": "Platform-neutral notification sound option: silent",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.desktop.system_tray": {
       "message": "Hiển thị ở khay hệ thống",
       "context": "System tray icon toggle",
@@ -9908,23 +9887,9 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "skills.state.loaded": {
-      "message": "Đã nạp",
-      "context": "Badge for a skill currently loaded in this chat",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "skills.state.not_sent": {
       "message": "Chưa gửi",
       "context": "Badge for a skill not sent in the next request",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "skills.state.read_only": {
-      "message": "Chỉ đọc",
-      "context": "Badge for a read-only skill",
       "tone": "calm_editorial",
       "max_chars": 20,
       "placeholders": {}
@@ -10276,13 +10241,6 @@
     "studio.section.goals": {
       "message": "Mục tiêu",
       "context": "Studio overview section title for active and recent goals",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.section.subagents": {
-      "message": "Tác nhân phụ",
-      "context": "Studio overview section title for helper subagent runs",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

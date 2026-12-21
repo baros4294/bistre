@@ -290,7 +290,7 @@ void main() {
       for (final x in [
         app.t(L10nKey.studioSectionGoals),
         app.t(L10nKey.studioSectionBgTasks),
-        app.t(L10nKey.studioSectionSubagents),
+        app.t(L10nKey.subagentTitle),
         'Run verification suite',
         'Audit storage layer',
       ]) {

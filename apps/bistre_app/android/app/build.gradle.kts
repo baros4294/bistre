@@ -40,7 +40,9 @@ repositories {
 }
 
 configurations.configureEach {
-    val isTestConfig = name.startsWith("test")
+    val isTestConfig = name.startsWith("test") ||
+        name.contains("UnitTest") ||
+        name.contains("AndroidTest")
     resolutionStrategy.eachDependency {
         if (requested.group == "org.rustls" && requested.name == "rustls-platform-verifier") {
             useVersion(rustlsPlatformVerifierVersion.get())

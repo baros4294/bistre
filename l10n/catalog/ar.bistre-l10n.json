@@ -6720,27 +6720,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "settings.desktop.sound_bell": {
-      "message": "جرس ناعم",
-      "context": "Platform-neutral notification sound option: soft bell",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.desktop.sound_chime": {
-      "message": "نغمة هادئة",
-      "context": "Platform-neutral notification sound option: gentle chime",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.desktop.sound_none": {
-      "message": "صامت",
-      "context": "Platform-neutral notification sound option: silent",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.desktop.system_tray": {
       "message": "إبقاء الأيقونة في شريط النظام",
       "context": "System tray icon toggle",
@@ -9908,23 +9887,9 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "skills.state.loaded": {
-      "message": "محمّلة",
-      "context": "Badge for a skill currently loaded in this chat",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "skills.state.not_sent": {
       "message": "غير مرسلة",
       "context": "Badge for a skill not sent in the next request",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "skills.state.read_only": {
-      "message": "للقراءة فقط",
-      "context": "Badge for a read-only skill",
       "tone": "calm_editorial",
       "max_chars": 20,
       "placeholders": {}
@@ -10276,13 +10241,6 @@
     "studio.section.goals": {
       "message": "الأهداف",
       "context": "Studio overview section title for active and recent goals",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.section.subagents": {
-      "message": "الوكلاء الفرعيون",
-      "context": "Studio overview section title for helper subagent runs",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
