@@ -2,14 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_code_card.dart'
-    show CopiedFeedbackMixin, buildMarkdownCardFrame;
+import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'mermaid_diagram_model.dart';
 
 export 'mermaid_diagram_model.dart' show MermaidLayoutMetrics;
@@ -97,8 +97,7 @@ class MermaidCanvasView extends StatefulWidget {
   State<MermaidCanvasView> createState() => _MermaidCanvasViewState();
 }
 
-class _MermaidCanvasViewState extends State<MermaidCanvasView>
-    with CopiedFeedbackMixin {
+class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   bool _showSource = false;
   late ParsedMermaidDiagram _diagram;
   MermaidLayoutMetrics? _layout;
@@ -118,11 +117,6 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView>
       _layout = null;
       _layoutKey = null;
     }
-  }
-
-  void _copy() {
-    widget.onCopySource(widget.source);
-    flashCopied();
   }
 
   static String _formatDiagramHeader(
@@ -165,11 +159,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView>
                 const BistreIcon.accent(BistreUiIcon.diagram, size: 13),
                 const SizedBox(width: 7),
                 Expanded(
-                  child: InkText(
-                    headerText,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkSecondary,
-                  ),
+                  child: InkText.caption(headerText, color: theme.inkSecondary),
                 ),
                 BistreIconButton(
                   icon: BistreUiIcon.code,
@@ -180,13 +170,12 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView>
                   onPressed: () => setState(() => _showSource = !_showSource),
                 ),
                 const SizedBox(width: 2),
-                BistreIconButton(
-                  icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
-                  size: 13,
+                BistreCopyIconButton(
                   dimension: 26,
-                  color: copiedFeedback ? theme.statusOk : theme.inkMuted,
+                  color: theme.inkMuted,
+                  copiedColor: theme.statusOk,
                   semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                  onPressed: _copy,
+                  onCopy: () => widget.onCopySource(widget.source),
                 ),
               ],
             ),
@@ -208,14 +197,11 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView>
                   padding: const EdgeInsetsDirectional.all(14),
                   child: Semantics(
                     image: true,
-                    label: l10n.t(
-                      L10nKey.chatMermaidA11ySummary,
-                      <String, Object?>{
-                        'kind': l10n.t(diagram.kindLabelKey),
-                        'nodes': diagram.nodes.length,
-                        'edges': diagram.edges.length,
-                      },
-                    ),
+                    label: l10n.t(L10nKey.chatMermaidA11ySummary, {
+                      'kind': l10n.t(diagram.kindLabelKey),
+                      'nodes': diagram.nodes.length,
+                      'edges': diagram.edges.length,
+                    }),
                     child: SizedBox(
                       width: canvasSize.width,
                       height: canvasSize.height,

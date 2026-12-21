@@ -685,7 +685,11 @@ flowchart LR
 
       await pumpFresh(
         tester,
-        CommandPalette(controller: ctrl, onTriggerSearch: () {}),
+        CommandPalette(
+          controller: ctrl,
+          onTriggerFindInChat: () {},
+          onTriggerSearch: () {},
+        ),
         size: const Size(960, 720),
         settle: true,
       );

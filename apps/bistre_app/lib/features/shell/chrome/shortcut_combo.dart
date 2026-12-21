@@ -26,6 +26,7 @@ class ShortcutActionSpec {
     ShortcutActionSpec._('new_chat', L10nKey.shortcutNewFolio, 'Ctrl+N'),
     ShortcutActionSpec._('sidebar', L10nKey.shortcutSidebar, 'Ctrl+B'),
     ShortcutActionSpec._('settings', L10nKey.shortcutSettings, 'Ctrl+,'),
+    ShortcutActionSpec._('find_in_chat', L10nKey.shortcutFindInChat, 'Ctrl+F'),
     ShortcutActionSpec._('search', L10nKey.shortcutSearch, 'Ctrl+Shift+F'),
     ShortcutActionSpec._('theme', L10nKey.shortcutTheme, 'Ctrl+Shift+L'),
     ShortcutActionSpec._('layout', L10nKey.shortcutLayout, 'Ctrl+Shift+M'),

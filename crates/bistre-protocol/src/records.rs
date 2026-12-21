@@ -379,15 +379,6 @@ pub struct DraftRecord {
 }
 
 /// Full-text search hit across canonical history nodes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SearchHit {
-    pub node_id: String,
-    pub thread_id: String,
-    pub role: NodeRole,
-    pub snippet: String,
-    pub created_at_ms: i64,
-}
-
 /// Incremental streaming chunk coalesced across the FFI / IPC boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamChunk {

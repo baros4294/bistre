@@ -42,7 +42,9 @@ class AgentToolsSettingsView extends StatefulWidget {
 }
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
-    with SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab> {
+    with
+        SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab>,
+        SettingsControllerListenerMixin<AgentToolsSettingsView> {
   final SettingsTextFields _mcpFields = SettingsTextFields(2);
 
   String _mcpTransport = 'http';
@@ -63,11 +65,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   @override
   AgentSubTab? resolveSubTab(String? sec, String? anc) =>
       resolveAgentSubTab(sec, anc);
+  @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() {
+    if (mounted) _syncTarget();
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _syncTarget(fromInit: true);
     // After the first frame: a refresh can notify the controller, which must never happen
     // while this view is still being built.
@@ -83,16 +90,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   @override
   void didUpdateWidget(covariant AgentToolsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
     _syncTarget();
-  }
-
-  void _onControllerChanged() {
-    if (mounted) _syncTarget();
   }
 
   void _syncTarget({bool fromInit = false}) {
@@ -106,7 +104,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
     _mcpFields.dispose();
     super.dispose();
   }
@@ -299,9 +296,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   const SizedBox(height: 8),
                 ],
                 if (ctrl.workspaceFolders.isEmpty)
-                  InkText(
+                  InkText.compact(
                     tr(L10nKey.settingsAgentNoFolders),
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkMuted,
                   )
                 else

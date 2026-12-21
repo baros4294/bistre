@@ -86,9 +86,8 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
       ),
     );
     final text = Flexible(
-      child: InkText(
+      child: InkText.compact(
         widget.message,
-        role: InkTextRole.bodyCompact,
         color: theme.inkPrimary,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,

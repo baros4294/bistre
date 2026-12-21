@@ -66,7 +66,7 @@ String formatHeaderTooltip(
   String shortcut,
 ) => shortcut.trim().isEmpty
     ? label
-    : l10n.t(L10nKey.shellTooltipWithShortcut, <String, Object?>{
+    : l10n.t(L10nKey.shellTooltipWithShortcut, {
         'label': label,
         'shortcut': shortcut.trim(),
       });

@@ -9,7 +9,6 @@ import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
 import 'stores/thread_workspace_helpers.dart';
-import 'thread_store.dart';
 
 /// Draft, message, branch, agent-workspace, MCP, and tool actions of [FolioController].
 mixin FolioThreadsMixin on FolioControllerBase {
@@ -497,32 +496,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> cancelStreaming() async {
     final tid = threadStore.activeThread?.id;
     if (tid != null) await cancelStreamingFor(tid);
-  }
-
-  Future<void> updateSearch(String query) async {
-    final seq = ++threadStore.searchSeq;
-    final trimmed = query.trim();
-    final tid = threadStore.activeThread?.id;
-    if (trimmed.isEmpty) {
-      search.clear();
-      return;
-    }
-    search.update(query: trimmed, loading: true, clearError: true);
-    // Debounce keystrokes; only the newest query may publish results.
-    await Future<void>.delayed(ThreadStore.searchDebounce);
-    if (seq != threadStore.searchSeq || session.disposed) return;
-    try {
-      final hits = await gateway.searchNodes(
-        trimmed,
-        threadId: search.allThreads ? null : tid,
-      );
-      if (seq != threadStore.searchSeq || session.disposed) return;
-      search.update(hits: hits, loading: false, clearError: true);
-    } catch (e) {
-      noteNonFatal('search_nodes', e);
-      if (seq != threadStore.searchSeq || session.disposed) return;
-      search.update(hits: const <EngineSearchHit>[], loading: false, error: e);
-    }
   }
 
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---

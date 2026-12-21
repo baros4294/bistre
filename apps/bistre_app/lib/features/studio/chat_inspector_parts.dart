@@ -47,18 +47,8 @@ class InspectorSliderRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(
-              child: InkText(
-                label,
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-              ),
-            ),
-            InkText(
-              displayValue,
-              role: InkTextRole.captionMeta,
-              color: theme.accentBrass,
-            ),
+            Expanded(child: InkText.caption(label, color: theme.inkSecondary)),
+            InkText.caption(displayValue, color: theme.accentBrass),
           ],
         ),
         BistreSlider(
@@ -107,15 +97,9 @@ class InspectorDisclosureSection extends StatelessWidget {
           expanded: open,
           onTap: onToggle,
           builder: (_, hovered, _) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered ? theme.hoverTint : null,
-              borderRadius: BistreRadius.control,
-            ),
+            decoration: bistreBox(color: hovered ? theme.hoverTint : null),
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 4,
-                vertical: 8,
-              ),
+              padding: BistreSpacing.xy(4, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -129,9 +113,8 @@ class InspectorDisclosureSection extends StatelessWidget {
                   ),
                   if (badge != null) ...[
                     const SizedBox(width: 8),
-                    InkText(
+                    InkText.caption(
                       badge!,
-                      role: InkTextRole.captionMeta,
                       color: theme.accentBrass,
                       maxLines: 1,
                     ),
@@ -191,9 +174,8 @@ class InspectorUsageSpendSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.chatInspectorUsageSpendLimit),
-          role: InkTextRole.captionMeta,
           isHeader: true,
         ),
         if (hasUsage) ...[
@@ -201,9 +183,8 @@ class InspectorUsageSpendSection extends StatelessWidget {
           _buildUsageReadout(theme, l10n),
         ],
         const SizedBox(height: 10),
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.settingsBudgetChatLimit),
-          role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
         const SizedBox(height: 6),
@@ -222,12 +203,11 @@ class InspectorUsageSpendSection extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkText(
-          l10n.t(L10nKey.chatTokensMeta, <String, Object?>{
+        InkText.caption(
+          l10n.t(L10nKey.chatTokensMeta, {
             'input': totalInputTokens,
             'output': totalOutputTokens,
           }),
-          role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
         if (totalCostMicros > 0) ...[
@@ -335,10 +315,7 @@ class InspectorActionsSection extends StatelessWidget {
           canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
           theme.inkSecondary,
         ),
-        InkText(
-          l10n.t(L10nKey.chatInspectorExportSection),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
         for (final fmt in ChatExportFormat.values)
           act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
         // Clearing cannot be undone: the first press asks, the second clears.
@@ -383,11 +360,7 @@ Widget buildInspectorProjectDropdown(
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      InkText(
-        l10n.t(L10nKey.chatInspectorProject),
-        role: InkTextRole.captionMeta,
-        isHeader: true,
-      ),
+      InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
       const SizedBox(height: 6),
       BistreDropdown<String>(
         options: options,

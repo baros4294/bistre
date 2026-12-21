@@ -38,10 +38,10 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
-  final FutureOr<void> Function(String)? onApproveOnce;
-  final FutureOr<void> Function(String)? onApproveChat;
-  final FutureOr<void> Function(String)? onDeny;
-  final FutureOr<void> Function(String)? onStop;
+  final FutureOr<void> Function(String)? onApproveOnce,
+      onApproveChat,
+      onDeny,
+      onStop;
   final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
 
   @override
@@ -49,8 +49,9 @@ class ToolTimelineRow extends StatefulWidget {
 }
 
 class ToolTimelineRowState extends State<ToolTimelineRow> {
-  bool _expanded = false, _showAllSearchHits = false;
-  bool _submittingDecision = false;
+  bool _expanded = false,
+      _showAllSearchHits = false,
+      _submittingDecision = false;
 
   @override
   void didUpdateWidget(covariant ToolTimelineRow oldWidget) {
@@ -191,28 +192,24 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           child: Row(
                             children: [
                               Flexible(
-                                child: InkText(
+                                child: InkText.caption(
                                   label,
-                                  role: InkTextRole.captionMeta,
                                   color: failed
                                       ? theme.statusErr
                                       : theme.inkPrimary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                               if (target.isNotEmpty) ...[
                                 const SizedBox(width: 6),
                                 Expanded(
                                   flex: 3,
-                                  child: InkText(
+                                  child: InkText.caption(
                                     target,
-                                    role: InkTextRole.captionMeta,
                                     color: isWebFetch && !failed
                                         ? theme.accentBrass
                                         : theme.inkMuted,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    singleLine: true,
                                   ),
                                 ),
                               ],
@@ -248,12 +245,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         ],
                         if (e.durationMs > 0) ...[
                           const SizedBox(width: 6),
-                          InkText(
+                          InkText.caption(
                             l10n.formatDuration(
                               e.durationMs,
                               subSecondDecimals: true,
                             ),
-                            role: InkTextRole.captionMeta,
                             color: theme.inkMuted,
                           ),
                         ],
@@ -366,10 +362,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
               label: shown[i].title,
               onPressed: () => widget.onOpenLink?.call(shown[i].url),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 6,
-                  vertical: 3,
-                ),
+                padding: BistreSpacing.xy(6, 3),
                 child: Row(
                   children: [
                     BistreIcon(
@@ -379,21 +372,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: InkText(
+                      child: InkText.caption(
                         shown[i].title,
-                        role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    InkText(
-                      shown[i].host,
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    InkText.caption(shown[i].host, singleLine: true),
                   ],
                 ),
               ),
@@ -420,11 +406,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
 
   Widget _compactPill(BistreThemeData theme, String text) => Container(
     padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: theme.bgSurface,
-      borderRadius: BistreRadius.full,
-    ),
-    child: InkText(text, role: InkTextRole.captionMeta, color: theme.inkMuted),
+    decoration: bistreBox(color: theme.bgSurface, radius: BistreRadius.full),
+    child: InkText.caption(text, color: theme.inkMuted),
   );
 
   Widget _diffCountBadges(
@@ -435,16 +418,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     mainAxisSize: MainAxisSize.min,
     children: [
       if (counts.added > 0)
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
-          role: InkTextRole.captionMeta,
           color: theme.statusOk,
         ),
       if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
-          role: InkTextRole.captionMeta,
           color: theme.statusErr,
         ),
     ],
@@ -491,21 +472,20 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
       ),
     );
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BistreRadius.chip,
+    return DecoratedBox(
+      decoration: bistreBox(color: theme.bgCanvas, radius: BistreRadius.chip),
+      child: Padding(
+        padding: padding,
+        child: trailing == null
+            ? content
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: content),
+                  trailing,
+                ],
+              ),
       ),
-      child: trailing == null
-          ? content
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: content),
-                trailing,
-              ],
-            ),
     );
   }
 }

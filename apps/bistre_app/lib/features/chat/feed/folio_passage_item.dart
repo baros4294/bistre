@@ -23,6 +23,7 @@ import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 import 'cost_unavailable_button.dart';
 import 'folio_message_cards.dart';
+import 'search_highlight_spans.dart';
 import 'sent_picture_thumb.dart';
 import 'usage_details_pill.dart';
 
@@ -69,7 +70,7 @@ class PassageItem extends StatefulWidget {
     this.onTogglePinReply,
     this.onInspectTurnDetails,
     this.onTranslate,
-    this.sources = const <EngineGroundingSource>[],
+    this.sources = const [],
     this.onOpenLink,
     this.turnGroup,
     this.onRewindCheckpoint,
@@ -218,7 +219,7 @@ class _PassageItemState extends State<PassageItem>
                 ),
               if (!isAssistant && !widget.prefs.renderUserMarkdown)
                 _collapsedIfLong(
-                  InkText(widget.node.content, color: theme.inkPrimary),
+                  buildHighlightedPlainText(context, widget.node.content),
                   l10n,
                   isAssistant,
                 )
@@ -247,13 +248,12 @@ class _PassageItemState extends State<PassageItem>
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: InkText(
+                        child: InkText.caption(
                           l10n.t(
                             widget.node.truncated
                                 ? L10nKey.chatTruncatedReply
                                 : L10nKey.chatIncompleteReply,
                           ),
-                          role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
                       ),
@@ -330,10 +330,7 @@ class _PassageItemState extends State<PassageItem>
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              InkText(
-                l10n.t(L10nKey.chatExcludedNote),
-                role: InkTextRole.captionMeta,
-              ),
+              InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
               const SizedBox(height: BistreSpacing.s4),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -430,9 +427,9 @@ class _PassageItemState extends State<PassageItem>
                         ),
                         const SizedBox(height: 4),
                         FolioSurface(
-                          padding: EdgeInsetsDirectional.symmetric(
-                            horizontal: phone ? 12 : 15,
-                            vertical: phone ? 9 : 10,
+                          padding: BistreSpacing.xy(
+                            phone ? 12 : 15,
+                            phone ? 9 : 10,
                           ),
                           customBorderRadius:
                               const BorderRadiusDirectional.only(
@@ -631,7 +628,7 @@ class _PassageItemState extends State<PassageItem>
     if (!prefs.showProviderAfterModel || usage.providerName.isEmpty) {
       return l10n.isolate(usage.modelId);
     }
-    return l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+    return l10n.t(L10nKey.shellModelOnProvider, {
       'model': l10n.isolate(usage.modelId),
       'provider': l10n.isolate(usage.providerName),
     });
@@ -698,7 +695,7 @@ class _PassageItemState extends State<PassageItem>
             control: actionBar,
             label: Text.rich(
               TextSpan(
-                children: <InlineSpan>[
+                children: [
                   if (speaker.isNotEmpty)
                     TextSpan(
                       text: l10n.isolate(speaker),

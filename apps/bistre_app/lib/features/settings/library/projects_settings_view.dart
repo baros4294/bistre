@@ -71,16 +71,14 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   @override
   void didUpdateWidget(covariant ProjectsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
-    rebindBackHandler(
-      oldWidget.onRegisterBackHandler,
-      widget.onRegisterBackHandler,
-      _handleMobileBack,
-    );
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleMobileBack);
+    }
     _syncFromController();
   }
 

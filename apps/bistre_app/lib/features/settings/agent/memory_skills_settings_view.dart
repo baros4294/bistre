@@ -44,7 +44,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   String? _expandedSkillPath;
   String _expandedSkillBody = '';
-  final List<L10nKey?> _cronErrors = <L10nKey?>[null, null];
+  final List<L10nKey?> _cronErrors = [null, null];
 
   void _setCronErrors([L10nKey? schedule, L10nKey? prompt]) => setState(() {
     _cronErrors[0] = schedule;
@@ -149,7 +149,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   static Widget _emptyNote(BistreThemeData theme, String text) => Padding(
     padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: InkText(text, role: InkTextRole.bodyCompact, color: theme.inkMuted),
+    child: InkText.compact(text, color: theme.inkMuted),
   );
 
   @override
@@ -189,18 +189,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             else
               for (final mem in memories)
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    BistreSpacing.s16,
-                    12,
-                    10,
-                    12,
-                  ),
+                  padding: BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12),
                   child: Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.compact(
                           mem.content,
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkPrimary,
                         ),
                       ),
@@ -358,9 +352,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    InkText(
+                    InkText.compact(
                       l10n.t(L10nKey.skillsEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                     const SizedBox(height: 10),
@@ -383,10 +376,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             else
               for (final sk in skills)
                 Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: BistreSpacing.s16,
-                    vertical: 14,
-                  ),
+                  padding: BistreSpacing.xy(BistreSpacing.s16, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -409,9 +399,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                     ),
                                     if (sk.description.isNotEmpty) ...[
                                       const SizedBox(height: 2),
-                                      InkText(
+                                      InkText.caption(
                                         sk.description,
-                                        role: InkTextRole.captionMeta,
                                         color: theme.inkSecondary,
                                       ),
                                     ],
