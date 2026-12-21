@@ -121,18 +121,12 @@ impl ReadPool {
         })
     }
 
-    /// Drains all idle pooled connections and waits until zero readers are checked out.
-    /// While the returned guard is alive, no new reader can be borrowed, ensuring
-    /// `PRAGMA wal_checkpoint(TRUNCATE)` never encounters `busy = 1` from pooled handles.
+    /// Blocks new checkouts and waits until zero readers are checked out while keeping idle
+    /// readers warm (`EVO-01`). Idle connections are only drained via [`Self::drain_idle`] if
+    /// `PRAGMA wal_checkpoint(TRUNCATE)` actually reports `busy != 0`.
     pub(crate) fn quiesce(&self) -> ReadPoolQuiesceGuard {
-        let drained = {
-            let mut state = lock_state(&self.inner);
-            state.quiescing += 1;
-            core::mem::take(&mut state.idle)
-        };
-        drop(drained);
-
         let mut state = lock_state(&self.inner);
+        state.quiescing = state.quiescing.saturating_add(1);
         while state.checked_out > 0 {
             state = self
                 .inner
@@ -183,7 +177,7 @@ impl ReadPool {
         let mut state = lock_state(&self.inner);
         if state.quiescing == 0 {
             let take = MAX_READ_POOL_SIZE
-                .saturating_sub(state.idle.len())
+                .saturating_sub(state.idle.len().saturating_add(state.checked_out))
                 .min(fresh.len());
             state.idle.extend(fresh.drain(..take));
             self.inner.cvar.notify_all();
@@ -214,22 +208,27 @@ impl Deref for PooledReader {
 impl Drop for PooledReader {
     fn drop(&mut self) {
         let conn = self.conn.take();
-        let drop_outside_lock = {
+        let drop_before_notify = {
             let mut state = lock_state(&self.inner);
-            state.checked_out = state.checked_out.saturating_sub(1);
-            let keep = state.quiescing == 0 && state.idle.len() < MAX_READ_POOL_SIZE;
-            let leftover = if keep {
+            if state.quiescing == 0 {
                 if let Some(c) = conn {
                     state.idle.push(c);
                 }
+                state.checked_out = state.checked_out.saturating_sub(1);
+                self.inner.cvar.notify_all();
                 None
             } else {
                 conn
-            };
-            self.inner.cvar.notify_all();
-            leftover
+            }
         };
-        drop(drop_outside_lock);
+        // Close the SQLite Connection BEFORE decrementing `checked_out` and waking `quiesce()`
+        // waiters so `wal_checkpoint(TRUNCATE)` never races a closing reader (`R2-S4`).
+        if let Some(closing) = drop_before_notify {
+            drop(closing);
+            let mut state = lock_state(&self.inner);
+            state.checked_out = state.checked_out.saturating_sub(1);
+            self.inner.cvar.notify_all();
+        }
     }
 }
 

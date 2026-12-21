@@ -17,7 +17,7 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
 
-use crate::credentials::{KeyRing, apply_auth_header};
+use crate::credentials::KeyRing;
 
 /// Live tracker of ephemeral uploaded `(dialect, file_id)` pairs for cancellation cleanup.
 pub(crate) type EphemeralUploadTracker = Arc<Mutex<Vec<(ProviderDialect, String)>>>;
@@ -83,6 +83,8 @@ pub const INITIAL_RETRY_BACKOFF_MS: i64 = 5_000;
 pub const MAX_RETRY_BACKOFF_MS: i64 = 300_000;
 /// Maximum due rows drained per startup batch.
 pub const STARTUP_DRAIN_BATCH_LIMIT: usize = 64;
+/// Per-request HTTP timeout for ephemeral remote file deletion (`R2-E14`).
+const REMOTE_DELETE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Outcome of one remote ephemeral file `DELETE` attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,52 +134,37 @@ pub async fn attempt_delete_remote_file(
     client: &reqwest::Client,
     target: &RemoteDeleteTarget<'_>,
 ) -> DeleteOutcome {
-    if let Err(err) = crate::privacy_policy::require_secure_provider_url(
-        target.base_url,
-        target.allow_insecure_http,
-    ) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            file_id = target.file_id,
-            "ephemeral remote delete blocked by HTTPS policy"
-        );
-        return DeleteOutcome::Unrecoverable;
-    }
-    let url = if target.dialect == ProviderDialect::GoogleGemini {
-        let clean_base = target.dialect.api_root(target.base_url);
-        let clean_name = target.file_id.trim_start_matches('/');
-        format!("{clean_base}/v1beta/{clean_name}")
-    } else {
-        format!(
-            "{}/files/{}",
-            target.base_url.trim_end_matches('/'),
-            target.file_id
-        )
-    };
-    let mut headers = reqwest::header::HeaderMap::new();
-    if target.dialect == ProviderDialect::Anthropic {
-        headers.insert(
-            "anthropic-version",
-            reqwest::header::HeaderValue::from_static(
-                bistre_protocol::dialect::ANTHROPIC_API_VERSION,
-            ),
-        );
-        headers.insert(
-            "anthropic-beta",
-            reqwest::header::HeaderValue::from_static(
-                bistre_protocol::dialect::ANTHROPIC_BETA_FILES,
-            ),
-        );
-    }
-    if let Err(err) = apply_auth_header(target.dialect, target.api_key, &mut headers) {
-        tracing::debug!(
-            key = err.key.as_key(),
-            file_id = target.file_id,
-            "ephemeral remote file auth invalid"
-        );
-        return DeleteOutcome::Unrecoverable;
-    }
-    match client.delete(&url).headers(headers).send().await {
+    attempt_delete_remote_file_with_options(client, target, crate::providers::AuthMode::Native, &[])
+        .await
+}
+
+/// Sends one provider `DELETE` request honoring `auth_mode`, validated `custom_headers`, and
+/// [`REMOTE_DELETE_TIMEOUT`] (`R2-E14`).
+pub(crate) async fn attempt_delete_remote_file_with_options(
+    client: &reqwest::Client,
+    target: &RemoteDeleteTarget<'_>,
+    auth_mode: crate::providers::AuthMode,
+    custom_headers: &[crate::custom_headers::CustomHeader],
+) -> DeleteOutcome {
+    let (url, headers) =
+        match super::chat_files::build_remote_delete_request(target, auth_mode, custom_headers) {
+            Ok(req) => req,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    file_id = target.file_id,
+                    "ephemeral remote delete request rejected"
+                );
+                return DeleteOutcome::Unrecoverable;
+            }
+        };
+    match client
+        .delete(&url)
+        .headers(headers)
+        .timeout(REMOTE_DELETE_TIMEOUT)
+        .send()
+        .await
+    {
         Ok(resp) if resp.status().is_success() || resp.status().as_u16() == 404 => {
             DeleteOutcome::Deleted
         }
@@ -414,7 +401,22 @@ pub async fn drain_pending_remote_deletions(
         };
         let adv = crate::provider_prefs::load_provider_advanced(storage, &row.provider_id);
         let wired = adv.speaking(&profile);
-        let api_key = load_primary_vault_key(vault, &row.provider_id);
+        // Vault is locked/unreadable: defer without dropping the row or burning retries (`R2-E14`).
+        let Ok(api_key) = load_primary_vault_key(vault, &row.provider_id) else {
+            continue;
+        };
+        let custom_headers =
+            match crate::provider_prefs::load_provider_overrides(storage, &row.provider_id) {
+                Ok(o) => o.headers,
+                Err(err) => {
+                    tracing::debug!(
+                        key = err.key.as_key(),
+                        provider_id = %row.provider_id,
+                        "failed to load provider overrides for remote delete"
+                    );
+                    Vec::new()
+                }
+            };
         let target = RemoteDeleteTarget {
             dialect: wired.dialect,
             base_url: wired.base_url.trim_end_matches('/'),
@@ -422,7 +424,14 @@ pub async fn drain_pending_remote_deletions(
             file_id: &row.file_id,
             allow_insecure_http: adv.allow_insecure_http,
         };
-        match attempt_delete_remote_file(&client, &target).await {
+        match attempt_delete_remote_file_with_options(
+            &client,
+            &target,
+            adv.auth_mode,
+            &custom_headers,
+        )
+        .await
+        {
             DeleteOutcome::Deleted | DeleteOutcome::Unrecoverable => {
                 storage.remove_pending_remote_deletion(row.id)?;
                 drained = drained.saturating_add(1);
@@ -436,24 +445,27 @@ pub async fn drain_pending_remote_deletions(
     Ok(drained)
 }
 
-fn load_primary_vault_key(vault: &LocalSecretVault, provider_id: &str) -> Zeroizing<String> {
+fn load_primary_vault_key(
+    vault: &LocalSecretVault,
+    provider_id: &str,
+) -> Result<Zeroizing<String>, ()> {
     let key_name = crate::InProcessEngine::vault_key(provider_id);
     match vault.get(&key_name) {
         Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
             Ok(raw) => {
                 let ring = KeyRing::from_vault_text(&raw);
-                Zeroizing::new(ring.primary().unwrap_or("").to_owned())
+                Ok(Zeroizing::new(ring.primary().unwrap_or("").to_owned()))
             }
-            Err(_) => Zeroizing::new(String::new()),
+            Err(_) => Ok(Zeroizing::new(String::new())),
         },
-        Ok(None) => Zeroizing::new(String::new()),
+        Ok(None) => Ok(Zeroizing::new(String::new())),
         Err(err) => {
             tracing::warn!(
                 key = err.key.as_key(),
                 provider_id,
-                "vault key unreadable while draining pending remote deletions"
+                "vault key unreadable while draining pending remote deletions; deferring"
             );
-            Zeroizing::new(String::new())
+            Err(())
         }
     }
 }

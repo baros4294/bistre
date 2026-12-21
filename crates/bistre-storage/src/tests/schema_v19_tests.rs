@@ -195,6 +195,48 @@ fn v18_db_with_story_studio_tables_upgrades_to_v19_preserving_threads() -> TestR
 }
 
 #[test]
+fn v18_to_v19_upgrades_tool_execution_intents_to_on_delete_cascade() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("upgrade_intents_v18.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute_batch(
+            "DROP TABLE tool_execution_intents;
+             CREATE TABLE tool_execution_intents (
+                 run_id TEXT NOT NULL REFERENCES agent_runs(id),
+                 tool_call_id TEXT NOT NULL,
+                 idempotency_key TEXT NOT NULL,
+                 replay_safe INTEGER NOT NULL DEFAULT 0,
+                 state TEXT NOT NULL,
+                 updated_at_ms INTEGER NOT NULL,
+                 PRIMARY KEY (run_id, tool_call_id)
+             );",
+        )?;
+        conn.pragma_update(None, "user_version", 18_u32)?;
+    }
+
+    let upgraded = StorageHandle::open(&db_path)?;
+    let reader = upgraded.open_reader()?;
+    let intents_ddl: String = reader.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_execution_intents'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(
+        intents_ddl
+            .to_ascii_uppercase()
+            .contains("ON DELETE CASCADE")
+    );
+    drop(reader);
+    upgraded.shutdown()?;
+    Ok(())
+}
+
+#[test]
 fn v18_to_v19_migration_is_idempotent_when_tables_already_absent() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("idempotent_v19.sqlite");
