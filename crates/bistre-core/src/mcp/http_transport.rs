@@ -116,37 +116,7 @@ impl McpHttpTransport {
             .map_err(|_| mcp_connect_err())
     }
 
-    /// SSRF-hardened `GET` expecting JSON (OAuth 2.1 discovery), failing closed on truncation.
-    pub(super) async fn get_json_strict(
-        &self,
-        url: &str,
-        max_bytes: usize,
-    ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        let parsed = validate_remote_mcp_url(url, true)?;
-        let mut headers = HeaderMap::new();
-        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !crate::net::is_loopback_url(parsed.as_str()) {
-            let fetched = self
-                .public
-                .get_with_headers(parsed.as_str(), &headers, max_bytes)
-                .await?;
-            if fetched.truncated {
-                return Err(mcp_too_large_err());
-            }
-            let status = StatusCode::from_u16(fetched.status).unwrap_or(StatusCode::BAD_GATEWAY);
-            return Ok((status, fetched.body));
-        }
-        let resp = self
-            .local_client()?
-            .get(parsed)
-            .headers(headers)
-            .send()
-            .await
-            .map_err(|_| mcp_connect_err())?;
-        read_local_strict(resp, max_bytes).await
-    }
-
-    /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token exchange/refresh), failing closed on
+    /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token refresh), failing closed on
     /// redirects and post-decompression truncation (`A-001`, `A-135`).
     pub(super) async fn post_form_strict(
         &self,
