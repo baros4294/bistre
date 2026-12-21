@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
@@ -11,7 +13,9 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/file_transfer_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'daily_spend_strip.dart';
 
 enum SpendBreakdownRange { today, week, month, allTime }
 
@@ -72,6 +76,44 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     if (_range == next) return;
     setState(() => _range = next);
     unawaited(_loadRange(next));
+  }
+
+  Future<void> _exportLedger(String format) async {
+    final l10n = BistreLocalizations.of(context);
+    final isCsv = format == 'csv';
+    final outcome = await BistreFileTransferHost.saveFileWith(
+      title: l10n.t(L10nKey.settingsBudgetExportDialogTitle),
+      defaultName: 'bistre-wallet-ledger.$format',
+      filterLabel: l10n.t(
+        isCsv
+            ? L10nKey.settingsBudgetExportFilterCsv
+            : L10nKey.settingsBudgetExportFilterJson,
+      ),
+      filterSpec: '*.$format',
+      writeToPath: (destPath) async {
+        try {
+          final payload = await widget.controller.gateway.exportWalletLedger(
+            _sinceFor(_range),
+            format,
+          );
+          await File(destPath).writeAsString(payload, flush: true);
+          return true;
+        } catch (e) {
+          widget.controller.noteNonFatal('export_wallet_ledger', e);
+          return false;
+        }
+      },
+    );
+    if (!mounted) return;
+    if (outcome == SaveFileResult.saved) {
+      widget.controller.showToast(L10nKey.toastExported);
+    } else if (outcome == SaveFileResult.writeFailed ||
+        outcome == SaveFileResult.commitFailed) {
+      widget.controller.showToast(
+        L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+    }
   }
 
   static L10nKey _rangeLabel(SpendBreakdownRange r) => switch (r) {
@@ -196,14 +238,40 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
         Wrap(
           spacing: 6,
           runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
           children: [
-            for (final g in SpendBreakdownGrouping.values)
-              InkChip(
-                key: ValueKey<String>(_groupKeyName(g)),
-                label: l10n.t(_groupLabel(g)),
-                selected: _group == g,
-                onSelected: () => setState(() => _group = g),
-              ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final g in SpendBreakdownGrouping.values)
+                  InkChip(
+                    key: ValueKey<String>(_groupKeyName(g)),
+                    label: l10n.t(_groupLabel(g)),
+                    selected: _group == g,
+                    onSelected: () => setState(() => _group = g),
+                  ),
+              ],
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                EngravedButton(
+                  key: const ValueKey<String>('spend_export_csv'),
+                  label: l10n.t(L10nKey.settingsBudgetExportCsv),
+                  compact: true,
+                  onPressed: () => unawaited(_exportLedger('csv')),
+                ),
+                EngravedButton(
+                  key: const ValueKey<String>('spend_export_json'),
+                  label: l10n.t(L10nKey.settingsBudgetExportJson),
+                  compact: true,
+                  onPressed: () => unawaited(_exportLedger('json')),
+                ),
+              ],
+            ),
           ],
         ),
       ],
@@ -227,6 +295,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       title: l10n.t(L10nKey.settingsBudgetBreakdownHeading),
       children: [
         _buildFilters(l10n, totalCostLabel),
+        if (data.byDay.isNotEmpty) DailySpendStrip(days: data.byDay),
         if (rows.isEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 14),

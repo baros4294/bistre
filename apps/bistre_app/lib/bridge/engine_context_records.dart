@@ -247,6 +247,7 @@ class EngineContextBreakdown {
     this.reserveTokens = 0,
     this.mcp = const <EngineMcpServerUsage>[],
     this.mcpTruncated = false,
+    this.estimatedRequestCostMicros,
   });
 
   static const EngineContextBreakdown empty = EngineContextBreakdown();
@@ -256,6 +257,7 @@ class EngineContextBreakdown {
   final int? limitTokens;
   final List<EngineMcpServerUsage> mcp;
   final bool mcpTruncated;
+  final int? estimatedRequestCostMicros;
 
   int tokensOf(String kind) =>
       categories.where((c) => c.kind == kind).firstOrNull?.tokens ?? 0;
@@ -275,6 +277,10 @@ class EngineContextBreakdown {
       reserveTokens: jsonInt(m, 'reserve_tokens'),
       mcp: _decodeMapList(m['mcp'], EngineMcpServerUsage.fromJson),
       mcpTruncated: jsonBool(m, 'mcp_truncated'),
+      estimatedRequestCostMicros: jsonOptInt(
+        m,
+        'estimated_request_cost_micros',
+      ),
     );
   }
 
@@ -285,6 +291,7 @@ class EngineContextBreakdown {
       other.limitTokens == limitTokens &&
       other.reserveTokens == reserveTokens &&
       other.mcpTruncated == mcpTruncated &&
+      other.estimatedRequestCostMicros == estimatedRequestCostMicros &&
       _listEquals(other.mcp, mcp) &&
       _listEquals(other.categories, categories);
 
@@ -294,6 +301,7 @@ class EngineContextBreakdown {
     limitTokens,
     reserveTokens,
     mcpTruncated,
+    estimatedRequestCostMicros,
     Object.hashAll(mcp),
     Object.hashAll(categories),
   );

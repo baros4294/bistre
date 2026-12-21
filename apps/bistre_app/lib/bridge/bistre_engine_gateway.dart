@@ -362,6 +362,7 @@ abstract interface class EngineCatalogGateway {
   Future<int> getWalletDailySpendMicros();
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
   Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since);
+  Future<String> exportWalletLedger(DateTime? since, String format);
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
   Future<String> stageUpdate(String expectedVersion);
   Future<String> reinstallUpdate(String expectedVersion);

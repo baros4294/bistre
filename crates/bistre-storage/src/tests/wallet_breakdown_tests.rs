@@ -155,3 +155,99 @@ fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order()
     );
     Ok(())
 }
+
+#[test]
+fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("daily.db");
+    let storage = StorageHandle::open(db_path.clone())?;
+    seed_breakdown_ledger(&storage)?;
+
+    // Place the three settled rows across two distinct UTC days and keep the open reservation on day 1.
+    let conn = rusqlite::Connection::open(&db_path)?;
+    let day1_ms: i64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+    let day2_ms: i64 = 1_767_312_000_000; // 2026-01-02T00:00:00Z
+    conn.execute(
+        "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE purpose IN ('chat', 'title')",
+        [day1_ms],
+    )?;
+    conn.execute(
+        "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE purpose = 'helper'",
+        [day2_ms],
+    )?;
+    conn.execute(
+        "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE status = 'reserved'",
+        [day1_ms],
+    )?;
+
+    let b = storage.wallet_spend_breakdown(day1_ms)?;
+    let days: Vec<_> = b
+        .by_day
+        .iter()
+        .map(|d| {
+            (
+                d.day_utc.as_str(),
+                d.requests,
+                d.input_tokens,
+                d.output_tokens,
+                d.cost.as_micros(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        days,
+        vec![
+            ("2026-01-01", 2, 160, 90, 2_000),
+            ("2026-01-02", 1, 300, 200, 4_500),
+        ]
+    );
+
+    let empty = storage.wallet_spend_breakdown(day2_ms + 86_400_000)?;
+    assert!(empty.by_day.is_empty());
+    Ok(())
+}
+
+#[test]
+fn export_wallet_ledger_supports_csv_and_json_and_excludes_reserved() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("export.db"))?;
+    // Include commas and quotes in provider/model names to verify RFC-4180 CSV escaping.
+    storage.record_wallet_entry_with_usage(
+        Some("thread-1".to_owned()),
+        "prov, \"quoted\"".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(2_500),
+        120,
+        80,
+        "settled".to_owned(),
+        SpendPurpose::Chat,
+    )?;
+    let _reserved = storage.reserve_wallet_spend_with_chat_cap(
+        Some("thread-1".to_owned()),
+        "prov-reserved".to_owned(),
+        "test-local-model".to_owned(),
+        MoneyMicros::from_micros(99_000),
+        None,
+        0,
+        None,
+        SpendPurpose::Helper,
+    )?;
+
+    let csv = storage.export_wallet_ledger(0, "csv")?;
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 2, "header + 1 settled row (reserved excluded)");
+    assert!(lines[0].starts_with("id,created_at_ms,day_utc,thread_id,provider_id,model_id,"));
+    assert!(lines[1].contains("\"prov, \"\"quoted\"\"\""));
+    assert!(!csv.contains("prov-reserved"));
+
+    let json = storage.export_wallet_ledger(0, "JSON")?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
+    let arr = parsed.as_array().ok_or("expected json array")?;
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["provider_id"], "prov, \"quoted\"");
+    assert_eq!(arr[0]["cost_micros"], 2_500);
+
+    let bad = storage.export_wallet_ledger(0, "xml");
+    assert!(bad.is_err());
+    Ok(())
+}

@@ -22,6 +22,7 @@ import 'composer_phone_controls.dart';
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'context_gauge_ring.dart';
+import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
@@ -57,16 +58,15 @@ class _FolioComposerState extends State<FolioComposer> {
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '';
+  late final _draftBreakdown = DraftBreakdownDebouncer(widget.controller);
 
   /// Text that was sent while the IME was still composing; removed once it commits.
   String? _sentWhileComposing;
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
-  int _syncedDraftEpoch = -1;
+  int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
   bool _focused = false;
-  String _triggerPrefix = '';
-  String _triggerQuery = '';
-  int _triggerSelectedIndex = 0;
+  String _triggerPrefix = '', _triggerQuery = '';
 
   void _setComposerText(String text) {
     _textController.value = TextEditingValue(
@@ -100,12 +100,12 @@ class _FolioComposerState extends State<FolioComposer> {
     if (text == _lastDraftText) return;
     _lastDraftText = text;
     widget.controller.scheduleDraftSave(text);
+    _draftBreakdown.schedule(text, isMounted: () => mounted);
   }
 
   void _handleTextChanged(String text) {
     final trimmedStart = text.trimLeft();
-    String nextTrigger = '';
-    String nextQuery = '';
+    String nextTrigger = '', nextQuery = '';
     if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
       nextTrigger = '/';
       nextQuery = trimmedStart.substring(1);
@@ -132,8 +132,7 @@ class _FolioComposerState extends State<FolioComposer> {
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
     setState(() {
-      _triggerPrefix = '';
-      _triggerQuery = '';
+      _triggerPrefix = _triggerQuery = '';
       _triggerSelectedIndex = 0;
     });
     if (token == '@mount') {
@@ -171,6 +170,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   @override
   void dispose() {
+    _draftBreakdown.dispose();
     _imeGuard.reset();
     widget.controller.threadStore.removeListener(_syncDraftIfEpochChanged);
     widget.focusNode.removeListener(_onFocusChanged);

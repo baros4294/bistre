@@ -5,7 +5,7 @@
 //! schemas are listed but not sent. Core owns every number; the app maps each closed
 //! [`ContextCategoryKind`] to its own words.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -84,6 +84,9 @@ pub struct ContextBreakdown {
     pub mcp: Vec<McpServerUsage>,
     /// More servers or tools existed than the lists hold.
     pub mcp_truncated: bool,
+    /// Estimated pre-send cost of the next request in micro-USD, when model rates are known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_request_cost_micros: Option<MoneyMicros>,
 }
 
 impl ContextBreakdown {
@@ -164,33 +167,15 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     totals
 }
 
-/// The model's context window: the provider's per-model override, else `limit_for`.
-fn context_limit(
-    storage: &StorageHandle,
-    provider_id: Option<&str>,
-    model: &str,
-    limit_for: &dyn Fn(&str) -> Option<u64>,
-) -> Option<u64> {
-    provider_id
-        .and_then(|pid| {
-            crate::provider_prefs::load_provider_advanced(storage, pid)
-                .model_overrides
-                .get(model)
-                .and_then(|ov| ov.context_tokens)
-                .map(u64::from)
-        })
-        .or_else(|| limit_for(model))
-}
-
-/// Builds the breakdown for the branch ending at `leaf_id`. `limit_for` resolves the model's
-/// context window (core's price registry).
+/// Builds the breakdown for the branch ending at `leaf_id`. `rates_for` resolves the model's
+/// pricing and context window from core's price registry.
 pub(crate) fn branch_context_breakdown(
     storage: &StorageHandle,
     data_dir: Option<&std::path::Path>,
     thread_id: &str,
     leaf_id: &str,
     draft: &str,
-    limit_for: &dyn Fn(&str) -> Option<u64>,
+    rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<ContextBreakdown> {
     let thread = storage
         .get_thread(thread_id)?
@@ -220,8 +205,10 @@ pub(crate) fn branch_context_breakdown(
         &defaults.global_model_id,
     );
     let model_ref = model.as_deref();
-    let limit_tokens =
-        model_ref.and_then(|m| context_limit(storage, provider_id.as_deref(), m, limit_for));
+    let rates = model_ref.and_then(rates_for);
+    let limit_tokens = model_ref.and_then(|m| {
+        crate::context::cost::context_limit(storage, provider_id.as_deref(), m, rates.as_ref())
+    });
     let base_prompt =
         crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
     // The same builder the run uses: projected history and the effective system prompt.
@@ -285,7 +272,7 @@ pub(crate) fn branch_context_breakdown(
             false,
         ),
     ];
-    let categories = rows
+    let categories: Vec<_> = rows
         .into_iter()
         .filter(|(_, tokens, _, _)| *tokens > 0)
         .map(|(kind, tokens, count, sent)| ContextCategory {
@@ -295,11 +282,20 @@ pub(crate) fn branch_context_breakdown(
             sent,
         })
         .collect();
-    let reserve_tokens = limit_tokens.map_or(0, |limit| {
-        let reserve = compaction::auto_compact_reserve_percent(settings.auto_compact_at_percent);
-        limit.saturating_mul(u64::from(reserve)) / 100
-    });
+    let reserve = u64::from(compaction::auto_compact_reserve_percent(
+        settings.auto_compact_at_percent,
+    ));
+    let reserve_tokens = limit_tokens.map_or(0, |limit| limit.saturating_mul(reserve) / 100);
+    let total_sent = categories.iter().filter(|c| c.sent).map(|c| c.tokens).sum();
     Ok(ContextBreakdown {
+        estimated_request_cost_micros: crate::context::cost::estimate_request_cost(
+            storage,
+            thread_id,
+            provider_id.as_deref(),
+            rates.as_ref(),
+            total_sent,
+            tools.tools_enabled,
+        )?,
         categories,
         limit_tokens,
         reserve_tokens,
@@ -315,6 +311,7 @@ struct ToolRows {
     deferred: (u64, u32),
     servers: Vec<McpServerUsage>,
     truncated: bool,
+    tools_enabled: bool,
 }
 
 /// Tools, schema by schema, exactly as the catalog sends them; deferred MCP schemas apart.
@@ -333,6 +330,7 @@ fn tool_rows(
         deferred: (0, 0),
         servers: Vec::new(),
         truncated: false,
+        tools_enabled: catalog.trust_preset != bistre_protocol::TrustPreset::Off,
     };
     let mut listed = 0_usize;
     let mut add = |rows: &mut ToolRows, exposed: &str, tokens: u64, deferred: bool| {
@@ -631,6 +629,7 @@ mod tests {
                 .schema_tokens(None)
         );
         assert_eq!(b.reserve_tokens, 0, "no window known, nothing reserved");
+        assert_eq!(b.estimated_request_cost_micros, None);
         Ok(())
     }
 }

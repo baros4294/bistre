@@ -462,15 +462,16 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     );
     final showShorten =
         widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
+    final rtl = l10n.textDirection == TextDirection.rtl;
+    String usd(int m) => formatMicrosUsd(m, showSubCent: true, isolateLtr: rtl);
+    final est = b.estimatedRequestCostMicros;
     final estimate = InkText(
       l10n.joinMeta([
+        if (est != null)
+          l10n.t(L10nKey.chatContextEstRequestCost, {'cost': usd(est)}),
         if (widget.sessionSpendMicros > 0)
           l10n.t(L10nKey.chatContextSessionCost, {
-            'cost': formatMicrosUsd(
-              widget.sessionSpendMicros,
-              showSubCent: true,
-              isolateLtr: l10n.textDirection == TextDirection.rtl,
-            ),
+            'cost': usd(widget.sessionSpendMicros),
           }),
         l10n.t(L10nKey.chatContextEstimateHint),
       ]),

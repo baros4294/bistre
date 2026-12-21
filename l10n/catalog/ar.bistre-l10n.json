@@ -1058,6 +1058,18 @@
       "max_chars": 22,
       "placeholders": {}
     },
+    "chat.context.est_request_cost": {
+      "message": "التالي ~{cost}",
+      "context": "Estimated pre-send USD cost for the next request in the context breakdown footer",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "cost": {
+          "type": "string",
+          "example": "$0.0042"
+        }
+      }
+    },
     "chat.context.files": {
       "message": "الملفات المرفقة ({count})",
       "context": "Row label for attached files in context breakdown popover",
@@ -5762,6 +5774,33 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.budget.breakdown_daily_bar_semantics": {
+      "message": "{day}، {cost}، {requests, plural, one{طلب واحد} other{{requests} طلبات}}",
+      "context": "Screen-reader label for one day bar in the Wallet Shield daily spend strip",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {
+        "day": {
+          "type": "string",
+          "example": "2026-01-01"
+        },
+        "cost": {
+          "type": "string",
+          "example": "$0.12"
+        },
+        "requests": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "settings.budget.breakdown_daily_heading": {
+      "message": "الإنفاق اليومي",
+      "context": "Heading above the daily settled spend bar chart strip in Safety & Budget settings",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.budget.breakdown_empty": {
       "message": "لا يوجد إنفاق مُسوّى في هذه الفترة بعد.",
       "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
@@ -5860,6 +5899,41 @@
       "context": "Custom USD numeric input label",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.budget.export_csv": {
+      "message": "تصدير CSV",
+      "context": "Button to export settled wallet ledger rows as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_dialog_title": {
+      "message": "تصدير سجل الإنفاق",
+      "context": "OS save dialog title when exporting settled wallet ledger rows",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.budget.export_filter_csv": {
+      "message": "ملفات CSV",
+      "context": "File type filter label for CSV wallet ledger export",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_filter_json": {
+      "message": "ملفات JSON",
+      "context": "File type filter label for JSON wallet ledger export",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_json": {
+      "message": "تصدير JSON",
+      "context": "Button to export settled wallet ledger rows as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.budget.invalid_amount": {

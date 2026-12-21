@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -505,6 +510,136 @@ void main() {
         expect(ctrl.toast.value?.tone, ToastTone.error);
         expect(ctrl.attachments, isEmpty);
       });
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing and ContextBreakdownPanel render pre-send cost when priced',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 2000, count: 2),
+            ],
+            totalSent: 2000,
+            limitTokens: 100000,
+            estimatedRequestCostMicros: 4200,
+          ),
+        ),
+      );
+      expect(find.textContaining(r'$0.0042'), findsOneWidget);
+
+      await pumpFresh(
+        tester,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(totalSent: 2000, limitTokens: 100000),
+        ),
+      );
+      expect(find.textContaining(r'$'), findsNothing);
+
+      final l10n = await pumpFresh(
+        tester,
+        ContextBreakdownPanel(
+          breakdown: const EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 1200, count: 2),
+              EngineContextCategory(kind: 'draft', tokens: 300),
+            ],
+            totalSent: 1500,
+            limitTokens: 128000,
+            estimatedRequestCostMicros: 3500,
+          ),
+          limitTokens: 128000,
+          sessionSpendMicros: 25000,
+          uploadedFilesCount: 0,
+          onClose: () {},
+        ),
+      );
+      expect(
+        find.textContaining(
+          l10n.t(L10nKey.chatContextEstRequestCost, {'cost': r'$0.0035'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.02'}),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    (tester) async {
+      final firstCompleter = Completer<EngineContextBreakdown>();
+      final secondCompleter = Completer<EngineContextBreakdown>();
+      final seenDrafts = <String>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
+          final draft = (call.named['draft'] as String?) ?? '';
+          if (draft.isEmpty) {
+            return const EngineContextBreakdown(
+              totalSent: 500,
+              limitTokens: 100000,
+            );
+          }
+          seenDrafts.add(draft);
+          if (draft == 'first') return firstCompleter.future;
+          if (draft == 'second') return secondCompleter.future;
+          return const EngineContextBreakdown(
+            totalSent: 700,
+            limitTokens: 100000,
+          );
+        });
+      await seedConversation(gw, title: 'Draft Cost', messages: 1);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final focus = FocusNode();
+      addTearDown(() async {
+        focus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+
+      await pumpFresh(
+        tester,
+        FolioComposer(controller: ctrl, focusNode: focus),
+        size: const Size(1280, 800),
+        settle: true,
+      );
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'ignored');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(input, 'first');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seenDrafts, const <String>['first']);
+
+      await tester.enterText(input, 'second');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seenDrafts, const <String>['first', 'second']);
+
+      secondCompleter.complete(
+        const EngineContextBreakdown(
+          totalSent: 900,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 9000,
+        ),
+      );
+      await pumpFrames(tester);
+      firstCompleter.complete(
+        const EngineContextBreakdown(
+          totalSent: 600,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 1000,
+        ),
+      );
+      await pumpFrames(tester);
+      expect(ctrl.contextBreakdown.value.totalSent, 900);
+      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
     },
   );
 }

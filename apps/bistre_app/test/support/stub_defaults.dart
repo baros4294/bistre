@@ -58,6 +58,7 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'respondHostAction': (g, m) => _val(g, m, true),
   'deleteStorageFile': (g, m) => _val(g, m, true),
   'exportSettingsJson': (g, m) => _val(g, m, '{}'),
+  'exportWalletLedger': (g, m) => _val(g, m, '[]'),
   'getDiagnosticLog': (g, m) => _val(g, m, ''),
   'loadSkillBody': (g, m) => _val(g, m, ''),
   'installStagedUpdate': (g, m) => _val(g, m, ''),

@@ -215,6 +215,7 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn thread_spend_micros(thread_id: String) -> MoneyMicros;
             Reply Idempotent fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
             Reply Idempotent fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
+            Work Idempotent fn export_wallet_ledger(since_unix_ms: i64, format: String) -> String;
             Work Idempotent fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
             Work Mutating fn stage_update(expected_version: String) -> String;
             Work Mutating fn reinstall_update(expected_version: String) -> String;

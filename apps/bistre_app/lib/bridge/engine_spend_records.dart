@@ -26,7 +26,32 @@ class EngineSpendBreakdownRow {
       );
 }
 
-/// Unified settled spend breakdown across models, providers, and purposes.
+/// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
+class EngineDailySpendRow {
+  const EngineDailySpendRow({
+    required this.dayUtc,
+    required this.requests,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.costMicros,
+  });
+
+  final String dayUtc;
+  final int requests, inputTokens, outputTokens, costMicros;
+
+  int get totalTokens => inputTokens + outputTokens;
+
+  static EngineDailySpendRow fromJson(Map<String, Object?> m) =>
+      EngineDailySpendRow(
+        dayUtc: jsonStr(m, 'day_utc'),
+        requests: jsonInt(m, 'requests'),
+        inputTokens: jsonInt(m, 'input_tokens'),
+        outputTokens: jsonInt(m, 'output_tokens'),
+        costMicros: jsonInt(m, 'cost'),
+      );
+}
+
+/// Unified settled spend breakdown across models, providers, purposes, and UTC days.
 class EngineWalletSpendBreakdown {
   const EngineWalletSpendBreakdown({
     required this.totalRequests,
@@ -36,6 +61,7 @@ class EngineWalletSpendBreakdown {
     required this.byModel,
     required this.byProvider,
     required this.byPurpose,
+    this.byDay = const <EngineDailySpendRow>[],
   });
 
   static const EngineWalletSpendBreakdown empty = EngineWalletSpendBreakdown(
@@ -52,6 +78,7 @@ class EngineWalletSpendBreakdown {
   final List<EngineSpendBreakdownRow> byModel;
   final List<EngineSpendBreakdownRow> byProvider;
   final List<EnginePurposeUsage> byPurpose;
+  final List<EngineDailySpendRow> byDay;
 
   static EngineWalletSpendBreakdown fromJson(Map<String, Object?> m) {
     List<T> parseList<T>(String field, T Function(Map<String, Object?>) from) {
@@ -71,6 +98,7 @@ class EngineWalletSpendBreakdown {
       byModel: parseList('by_model', EngineSpendBreakdownRow.fromJson),
       byProvider: parseList('by_provider', EngineSpendBreakdownRow.fromJson),
       byPurpose: parseList('by_purpose', EnginePurposeUsage.fromJson),
+      byDay: parseList('by_day', EngineDailySpendRow.fromJson),
     );
   }
 }

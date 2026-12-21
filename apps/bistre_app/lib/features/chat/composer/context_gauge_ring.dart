@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -65,6 +66,14 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   final LayerLink _link = LayerLink();
   EngineContextBreakdown? _withDraft;
   int _loadSeq = 0;
+
+  @override
+  void didUpdateWidget(covariant ContextGaugeRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.usage != widget.usage) {
+      _withDraft = null;
+    }
+  }
 
   void _hidePopover() => _popover.hide();
 
@@ -146,6 +155,19 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             'limit': l10n.compactCount(limit),
             'percent': contextPercent(used, limit),
           });
+    final estCostMicros = widget.usage.estimatedRequestCostMicros;
+    final costLabel = estCostMicros == null
+        ? null
+        : formatMicrosUsd(
+            estCostMicros,
+            showSubCent: true,
+            isolateLtr: l10n.textDirection == TextDirection.rtl,
+          );
+    final labelParts = <String>[
+      if (shortLabel != null) shortLabel,
+      if (costLabel != null) costLabel,
+    ];
+    final displayLabel = labelParts.isEmpty ? null : l10n.joinMeta(labelParts);
     return FolioOverlay(
       controller: _popover,
       overlayBuilder: _buildPopover,
@@ -174,10 +196,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ring,
-                      if (widget.showLabel && shortLabel != null) ...[
+                      if (widget.showLabel && displayLabel != null) ...[
                         const SizedBox(width: 6),
                         InkText(
-                          shortLabel,
+                          displayLabel,
                           role: InkTextRole.captionMeta,
                           color: hovered ? theme.inkSecondary : theme.inkMuted,
                         ),
