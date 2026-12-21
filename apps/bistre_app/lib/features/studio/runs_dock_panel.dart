@@ -489,7 +489,7 @@ class GroundingSourceRow extends StatelessWidget {
                     if (turnNumber != null) ...[
                       const SizedBox(width: 6),
                       InkText.caption(
-                        l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
+                        l10n.t(L10nKey.chatSourcesTurnLabel, {
                           'turn': turnNumber,
                         }),
                       ),

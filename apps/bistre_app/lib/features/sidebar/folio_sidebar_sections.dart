@@ -37,10 +37,7 @@ class SidebarEmptyListState extends StatelessWidget {
     return SingleChildScrollView(
       padding: kSidebarListPadding,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 14,
-          vertical: 36,
-        ),
+        padding: BistreSpacing.xy(14, 36),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -91,14 +88,14 @@ class SidebarPinnedList extends StatelessWidget {
     final items = <Widget>[
       if (pinnedThreads.isNotEmpty) ...[
         Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+          padding: BistreSpacing.xy(10, 4),
           child: sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat)),
         ),
         for (final t in pinnedThreads) buildThreadRow(t),
       ],
       if (pinnedNodes.isNotEmpty) ...[
         Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
+          padding: BistreSpacing.steb(
             10,
             pinnedThreads.isEmpty ? 4 : 12,
             10,
@@ -157,7 +154,7 @@ Widget _buildPinnedNodeTile(
         ),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
+        padding: BistreSpacing.xy(10, 7),
         child: Row(
           children: [
             const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),

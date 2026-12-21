@@ -250,10 +250,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                         ),
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
+                        padding: BistreSpacing.xy(10, 6),
                         child: Row(
                           children: [
                             BistreIcon(
@@ -509,12 +506,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
         final entry = entries[index];
         return switch (entry) {
           ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              isFirst ? 4 : 12,
-              10,
-              4,
-            ),
+            padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
             child: sidebarSectionHeader(theme, l10n.t(labelKey)),
           ),
           ChatListProjectsHeader() => Padding(

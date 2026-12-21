@@ -177,14 +177,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   @override
   void didUpdateWidget(covariant UnifiedThinkingToolDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isStreaming &&
-        !widget.isStreaming &&
-        widget.autoCollapse &&
-        !_userToggled) {
+    if (widget.isStreaming || _userToggled) return;
+    if (oldWidget.isStreaming && widget.autoCollapse) {
       _expanded = false;
-    } else if (!widget.isStreaming &&
-        oldWidget.autoCollapse != widget.autoCollapse &&
-        !_userToggled) {
+    } else if (oldWidget.autoCollapse != widget.autoCollapse) {
       _expanded = !widget.autoCollapse;
     }
   }
@@ -251,11 +247,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
         if (images.isNotEmpty)
           Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: 18,
-              top: 6,
-              bottom: 4,
-            ),
+            padding: BistreSpacing.steb(18, 6, 0, 4),
             child: ToolResultImages(
               images: images,
               pathResolver: widget.attachmentPathResolver,
@@ -269,11 +261,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           open: effectiveOpen,
           reduceMotionOverride: widget.reduceMotionOverride,
           childBuilder: (_) => Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: 6,
-              top: 4,
-              bottom: 4,
-            ),
+            padding: BistreSpacing.steb(6, 4, 0, 4),
             child: hasTools
                 ? _buildExpandedToolRail(theme, l10n, _allSteps())
                 : _buildDirectThoughtBody(theme, l10n),

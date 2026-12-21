@@ -54,22 +54,29 @@ mixin FolioChatMixin on FolioControllerBase {
       updateSettings(prefs.settings.copyWith(persistentMode: enabled));
 
   Future<void> _syncAndroidPower(AndroidPowerState state, String tag) async {
-    await runNonFatal<void>(tag, () async {
+    await nonFatalVoid(tag, () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-    }, null);
+    });
     notify(StoreMask.session);
   }
 
-  Future<void> requestAndroidBatteryUnrestricted() async {
-    final state =
-        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
+  Future<void> _requestAndroidPowerPerm(
+    Future<AndroidPowerState> Function() request,
+    String tag,
+  ) async {
+    final state = await request();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    await _syncAndroidPower(state, 'android_battery_state');
+    await _syncAndroidPower(state, tag);
   }
+
+  Future<void> requestAndroidBatteryUnrestricted() => _requestAndroidPowerPerm(
+    BistrePowerGuardHost.requestIgnoreBatteryOptimizations,
+    'android_battery_state',
+  );
 
   Future<void> setAndroidKeepReadyInBackground(bool enabled) async {
     session.chatState.androidKeepReadyInBackground = enabled;
@@ -98,12 +105,11 @@ mixin FolioChatMixin on FolioControllerBase {
     await _syncAndroidPower(power, 'android_power_sync');
   }
 
-  Future<void> requestAndroidNotificationPermission() async {
-    final state = await BistrePowerGuardHost.requestNotificationPermission();
-    if (session.disposed) return;
-    session.chatState.androidPowerState = state;
-    await _syncAndroidPower(state, 'android_notif_perm');
-  }
+  Future<void> requestAndroidNotificationPermission() =>
+      _requestAndroidPowerPerm(
+        BistrePowerGuardHost.requestNotificationPermission,
+        'android_notif_perm',
+      );
 
   Future<AndroidTermuxPermissionResult> requestAndroidTermuxPermission() async {
     final res = await BistrePowerGuardHost.requestTermuxPermission();
@@ -315,7 +321,7 @@ mixin FolioChatMixin on FolioControllerBase {
   /// Appends one secret-redacted UI diagnostic line to the in-memory ring buffer.
   void recordUiLog(String level, String category, String message) {
     final now = clock().toUtc();
-    String p(int v, [int w = 2]) => v.toString().padLeft(w, '0');
+    String p(int n, [int w = 2]) => n.toString().padLeft(w, '0');
     final clean = CrashRecorder.redactSecrets(message)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -381,9 +387,7 @@ mixin FolioChatMixin on FolioControllerBase {
   /// Clears both the core and UI in-memory diagnostic logs.
   Future<void> clearDebugLog() async {
     session.chatState.uiLogEntries.clear();
-    await gateway.clearDiagnosticLog().catchError(
-      (Object e) => noteNonFatal('clear_debug_log', e),
-    );
+    await nonFatalVoid('clear_debug_log', gateway.clearDiagnosticLog);
     notify(StoreMask.session);
   }
 
@@ -447,10 +451,10 @@ mixin FolioChatMixin on FolioControllerBase {
     } catch (e) {
       fail(e, threadId: tid);
       if (!session.disposed && threadStore.activeThread?.id == tid) {
-        await runNonFatal<void>('delete_node_reload', () async {
+        await nonFatalVoid('delete_node_reload', () async {
           await reloadActiveNodes(tid);
           if (!session.disposed) notify(StoreMask.thread);
-        }, null);
+        });
       }
     }
   }

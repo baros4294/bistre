@@ -47,7 +47,7 @@ class AccentSwatchPill extends StatelessWidget {
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+          padding: BistreSpacing.xy(10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -103,13 +103,12 @@ class AppearancePreviewCard extends StatelessWidget {
           InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
           const SizedBox(height: 12),
           DecoratedBox(
-            decoration: BoxDecoration(
+            decoration: bistreBox(
               color: theme.bgSurface,
-              borderRadius: BistreRadius.control,
-              border: Border.all(color: theme.borderHairline),
+              borderColor: theme.borderHairline,
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 9, 12, 9),
+              padding: BistreSpacing.xy(12, 9),
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: InkText(
@@ -150,7 +149,7 @@ class AppearanceFontPickerList extends StatelessWidget {
   final ValueChanged<LocalFontEntry> onPickFont;
 
   Widget _sectionLabel(String text, Color color, {double top = 2}) => Padding(
-    padding: EdgeInsetsDirectional.fromSTEB(6, top, 6, 4),
+    padding: BistreSpacing.steb(6, top, 6, 4),
     child: InkText.caption(text, color: color),
   );
 
@@ -367,9 +366,7 @@ Widget _themePreviewCard(
                   ),
                   const SizedBox(height: 6),
                   Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 2,
-                    ),
+                    padding: BistreSpacing.xy(2, 0),
                     child: InkText.caption(
                       label,
                       color: selected ? theme.accentWax : theme.inkPrimary,

@@ -72,6 +72,8 @@ pub struct McpToolUsage {
     pub name: String,
     pub tokens: u64,
     pub deferred: bool,
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,33 +134,20 @@ fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The model a thread's next turn uses: its override, else its assistant's default, else the
-/// active model from Settings.
-fn model_for(
-    thread: &bistre_protocol::ThreadSummary,
-    assistant: Option<&bistre_protocol::AssistantRecord>,
-    settings: &bistre_protocol::AppSettings,
-    global_model: &str,
+fn resolve_four_tier(
+    thread_override: Option<&str>,
+    assistant_default: Option<&str>,
+    global_default: &str,
+    active_fallback: &str,
 ) -> Option<String> {
-    non_empty_trimmed(thread.model_id_override.as_deref())
-        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_model_id.as_str())))
-        // Settings > Default models before the last pick, as the run resolves it.
-        .or_else(|| non_empty_trimmed(Some(global_model)))
-        .or_else(|| non_empty_trimmed(Some(&settings.active_model_id)))
-}
-
-/// The provider a thread's next turn uses: its override, else its assistant's default, else
-/// Settings > Default models, else the active pick.
-fn provider_for(
-    thread: &bistre_protocol::ThreadSummary,
-    assistant: Option<&bistre_protocol::AssistantRecord>,
-    settings: &bistre_protocol::AppSettings,
-    global_provider: &str,
-) -> Option<String> {
-    non_empty_trimmed(thread.provider_id_override.as_deref())
-        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_provider_id.as_str())))
-        .or_else(|| non_empty_trimmed(Some(global_provider)))
-        .or_else(|| non_empty_trimmed(Some(&settings.active_provider_id)))
+    [
+        thread_override,
+        assistant_default,
+        Some(global_default),
+        Some(active_fallback),
+    ]
+    .into_iter()
+    .find_map(non_empty_trimmed)
 }
 
 /// Token sum and count for all attachments on `history`.
@@ -218,17 +207,17 @@ pub(crate) fn branch_context_breakdown(
             .map_or_else(String::new, |a| a.system_prompt.clone()),
     };
     let defaults = crate::provider_prefs::load_default_models(storage);
-    let provider_id = provider_for(
-        &thread,
-        assistant.as_ref(),
-        &settings,
+    let provider_id = resolve_four_tier(
+        thread.provider_id_override.as_deref(),
+        assistant.as_ref().map(|a| a.default_provider_id.as_str()),
         &defaults.global_provider_id,
+        &settings.active_provider_id,
     );
-    let model = model_for(
-        &thread,
-        assistant.as_ref(),
-        &settings,
+    let model = resolve_four_tier(
+        thread.model_id_override.as_deref(),
+        assistant.as_ref().map(|a| a.default_model_id.as_str()),
         &defaults.global_model_id,
+        &settings.active_model_id,
     );
     let model_ref = model.as_deref();
     let limit_tokens =
@@ -375,39 +364,27 @@ fn tool_rows(
         servers: Vec::new(),
         truncated: false,
     };
-    let mut listed = 0_usize;
-    let mut add = |rows: &mut ToolRows, exposed: &str, tokens: u64, deferred: bool| {
+    let mut sink = crate::mcp::agent_dispatch::McpUsageSink {
+        servers: &mut rows.servers,
+        truncated: &mut rows.truncated,
+        listed: 0,
+        max_servers: MAX_SERVERS,
+        max_tools: MAX_TOOLS,
+    };
+    let add = |sink: &mut crate::mcp::agent_dispatch::McpUsageSink<'_>,
+               exposed: &str,
+               tokens: u64,
+               deferred: bool| {
         let Some((srv, remote)) = catalog.mcp_dispatch.get(exposed) else {
             return;
         };
-        if listed >= MAX_TOOLS {
-            rows.truncated = true;
-            return;
-        }
-        let server = if let Some(existing) = rows.servers.iter_mut().find(|s| s.server_id == srv.id)
-        {
-            existing
-        } else {
-            if rows.servers.len() >= MAX_SERVERS {
-                rows.truncated = true;
-                return;
-            }
-            rows.servers.push(McpServerUsage {
-                server_id: srv.id.clone(),
-                label: srv.name.clone(),
-                tools: Vec::new(),
-            });
-            let Some(last) = rows.servers.last_mut() else {
-                return;
-            };
-            last
-        };
-        server.tools.push(McpToolUsage {
+        let tool = McpToolUsage {
             name: remote.clone(),
             tokens,
             deferred,
-        });
-        listed += 1;
+            disabled: false,
+        };
+        sink.push(srv, tool);
     };
     let bump =
         |acc: (u64, u32), tokens: u64| (acc.0.saturating_add(tokens), acc.1.saturating_add(1));
@@ -416,7 +393,7 @@ fn tool_rows(
         let tokens = tool_schema_tokens(schema, model);
         if name.starts_with("mcp__") || name == "mcp_schema" || name == "mcp_call" {
             rows.mcp_sent = bump(rows.mcp_sent, tokens);
-            add(&mut rows, name, tokens, false);
+            add(&mut sink, name, tokens, false);
         } else {
             rows.built_in = bump(rows.built_in, tokens);
         }
@@ -429,8 +406,9 @@ fn tool_rows(
             .get(exposed)
             .map_or(0, |s| tool_schema_tokens(s, model));
         rows.deferred = bump(rows.deferred, tokens);
-        add(&mut rows, exposed, tokens, true);
+        add(&mut sink, exposed, tokens, true);
     }
+    crate::mcp::agent_dispatch::append_disabled_mcp_tools(storage, &catalog, &mut sink);
     Ok(rows)
 }
 

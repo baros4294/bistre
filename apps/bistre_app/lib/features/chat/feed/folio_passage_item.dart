@@ -385,11 +385,7 @@ class _PassageItemState extends State<PassageItem>
               if (phone)
                 _phoneBar(
                   actionBar,
-                  pad: const EdgeInsetsDirectional.only(
-                    top: 4,
-                    start: 4,
-                    end: 4,
-                  ),
+                  pad: BistreSpacing.steb(4, 4, 4, 0),
                   alignStart: true,
                 ),
             ],
@@ -399,11 +395,7 @@ class _PassageItemState extends State<PassageItem>
         inner = Align(
           alignment: AlignmentDirectional.centerEnd,
           child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: 6,
-              bottom: 6,
-              start: phone ? 28 : 48,
-            ),
+            padding: BistreSpacing.steb(phone ? 28 : 48, 6, 0, 6),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
@@ -414,9 +406,7 @@ class _PassageItemState extends State<PassageItem>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 4,
-                          ),
+                          padding: BistreSpacing.xy(4, 0),
                           child: _buildSpeakerHeader(
                             theme,
                             speaker,
@@ -456,10 +446,7 @@ class _PassageItemState extends State<PassageItem>
       }
     } else if (!isAssistant) {
       inner = Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s8,
-          bottom: BistreSpacing.s12,
-        ),
+        padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s12),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: theme.bgSurface.withValues(
@@ -485,10 +472,7 @@ class _PassageItemState extends State<PassageItem>
       );
     } else {
       inner = Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s8,
-          bottom: BistreSpacing.s16,
-        ),
+        padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

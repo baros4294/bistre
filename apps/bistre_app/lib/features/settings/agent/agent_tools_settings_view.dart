@@ -489,10 +489,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
                 ),
-                EngravedButton(
-                  label: tr(L10nKey.settingsAgentImportMcpJson),
-                  compact: true,
-                  onPressed: () =>
+                compactBtn(
+                  L10nKey.settingsAgentImportMcpJson,
+                  () =>
                       unawaited(showMcpImportDialog(context, controller: ctrl)),
                 ),
               ];
@@ -597,16 +596,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ),
                   DisclosureReveal(
                     open: _registryOpen,
-                    child: _registryOpen
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 12),
-                            child: BistreSettingAnchor(
-                              anchorKey: 'agent.mcp.registry',
-                              borderRadius: BistreRadius.control,
-                              child: McpRegistryBrowser(controller: ctrl),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                    childBuilder: (_) => Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 12),
+                      child: BistreSettingAnchor(
+                        anchorKey: 'agent.mcp.registry',
+                        borderRadius: BistreRadius.control,
+                        child: McpRegistryBrowser(controller: ctrl),
+                      ),
+                    ),
                   ),
                 ],
               );

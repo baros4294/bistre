@@ -257,11 +257,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           scrollCacheExtent: const ScrollCacheExtent.pixels(960),
           slivers: [
             SliverPadding(
-              padding: EdgeInsetsDirectional.only(
-                start: pad.start,
-                end: pad.end,
-                top: pad.top,
-                bottom: isTypo ? 0 : pad.bottom,
+              padding: BistreSpacing.steb(
+                pad.start,
+                pad.top,
+                pad.end,
+                isTypo ? 0 : pad.bottom,
               ),
               sliver: SliverList.list(
                 children: [
@@ -294,11 +294,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
             if (isTypo)
               SliverPadding(
-                padding: EdgeInsetsDirectional.only(
-                  start: pad.start,
-                  end: pad.end,
-                  bottom: pad.bottom,
-                ),
+                padding: BistreSpacing.steb(pad.start, 0, pad.end, pad.bottom),
                 sliver: SliverDisclosureReveal(
                   open: _moreDisplayOpen,
                   reduceMotionOverride: ctrl.reduceMotionOverride,

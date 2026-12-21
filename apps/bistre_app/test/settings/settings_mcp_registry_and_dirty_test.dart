@@ -30,6 +30,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+import 'mcp_server_row_permission_cases.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _quillWithLabel(String label) => find.byWidgetPredicate(
@@ -697,4 +698,5 @@ void main() {
       }
     },
   );
+  registerMcpServerRowPermissionTests();
 }

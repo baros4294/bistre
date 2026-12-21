@@ -4,7 +4,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -15,12 +17,13 @@ import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
 import '../shell/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
+import 'mcp_permission_helpers.dart';
 import 'mcp_token_row.dart';
 
 /// One MCP server in Settings > Agent: its name and what was found, on or off, Refresh
-/// tools, and remove; an HTTP server's token sits below. The controls drop below the name
-/// when they do not fit beside it (a phone, a long translation).
-class McpServerRow extends StatelessWidget {
+/// tools, remove, server default permission, collapsible discovered tool overrides, and
+/// env/token auth below. Controls drop below labels when narrow or at 200% text scale.
+class McpServerRow extends StatefulWidget {
   const McpServerRow({
     super.key,
     required this.controller,
@@ -42,31 +45,45 @@ class McpServerRow extends StatelessWidget {
   /// Refresh tools; null while a discovery runs.
   final VoidCallback? onDiscover;
 
-  static String _meta(
+  @override
+  State<McpServerRow> createState() => _McpServerRowState();
+}
+
+class _McpServerRowState extends State<McpServerRow> {
+  bool _toolsExpanded = false;
+
+  static List<BistreDropdownOption<String>> _permOptions(
     BistreLocalizationController l10n,
-    EngineMcpServerConfig server,
-    EngineMcpDiscoveryReport? report,
-  ) => l10n.joinMeta(<String>[
-    server.transport.toUpperCase(),
-    if (report == null)
-      server.transport == 'http' ? server.url : server.command
-    else ...<String>[
-      'MCP ${report.negotiatedProtocol}',
-      l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-        'count': report.toolNames.length,
+    String inherited,
+  ) => [
+    BistreDropdownOption(
+      value: 'inherit',
+      label: l10n.t(L10nKey.settingsAgentPermInheritEffective, {
+        'mode': l10n.t(switch (inherited) {
+          'allow' => L10nKey.settingsAgentPermAllow,
+          'off' => L10nKey.settingsAgentPermOff,
+          _ => L10nKey.settingsAgentPermAsk,
+        }),
       }),
-    ],
-  ]);
+    ),
+    for (final (v, k) in const [
+      ('ask', L10nKey.settingsAgentPermAsk),
+      ('allow', L10nKey.settingsAgentPermAllow),
+      ('off', L10nKey.settingsAgentPermOff),
+    ])
+      BistreDropdownOption(value: v, label: l10n.t(k)),
+  ];
 
   Future<void> _copyFailureDetails(McpDiscoveryFailure err) =>
       copyRedactedDiagnostic(
-        controller,
+        widget.controller,
         err.diagnosticKey,
         extra: <String>[
-          'server=${server.name}',
-          'transport=${server.transport}',
-          if (server.transport == 'http' && server.url.trim().isNotEmpty)
-            'url=${server.url.trim()}',
+          'server=${widget.server.name}',
+          'transport=${widget.server.transport}',
+          if (widget.server.transport == 'http' &&
+              widget.server.url.trim().isNotEmpty)
+            'url=${widget.server.url.trim()}',
         ],
         detail: err.detail,
         reason: err.reason,
@@ -77,13 +94,12 @@ class McpServerRow extends StatelessWidget {
     BistreLocalizationController l10n,
     McpDiscoveryFailure err,
   ) {
-    final theme = BistreTheme.of(context);
+    final theme = BistreTheme.of(context), reason = err.reason?.trim();
     final msg = l10n.hasKey(err.diagnosticKey)
         ? l10n.tRawKey(err.diagnosticKey)
         : l10n.t(L10nKey.diagMcpRequestFailed);
-    final reason = err.reason?.trim();
     return SettingsNoticeBox(
-      key: ValueKey<String>('mcp_error_${server.id}'),
+      key: ValueKey('mcp_error_${widget.server.id}'),
       isError: true,
       child: LabelControlLayout(
         gap: BistreSpacing.s8,
@@ -104,7 +120,7 @@ class McpServerRow extends StatelessWidget {
             EngravedButton(
               label: l10n.t(L10nKey.settingsAgentMcpRetry),
               compact: true,
-              onPressed: onDiscover,
+              onPressed: widget.onDiscover,
             ),
             EngravedButton(
               label: l10n.t(L10nKey.chatFixCopyDetails),
@@ -120,73 +136,185 @@ class McpServerRow extends StatelessWidget {
     );
   }
 
+  Widget _permRow(
+    BistreLocalizationController l10n,
+    String key,
+    String label,
+    String permKey,
+    String inherited, {
+    bool isTool = false,
+  }) => LabelControlLayout(
+    gap: 8,
+    stackGap: 4,
+    label: InkText(
+      label,
+      role: isTool ? InkTextRole.codeBlock : InkTextRole.bodyCompact,
+      maxLines: isTool ? 2 : null,
+      overflow: isTool ? TextOverflow.ellipsis : null,
+    ),
+    control: BistreDropdown<String>(
+      key: ValueKey(key),
+      semanticsLabel: label,
+      selected: mcpPermissionOverrideFor(widget.controller, permKey),
+      onSelected: (v) =>
+          unawaited(setMcpPermissionOverride(widget.controller, permKey, v)),
+      options: _permOptions(l10n, inherited),
+    ),
+  );
+
+  void _updateServer(EngineMcpServerConfig next) =>
+      unawaited(updateMcpServerConfig(widget.controller, next, quiet: true));
+
+  Widget _buildHeader(BistreLocalizationController l10n, int count) {
+    final s = widget.server;
+    return LabelControlLayout(
+      label: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkText(s.name, role: InkTextRole.labelStrong),
+          const SizedBox(height: 2),
+          InkText.caption(
+            l10n.joinMeta([
+              s.transport.toUpperCase(),
+              widget.report != null
+                  ? 'MCP ${widget.report!.negotiatedProtocol}'
+                  : (s.transport == 'http' ? s.url : s.command),
+              if (widget.report != null || count > 0)
+                l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': count}),
+            ]),
+            singleLine: true,
+          ),
+        ],
+      ),
+      control: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          BistreSwitch(
+            key: ValueKey('mcp_enabled_${s.id}'),
+            value: s.enabled,
+            semanticsLabel: s.name,
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+            onChanged: (v) => _updateServer(s.copyWith(enabled: v)),
+          ),
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsAgentMcpDiscover),
+            compact: true,
+            onPressed: widget.onDiscover,
+          ),
+          BistreTwoPressConfirmButton.icon(
+            key: ValueKey<String>('mcp_remove_${s.id}'),
+            icon: BistreUiIcon.trash,
+            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
+              'name': s.name,
+            }),
+            confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
+            onConfirmed: () =>
+                unawaited(widget.controller.removeMcpServer(s.id)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolsSection(
+    BistreLocalizationController l10n,
+    BistreThemeData theme,
+    List<String> tools,
+  ) {
+    final sid = widget.server.id;
+    final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: EngravedButton(
+            key: ValueKey('mcp_tools_toggle_$sid'),
+            label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+              'count': tools.length,
+            }),
+            compact: true,
+            leading: BistreIcon(
+              _toolsExpanded
+                  ? BistreUiIcon.chevronDown
+                  : BistreUiIcon.chevronEnd,
+              size: 11,
+              color: theme.inkSecondary,
+            ),
+            onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
+          ),
+        ),
+        DisclosureReveal(
+          open: _toolsExpanded,
+          childBuilder: (_) => Padding(
+            padding: BistreSpacing.steb(8, 6, 0, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final tool in tools)
+                  Padding(
+                    padding: BistreSpacing.xy(0, 3),
+                    child: _permRow(
+                      l10n,
+                      'mcp_tool_perm_${sid}_$tool',
+                      tool,
+                      mcpToolPermissionKey(sid, tool),
+                      inherited,
+                      isTool: true,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    void saveQuiet(EngineMcpServerConfig next) =>
-        unawaited(updateMcpServerConfig(ctrl, next, quiet: true));
+    final ctrl = widget.controller;
+    final s = widget.server;
+    final tools = widget.report?.toolNames.isNotEmpty == true
+        ? (widget.report!.toolNames.toSet().toList()..sort())
+        : cachedMcpToolsFor(ctrl, s.id);
     return FolioSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LabelControlLayout(
-            label: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkText(server.name, role: InkTextRole.labelStrong),
-                const SizedBox(height: 2),
-                InkText.caption(_meta(l10n, server, report), singleLine: true),
-              ],
-            ),
-            control: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                BistreSwitch(
-                  key: ValueKey('mcp_enabled_${server.id}'),
-                  value: server.enabled,
-                  semanticsLabel: server.name,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (v) => saveQuiet(server.copyWith(enabled: v)),
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsAgentMcpDiscover),
-                  compact: true,
-                  onPressed: onDiscover,
-                ),
-                BistreTwoPressConfirmButton.icon(
-                  key: ValueKey<String>('mcp_remove_${server.id}'),
-                  icon: BistreUiIcon.trash,
-                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
-                    'name': server.name,
-                  }),
-                  confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
-                  onConfirmed: () => unawaited(ctrl.removeMcpServer(server.id)),
-                ),
-              ],
-            ),
-          ),
+          _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
           const SizedBox(height: 8),
-          if (failure case final err?) ...[
+          if (widget.failure case final err?) ...[
             _buildInlineFailure(context, l10n, err),
             const SizedBox(height: 8),
           ],
-          if (server.transport == 'stdio')
+          _permRow(
+            l10n,
+            'mcp_server_perm_${s.id}',
+            l10n.t(L10nKey.settingsAgentMcpServerPerm),
+            mcpServerPermissionKey(s.id),
+            ctrl.toolPermissionFor('mcp'),
+          ),
+          if (tools.isNotEmpty)
+            _buildToolsSection(l10n, BistreTheme.of(context), tools),
+          const SizedBox(height: 8),
+          if (s.transport == 'stdio')
             McpEnvEditor(
-              key: ValueKey('mcp_env_${server.id}'),
+              key: ValueKey('mcp_env_${s.id}'),
               controller: ctrl,
-              server: server,
+              server: s,
             )
           else
             McpTokenRow(
-              key: ValueKey(server.id),
+              key: ValueKey(s.id),
               controller: ctrl,
-              serverId: server.id,
-              authMode: server.authMode,
-              onAuthModeChanged: (mode) =>
-                  saveQuiet(server.copyWith(authMode: mode)),
+              serverId: s.id,
+              authMode: s.authMode,
+              onAuthModeChanged: (m) => _updateServer(s.copyWith(authMode: m)),
             ),
         ],
       ),

@@ -37,13 +37,13 @@ class BootFailedPage extends StatefulWidget {
     String? diagnosticDetail,
     String? bootDataDir,
   }) {
-    final key = diagnosticKey?.trim() ?? '';
-    final detail = diagnosticDetail?.trim() ?? '';
-    final dir = bootDataDir?.trim() ?? '';
+    final key = diagnosticKey?.trim() ?? '',
+        detail = diagnosticDetail?.trim() ?? '',
+        dir = bootDataDir?.trim() ?? '';
     final hasDir = dir.isNotEmpty && dir != 'memory';
     final crash = hasDir ? CrashRecorder.peekCrashReport(dir) : null;
     return CrashRecorder.redactSecrets(
-      <String>[
+      [
         'Bistre boot failure diagnostics',
         'diagnostic=${key.isEmpty ? 'boot.failed' : key}',
         'platform=${Platform.operatingSystem}',
@@ -105,16 +105,16 @@ class _BootFailedPageState extends State<BootFailedPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final diagKey = widget.diagnosticKey ?? '';
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final diagKey = widget.diagnosticKey ?? '',
+        dir = widget.bootDataDir?.trim() ?? '';
     final detail = diagKey.isNotEmpty && diagKey != L10nKey.bootFailed.key
         ? (l10n.hasKey(diagKey) ? l10n.tRawKey(diagKey) : diagKey)
         : null;
     final isDesktop =
         widget.isDesktopOverride ??
         (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-    final dir = widget.bootDataDir?.trim() ?? '';
     final dataDir = isDesktop && dir.isNotEmpty && dir != 'memory' ? dir : null;
     InkText centered(
       String s, {
@@ -127,7 +127,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
       child: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 460),
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
+          padding: const EdgeInsets.all(BistreSpacing.s24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

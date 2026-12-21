@@ -324,7 +324,7 @@ class SidebarProjectPickerDialog extends StatelessWidget {
               ),
             if (projects.isEmpty)
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
+                padding: BistreSpacing.steb(10, 8, 10, 4),
                 child: InkText.caption(
                   l10n.t(L10nKey.chatInspectorNoProject),
                   color: theme.inkMuted,

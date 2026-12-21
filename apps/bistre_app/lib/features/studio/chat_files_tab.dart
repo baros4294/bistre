@@ -324,7 +324,7 @@ class _ChatFileRow extends StatelessWidget {
                   singleLine: true,
                 ),
                 InkText.caption(
-                  l10n.joinMeta(<String>[
+                  l10n.joinMeta([
                     l10n.t(
                       file.fromUser
                           ? L10nKey.studioFilesSent

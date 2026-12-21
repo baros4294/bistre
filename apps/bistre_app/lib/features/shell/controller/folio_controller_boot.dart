@@ -10,6 +10,7 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 
@@ -318,7 +319,7 @@ mixin FolioBootMixin on FolioControllerBase {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     prefs.settingsSaveTimer?.cancel();
-    await runNonFatal<void>('shutdown_flush', () async {
+    await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
@@ -327,7 +328,7 @@ mixin FolioBootMixin on FolioControllerBase {
       final pendingSave = prefs.settingsSaveChain;
       if (pendingSave != null) await pendingSave;
       if (unsaved != null) await gateway.saveSettings(unsaved);
-    }, null);
-    await runNonFatal<void>('engine_shutdown', gateway.shutdown, null);
+    });
+    await nonFatalVoid('engine_shutdown', gateway.shutdown);
   }
 }

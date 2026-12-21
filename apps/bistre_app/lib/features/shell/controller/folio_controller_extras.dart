@@ -131,7 +131,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> loadExtendedKvPrefs() => runNonFatal<void>(
+  Future<void> loadExtendedKvPrefs() => nonFatalVoid(
     'load_extended_prefs',
     () async {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
@@ -176,7 +176,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
         if (!session.disposed) unawaited(refreshGitBranch());
       });
     },
-    null,
   );
 
   /// Saves the composer's format choice across image, video, and audio modalities.
@@ -434,12 +433,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      await runNonFatal<void>(
+      await nonFatalVoid(
         'flush_pending_delete',
         () => ids.length == 1
             ? gateway.deleteThread(ids.first)
             : gateway.deleteThreadsBatch(ids),
-        null,
       );
       if (!session.disposed) dismissToast();
     }

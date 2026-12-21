@@ -17,10 +17,7 @@ Widget _studioCountBadge(
     borderRadius: BistreRadius.full,
   ),
   child: Padding(
-    padding: EdgeInsetsDirectional.symmetric(
-      horizontal: horizontalPad,
-      vertical: 1,
-    ),
+    padding: BistreSpacing.xy(horizontalPad, 1),
     child: InkText.caption('$count', color: theme.inkSecondary),
   ),
 );
