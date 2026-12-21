@@ -283,12 +283,14 @@ class ThemePresetChoices extends StatelessWidget {
             constraints.hasBoundedWidth && constraints.maxWidth < desired
             ? constraints.maxWidth
             : desired;
+        final theme = BistreTheme.of(context);
         return Wrap(
           spacing: BistreSpacing.s8,
           runSpacing: BistreSpacing.s8,
           children: [
             for (final preset in BistreThemePreset.presets)
-              _ThemePreviewCard(
+              _themePreviewCard(
+                theme,
                 preset: preset,
                 label: _presetLabel(l10n, preset.id),
                 sampleAa: sampleAa,
@@ -304,128 +306,114 @@ class ThemePresetChoices extends StatelessWidget {
 }
 
 /// Miniature preview of the app in [preset]: sidebar strip, page, sample letters, and accent rule.
-class _ThemePreviewCard extends StatelessWidget {
-  const _ThemePreviewCard({
-    required this.preset,
-    required this.label,
-    required this.sampleAa,
-    required this.width,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final BistreThemePreset preset;
-  final String label;
-  final String sampleAa;
-  final double width;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final preview = preset.theme;
-    return PressFeedback(
-      pressScale: 0.97,
-      hoverScale: 1.01,
-      child: Semantics(
-        selected: selected,
-        child: PressableArea(
-          label: label,
-          borderRadius: BistreRadius.card,
-          onPressed: onTap,
-          child: ExcludeSemantics(
-            child: SizedBox(
-              width: width,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.bgElevated,
-                  borderRadius: BistreRadius.card,
-                  border: Border.all(
-                    color: selected ? theme.accentWax : theme.borderHairline,
-                    width: selected ? 1.5 : 1,
-                  ),
+Widget _themePreviewCard(
+  BistreThemeData theme, {
+  required BistreThemePreset preset,
+  required String label,
+  required String sampleAa,
+  required double width,
+  required bool selected,
+  required VoidCallback onTap,
+}) {
+  final preview = preset.theme;
+  return PressFeedback(
+    pressScale: 0.97,
+    hoverScale: 1.01,
+    child: Semantics(
+      selected: selected,
+      child: PressableArea(
+        label: label,
+        borderRadius: BistreRadius.card,
+        onPressed: onTap,
+        child: ExcludeSemantics(
+          child: SizedBox(
+            width: width,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgElevated,
+                borderRadius: BistreRadius.card,
+                border: Border.all(
+                  color: selected ? theme.accentWax : theme.borderHairline,
+                  width: selected ? 1.5 : 1,
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BistreRadius.chip,
-                        child: ColoredBox(
-                          color: preview.bgCanvas,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 56),
-                            child: IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  SizedBox(
-                                    width: 24,
-                                    child: ColoredBox(color: preview.bgSurface),
-                                  ),
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsetsDirectional.all(
-                                        8,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          InkText(
-                                            sampleAa,
-                                            role: InkTextRole.labelStrong,
-                                            color: preview.inkPrimary,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          const SizedBox(height: 5),
-                                          SizedBox(
-                                            width: 40,
-                                            height: 4,
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: preview.accentWax,
-                                                borderRadius: BistreRadius.full,
-                                              ),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.all(6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BistreRadius.chip,
+                      child: ColoredBox(
+                        color: preview.bgCanvas,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 56),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: 24,
+                                  child: ColoredBox(color: preview.bgSurface),
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsetsDirectional.all(8),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        InkText(
+                                          sampleAa,
+                                          role: InkTextRole.labelStrong,
+                                          color: preview.inkPrimary,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(height: 5),
+                                        SizedBox(
+                                          width: 40,
+                                          height: 4,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: preview.accentWax,
+                                              borderRadius: BistreRadius.full,
                                             ),
                                           ),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 2,
-                        ),
-                        child: InkText(
-                          label,
-                          role: InkTextRole.captionMeta,
-                          color: selected ? theme.accentWax : theme.inkPrimary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    ),
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 2,
                       ),
-                    ],
-                  ),
+                      child: InkText(
+                        label,
+                        role: InkTextRole.captionMeta,
+                        color: selected ? theme.accentWax : theme.inkPrimary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

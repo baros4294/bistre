@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
+import '../../design/controls/bistre_status_mark.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -422,7 +423,7 @@ class QuietSidebarAction extends StatelessWidget {
   }
 }
 
-/// The sidebar's run mark: a 7 px dot whose colour and spoken label say whether the
+/// The sidebar's run mark: a distinct geometric glyph and spoken label saying whether the
 /// chat is replying, waiting for an approval, has a new reply, or stopped with a problem.
 class _RunStateMark extends StatelessWidget {
   const _RunStateMark({required this.state});
@@ -433,36 +434,36 @@ class _RunStateMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final (color, label) = switch (state) {
+    final (shape, color, label) = switch (state) {
       ThreadRunState.running => (
+        BistreStatusShape.ring,
         theme.accentBrass,
         l10n.t(L10nKey.sidebarRunRunning),
       ),
       ThreadRunState.awaitingApproval => (
+        BistreStatusShape.triangle,
         theme.statusWarn,
         l10n.t(L10nKey.sidebarRunAwaiting),
       ),
       ThreadRunState.doneUnread => (
+        BistreStatusShape.dot,
         theme.accentWax,
         l10n.t(L10nKey.sidebarRunDoneUnread),
       ),
       ThreadRunState.failed => (
+        BistreStatusShape.cross,
         theme.statusErr,
         l10n.t(L10nKey.sidebarRunFailed),
       ),
-      ThreadRunState.idle => (theme.inkMuted, ''),
+      ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, ''),
     };
-    return Semantics(
-      label: label,
-      container: true,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-        child: SizedBox.square(
-          dimension: 7,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-        ),
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+      child: BistreStatusMark(
+        shape: shape,
+        color: color,
+        size: 9,
+        semanticsLabel: label,
       ),
     );
   }

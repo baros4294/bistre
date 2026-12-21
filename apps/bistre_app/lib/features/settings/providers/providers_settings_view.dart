@@ -592,15 +592,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             WaxSealBadge(
-                              label: isActiveGlobal
-                                  ? l10n.t(L10nKey.providerStatusActive)
-                                  : (p.isReady
-                                        ? l10n.t(
-                                            L10nKey.providerStatusConnected,
-                                          )
-                                        : l10n.t(
-                                            L10nKey.providerStatusNotConnected,
-                                          )),
+                              label: l10n.t(
+                                BistreStatusMark.providerStatusKey(
+                                  isActiveGlobal: isActiveGlobal,
+                                  isReady: p.isReady,
+                                ),
+                              ),
                               status: p.isReady
                                   ? WaxSealStatus.ok
                                   : WaxSealStatus.warn,

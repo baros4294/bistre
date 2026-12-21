@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -219,9 +220,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _temperatureMilli = null;
     _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _node(_AssistantField.name).requestFocus();
-    });
+    restoreFocusNextFrame(_node(_AssistantField.name));
   }
 
   void _selectPresetIcon(String slug) => setState(() {
@@ -476,11 +475,10 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          _creating
+        SettingsPageHeader(
+          title: _creating
               ? l10n.t(L10nKey.settingsAssistantsCreateTitle)
               : l10n.t(L10nKey.settingsAssistantsEditTitle),
-          role: InkTextRole.titleLarge,
         ),
         const SizedBox(height: BistreSpacing.s16),
         if (_isDirty)
@@ -563,7 +561,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             for (final preset in AssistantPresetIcon.values)
-                              _AssistantIconTile(
+                              _assistantIconTile(
+                                theme,
                                 semanticsLabel: l10n.t(preset.labelKey),
                                 selected: _iconSlug == preset.storedSlug,
                                 onTap: () =>
@@ -577,7 +576,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                                 ),
                               ),
                             for (final entry in LabIconCatalog.all.take(12))
-                              _AssistantIconTile(
+                              _assistantIconTile(
+                                theme,
                                 semanticsLabel: entry.displayName,
                                 selected: _iconSlug == entry.slug,
                                 onTap: () => _selectPresetIcon(entry.slug),
@@ -792,45 +792,33 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 }
 
-class _AssistantIconTile extends StatelessWidget {
-  const _AssistantIconTile({
-    required this.semanticsLabel,
-    required this.selected,
-    required this.onTap,
-    required this.child,
-  });
-
-  final String semanticsLabel;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: SettingsHoverTile(
-        label: semanticsLabel,
-        selected: selected,
-        onTap: onTap,
-        builder: (_, hovered) => SizedBox.square(
-          dimension: 36,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: selected
-                  ? theme.bgSurface
-                  : (hovered ? theme.hoverTint : theme.bgCanvas),
-              borderRadius: BistreRadius.control,
-              border: Border.all(
-                color: selected ? theme.accentBrass : theme.borderHairline,
-                width: selected ? 1.5 : 1.0,
-              ),
-            ),
-            child: Center(child: child),
+Widget _assistantIconTile(
+  BistreThemeData theme, {
+  required String semanticsLabel,
+  required bool selected,
+  required VoidCallback onTap,
+  required Widget child,
+}) => TapTargetExpander(
+  minSize: minTapTarget,
+  child: SettingsHoverTile(
+    label: semanticsLabel,
+    selected: selected,
+    onTap: onTap,
+    builder: (_, hovered) => SizedBox.square(
+      dimension: 36,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.bgSurface
+              : (hovered ? theme.hoverTint : theme.bgCanvas),
+          borderRadius: BistreRadius.control,
+          border: Border.all(
+            color: selected ? theme.accentBrass : theme.borderHairline,
+            width: selected ? 1.5 : 1.0,
           ),
         ),
+        child: Center(child: child),
       ),
-    );
-  }
-}
+    ),
+  ),
+);

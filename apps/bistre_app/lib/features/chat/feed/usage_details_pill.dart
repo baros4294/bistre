@@ -293,47 +293,36 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.label,
-    required this.value,
-    this.accent = false,
-  });
-
-  final String label;
-  final String value;
-  final bool accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: InkText(
-            label,
-            role: InkTextRole.captionMeta,
-            color: theme.inkSecondary,
-          ),
+Widget _detailRow(
+  BistreThemeData theme, {
+  required String label,
+  required String value,
+  bool accent = false,
+}) => Row(
+  children: [
+    Expanded(
+      child: InkText(
+        label,
+        role: InkTextRole.captionMeta,
+        color: theme.inkSecondary,
+      ),
+    ),
+    const SizedBox(width: 8),
+    Flexible(
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: InkText(
+          value,
+          role: InkTextRole.captionMeta,
+          color: accent ? theme.accentBrass : theme.inkPrimary,
+          textAlign: TextAlign.end,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: InkText(
-              value,
-              role: InkTextRole.captionMeta,
-              color: accent ? theme.accentBrass : theme.inkPrimary,
-              textAlign: TextAlign.end,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+      ),
+    ),
+  ],
+);
 
 /// The reply's usage in plain rows: sent, reused and saved cache, thinking, received, time to
 /// first response / word, total time, speed, and cost. Shared by the usage popover and Turn details.
@@ -401,7 +390,8 @@ class UsageBreakdownRows extends StatelessWidget {
       children: [
         for (var i = 0; i < rows.length; i++) ...[
           if (i > 0) const SizedBox(height: 3),
-          _DetailRow(
+          _detailRow(
+            theme,
             label: l10n.t(rows[i].$1),
             value: rows[i].$2,
             accent: rows[i].$3,

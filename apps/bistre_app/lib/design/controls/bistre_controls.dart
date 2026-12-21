@@ -18,6 +18,7 @@ import 'bistre_interactive.dart';
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
 export 'bistre_settings_section.dart';
+export 'bistre_status_mark.dart';
 
 /// Pure `package:flutter/widgets.dart` smooth VSYNC slider with keyboard support,
 /// RTL-aware fill, critically damped thumb glide, visible brass focus ring, and zero layout animations.

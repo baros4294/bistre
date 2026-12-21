@@ -4065,6 +4065,17 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "provider.key.hide_item": {
+      "message": "Hide API key {label}",
+      "context": "Accessible label to mask a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
     "provider.key.make_primary": {
       "message": "Primary",
       "context": "Button promoting a secondary API key to be the primary key",
@@ -4080,11 +4091,26 @@
       "placeholders": {}
     },
     "provider.key.remove": {
-      "message": "Remove API key",
-      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "message": "Remove API key {label}",
+      "context": "Accessible label for removing a specific stored API key in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "provider.key.show_item": {
+      "message": "Show API key {label}",
+      "context": "Accessible label to reveal a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
     },
     "provider.model_settings": {
       "message": "Model settings",
@@ -9361,11 +9387,25 @@
         }
       }
     },
+    "studio.goal.decrease_max_checks": {
+      "message": "Decrease max checks",
+      "context": "Accessible label for decreasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "studio.goal.edit_objective": {
       "message": "Edit goal",
       "context": "Button to edit the active chat goal objective in Studio",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.goal.increase_max_checks": {
+      "message": "Increase max checks",
+      "context": "Accessible label for increasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "studio.goal.max_checks": {

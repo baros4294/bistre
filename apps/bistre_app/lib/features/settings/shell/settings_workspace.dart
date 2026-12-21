@@ -1,9 +1,11 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -67,6 +69,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     with MobileSettingsMixin {
   FolioController get controller => widget.controller;
   bool Function()? _subpageBack;
+  final FocusNode _activePaneFocus = FocusNode(
+    debugLabel: 'settings_active_pane',
+  );
 
   @override
   void registerSubpageBack(bool Function()? handler) {
@@ -92,6 +97,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     _subpageBack = null;
+    _activePaneFocus.dispose();
     disposeMobile();
     super.dispose();
   }
@@ -128,11 +134,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _SettingsTopBar(
-                  title: l10n.t(L10nKey.settingsTitle),
-                  backLabel: l10n.t(L10nKey.settingsBackToChat),
-                  onBack: ctrl.closeSettings,
-                ),
+                _buildTopBar(theme, l10n, ctrl),
                 const FolioDivider(),
                 Expanded(
                   child: Row(
@@ -151,8 +153,10 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                             child: _SearchableSettingsNav(
                               tabs: kSettingsTabs,
                               selected: ctrl.settingsTab,
-                              onSelected: (tab, [label]) =>
-                                  ctrl.openSettingsAt(tab, settingKey: label),
+                              onSelected: (tab, [label]) {
+                                ctrl.openSettingsAt(tab, settingKey: label);
+                                restoreFocusNextFrame(_activePaneFocus);
+                              },
                             ),
                           ),
                         ),
@@ -173,15 +177,21 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                   onDismiss: ctrl.clearHighlightedSetting,
                                 ),
                               Expanded(
-                                child: FolioFadeSlide(
-                                  key: ValueKey<SettingsTab>(ctrl.settingsTab),
-                                  beginOffset: const Offset(0, 0.012),
-                                  fade: false,
-                                  reduceMotionOverride:
-                                      ctrl.reduceMotionOverride,
-                                  child: buildActivePage(
-                                    ctrl,
-                                    ctrl.settingsTab,
+                                child: Focus(
+                                  focusNode: _activePaneFocus,
+                                  skipTraversal: true,
+                                  child: FolioFadeSlide(
+                                    key: ValueKey<SettingsTab>(
+                                      ctrl.settingsTab,
+                                    ),
+                                    beginOffset: const Offset(0, 0.012),
+                                    fade: false,
+                                    reduceMotionOverride:
+                                        ctrl.reduceMotionOverride,
+                                    child: buildActivePage(
+                                      ctrl,
+                                      ctrl.settingsTab,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -199,141 +209,52 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       ),
     );
   }
-}
 
-class _SettingsTopBar extends StatelessWidget {
-  const _SettingsTopBar({
-    required this.title,
-    required this.backLabel,
-    required this.onBack,
-  });
-
-  final String title;
-  final String backLabel;
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return ColoredBox(
-      color: theme.bgCanvas,
-      child: BistreSafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s16,
-            vertical: 10,
-          ),
-          child: Row(
-            children: [
-              EngravedButton(
-                label: backLabel,
-                compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.arrowBack,
-                  size: 14,
-                  color: theme.inkPrimary,
-                ),
-                onPressed: onBack,
+  Widget _buildTopBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) => ColoredBox(
+    color: theme.bgCanvas,
+    child: BistreSafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: BistreSpacing.s16,
+          vertical: 10,
+        ),
+        child: Row(
+          children: [
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsBackToChat),
+              compact: true,
+              leading: BistreIcon(
+                BistreUiIcon.arrowBack,
+                size: 14,
+                color: theme.inkPrimary,
               ),
-              const SizedBox(width: 14),
-              SizedBox(
-                height: 18,
-                width: 1,
-                child: ColoredBox(color: theme.borderHairline),
+              onPressed: ctrl.closeSettings,
+            ),
+            const SizedBox(width: 14),
+            SizedBox(
+              height: 18,
+              width: 1,
+              child: ColoredBox(color: theme.borderHairline),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: SettingsPageHeader(
+                title: l10n.t(L10nKey.settingsTitle),
+                role: InkTextRole.titleMedium,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: InkText(
-                  title,
-                  role: InkTextRole.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    );
-  }
-}
-
-class _SettingsNavTile extends StatelessWidget {
-  const _SettingsNavTile({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SettingsHoverTile(
-      label: label,
-      selected: selected,
-      borderRadius: BistreRadius.card,
-      onTap: onTap,
-      builder: (_, hovered) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.card,
-          border: selected ? Border.all(color: theme.borderHairline) : null,
-          boxShadow: selected ? theme.cardShadow : null,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 11,
-            vertical: 9,
-          ),
-          child: Row(
-            children: [
-              // Active category: the single bold rubric mark.
-              if (selected)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: SizedBox(
-                    width: kRubricMarkWidth,
-                    height: 16,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.accentWax,
-                        borderRadius: BistreRadius.tiny,
-                      ),
-                    ),
-                  ),
-                ),
-              BistreIcon(
-                icon,
-                size: 15,
-                color: selected ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: InkText(
-                  label,
-                  role: selected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class _SearchableSettingsNav extends StatefulWidget {
@@ -387,11 +308,12 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
           ),
           const SizedBox(height: BistreSpacing.s12),
           for (final t in visible) ...[
-            _SettingsNavTile(
-              icon: t.$3,
-              label: l10n.t(t.$2),
-              selected: widget.selected == t.$1,
-              onTap: () => widget.onSelected(t.$1),
+            _buildNavTile(
+              theme,
+              t.$3,
+              l10n.t(t.$2),
+              widget.selected == t.$1,
+              () => widget.onSelected(t.$1),
             ),
             const SizedBox(height: 3),
             for (final label in settingsMatchingLabels(l10n, t.$1, q))
@@ -429,4 +351,66 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       ),
     );
   }
+
+  Widget _buildNavTile(
+    BistreThemeData theme,
+    BistreUiIcon icon,
+    String label,
+    bool selected,
+    VoidCallback onTap,
+  ) => SettingsHoverTile(
+    label: label,
+    selected: selected,
+    borderRadius: BistreRadius.card,
+    onTap: onTap,
+    builder: (_, hovered) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+        borderRadius: BistreRadius.card,
+        border: selected ? Border.all(color: theme.borderHairline) : null,
+        boxShadow: selected ? theme.cardShadow : null,
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 11,
+          vertical: 9,
+        ),
+        child: Row(
+          children: [
+            if (selected)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: SizedBox(
+                  width: kRubricMarkWidth,
+                  height: 16,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.accentWax,
+                      borderRadius: BistreRadius.tiny,
+                    ),
+                  ),
+                ),
+              ),
+            BistreIcon(
+              icon,
+              size: 15,
+              color: selected ? theme.accentBrass : theme.inkSecondary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: InkText(
+                label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

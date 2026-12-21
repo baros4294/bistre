@@ -4065,6 +4065,17 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "provider.key.hide_item": {
+      "message": "إخفاء مفتاح API {label}",
+      "context": "Accessible label to mask a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
     "provider.key.make_primary": {
       "message": "رئيسي",
       "context": "Button promoting a secondary API key to be the primary key",
@@ -4080,11 +4091,26 @@
       "placeholders": {}
     },
     "provider.key.remove": {
-      "message": "إزالة مفتاح API",
-      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "message": "إزالة مفتاح API {label}",
+      "context": "Accessible label for removing a specific stored API key in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "provider.key.show_item": {
+      "message": "إظهار مفتاح API {label}",
+      "context": "Accessible label to reveal a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
     },
     "provider.model_settings": {
       "message": "إعدادات النموذج",
@@ -9361,11 +9387,25 @@
         }
       }
     },
+    "studio.goal.decrease_max_checks": {
+      "message": "تقليل الحد الأقصى للفحوصات",
+      "context": "Accessible label for decreasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "studio.goal.edit_objective": {
       "message": "تعديل الهدف",
       "context": "Button to edit the active chat goal objective in Studio",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.goal.increase_max_checks": {
+      "message": "زيادة الحد الأقصى للفحوصات",
+      "context": "Accessible label for increasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "studio.goal.max_checks": {

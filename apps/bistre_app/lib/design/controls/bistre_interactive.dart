@@ -163,6 +163,7 @@ class PressableArea extends StatelessWidget {
     this.selected,
     this.link = false,
     this.excludeSemantics = false,
+    this.focusNode,
   });
 
   final String label;
@@ -173,12 +174,14 @@ class PressableArea extends StatelessWidget {
   final bool? selected;
   final bool link;
   final bool excludeSemantics;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return BistreInteractive(
       link: link,
+      focusNode: focusNode,
       onTap: onPressed,
       semanticsLabel: label,
       expanded: expanded,
