@@ -144,24 +144,26 @@ List<WidgetBuilder> _desktopRows(
       ),
     ),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    'appearance.desktop.run_startup',
-    L10nKey.settingsDesktopRunStartup,
-    p.runOnStartup,
-    (v) => p.copyWith(runOnStartup: v),
-    sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    'appearance.desktop.system_tray',
-    L10nKey.settingsDesktopSystemTray,
-    p.systemTrayEnabled,
-    (v) => p.copyWith(systemTrayEnabled: v),
-    sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
-  ),
+  if (Platform.isWindows || Platform.isLinux) ...[
+    _toggleRow(
+      l10n,
+      ctrl,
+      'appearance.desktop.run_startup',
+      L10nKey.settingsDesktopRunStartup,
+      p.runOnStartup,
+      (v) => p.copyWith(runOnStartup: v),
+      sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
+    ),
+    _toggleRow(
+      l10n,
+      ctrl,
+      'appearance.desktop.system_tray',
+      L10nKey.settingsDesktopSystemTray,
+      p.systemTrayEnabled,
+      (v) => p.copyWith(systemTrayEnabled: v),
+      sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
+    ),
+  ],
 ];
 
 /// Lazy sliver version of [AppearancePreferencesExtra] used inside `SliverDisclosureReveal`
@@ -218,7 +220,7 @@ Widget buildAppearancePreferencesExtraSliver(
       ],
     ),
     (L10nKey.settingsPrefsBehaviorHeading, toggles(_kBehaviorToggles)),
-    if (Platform.isWindows || Platform.isLinux)
+    if (Platform.isWindows || Platform.isLinux || Platform.isAndroid)
       (L10nKey.settingsDesktopHeading, _desktopRows(l10n, ctrl, p)),
   ];
 

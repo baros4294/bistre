@@ -6,12 +6,12 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
-import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
@@ -564,25 +564,10 @@ void main() {
       },
     );
 
-    List<String> collectLabels(SemanticsNode root) {
-      final out = <String>[];
-      void visit(SemanticsNode n) {
-        if (n.label.isNotEmpty) out.add(n.label);
-        n.visitChildren((c) {
-          visit(c);
-          return true;
-        });
-      }
-
-      visit(root);
-      return out;
-    }
-
     testWidgets(
       'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
       (tester) async {
-        final sem = tester.ensureSemantics();
-        try {
+        await _withSemantics(tester, () async {
           await pumpFresh(
             tester,
             Column(
@@ -625,70 +610,77 @@ void main() {
             ),
             findsOneWidget,
           );
-          expect(collectLabels(tester.getSemantics(decorative)), isEmpty);
-        } finally {
-          sem.dispose();
-        }
+          expect(
+            _collectSemanticsLabels(tester.getSemantics(decorative)),
+            isEmpty,
+          );
+        });
       },
     );
 
     testWidgets(
-      'TabSwitcherModal and FloatingVoicePill keep StreamingPulseDot decorative',
+      'PopoverPlacement helpers return safe defaults for unmounted anchor contexts',
       (tester) async {
-        final sem = tester.ensureSemantics();
-        try {
-          final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-          final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
-          final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
-          final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-          addTearDown(() async {
-            ctrl.dispose();
-            await gw.shutdown();
-          });
-          await ctrl.bootstrap('memory');
-          await ctrl.selectThread(t2.id);
-          await ctrl.selectThread(t1.id);
-          gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
-          ctrl.media.dictatingActive = true;
-
-          final l10n = await pumpFresh(
-            tester,
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 500,
-                  height: 320,
-                  child: TabSwitcherModal(
-                    controller: ctrl,
-                    isWide: true,
-                    onClose: () {},
-                  ),
-                ),
-                FloatingVoicePill(controller: ctrl),
-              ],
+        BuildContext? anchorCtx;
+        BuildContext? hostCtx;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return Builder(
+                    builder: (inner) {
+                      anchorCtx = inner;
+                      return const SizedBox.square(dimension: 40);
+                    },
+                  );
+                },
+              ),
             ),
-          );
-          await tester.pump();
+          ),
+        );
+        final unmounted = anchorCtx!;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(unmounted.mounted, isFalse);
 
-          final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
-          final modalLabels = collectLabels(
-            tester.getSemantics(find.byType(TabSwitcherModal)),
-          );
-          expect(modalLabels.where((l) => l.contains(replyingBg)).length, 1);
-
-          final voiceLabels = collectLabels(
-            tester.getSemantics(find.byType(FloatingVoicePill)),
-          );
-          expect(
-            voiceLabels
-                .where((l) => l.contains(l10n.t(L10nKey.voicePillListening)))
-                .length,
-            1,
-          );
-        } finally {
-          sem.dispose();
-        }
+        final shift = PopoverPlacement.popoverShiftFor(
+          unmounted,
+          width: 200,
+          alignStart: true,
+        );
+        final vert = PopoverPlacement.verticalPlacementFor(
+          unmounted,
+          preferredMaxHeight: 120,
+        );
+        final side = PopoverPlacement.sidePlacementFor(
+          hostCtx!,
+          anchorContext: unmounted,
+          dir: TextDirection.ltr,
+          preferredWidth: 200,
+          minBesideWidth: 160,
+          preferredMaxHeight: 200,
+          gap: 8,
+        );
+        expect(shift, 0);
+        expect(vert.openBelow, isFalse);
+        expect(vert.maxHeight, 120);
+        expect(side.width, lessThanOrEqualTo(200));
       },
     );
   });

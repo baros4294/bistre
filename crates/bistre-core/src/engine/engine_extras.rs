@@ -284,7 +284,8 @@ impl InProcessEngine {
         let voice_name = voice_name
             .filter(|v| !v.trim().is_empty())
             .or(catalog_voice.as_deref());
-        let opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name)?;
+        let mut opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name)?;
+        opts.require_pcm_wav = true;
         let http = self.http_client()?;
         let audio =
             synthesize_speech_with_privacy(&http, &profile, &keys, model_id, text, &opts).await?;
