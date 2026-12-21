@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
+use crate::platform::civil_date::days_from_civil;
+
 /// Parsed `SemVer` 2.0 version (build metadata validated at parse time, ignored for precedence).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SemVer {
@@ -282,14 +284,4 @@ fn parse_hms(raw: &str) -> Option<(u32, u32, u32)> {
         return None;
     }
     Some((h, mi, s.min(59)))
-}
-
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }

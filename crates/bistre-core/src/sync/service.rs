@@ -3,7 +3,6 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bistre_crypto::LocalSecretVault;
 use bistre_crypto::snapshot_cipher::{decrypt_snapshot, encrypt_snapshot};
@@ -41,12 +40,6 @@ struct StoredSyncConfig {
     last_synced_revision: u64,
     last_synced_at_ms: i64,
     last_synced_hash: String,
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn load_stored_config(storage: &StorageHandle) -> BistreResult<StoredSyncConfig> {
@@ -279,7 +272,7 @@ async fn push_with_backend(
         });
     }
 
-    let now_ms = now_unix_ms();
+    let now_ms = crate::turn_context::utc_now_unix_ms();
     let (archive_plain, schema_version) =
         package_sync_archive(data_dir, storage, vault, cfg.include_providers, now_ms)?;
     let ciphertext = encrypt_snapshot(passphrase, &archive_plain)?;
@@ -387,7 +380,7 @@ async fn pull_with_backend(
 
     // Preserve this device's sync endpoint/device_id and advance its synced revision.
     local_cfg.last_synced_revision = manifest.revision;
-    local_cfg.last_synced_at_ms = now_unix_ms();
+    local_cfg.last_synced_at_ms = crate::turn_context::utc_now_unix_ms();
     local_cfg.last_synced_hash = manifest.content_hash.clone();
     save_stored_config(storage, &local_cfg)?;
 
