@@ -184,7 +184,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardControllerOrNull(this, () async {
+    return guardControllerOrNull<String>(this, () async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
@@ -234,7 +234,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> cancelDataWipe() => _setDataWipe(gateway.cancelDataWipe);
 
   /// Whether the MCP server [serverId] has a token saved (false when the vault cannot say).
-  Future<bool> hasMcpToken(String serverId) => runControllerNonFatal(
+  Future<bool> hasMcpToken(String serverId) => runControllerNonFatal<bool>(
     this,
     'mcp_token_load',
     () => gateway.hasMcpToken(serverId),
@@ -242,21 +242,22 @@ mixin FolioLibraryMixin on FolioControllerBase {
   );
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
-  Future<bool> setMcpToken(String serverId, String token) async =>
-      await guardControllerOrNull(this, () async {
+  Future<bool> setMcpToken(String serverId, String token) =>
+      guardControllerBool(this, () async {
         await gateway.setMcpToken(serverId: serverId, token: token.trim());
         showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
         return true;
-      }) ??
-      false;
+      });
 
   /// The opening message of [assistantId]'s new chats ('' for none).
-  Future<String> assistantGreeting(String assistantId) => runControllerNonFatal(
-    this,
-    'assistant_greeting_load',
-    () async => await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '',
-    '',
-  );
+  Future<String> assistantGreeting(String assistantId) =>
+      runControllerNonFatal<String>(
+        this,
+        'assistant_greeting_load',
+        () async =>
+            await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '',
+        '',
+      );
 
   /// Saves [text] as [assistantId]'s opening message; blank (which core skips) removes it.
   Future<void> setAssistantGreeting(String assistantId, String text) =>
@@ -331,13 +332,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
       ];
       notify(StoreMask.catalog);
     }
-  }
-
-  Future<void> setMcpServerEnabled(String serverId, bool enabled) {
-    catalog.mcpServers = catalog.mcpServers
-        .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
-        .toList(growable: false);
-    return persistMcpServers();
   }
 
   Future<void> removeMcpServer(String serverId) async =>

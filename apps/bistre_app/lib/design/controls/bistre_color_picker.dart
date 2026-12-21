@@ -49,50 +49,38 @@ class BistreColorPickerButton extends StatefulWidget {
 class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  bool _open = false;
-
-  void _toggle() {
-    if (_open) {
-      _close();
-    } else {
-      setState(() => _open = true);
-      _popover.show();
-    }
-  }
-
-  void _close() {
-    if (_open) {
-      setState(() => _open = false);
-    }
-    _popover.hide();
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final Widget trigger = widget.triggerBuilder != null
-        ? widget.triggerBuilder!(context, _open, _toggle)
-        : TapTargetExpander(
-            minSize: minTapTarget,
-            child: HoverHint(
-              message: widget.semanticsLabel,
-              child: PressFeedback(
-                child: PressableArea(
-                  label: widget.semanticsLabel,
-                  expanded: _open,
-                  borderRadius: const BorderRadius.all(Radius.circular(999)),
-                  onPressed: _toggle,
-                  child: SizedBox.square(
-                    dimension: 28,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: widget.color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _open
-                              ? theme.accentBrass
-                              : theme.borderControl,
-                          width: _open ? 2 : 1.2,
+    return anchoredPopoverTrigger(
+      controller: _popover,
+      link: _link,
+      overlayBuilder: _buildPopover,
+      builder: (context, open) => widget.triggerBuilder != null
+          ? widget.triggerBuilder!(context, open, _popover.toggle)
+          : TapTargetExpander(
+              minSize: minTapTarget,
+              child: HoverHint(
+                message: widget.semanticsLabel,
+                child: PressFeedback(
+                  child: PressableArea(
+                    label: widget.semanticsLabel,
+                    expanded: open,
+                    borderRadius: const BorderRadius.all(Radius.circular(999)),
+                    onPressed: _popover.toggle,
+                    child: SizedBox.square(
+                      dimension: 28,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: widget.color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: open
+                                ? theme.accentBrass
+                                : theme.borderControl,
+                            width: open ? 2 : 1.2,
+                          ),
                         ),
                       ),
                     ),
@@ -100,12 +88,6 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                 ),
               ),
             ),
-          );
-
-    return FolioOverlay(
-      controller: _popover,
-      overlayBuilder: _buildPopover,
-      child: CompositedTransformTarget(link: _link, child: trigger),
     );
   }
 
@@ -113,7 +95,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
-      onDismiss: _close,
+      onDismiss: _popover.hide,
       preferredWidth: 268,
       preferredMaxHeight: 320,
       minAboveBeforeFlip: 270,

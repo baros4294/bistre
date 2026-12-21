@@ -51,14 +51,16 @@ class FencedCodeCard extends StatefulWidget {
 
 /// Mixin for stateful widgets that briefly show a copied confirmation after copying.
 mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
-  bool copiedFeedback = false;
+  String copiedTag = '';
   Timer? _copiedFeedbackTimer;
 
-  void flashCopied() {
-    setState(() => copiedFeedback = true);
+  bool get copiedFeedback => copiedTag.isNotEmpty;
+
+  void flashCopied([String tag = '1']) {
+    setState(() => copiedTag = tag);
     _copiedFeedbackTimer?.cancel();
     _copiedFeedbackTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => copiedFeedback = false);
+      if (mounted) setState(() => copiedTag = '');
     });
   }
 

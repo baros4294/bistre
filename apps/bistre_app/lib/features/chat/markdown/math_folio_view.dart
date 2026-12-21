@@ -10,6 +10,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'math_fraction_layout.dart';
+import 'math_spoken_semantics.dart';
 
 /// Pure-Dart TeX math formula renderer backed by Bistre's bundled offline `NotoSansMath` font.
 /// Zero WebView, zero third-party packages, zero Material/Cupertino dependencies.
@@ -34,6 +35,12 @@ class MathFolioView extends StatefulWidget {
   /// Converts TeX commands, fractions, roots, superscripts, and subscripts into clean
   /// copyable Unicode glyphs rendered in `NotoSansMath`.
   static String renderInlineUnicode(String tex) => _renderInlineMath(tex);
+
+  /// Serializes inline TeX into a localized spoken phrase for screen readers.
+  static String renderInlineSpoken(
+    String tex,
+    BistreLocalizationController l10n,
+  ) => serializeMathAstToSpoken(_parseMathNodes(tex.trim()), l10n);
 
   @visibleForTesting
   static int debugCountAstNodes(String latex) =>
@@ -83,12 +90,18 @@ class _MathFolioViewState extends State<MathFolioView>
       color: theme.inkPrimary,
     );
 
-    final rendered = Directionality(
-      textDirection: TextDirection.ltr,
-      child: _MathExprWidget(
-        nodes: _parseMathNodes(widget.latex.trim()),
-        style: mathStyle,
-        hairlineColor: theme.inkSecondary,
+    final nodes = _parseMathNodes(widget.latex.trim());
+    final rendered = Semantics(
+      container: true,
+      label: serializeMathAstToSpoken(nodes, l10n),
+      excludeSemantics: true,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: _MathExprWidget(
+          nodes: nodes,
+          style: mathStyle,
+          hairlineColor: theme.inkSecondary,
+        ),
       ),
     );
 
@@ -151,6 +164,17 @@ class _MathExprWidget extends StatelessWidget {
     final rawFontSize = style.fontSize ?? 16.0;
     final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
     double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
+    Widget child(List<MathNode> list, double factor) => _MathExprWidget(
+      nodes: list,
+      style: style.copyWith(fontSize: scaled(factor)),
+      hairlineColor: hairlineColor,
+    );
+    Widget glyph(String text, double factor) => Text.rich(
+      TextSpan(
+        text: text,
+        style: style.copyWith(fontSize: scaled(factor)),
+      ),
+    );
     return switch (node) {
       MathTextNode(:final text) => Text.rich(
         TextSpan(text: text, style: style),
@@ -158,38 +182,19 @@ class _MathExprWidget extends StatelessWidget {
       MathFracNode(:final num, :final den) => BistreSpacing.sym(4).pad(
         MathFractionBox(
           barColor: hairlineColor,
-          numerator: _MathExprWidget(
-            nodes: num,
-            style: style.copyWith(fontSize: scaled(0.84)),
-            hairlineColor: hairlineColor,
-          ),
-          denominator: _MathExprWidget(
-            nodes: den,
-            style: style.copyWith(fontSize: scaled(0.84)),
-            hairlineColor: hairlineColor,
-          ),
+          numerator: child(num, 0.84),
+          denominator: child(den, 0.84),
         ),
       ),
       MathSqrtNode(:final body) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text.rich(
-            TextSpan(
-              text: _radicalGlyph,
-              style: style.copyWith(fontSize: scaled(1.08)),
-            ),
-          ),
+          glyph(_radicalGlyph, 1.08),
           DecoratedBox(
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
             ),
-            child: BistreSpacing.steb(2, 1, 3, 0).pad(
-              _MathExprWidget(
-                nodes: body,
-                style: style.copyWith(fontSize: scaled(0.94)),
-                hairlineColor: hairlineColor,
-              ),
-            ),
+            child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
           ),
         ],
       ),
@@ -204,20 +209,12 @@ class _MathExprWidget extends StatelessWidget {
               if (sup != null)
                 Transform.translate(
                   offset: Offset(0, -fontSize * 0.18),
-                  child: _MathExprWidget(
-                    nodes: sup,
-                    style: style.copyWith(fontSize: scaled(0.68)),
-                    hairlineColor: hairlineColor,
-                  ),
+                  child: child(sup, 0.68),
                 ),
               if (sub != null)
                 Transform.translate(
                   offset: Offset(0, fontSize * 0.14),
-                  child: _MathExprWidget(
-                    nodes: sub,
-                    style: style.copyWith(fontSize: scaled(0.68)),
-                    hairlineColor: hairlineColor,
-                  ),
+                  child: child(sub, 0.68),
                 ),
             ],
           ),
@@ -226,12 +223,7 @@ class _MathExprWidget extends StatelessWidget {
       MathMatrixNode(:final rows) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text.rich(
-            TextSpan(
-              text: _openBracketGlyph,
-              style: style.copyWith(fontSize: scaled(1.45)),
-            ),
-          ),
+          glyph(_openBracketGlyph, 1.45),
           BistreSpacing.sym(4).pad(
             Column(
               mainAxisSize: MainAxisSize.min,
@@ -243,11 +235,7 @@ class _MathExprWidget extends StatelessWidget {
                       children: [
                         for (var c = 0; c < row.length; c++) ...[
                           if (c > 0) const SizedBox(width: 12),
-                          _MathExprWidget(
-                            nodes: row[c],
-                            style: style.copyWith(fontSize: scaled(0.92)),
-                            hairlineColor: hairlineColor,
-                          ),
+                          child(row[c], 0.92),
                         ],
                       ],
                     ),
@@ -255,12 +243,7 @@ class _MathExprWidget extends StatelessWidget {
               ],
             ),
           ),
-          Text.rich(
-            TextSpan(
-              text: _closeBracketGlyph,
-              style: style.copyWith(fontSize: scaled(1.45)),
-            ),
-          ),
+          glyph(_closeBracketGlyph, 1.45),
         ],
       ),
     };
@@ -278,7 +261,7 @@ List<MathNode> _parseMathNodes(
   if (cap.remainingNodes <= 0) return const <MathNode>[];
   if (depth >= _kMaxMathDepth) {
     if (!cap.takeNode()) return const <MathNode>[];
-    return <MathNode>[MathTextNode(_substituteSymbols(input))];
+    return <MathNode>[MathTextNode(substituteMathSymbols(input))];
   }
   final nodes = <MathNode>[];
   var i = 0;
@@ -287,7 +270,7 @@ List<MathNode> _parseMathNodes(
   void flushText() {
     if (buf.isNotEmpty) {
       if (cap.takeNode()) {
-        nodes.add(MathTextNode(_substituteSymbols(buf.toString())));
+        nodes.add(MathTextNode(substituteMathSymbols(buf.toString())));
       }
       buf.clear();
     }
@@ -390,15 +373,15 @@ List<MathNode> _parseMathNodes(
           if (cap.takeNode()) {
             nodes.add(
               MathTextNode(
-                _substituteSymbols(raw.substring(0, raw.length - 1)),
+                substituteMathSymbols(raw.substring(0, raw.length - 1)),
               ),
             );
           }
           if (!cap.takeNode()) break;
-          base = MathTextNode(_substituteSymbols(raw[raw.length - 1]));
+          base = MathTextNode(substituteMathSymbols(raw[raw.length - 1]));
         } else {
           if (!cap.takeNode()) break;
-          base = MathTextNode(_substituteSymbols(raw));
+          base = MathTextNode(substituteMathSymbols(raw));
         }
       } else if (nodes.isNotEmpty) {
         base = nodes.removeLast();
@@ -458,9 +441,6 @@ List<MathNode> _parseMathNodes(
   return nodes;
 }
 
-final RegExp _kTexCommandPattern = RegExp(
-  r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
-);
 final RegExp _kTexFracPattern = RegExp(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}');
 final RegExp _kTexSqrtPattern = RegExp(r'\\sqrt\s*\{([^{}]*)\}');
 final RegExp _kTexSupPattern = RegExp(r'\^\{([^{}]+)\}|\^([A-Za-z0-9+\-=()])');
@@ -485,7 +465,7 @@ String _renderInlineMath(String tex) {
     final inner = m.group(1)!.trim();
     return inner.length <= 2 ? '√$inner' : '√($inner)';
   });
-  out = _substituteSymbols(out);
+  out = substituteMathSymbols(out);
   // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
   out = out.replaceAllMapped(_kTexSupPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
@@ -520,23 +500,3 @@ const String _kSupFrom = '0123456789+-=()niabcdefghjklmoprstuvwxyz';
 const String _kSupTo = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ';
 const String _kSubFrom = '0123456789+-=()aehijklmnoprstuvx';
 const String _kSubTo = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ';
-
-final RegExp _kTextMacroPattern = RegExp(
-  r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',
-);
-final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
-
-String _substituteSymbols(String input) {
-  var out = input.replaceAllMapped(
-    _kTextMacroPattern,
-    (m) => ' ${m.group(1) ?? ''}',
-  );
-  // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
-  // corrupt longer commands (`\leftarrow`, `\subseteq`, `\left`).
-  out = out.replaceAllMapped(_kTexCommandPattern, (m) {
-    final cmd = m.group(0)!;
-    if (cmd == r'\left' || cmd == r'\right') return '';
-    return kMathSymbols[cmd] ?? cmd;
-  });
-  return out.replaceAll(_kWhitespaceRunPattern, ' ').trim();
-}

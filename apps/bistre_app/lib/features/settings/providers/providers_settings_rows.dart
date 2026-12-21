@@ -184,6 +184,7 @@ class ProviderIconRow extends StatelessWidget {
       label: l10n.t(L10nKey.providerIconLabel),
       trailing: EngravedButton(
         label: l10n.t(L10nKey.providerIconChange),
+        expanded: open,
         compact: true,
         leading: LabIcon(
           iconSlug: iconSlug,

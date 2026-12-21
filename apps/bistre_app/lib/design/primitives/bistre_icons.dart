@@ -154,6 +154,7 @@ class BistreIconButton extends StatefulWidget {
     this.dimension = 34,
     this.color,
     this.active = false,
+    this.toggled,
     this.expanded,
     this.selected,
   });
@@ -166,6 +167,7 @@ class BistreIconButton extends StatefulWidget {
   final double dimension;
   final Color? color;
   final bool active;
+  final bool? toggled;
   final bool? expanded;
   final bool? selected;
 
@@ -200,6 +202,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
             showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,
+            toggled: widget.toggled,
             expanded: widget.expanded,
             selected: widget.selected,
             pressScale: 0.96,
@@ -212,11 +215,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                       : hovered
                       ? theme.inkPrimary
                       : theme.inkSecondary);
-              final alphaFactor = !enabled
-                  ? 0.40
-                  : _pressed
-                  ? 0.72
-                  : 1.0;
+              final alphaFactor = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
               final fg = alphaFactor == 1.0
                   ? baseFg
                   : baseFg.withValues(alpha: baseFg.a * alphaFactor);

@@ -44,6 +44,7 @@ class AssistantIconPickerRow extends StatelessWidget {
           const SizedBox(width: BistreSpacing.s8),
           BistreIconButton(
             icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+            expanded: open,
             semanticsLabel: l10n.t(L10nKey.settingsAssistantsIconLabel),
             onPressed: onToggleOpen,
           ),
