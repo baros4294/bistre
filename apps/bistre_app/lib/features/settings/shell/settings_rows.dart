@@ -163,10 +163,9 @@ class SettingsLabeledInput extends StatelessWidget {
     this.onChanged,
   });
 
-  final String label;
+  final String label, placeholder;
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
   final int maxLines;
   final String? errorText;
   final ValueChanged<String>? onChanged;

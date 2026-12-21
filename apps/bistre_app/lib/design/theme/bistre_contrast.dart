@@ -350,20 +350,11 @@ class BistreCustomThemeOverrides {
   });
 
   static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
-  static const List<String> keys = <String>[
-    'bgCanvas',
-    'bgSurface',
-    'bgElevated',
-    'inkPrimary',
-    'inkSecondary',
-    'inkMuted',
-    'accentWax',
-    'accentBrass',
-    'borderHairline',
-    'statusOk',
-    'statusWarn',
-    'statusErr',
-  ];
+  static final List<String> keys = List<String>.unmodifiable(
+    'bgCanvas,bgSurface,bgElevated,inkPrimary,inkSecondary,inkMuted,'
+            'accentWax,accentBrass,borderHairline,statusOk,statusWarn,statusErr'
+        .split(','),
+  );
 
   final String? bgCanvas, bgSurface, bgElevated;
   final String? inkPrimary, inkSecondary, inkMuted;

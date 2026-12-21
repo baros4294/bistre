@@ -30,21 +30,22 @@ String effectiveMcpToolPermissionFor(
 
 Future<void> setMcpPermissionOverride(
   FolioControllerBase c,
-  String key,
-  String mode,
-) => persistToolPermission(c, key, mode == 'inherit' ? null : mode);
+  String k,
+  String m,
+) => persistToolPermission(c, k, m == 'inherit' ? null : m);
 
 Future<void> setMcpToolEnabledFromContext(
   FolioControllerBase c,
   String sid,
   String tool,
   bool enabled,
-) {
-  final mode = !enabled
+) => setMcpPermissionOverride(
+  c,
+  mcpToolPermissionKey(sid, tool),
+  !enabled
       ? 'off'
-      : (effectiveMcpServerPermissionFor(c, sid) == 'off' ? 'ask' : 'inherit');
-  return setMcpPermissionOverride(c, mcpToolPermissionKey(sid, tool), mode);
-}
+      : (effectiveMcpServerPermissionFor(c, sid) == 'off' ? 'ask' : 'inherit'),
+);
 
 /// Loads cached discovered tool names (`mcp.tools_cache:<server_id>`) for all configured MCP servers.
 Future<Map<String, List<String>>> loadCachedMcpToolsForServers(

@@ -28,8 +28,7 @@ class FolioFadeSlide extends StatefulWidget {
 
   /// Pop-in pills (toasts, Jump to latest) also grow from this scale (DESIGN §6: 0.90).
   final double beginScale;
-  final bool fade;
-  final bool reduceMotionOverride;
+  final bool fade, reduceMotionOverride;
 
   @override
   State<FolioFadeSlide> createState() => _FolioFadeSlideState();

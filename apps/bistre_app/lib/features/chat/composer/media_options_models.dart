@@ -53,17 +53,7 @@ class ImageMediaOptions {
   final int? count, seed;
   final bool? watermark;
 
-  bool get isEmpty =>
-      aspectRatio == null &&
-      resolution == null &&
-      quality == null &&
-      outputFormat == null &&
-      background == null &&
-      count == null &&
-      seed == null &&
-      negativePrompt == null &&
-      watermark == null &&
-      moderation == null;
+  bool get isEmpty => toJson().isEmpty;
 
   ImageMediaOptions copyWith({
     String? aspectRatio,
@@ -157,16 +147,7 @@ class VideoMediaOptions {
   final int? durationS, fps, seed;
   final bool? generateAudio, cameraFixed, watermark;
 
-  bool get isEmpty =>
-      aspectRatio == null &&
-      resolution == null &&
-      durationS == null &&
-      generateAudio == null &&
-      cameraFixed == null &&
-      fps == null &&
-      seed == null &&
-      negativePrompt == null &&
-      watermark == null;
+  bool get isEmpty => toJson().isEmpty;
 
   VideoMediaOptions copyWith({
     String? aspectRatio,

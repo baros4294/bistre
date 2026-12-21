@@ -42,26 +42,14 @@ class BistreInteractive extends StatefulWidget {
   final VoidCallback? onTap;
   final Widget Function(BuildContext context, bool hovered, bool focused)
   builder;
-  final String? semanticsLabel;
-  final String? semanticsValue;
-  final String? semanticsHint;
-  final bool? selected;
-  final bool? checked;
-  final bool? toggled;
-  final bool? expanded;
-  final bool? inMutuallyExclusiveGroup;
-  final bool link;
-  final bool excludeSemantics;
-  final bool enabled;
-  final bool autofocus;
+  final String? semanticsLabel, semanticsValue, semanticsHint;
+  final bool? selected, checked, toggled, expanded, inMutuallyExclusiveGroup;
+  final bool link, excludeSemantics, enabled, autofocus, showDefaultFocusRing;
   final FocusNode? focusNode;
   final ValueChanged<bool>? onHoverChanged;
   final Map<ShortcutActivator, Intent>? shortcuts;
-  final double pressScale;
-  final double hoverScale;
+  final double pressScale, hoverScale, focusBorderRadius;
   final MouseCursor cursor;
-  final bool showDefaultFocusRing;
-  final double focusBorderRadius;
 
   @override
   State<BistreInteractive> createState() => _BistreInteractiveState();
@@ -155,7 +143,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
 class PressableArea extends StatelessWidget {
   const PressableArea({
     super.key,
-    required this.label,
+    this.label,
     required this.onPressed,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
@@ -166,14 +154,12 @@ class PressableArea extends StatelessWidget {
     this.focusNode,
   });
 
-  final String label;
+  final String? label;
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;
-  final bool? expanded;
-  final bool? selected;
-  final bool link;
-  final bool excludeSemantics;
+  final bool? expanded, selected;
+  final bool link, excludeSemantics;
   final FocusNode? focusNode;
 
   @override

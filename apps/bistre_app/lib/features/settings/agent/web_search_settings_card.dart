@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/bistre_settings_anchor.dart';
+import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -130,8 +130,8 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                   const BistreIcon.accent(BistreUiIcon.globe),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: InkText(
-                      l10n.t(L10nKey.settingsAgentWebSearch),
+                    child: SettingsPageHeader(
+                      title: l10n.t(L10nKey.settingsAgentWebSearch),
                       role: InkTextRole.titleMedium,
                     ),
                   ),
