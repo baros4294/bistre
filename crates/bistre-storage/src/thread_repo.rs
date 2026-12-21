@@ -175,12 +175,12 @@ impl StorageHandle {
     /// Fetches a single thread by ID.
     pub fn get_thread(&self, thread_id: &str) -> BistreResult<Option<ThreadSummary>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{THREAD_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([thread_id], map_thread_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            &format!("{THREAD_SELECT} WHERE id = ?1"),
+            [thread_id],
+            map_thread_row,
+        )
     }
 
     /// Updates mutable thread metadata (title, pin, topic, assistant, and per-chat overrides) atomically.
@@ -382,22 +382,11 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, thread_id, parent_id, role, provider_meta_json, created_at_ms
+            "SELECT id, thread_id, parent_id, role, '', provider_meta_json, created_at_ms
              FROM nodes WHERE thread_id = ?1 AND provider_meta_json LIKE '%\"attachments\"%'
              ORDER BY rowid DESC LIMIT ?2",
             params![thread_id, cap],
-            |row| {
-                let role_raw: String = row.get(3)?;
-                Ok(NodeRecord {
-                    id: row.get(0)?,
-                    thread_id: row.get(1)?,
-                    parent_id: row.get(2)?,
-                    role: NodeRole::parse(&role_raw),
-                    content: String::new(),
-                    provider_meta_json: row.get(4)?,
-                    created_at_ms: row.get(5)?,
-                })
-            },
+            map_node_row,
         )
     }
 
@@ -429,10 +418,12 @@ impl StorageHandle {
     /// enabling lag-free unread badges (`last_viewed_rev` vs `history_rev`) without reloading nodes.
     pub fn thread_history_rev(&self, thread_id: &str) -> BistreResult<i64> {
         let conn = self.open_reader()?;
-        conn.prepare_cached("SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1")
-            .map_err(map_sqlite_err)?
-            .query_row([thread_id], |row| row.get(0))
-            .map_err(map_sqlite_err)
+        crate::query_one(
+            &conn,
+            "SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
+            [thread_id],
+            |row| row.get(0),
+        )
     }
 
     /// The branch that ends at `leaf_id`, root first: a recursive walk up the parent
@@ -743,21 +734,19 @@ fn copy_thread_row_returning(
     now: i64,
     source_id: &str,
 ) -> BistreResult<ThreadSummary> {
-    tx.prepare_cached(&format!(
-        "INSERT INTO threads ({THREAD_COLUMNS})
-         SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
-             provider_id_override, model_id_override, system_prompt_override,
-             temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
-         FROM threads WHERE id = ?4
-         RETURNING {THREAD_COLUMNS}"
-    ))
-    .map_err(map_sqlite_err)?
-    .query_row(
+    crate::query_opt(
+        tx,
+        &format!(
+            "INSERT INTO threads ({THREAD_COLUMNS})
+             SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
+                 provider_id_override, model_id_override, system_prompt_override,
+                 temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
+             FROM threads WHERE id = ?4
+             RETURNING {THREAD_COLUMNS}"
+        ),
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,
-    )
-    .optional()
-    .map_err(map_sqlite_err)?
+    )?
     .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 

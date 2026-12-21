@@ -350,14 +350,12 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{AGENT_RUN_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        let mut run = stmt
-            .query_row([run_id], map_agent_run_row)
-            .optional()
-            .map_err(map_sqlite_err)?;
-        drop(stmt);
+        let mut run = crate::query_opt(
+            &conn,
+            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+            [run_id],
+            map_agent_run_row,
+        )?;
         if let Some(ref mut rec) = run {
             crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
         }

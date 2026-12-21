@@ -12,8 +12,6 @@
 //! Sources are UI data: replay never sends them back to a model (`wire_history` reads only the
 //! fields it needs from the node metadata).
 
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -91,7 +89,6 @@ fn bounded(text: &str, max_chars: usize) -> String {
 #[derive(Debug, Default)]
 pub(crate) struct GroundingCollector {
     sources: Vec<GroundingSource>,
-    seen: HashSet<String>,
 }
 
 impl GroundingCollector {
@@ -147,25 +144,9 @@ impl GroundingCollector {
     }
 
     fn push(&mut self, url: &str, title: &str, cited: Option<&str>) {
-        let Some(source) = GroundingSource::parse(url, title, cited) else {
-            return;
-        };
-        if self.seen.contains(source.url()) {
-            if let Some(existing) = self.sources.iter_mut().find(|s| s.url == source.url) {
-                if existing.cited_text.is_none() {
-                    existing.cited_text = source.cited_text;
-                }
-                if existing.title.is_empty() {
-                    existing.title = source.title;
-                }
-            }
-            return;
+        if let Some(source) = GroundingSource::parse(url, title, cited) {
+            merge_sources(&mut self.sources, vec![source]);
         }
-        if self.sources.len() >= MAX_SOURCES_PER_TURN {
-            return;
-        }
-        self.seen.insert(source.url.clone());
-        self.sources.push(source);
     }
 }
 
@@ -178,22 +159,18 @@ pub(crate) fn extract_sources_from_tool_call(
     let mut out = Vec::new();
     match tool_name {
         "web_fetch" => {
-            let url = match serde_json::from_str::<Value>(args_json) {
-                Ok(v) => v
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .map_or_default(ToOwned::to_owned),
-                Err(_) => String::new(),
-            };
+            #[derive(serde::Deserialize)]
+            struct UrlArg {
+                #[serde(default)]
+                url: String,
+            }
+            let url = serde_json::from_str::<UrlArg>(args_json).map_or_default(|a| a.url);
             let mut title = String::new();
             let mut snippet = None;
             for line in output_text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-                if let Some(rest) = line.strip_prefix("Title:") {
-                    rest.trim().clone_into(&mut title);
-                    continue;
-                }
-                if title.is_empty()
-                    && let Some(rest) = line.strip_prefix("# ")
+                if let Some(rest) = line
+                    .strip_prefix("Title:")
+                    .or_else(|| title.is_empty().then(|| line.strip_prefix("# ")).flatten())
                 {
                     rest.trim().clone_into(&mut title);
                     continue;
@@ -205,9 +182,7 @@ pub(crate) fn extract_sources_from_tool_call(
                     }
                 }
             }
-            if let Some(src) = GroundingSource::parse(&url, &title, snippet.as_deref()) {
-                out.push(src);
-            }
+            out.extend(GroundingSource::parse(&url, &title, snippet.as_deref()));
         }
         "web_search" => {
             for line in output_text.lines().map(str::trim) {
@@ -227,9 +202,7 @@ pub(crate) fn extract_sources_from_tool_call(
                         .map_or(title_raw, |(_, rest)| rest)
                         .trim_matches('*')
                         .trim_matches(['[', ']']);
-                    if let Some(src) = GroundingSource::parse(url_part, title, None) {
-                        out.push(src);
-                    }
+                    out.extend(GroundingSource::parse(url_part, title, None));
                 }
             }
         }
@@ -254,23 +227,19 @@ pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
 
 /// Deduplicates and merges `extra` sources into `base`, preserving richer `title`/`cited_text`.
 pub(crate) fn merge_sources(base: &mut Vec<GroundingSource>, extra: Vec<GroundingSource>) {
-    let mut seen: HashSet<String> = base.iter().map(|s| s.url.clone()).collect();
     for src in extra {
-        if seen.contains(&src.url) {
-            if let Some(existing) = base.iter_mut().find(|s| s.url == src.url) {
-                if existing.title.is_empty() && !src.title.is_empty() {
-                    existing.title = src.title;
-                }
-                if existing.cited_text.is_none() && src.cited_text.is_some() {
-                    existing.cited_text = src.cited_text;
-                }
+        if let Some(existing) = base.iter_mut().find(|s| s.url == src.url) {
+            if existing.title.is_empty() && !src.title.is_empty() {
+                existing.title = src.title;
+            }
+            if existing.cited_text.is_none() && src.cited_text.is_some() {
+                existing.cited_text = src.cited_text;
             }
             continue;
         }
         if base.len() >= MAX_SOURCES_PER_TURN {
             break;
         }
-        seen.insert(src.url.clone());
         base.push(src);
     }
 }
@@ -278,12 +247,8 @@ pub(crate) fn merge_sources(base: &mut Vec<GroundingSource>, extra: Vec<Groundin
 /// Binds each source lacking `cited_text` to the best matching non-blank line in `reply_text`
 /// (`Line N: <excerpt>`) by URL, host, or title-word match so Studio Sources shows context.
 pub(crate) fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply_text: &str) {
-    let lines: Vec<(usize, &str)> = reply_text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .enumerate()
-        .map(|(i, l)| (i + 1, l))
+    let lines: Vec<(usize, &str)> = (1..)
+        .zip(reply_text.lines().map(str::trim).filter(|l| !l.is_empty()))
         .collect();
     if lines.is_empty() {
         return;
@@ -292,10 +257,10 @@ pub(crate) fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply
         if src.cited_text.is_some() {
             continue;
         }
-        let host = match reqwest::Url::parse(&src.url) {
-            Ok(u) => u.host_str().map_or_default(str::to_ascii_lowercase),
-            Err(_) => String::new(),
-        };
+        let host = reqwest::Url::parse(&src.url).map_or_else(
+            |_| String::new(),
+            |u| u.host_str().map_or_default(str::to_ascii_lowercase),
+        );
         let title_words: Vec<String> = src
             .title
             .split(|c: char| !c.is_alphanumeric())

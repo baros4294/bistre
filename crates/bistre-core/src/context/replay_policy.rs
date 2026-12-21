@@ -171,15 +171,47 @@ pub struct ContinuationSegment {
 }
 
 /// Parsed subset of `NodeRecord.provider_meta_json` relevant to wire replay.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct ParsedTurnWireMeta {
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_opt"
+    )]
     pub origin: Option<TurnOriginMeta>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_opt"
+    )]
     pub server_state: Option<ServerStateMeta>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
     pub reasoning_blocks: Vec<ReasoningBlock>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
     pub tool_calls: Vec<StoredToolCall>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_opt"
+    )]
     pub tool_result: Option<StoredToolResult>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_non_empty_string"
+    )]
     pub thinking_text: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
     pub continuation_segments: Vec<ContinuationSegment>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
     pub replay_reasoning_content: bool,
 }
 

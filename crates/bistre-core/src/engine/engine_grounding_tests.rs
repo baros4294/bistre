@@ -9,9 +9,12 @@ use serde_json::Value;
 use tempfile::tempdir;
 
 use super::engine_grounding::{
-    NodeGrounding, aggregate_grounding_nodes, aggregate_grounding_nodes_with_counter,
-    parse_grounding_node_meta_with_hook,
+    NodeGrounding, aggregate_grounding_nodes_with_counter, parse_grounding_node_meta_with_hook,
 };
+
+fn aggregate_grounding_nodes(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
+    aggregate_grounding_nodes_with_counter(nodes, || {})
+}
 use crate::context::grounding::{
     GROUNDING_META_VERSION, GroundingSource, MAX_SOURCES_PER_TURN, bind_sources_to_reply_lines,
     extract_markdown_link_sources, extract_sources_from_tool_call, merge_sources,
@@ -108,160 +111,168 @@ fn baseline_aggregate(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
     out
 }
 
-fn seed_multi_branch_grounding_thread(
+fn seed_branch_and_fetch_turns(
     storage: &StorageHandle,
+    tid: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let thread = storage.create_thread(None, "Multi-Branch", ThreadMode::Act, None, None)?;
-    let tid = thread.id;
     let u1 = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         None,
         NodeRole::User,
         "plain question".to_owned(),
         None,
     )?;
     let a1 = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(u1.id),
         NodeRole::Assistant,
         "plain answer".to_owned(),
         Some(r#"{"usage":{"input_tokens":5,"output_tokens":8}}"#.to_owned()),
     )?;
-
-    // Turn 2: provider-native citations + sibling branch with different citations.
     let u2 = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(a1.id),
         NodeRole::User,
         "weather?".to_owned(),
         None,
     )?;
     let a2_main = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(u2.id.clone()),
         NodeRole::Assistant,
         "Forecast from weather.example says sunny.".to_owned(),
         Some(r#"{"grounding":{"v":1,"sources":[{"url":"https://weather.example/today","title":"Weather Today"}]}}"#.to_owned()),
     )?;
     storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(u2.id),
         NodeRole::Assistant,
         "Alt branch cites climate.example.".to_owned(),
         Some(r#"{"grounding":{"v":1,"sources":[{"url":"https://climate.example/alt","title":"Climate Alt"}]}}"#.to_owned()),
     )?;
-
-    // Turn 3: web_fetch + non-web tool + final reply with markdown link.
     let u3 = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(a2_main.id),
         NodeRole::User,
         "fetch docs".to_owned(),
         None,
     )?;
     let a3_call = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(u3.id),
         NodeRole::Assistant,
         String::new(),
         Some(r#"{"tool_calls":[{"call_id":"c_fetch","name":"web_fetch","arguments_json":"{\"url\":\"https://docs.example/guide\"}"},{"call_id":"c_read","name":"read_file","arguments_json":"{\"path\":\"README.md\"}"}]}"#.to_owned()),
     )?;
     let t3_fetch = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(a3_call.id),
         NodeRole::Tool,
         "Title: Guide Docs\nDetailed guide body line for citation.".to_owned(),
         Some(r#"{"tool_result":{"call_id":"c_fetch","name":"web_fetch"}}"#.to_owned()),
     )?;
     let t3_read = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(t3_fetch.id),
         NodeRole::Tool,
         "local file contents".to_owned(),
         Some(r#"{"tool_result":{"call_id":"c_read","name":"read_file"}}"#.to_owned()),
     )?;
     let a3_final = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(t3_read.id),
         NodeRole::Assistant,
         "See [Extra Link](https://extra.example/page) and Guide Docs.".to_owned(),
         None,
     )?;
+    Ok(a3_final.id)
+}
 
-    // Turn 4: aborted web_search followed by CompactionSummary boundary (must reset pending sources).
+fn seed_compaction_and_search_turns(
+    storage: &StorageHandle,
+    tid: &str,
+    parent_id: String,
+) -> TestResult {
     let u4 = storage.append_node(
-        tid.clone(),
-        Some(a3_final.id),
+        tid.to_owned(),
+        Some(parent_id),
         NodeRole::User,
         "search".to_owned(),
         None,
     )?;
     let a4_call = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(u4.id),
         NodeRole::Assistant,
         String::new(),
         Some(r#"{"tool_calls":[{"call_id":"c_search","name":"web_search","arguments_json":"{\"query\":\"rust\"}"}]}"#.to_owned()),
     )?;
     let t4_search = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(a4_call.id),
         NodeRole::Tool,
         "1. Rust Lang: https://rust-lang.example/book".to_owned(),
         Some(r#"{"tool_result":{"call_id":"c_search","name":"web_search"}}"#.to_owned()),
     )?;
     let comp = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(t4_search.id),
         NodeRole::CompactionSummary,
         "compacted".to_owned(),
         None,
     )?;
     let a5_after_comp = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(comp.id),
         NodeRole::Assistant,
         "Post-compaction ungrounded reply with [Ignored](https://ignored.example/x).".to_owned(),
         None,
     )?;
-
-    // Turn 5: System boundary + web_search completed turn + v2 invalid grounding.
     let sys = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(a5_after_comp.id),
         NodeRole::System,
         "sys".to_owned(),
         None,
     )?;
     let a6_call = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(sys.id),
         NodeRole::Assistant,
         String::new(),
         Some(r#"{"tool_calls":[{"call_id":"c_s2","name":"web_search","arguments_json":"{\"query\":\"sqlite\"}"}]}"#.to_owned()),
     )?;
     let t6_search = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(a6_call.id),
         NodeRole::Tool,
         "1. SQLite Docs: https://sqlite.example/index".to_owned(),
         Some(r#"{"tool_result":{"call_id":"c_s2","name":"web_search"}}"#.to_owned()),
     )?;
     let a6_final = storage.append_node(
-        tid.clone(),
+        tid.to_owned(),
         Some(t6_search.id),
         NodeRole::Assistant,
         "SQLite Docs explain indexing.".to_owned(),
         Some(r#"{"grounding":{"v":2,"sources":[{"url":"https://bad-version.example/","title":"Bad"}]}}"#.to_owned()),
     )?;
-    let _u_end = storage.append_node(
-        tid.clone(),
+    storage.append_node(
+        tid.to_owned(),
         Some(a6_final.id),
         NodeRole::User,
         "thanks".to_owned(),
         None,
     )?;
-    Ok(tid)
+    Ok(())
+}
+
+fn seed_multi_branch_grounding_thread(
+    storage: &StorageHandle,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let thread = storage.create_thread(None, "Multi-Branch", ThreadMode::Act, None, None)?;
+    let after_fetch = seed_branch_and_fetch_turns(storage, &thread.id)?;
+    seed_compaction_and_search_turns(storage, &thread.id, after_fetch)?;
+    Ok(thread.id)
 }
 
 #[test]
@@ -350,12 +361,12 @@ fn ungrounded_thread_returns_empty_without_parsing() -> TestResult {
         parent = Some(a.id);
     }
     let candidates = storage.list_grounding_candidate_nodes(&thread.id)?;
-    assert!(candidates.is_empty());
+    assert_eq!(candidates, Vec::new());
     let mut parse_count = 0_usize;
     let out = aggregate_grounding_nodes_with_counter(candidates, || {
         parse_count += 1;
     });
-    assert!(out.is_empty());
+    assert_eq!(out, Vec::new());
     assert_eq!(parse_count, 0);
     Ok(())
 }
@@ -368,25 +379,22 @@ fn streaming_parser_skips_unrelated_json_and_handles_lenient_grounding_shapes() 
         || parses += 1,
     );
     assert_eq!(parses, 0);
-    assert!(skipped.grounding.is_empty());
-    assert!(skipped.tool_calls.is_empty());
+    assert_eq!(skipped.grounding, Vec::new());
+    assert_eq!(skipped.tool_calls, Vec::new());
     assert!(skipped.tool_result.is_none());
 
     // Sources before version, malformed title type, and non-object entry are tolerated.
     let lenient_raw = r#"{"grounding":{"sources":[42,{"url":"https://ok.example/p","title":99,"cited_text":"quote"}],"v":1},"tool_calls":[{"call_id":"c1","name":"web_fetch","arguments_json":"{}"}]}"#;
-    let parsed = parse_grounding_node_meta_with_hook(Some(lenient_raw), || parses += 1);
+    let meta = parse_grounding_node_meta_with_hook(Some(lenient_raw), || parses += 1);
     assert_eq!(parses, 1);
-    assert_eq!(parsed.tool_calls.len(), 1);
-    assert_eq!(parsed.grounding.len(), 1);
+    assert_eq!(meta.tool_calls.len(), 1);
+    assert_eq!(meta.grounding.len(), 1);
     assert_eq!(
-        parsed.grounding.first().map(GroundingSource::url),
+        meta.grounding.first().map(GroundingSource::url),
         Some("https://ok.example/p")
     );
     assert_eq!(
-        parsed
-            .grounding
-            .first()
-            .and_then(GroundingSource::cited_text),
+        meta.grounding.first().and_then(GroundingSource::cited_text),
         Some("quote")
     );
 }

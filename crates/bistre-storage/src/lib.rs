@@ -548,6 +548,17 @@ where
         .map_err(map_sqlite_err)
 }
 
+pub(crate) fn query_one<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<T>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row(p, f)
+        .map_err(map_sqlite_err)
+}
+
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
     match val.map(u32::try_from) {
         Some(Ok(v)) => Some(v),
