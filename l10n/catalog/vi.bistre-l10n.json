@@ -8337,6 +8337,62 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.subtab.agent.mcp_runtime": {
+      "message": "MCP & Vận hành",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory_schedules": {
+      "message": "Bộ nhớ & Lịch trình",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.workspace_tools": {
+      "message": "Không gian & Công cụ",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.profile_language": {
+      "message": "Hồ sơ & Ngôn ngữ",
+      "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.typography_theme": {
+      "message": "Kiểu chữ & Giao diện",
+      "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.storage_backup": {
+      "message": "Lưu trữ & Sao lưu",
+      "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.sync": {
+      "message": "Đồng bộ",
+      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.updates": {
+      "message": "Cập nhật",
+      "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "settings.sync.access_key": {
       "message": "Access key ID",
       "context": "Input label for S3 access key ID",
