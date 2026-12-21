@@ -246,11 +246,9 @@ impl DurableRun<'_> {
         )
     }
 
-    fn advance_paused_turn(&mut self, asst_id: String) {
+    fn begin_next_step(&mut self) {
         self.reset_turn_wal();
         self.short_retry_count = 0;
-        self.current_parent_id = asst_id;
-        self.resume_paused = true;
         self.step_index = self.step_index.saturating_add(1);
         self.current_stream_node_id = Uuid::now_v7().to_string();
         emit_logged(
@@ -262,6 +260,12 @@ impl DurableRun<'_> {
                 node_id: self.current_stream_node_id.clone(),
             },
         );
+    }
+
+    fn advance_paused_turn(&mut self, asst_id: String) {
+        self.current_parent_id = asst_id;
+        self.resume_paused = true;
+        self.begin_next_step();
     }
 
     async fn execute_pending_tools(
@@ -336,19 +340,7 @@ impl DurableRun<'_> {
             );
             return false;
         }
-        self.reset_turn_wal();
-        self.short_retry_count = 0;
-        self.step_index = self.step_index.saturating_add(1);
-        self.current_stream_node_id = Uuid::now_v7().to_string();
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::RunStarted {
-                thread_id: self.thread_id.to_owned(),
-                node_id: self.current_stream_node_id.clone(),
-            },
-        );
+        self.begin_next_step();
         note_write(
             "agent_run_update",
             self.storage.update_agent_run(

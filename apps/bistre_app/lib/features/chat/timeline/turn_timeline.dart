@@ -270,30 +270,46 @@ GroupedVisibleFeed groupVisibleNodes(
       var toolCount = 0;
       var hasSig = false;
 
+      void recordAssistantNode(EngineNode cur) {
+        final u = cur.usageMeta;
+        if (u != null) usages.add(u);
+        final sig = _nodeHasSignature(cur);
+        hasSig |= sig;
+        if (showThinkingCards && u != null && u.hasThinking) {
+          thoughtCounter++;
+          totalDurationMs += u.thinkingDurationMs;
+          steps.add(
+            ThoughtTimelineStep(
+              id: '${cur.id}:thought',
+              index: thoughtCounter,
+              text: u.thinkingText.trim(),
+              durationMs: u.thinkingDurationMs,
+              hasSignature: sig,
+            ),
+          );
+        }
+      }
+
+      void addTurnEntry(EngineNode anchorNode, int anchorIndex) {
+        entries.add(
+          AssistantTurnFeedEntry(
+            group: TurnGroup(
+              anchorNode: anchorNode,
+              anchorIndex: anchorIndex,
+              steps: steps,
+              turnUsage: TurnUsageSummary.aggregate(usages),
+              totalDurationMs: totalDurationMs,
+              toolCount: toolCount,
+              hasSignature: hasSig,
+            ),
+          ),
+        );
+      }
+
       // 1. Consume intermediate tool/thought steps (stopping before ask_user or final reply).
       while (i < nodes.length &&
           isToolStepNode(nodes[i]) &&
           askUserQuestionOf(nodes, i) == null) {
-        final cur = nodes[i];
-        if (cur.role == 'assistant') {
-          final u = cur.usageMeta;
-          if (u != null) usages.add(u);
-          final sig = _nodeHasSignature(cur);
-          hasSig |= sig;
-          if (showThinkingCards && u != null && u.hasThinking) {
-            thoughtCounter++;
-            totalDurationMs += u.thinkingDurationMs;
-            steps.add(
-              ThoughtTimelineStep(
-                id: '${cur.id}:thought',
-                index: thoughtCounter,
-                text: u.thinkingText.trim(),
-                durationMs: u.thinkingDurationMs,
-                hasSignature: sig,
-              ),
-            );
-          }
-        }
         i++;
       }
 
@@ -304,38 +320,20 @@ GroupedVisibleFeed groupVisibleNodes(
           start,
           withThinking: false,
         );
-        // Interleave tool entries cleanly right after the thoughts from those nodes.
-        final interleaved = <TurnTimelineStep>[];
         var toolCursor = 0;
-        var thoughtIdx = 0;
         for (var k = start; k < i; k++) {
           final cur = nodes[k];
           if (cur.role == 'assistant') {
-            final u = cur.usageMeta;
-            if (showThinkingCards && u != null && u.hasThinking) {
-              thoughtIdx++;
-              interleaved.add(
-                ThoughtTimelineStep(
-                  id: '${cur.id}:thought',
-                  index: thoughtIdx,
-                  text: u.thinkingText.trim(),
-                  durationMs: u.thinkingDurationMs,
-                  hasSignature: _nodeHasSignature(cur),
-                ),
-              );
-            }
+            recordAssistantNode(cur);
           } else if (cur.role == 'tool' && toolCursor < toolEntries.length) {
             final t = toolEntries[toolCursor++];
             totalDurationMs += t.durationMs;
             toolCount++;
             if (showToolCards) {
-              interleaved.add(ToolTimelineStep(entry: t));
+              steps.add(ToolTimelineStep(entry: t));
             }
           }
         }
-        steps
-          ..clear()
-          ..addAll(interleaved);
       }
 
       // 2. Check whether a final visible assistant reply immediately follows these steps.
@@ -346,40 +344,12 @@ GroupedVisibleFeed groupVisibleNodes(
           !isToolStepNode(nodes[i])) {
         finalReply = nodes[i];
         finalIndex = i;
-        final u = finalReply.usageMeta;
-        if (u != null) usages.add(u);
-        final sig = _nodeHasSignature(finalReply);
-        hasSig |= sig;
-        if (showThinkingCards && u != null && u.hasThinking) {
-          thoughtCounter++;
-          totalDurationMs += u.thinkingDurationMs;
-          steps.add(
-            ThoughtTimelineStep(
-              id: '${finalReply.id}:thought',
-              index: thoughtCounter,
-              text: u.thinkingText.trim(),
-              durationMs: u.thinkingDurationMs,
-              hasSignature: sig,
-            ),
-          );
-        }
+        recordAssistantNode(finalReply);
         i++;
       }
 
       if (finalReply != null) {
-        entries.add(
-          AssistantTurnFeedEntry(
-            group: TurnGroup(
-              anchorNode: finalReply,
-              anchorIndex: finalIndex,
-              steps: steps,
-              turnUsage: TurnUsageSummary.aggregate(usages),
-              totalDurationMs: totalDurationMs,
-              toolCount: toolCount,
-              hasSignature: hasSig,
-            ),
-          ),
-        );
+        addTurnEntry(finalReply, finalIndex);
       } else if (isStreaming && i == nodes.length) {
         // Steps committed so far during the active streaming run fold into the live card!
         trailingSteps = steps;
@@ -387,19 +357,7 @@ GroupedVisibleFeed groupVisibleNodes(
         trailingHasSignature = hasSig;
       } else if (steps.isNotEmpty) {
         // Standalone completed tool steps with no final assistant text (e.g. stopped mid-run).
-        entries.add(
-          AssistantTurnFeedEntry(
-            group: TurnGroup(
-              anchorNode: nodes[start],
-              anchorIndex: start,
-              steps: steps,
-              turnUsage: TurnUsageSummary.aggregate(usages),
-              totalDurationMs: totalDurationMs,
-              toolCount: toolCount,
-              hasSignature: hasSig,
-            ),
-          ),
-        );
+        addTurnEntry(nodes[start], start);
       }
       continue;
     }

@@ -245,8 +245,8 @@ impl McpUsageSink<'_> {
             *self.truncated = true;
             return false;
         }
-        let pos = if let Some(p) = self.servers.iter().position(|s| s.server_id == srv.id) {
-            p
+        let server = if let Some(s) = self.servers.iter_mut().find(|s| s.server_id == srv.id) {
+            s
         } else {
             if self.servers.len() >= self.max_servers {
                 *self.truncated = true;
@@ -257,14 +257,14 @@ impl McpUsageSink<'_> {
                 label: srv.name.clone(),
                 tools: Vec::new(),
             });
-            self.servers.len() - 1
+            let Some(last) = self.servers.last_mut() else {
+                return false;
+            };
+            last
         };
-        if let Some(server) = self.servers.get_mut(pos) {
-            server.tools.push(tool);
-            self.listed += 1;
-            return true;
-        }
-        false
+        server.tools.push(tool);
+        self.listed += 1;
+        true
     }
 }
 
@@ -286,13 +286,15 @@ pub(crate) fn append_disabled_mcp_tools(
             if catalog.mcp_dispatch.contains_key(&exposed) {
                 continue;
             }
-            let tool = crate::context_breakdown::McpToolUsage {
-                name: def.name,
-                tokens: 0,
-                deferred: false,
-                disabled: true,
-            };
-            if !sink.push(&srv, tool) {
+            if !sink.push(
+                &srv,
+                crate::context_breakdown::McpToolUsage {
+                    name: def.name,
+                    tokens: 0,
+                    deferred: false,
+                    disabled: true,
+                },
+            ) {
                 return;
             }
         }

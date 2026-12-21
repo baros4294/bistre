@@ -28,6 +28,17 @@ class SpendBreakdownSection extends StatefulWidget {
   State<SpendBreakdownSection> createState() => _SpendBreakdownSectionState();
 }
 
+/// Localized label key for an [EngineSpendPurpose] bucket.
+L10nKey spendPurposeLabel(EngineSpendPurpose p) => switch (p) {
+  EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
+  EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
+  EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
+  EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
+  EngineSpendPurpose.translation =>
+    L10nKey.settingsDefaultModelsUsageTranslation,
+  EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
+};
+
 class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   SpendBreakdownRange _range = SpendBreakdownRange.month;
   SpendBreakdownGrouping _group = SpendBreakdownGrouping.model;
@@ -102,16 +113,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     SpendBreakdownGrouping.purpose => 'spend_group_purpose',
   };
 
-  static L10nKey _purposeLabel(EngineSpendPurpose p) => switch (p) {
-    EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
-    EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
-    EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
-    EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
-    EngineSpendPurpose.translation =>
-      L10nKey.settingsDefaultModelsUsageTranslation,
-    EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
-  };
-
   String _providerName(String providerId) {
     for (final p in widget.controller.providers) {
       if (p.id == providerId && p.name.isNotEmpty) return p.name;
@@ -150,7 +151,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       data.byPurpose
           .map(
             (u) => (
-              label: l10n.t(_purposeLabel(u.purpose)),
+              label: l10n.t(spendPurposeLabel(u.purpose)),
               requests: u.requests,
               tokens: u.totalTokens,
               costMicros: u.costMicros,

@@ -29,40 +29,32 @@ Widget _mcpTokenRow(
   bool header = false,
   bool muted = false,
   Widget? trailing,
-}) => Padding(
-  padding: header
-      ? const EdgeInsetsDirectional.only(top: 6)
-      : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3),
-  child: LabelControlLayout(
-    gap: 8,
-    stackGap: 2,
-    label: InkText(
-      label,
-      role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-      color: muted ? theme.inkMuted : null,
+}) {
+  final tokenText = InkText(
+    l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
+    role: InkTextRole.captionMeta,
+  );
+  return Padding(
+    padding: header
+        ? const EdgeInsetsDirectional.only(top: 6)
+        : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3),
+    child: LabelControlLayout(
+      gap: 8,
+      stackGap: 2,
+      label: InkText(
+        label,
+        role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+        color: muted ? theme.inkMuted : null,
+      ),
+      control: trailing == null
+          ? tokenText
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [tokenText, const SizedBox(width: 8), trailing],
+            ),
     ),
-    control: trailing == null
-        ? InkText(
-            l10n.t(L10nKey.chatContextTokens, {
-              'tokens': l10n.compactCount(tokens),
-            }),
-            role: InkTextRole.captionMeta,
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkText(
-                l10n.t(L10nKey.chatContextTokens, {
-                  'tokens': l10n.compactCount(tokens),
-                }),
-                role: InkTextRole.captionMeta,
-              ),
-              const SizedBox(width: 8),
-              trailing,
-            ],
-          ),
-  ),
-);
+  );
+}
 
 /// Second page of `ContextBreakdownPanel`: lists each MCP server and its tool schemas with
 /// responsive label/token rows and quick enable/disable switches that wrap cleanly at 200%

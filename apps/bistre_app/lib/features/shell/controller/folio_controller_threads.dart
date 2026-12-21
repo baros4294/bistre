@@ -50,17 +50,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await _persistDraftNow(pending.threadId, pending.text);
   }
 
-  Future<void> _persistDraftNow(String threadId, String text) async {
-    try {
-      await gateway.saveDraft(threadId, text);
-      if (session.disposed) return;
-      if (threadStore.activeThread?.id == threadId) {
-        draftSavedState.value = text.isNotEmpty;
-      }
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _persistDraftNow(String threadId, String text) =>
+      guardVoid(() async {
+        await gateway.saveDraft(threadId, text);
+        if (session.disposed) return;
+        if (threadStore.activeThread?.id == threadId) {
+          draftSavedState.value = text.isNotEmpty;
+        }
+      });
 
   Future<bool> submitPassage(String rawText) async {
     final body = rawText.trim();
@@ -273,7 +270,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       session.clearDiagnosticFor(tid);
       final created = await gateway.translateNode(
         threadId: tid,
@@ -300,16 +297,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
       catalog.walletDailySpendMicros = spend;
       showToast(L10nKey.toastTranslated);
       notify(StoreMask.thread | StoreMask.sessionComposer | StoreMask.catalog);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// Copies the conversation up to [nodeId] into a new chat and opens it.
   Future<void> branchIntoNewChat(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    try {
+    await guardVoid(() async {
       final fork = await gateway.forkThread(threadId: tid, nodeId: nodeId);
       if (session.disposed) return;
       threadStore.upsertThread(fork, reorder: true);
@@ -317,9 +312,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
       notify(StoreMask.threadSwitch);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   Future<void> _finishBranchMutation({
@@ -354,7 +347,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
@@ -365,9 +358,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         toast: toast,
         refreshStorage: refreshStorage,
       );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// `/rewind`: removes the last message the user sent with everything after it.
@@ -562,38 +553,35 @@ mixin FolioThreadsMixin on FolioControllerBase {
   static Object? _decodeKv(String? raw) =>
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
-  Future<void> loadAgentWorkspaceConfig() async {
-    try {
-      final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
-        gateway.getKvMeta('agent.workspace_root'),
-        gateway.getKvMeta('agent.web_search'),
-        gateway.getKvMeta('agent.tool_permissions'),
-        gateway.getKvMeta('agent.mcp_servers'),
-      ).wait;
-      if (session.disposed) return;
-      threadStore.workspaceRootPath = rawRoot ?? '';
-      catalog.webSearchEndpoint = rawSearch ?? '';
-      prefs.profileAvatarPath = prefs.settings.userAvatarPath;
-      if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
-        threadStore.toolPermissions = <String, String>{
-          for (final e in perms.entries)
-            if (e.value is String) e.key: e.value! as String,
-        };
-      }
-      if (_decodeKv(rawMcp) case final List<Object?> servers) {
-        catalog.mcpServers = servers
-            .whereType<Map<String, Object?>>()
-            .map(EngineMcpServerConfig.fromJson)
-            .toList(growable: false);
-        catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
-          this,
-          catalog.mcpServers,
-        );
-      }
-    } catch (e) {
-      noteNonFatal('agent_workspace_config_load', e);
-    }
-  }
+  Future<void> loadAgentWorkspaceConfig() =>
+      nonFatalVoid('agent_workspace_config_load', () async {
+        final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
+          gateway.getKvMeta('agent.workspace_root'),
+          gateway.getKvMeta('agent.web_search'),
+          gateway.getKvMeta('agent.tool_permissions'),
+          gateway.getKvMeta('agent.mcp_servers'),
+        ).wait;
+        if (session.disposed) return;
+        threadStore.workspaceRootPath = rawRoot ?? '';
+        catalog.webSearchEndpoint = rawSearch ?? '';
+        prefs.profileAvatarPath = prefs.settings.userAvatarPath;
+        if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
+          threadStore.toolPermissions = <String, String>{
+            for (final e in perms.entries)
+              if (e.value is String) e.key: e.value! as String,
+          };
+        }
+        if (_decodeKv(rawMcp) case final List<Object?> servers) {
+          catalog.mcpServers = servers
+              .whereType<Map<String, Object?>>()
+              .map(EngineMcpServerConfig.fromJson)
+              .toList(growable: false);
+          catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
+            this,
+            catalog.mcpServers,
+          );
+        }
+      });
 
   @override
   Future<int> loadThreadKvExtras(
@@ -606,7 +594,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         generation != threadStore.threadGeneration ||
         startVersion != threadStore.threadExtrasVersion ||
         session.disposed;
-    try {
+    return nonFatalOr('thread_kv_extras_load', 0, () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         gateway.getKvMeta('thread_pinned_nodes:$threadId'),
         gateway.getKvMeta('thread_spend_limit:$threadId'),
@@ -629,10 +617,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ..activeChatSpendLimitMicros = int.tryParse((rawLimit ?? '').trim());
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal('thread_kv_extras_load', e);
-      return 0;
-    }
+    });
   }
 
   void setReplyPrefill(String text) {
@@ -671,15 +656,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     }
     notify(StoreMask.thread);
-    try {
+    await nonFatalVoid('toggle_pin_node', () async {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
         jsonEncode(next.toList(growable: false)),
       );
       showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
-    } catch (e) {
-      noteNonFatal('toggle_pin_node', e);
-    }
+    });
   }
 
   void togglePinnedPanel() {

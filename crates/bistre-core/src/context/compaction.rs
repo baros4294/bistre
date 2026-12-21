@@ -361,24 +361,34 @@ pub(crate) fn create_hierarchical_compaction_with_policy(
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
     let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
-    let Some((to_compact, [first_kept, ..])) =
-        split_branch_with_policy(&regular, policy).and_then(|i| regular.split_at_checked(i))
+    let (to_compact, first_kept_id) =
+        split_compactable_slice(&regular, split_branch_with_policy(&regular, policy))?;
+    commit_compaction_summary(&CompactionCommit {
+        storage,
+        thread_id,
+        branch,
+        to_compact,
+        first_kept_id,
+        pinned_start_id: pin_id.as_deref(),
+        hierarchical: true,
+        custom_summary_text,
+    })
+}
+
+fn split_compactable_slice<'a>(
+    regular: &'a [&'a NodeRecord],
+    split_idx: Option<usize>,
+) -> BistreResult<(&'a [&'a NodeRecord], &'a str)> {
+    let Some((to_compact, [first_kept, ..])) = split_idx
+        .filter(|&i| i > 0)
+        .and_then(|i| regular.split_at_checked(i))
     else {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "not_enough_messages_to_compact",
         ));
     };
-    commit_compaction_summary(&CompactionCommit {
-        storage,
-        thread_id,
-        branch,
-        to_compact,
-        first_kept_id: &first_kept.id,
-        pinned_start_id: pin_id.as_deref(),
-        hierarchical: true,
-        custom_summary_text,
-    })
+    Ok((to_compact, &first_kept.id))
 }
 
 /// Creates a hierarchical, reversible `CompactionSummary` DAG node retaining `keep_recent_tokens`
@@ -495,21 +505,13 @@ pub(crate) fn create_reversible_compaction(
     } else {
         0
     };
-    let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
-        .then(|| regular.split_at_checked(split_idx))
-        .flatten()
-    else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "not_enough_messages_to_compact",
-        ));
-    };
+    let (to_compact, first_kept_id) = split_compactable_slice(&regular, Some(split_idx))?;
     commit_compaction_summary(&CompactionCommit {
         storage,
         thread_id,
         branch,
         to_compact,
-        first_kept_id: &first_kept.id,
+        first_kept_id,
         pinned_start_id: pin_id.as_deref(),
         hierarchical: false,
         custom_summary_text,

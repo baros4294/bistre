@@ -388,28 +388,20 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() async {
-    try {
-      catalog.projects = await gateway.listProjects();
-    } catch (e) {
-      noteNonFatal('load_projects', e);
-    }
-  }
+  Future<void> loadProjects() => nonFatalVoid('load_projects', () async {
+    catalog.projects = await gateway.listProjects();
+  });
 
-  Future<EngineProject?> saveProject(EngineProject project) async {
-    try {
-      final saved = await gateway.saveProject(project);
-      catalog.projects = await gateway.listProjects();
-      if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
-      syncChatFolder();
-      showToast(L10nKey.toastSettingsSaved);
-      notify(StoreMask.thread | StoreMask.catalog);
-      return saved;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
+  Future<EngineProject?> saveProject(EngineProject project) =>
+      guardOr<EngineProject?>(null, () async {
+        final saved = await gateway.saveProject(project);
+        catalog.projects = await gateway.listProjects();
+        if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
+        syncChatFolder();
+        showToast(L10nKey.toastSettingsSaved);
+        notify(StoreMask.thread | StoreMask.catalog);
+        return saved;
+      });
 
   Future<void> deleteProject(String projectId) => guardVoid(() async {
     await gateway.deleteProject(projectId);
@@ -559,15 +551,12 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    try {
+    return nonFatalOr(tag, 0, () async {
       final changed = await loader(tid, () => isStillOn(tid, gen));
       if (!changed) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal(tag, e);
-      return 0;
-    }
+    });
   }
 
   @override

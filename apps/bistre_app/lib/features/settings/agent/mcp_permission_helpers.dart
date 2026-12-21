@@ -15,13 +15,9 @@ String mcpToolPermissionKey(String serverId, String toolName) =>
 List<String> cachedMcpToolsFor(FolioControllerBase ctrl, String serverId) =>
     ctrl.catalog.mcpCachedTools[serverId] ?? const <String>[];
 
-/// Server-level override (`'ask'`, `'allow'`, `'off'`), or `'inherit'` when unset.
-String mcpServerPermissionOverrideFor(
-  FolioControllerBase ctrl,
-  String serverId,
-) =>
-    ctrl.threadStore.toolPermissions[mcpServerPermissionKey(serverId)] ??
-    'inherit';
+/// Explicit override (`'ask'`, `'allow'`, `'off'`) for [key], or `'inherit'` when unset.
+String mcpPermissionOverrideFor(FolioControllerBase ctrl, String key) =>
+    ctrl.threadStore.toolPermissions[key] ?? 'inherit';
 
 /// Effective permission for [serverId] (`server` -> global `'mcp'`).
 String effectiveMcpServerPermissionFor(
@@ -31,18 +27,6 @@ String effectiveMcpServerPermissionFor(
     ctrl.threadStore.toolPermissions[mcpServerPermissionKey(serverId)] ??
     ctrl.threadStore.toolPermissions['mcp'] ??
     'ask';
-
-/// Per-tool override (`'ask'`, `'allow'`, `'off'`), or `'inherit'` when unset.
-String mcpToolPermissionOverrideFor(
-  FolioControllerBase ctrl,
-  String serverId,
-  String toolName,
-) =>
-    ctrl.threadStore.toolPermissions[mcpToolPermissionKey(
-      serverId,
-      toolName,
-    )] ??
-    'inherit';
 
 /// Effective permission for `(serverId, toolName)` (`tool` -> `server` -> global `'mcp'`).
 String effectiveMcpToolPermissionFor(
@@ -56,28 +40,12 @@ String effectiveMcpToolPermissionFor(
     )] ??
     effectiveMcpServerPermissionFor(ctrl, serverId);
 
-/// Persists or clears (`mode == 'inherit'`) a server-level MCP permission override.
-Future<void> setMcpServerPermission(
+/// Persists or clears (`mode == 'inherit'`) an MCP permission override at [key].
+Future<void> setMcpPermissionOverride(
   FolioControllerBase ctrl,
-  String serverId,
+  String key,
   String mode,
-) => persistToolPermission(
-  ctrl,
-  mcpServerPermissionKey(serverId),
-  mode == 'inherit' ? null : mode,
-);
-
-/// Persists or clears (`mode == 'inherit'`) a per-tool MCP permission override.
-Future<void> setMcpToolPermission(
-  FolioControllerBase ctrl,
-  String serverId,
-  String toolName,
-  String mode,
-) => persistToolPermission(
-  ctrl,
-  mcpToolPermissionKey(serverId, toolName),
-  mode == 'inherit' ? null : mode,
-);
+) => persistToolPermission(ctrl, key, mode == 'inherit' ? null : mode);
 
 /// Toggles an MCP tool from the composer context panel: writes `'off'` when disabling,
 /// or clears the tool override to restore inherited behavior when enabling (falling back
@@ -88,12 +56,12 @@ Future<void> setMcpToolEnabledFromContext(
   String toolName,
   bool enabled,
 ) {
-  if (!enabled) return setMcpToolPermission(ctrl, serverId, toolName, 'off');
+  final key = mcpToolPermissionKey(serverId, toolName);
+  if (!enabled) return setMcpPermissionOverride(ctrl, key, 'off');
   final inherited = effectiveMcpServerPermissionFor(ctrl, serverId);
-  return setMcpToolPermission(
+  return setMcpPermissionOverride(
     ctrl,
-    serverId,
-    toolName,
+    key,
     inherited == 'off' ? 'ask' : 'inherit',
   );
 }

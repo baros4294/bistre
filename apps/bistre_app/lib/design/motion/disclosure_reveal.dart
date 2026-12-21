@@ -266,15 +266,8 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox {
-  _RenderPixelSnappedDisclosureBox({
-    required double factor,
-    required double dpr,
-  }) : _factor = factor,
-       _dpr = dpr,
-       super(null);
-
-  double _factor;
+mixin _DisclosureRevealRenderMixin on RenderObject {
+  double _factor = 0.0;
   set factor(double value) {
     final next = value.clamp(0.0, 1.0);
     if (_factor == next) return;
@@ -282,11 +275,22 @@ class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox {
     markNeedsLayout();
   }
 
-  double _dpr;
+  double _dpr = 1.0;
   set dpr(double value) {
     if (_dpr == value) return;
     _dpr = value;
     markNeedsLayout();
+  }
+}
+
+class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox
+    with _DisclosureRevealRenderMixin {
+  _RenderPixelSnappedDisclosureBox({
+    required double factor,
+    required double dpr,
+  }) : super(null) {
+    _factor = factor;
+    _dpr = dpr;
   }
 
   @override
@@ -387,28 +391,15 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderSliverClipReveal extends RenderProxySliver {
-  _RenderSliverClipReveal({required double factor, required double dpr})
-    : _factor = factor,
-      _dpr = dpr;
+class _RenderSliverClipReveal extends RenderProxySliver
+    with _DisclosureRevealRenderMixin {
+  _RenderSliverClipReveal({required double factor, required double dpr}) {
+    _factor = factor;
+    _dpr = dpr;
+  }
 
   static const double _glideOffsetPx = 8.0;
   final LayerHandle<ClipRectLayer> _clipHandle = LayerHandle<ClipRectLayer>();
-
-  double _factor;
-  set factor(double value) {
-    final clamped = value.clamp(0.0, 1.0);
-    if (_factor == clamped) return;
-    _factor = clamped;
-    markNeedsLayout();
-  }
-
-  double _dpr;
-  set dpr(double value) {
-    if (_dpr == value) return;
-    _dpr = value;
-    markNeedsLayout();
-  }
 
   @override
   void performLayout() {

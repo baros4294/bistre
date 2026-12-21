@@ -312,28 +312,26 @@ impl MediaPick {
         fields
     }
 
+    fn push_common_image_fields(&self, fields: &mut Vec<(&'static str, Value)>) {
+        let img = &self.image;
+        push_str(fields, "quality", img.quality.as_deref());
+        push_str(fields, "output_format", img.effective_output_format());
+        push_str(fields, "background", img.background.as_deref());
+        if let Some(n) = img.count {
+            fields.push(("n", json!(n.clamp(1, MAX_IMAGE_COUNT))));
+        }
+        self.push_seed_and_negative(fields);
+        if let Some(wm) = img.watermark {
+            fields.push(("watermark", json!(wm)));
+        }
+    }
+
     fn compat_image_fields(&self) -> Vec<(&'static str, Value)> {
         let img = &self.image;
         let mut fields = Vec::new();
         push_str(&mut fields, "size", img.resolution.as_deref());
         push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
-        push_str(&mut fields, "quality", img.quality.as_deref());
-        push_str(&mut fields, "output_format", img.effective_output_format());
-        push_str(&mut fields, "background", img.background.as_deref());
-        if let Some(n) = img.count {
-            fields.push(("n", json!(n.clamp(1, MAX_IMAGE_COUNT))));
-        }
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
-        }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
-        if let Some(wm) = img.watermark {
-            fields.push(("watermark", json!(wm)));
-        }
+        self.push_common_image_fields(&mut fields);
         push_str(&mut fields, "moderation", img.moderation.as_deref());
         fields
     }
@@ -343,24 +341,19 @@ impl MediaPick {
         let mut fields = Vec::new();
         push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
         push_str(&mut fields, "resolution", img.resolution.as_deref());
-        push_str(&mut fields, "quality", img.quality.as_deref());
-        push_str(&mut fields, "output_format", img.effective_output_format());
-        push_str(&mut fields, "background", img.background.as_deref());
-        if let Some(n) = img.count {
-            fields.push(("n", json!(n.clamp(1, MAX_IMAGE_COUNT))));
-        }
-        if let Some(seed) = img.seed {
+        self.push_common_image_fields(&mut fields);
+        fields
+    }
+
+    fn push_seed_and_negative(&self, fields: &mut Vec<(&'static str, Value)>) {
+        if let Some(seed) = self.image.seed {
             fields.push(("seed", json!(seed)));
         }
         push_str(
-            &mut fields,
+            fields,
             "negative_prompt",
-            img.negative_prompt.as_deref(),
+            self.image.negative_prompt.as_deref(),
         );
-        if let Some(wm) = img.watermark {
-            fields.push(("watermark", json!(wm)));
-        }
-        fields
     }
 
     fn chat_image_fields(&self) -> Vec<(&'static str, Value)> {
@@ -370,14 +363,7 @@ impl MediaPick {
         push_str(&mut fields, "image_size", img.resolution.as_deref());
         push_str(&mut fields, "quality", img.quality.as_deref());
         push_str(&mut fields, "output_format", img.effective_output_format());
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
-        }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
+        self.push_seed_and_negative(&mut fields);
         fields
     }
 
@@ -386,14 +372,7 @@ impl MediaPick {
         let mut fields = Vec::new();
         push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
         push_str(&mut fields, "image_size", img.resolution.as_deref());
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
-        }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
+        self.push_seed_and_negative(&mut fields);
         if !fields.is_empty() {
             fields.push(("type", json!("image")));
         }
@@ -416,12 +395,8 @@ impl MediaPick {
         } else {
             "aspect_ratio"
         };
-        if let Some(ar) = vid.aspect_ratio.as_deref() {
-            fields.push((ratio_key, json!(ar)));
-        }
-        if let Some(res) = vid.resolution.as_deref() {
-            fields.push(("resolution", json!(res)));
-        }
+        push_str(&mut fields, ratio_key, vid.aspect_ratio.as_deref());
+        push_str(&mut fields, "resolution", vid.resolution.as_deref());
         if let Some(d) = vid.duration_s {
             let clamped = d.clamp(MIN_VIDEO_DURATION_S, MAX_VIDEO_DURATION_S);
             if wire == PickWire::GeminiVideo {

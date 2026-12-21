@@ -237,7 +237,7 @@ pub(crate) fn parse_rfc3339_utc_ms(raw: &str) -> Option<i64> {
     let time_whole = time_part.split('.').next()?;
     let (year, month, day) = parse_ymd(date_part)?;
     let (hour, minute, second) = parse_hms(time_whole)?;
-    let days = days_from_civil(year, month, day);
+    let days = crate::provider_backoff::days_from_civil(year, month, day);
     let secs = days
         .checked_mul(86_400)?
         .checked_add(i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))?;
@@ -282,14 +282,4 @@ fn parse_hms(raw: &str) -> Option<(u32, u32, u32)> {
         return None;
     }
     Some((h, mi, s.min(59)))
-}
-
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }

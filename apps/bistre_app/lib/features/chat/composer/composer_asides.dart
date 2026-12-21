@@ -48,31 +48,35 @@ class ComposerAsides extends StatelessWidget {
   }
 }
 
+/// Localized label key for a thread goal status string.
+L10nKey goalStatusL10nKey(String status) => switch (status) {
+  'checking' => L10nKey.studioGoalStatusVerifying,
+  'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
+  'completed' => L10nKey.studioGoalStatusCompleted,
+  'stopped' => L10nKey.studioGoalStatusStopped,
+  _ => L10nKey.studioGoalStatusActive,
+};
+
+/// Visual badge tone for a thread goal status string.
+WaxSealStatus goalStatusBadge(String status) => switch (status) {
+  'completed' => WaxSealStatus.ok,
+  'checking' || 'waiting_tasks' => WaxSealStatus.warn,
+  'stopped' => WaxSealStatus.error,
+  _ => WaxSealStatus.neutral,
+};
+
 class _GoalStrip extends StatelessWidget {
   const _GoalStrip({required this.goal, required this.onClear});
 
   final EngineThreadGoal goal;
   final VoidCallback onClear;
 
-  static L10nKey _goalStatusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final completed = goal.completed;
-    final statusBadge = switch (goal.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
+    final statusBadge = goalStatusBadge(goal.status);
     return FolioSurface(
       borderRadius: 11,
       padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
@@ -108,7 +112,7 @@ class _GoalStrip extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       WaxSealBadge(
-                        label: l10n.t(_goalStatusKey(goal.status)),
+                        label: l10n.t(goalStatusL10nKey(goal.status)),
                         status: statusBadge,
                       ),
                     ],
