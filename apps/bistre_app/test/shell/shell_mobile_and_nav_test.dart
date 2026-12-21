@@ -28,6 +28,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, wireOtaCheckGateway;
 import '../support/test_helpers.dart';
+import 'thread_export_test_cases.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _txt(String s) => find.text(s);
@@ -731,4 +732,6 @@ void main() {
       }
     },
   );
+
+  registerThreadExportTests();
 }
