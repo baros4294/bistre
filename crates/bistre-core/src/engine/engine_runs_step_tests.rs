@@ -1,0 +1,480 @@
+//! Unit tests and multi-step preparation benchmarks for [`super::engine_runs_step`].
+
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use bistre_protocol::{
+    AppSettings, GenerationParams, MoneyMicros, NodeRole, ProviderDialect, ProviderProfile,
+    ThreadMode, ThreadPatch, TrustPreset,
+};
+use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
+use serde_json::json;
+use tempfile::{TempDir, tempdir};
+
+use super::engine_runs::{DurableRun, PreparedStep, StepPrep};
+use crate::agent::RunApprovalPolicy;
+use crate::credentials::KeyRing;
+use crate::registry::{CatalogScope, ModalitySet};
+use crate::tests::test_support::{self, TEST_CHAT_MODEL};
+use crate::turn_context::StreamServices;
+use crate::{InProcessEngine, broadcast};
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+struct StepCounters {
+    append_agent_prompt: usize,
+    resolve_catalog: usize,
+    full_branch_tokens: usize,
+    schema_tokens: usize,
+}
+
+thread_local! {
+    static COUNTERS: Cell<StepCounters> = Cell::new(StepCounters::default());
+}
+
+fn bump(f: impl FnOnce(&mut StepCounters)) {
+    COUNTERS.with(|c| {
+        let mut v = c.get();
+        f(&mut v);
+        c.set(v);
+    });
+}
+
+pub(crate) fn note_append_agent_prompt_context() {
+    bump(|v| v.append_agent_prompt += 1);
+}
+
+pub(crate) fn note_resolve_turn_tool_catalog_strict() {
+    bump(|v| v.resolve_catalog += 1);
+}
+
+pub(crate) fn note_full_branch_token_estimate() {
+    bump(|v| v.full_branch_tokens += 1);
+}
+
+pub(crate) fn note_schema_tokens_scan() {
+    bump(|v| v.schema_tokens += 1);
+}
+
+fn reset_counters() {
+    COUNTERS.with(|c| c.set(StepCounters::default()));
+}
+
+fn read_counters() -> StepCounters {
+    COUNTERS.with(Cell::get)
+}
+
+struct StepTestHarness {
+    _dir: TempDir,
+    storage: Arc<bistre_storage::StorageHandle>,
+    services: StreamServices,
+    events_tx: broadcast::Sender<crate::EngineEvent>,
+    cancel_flag: Arc<AtomicBool>,
+    provider: ProviderProfile,
+    keys: KeyRing,
+    thread_id: String,
+    leaf_id: String,
+}
+
+impl StepTestHarness {
+    fn new(
+        history_nodes: usize,
+        mcp_tool_count: usize,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir_all(&workspace)?;
+        std::fs::write(
+            workspace.join("AGENTS.md"),
+            "# Workspace Instructions\nVerify changes.\n",
+        )?;
+        for idx in 0..4 {
+            let skill_dir = workspace
+                .join(".agents/skills")
+                .join(format!("skill-{idx}"));
+            std::fs::create_dir_all(&skill_dir)?;
+            std::fs::write(
+                skill_dir.join("SKILL.md"),
+                format!("---\nname: skill-{idx}\ndescription: Skill {idx}\n---\nBody {idx}.\n"),
+            )?;
+        }
+        let engine =
+            InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+        let storage = engine.storage();
+        storage.save_settings(AppSettings {
+            trust_preset: TrustPreset::Strict,
+            wallet_daily_ceiling_micros: None,
+            ..AppSettings::default()
+        })?;
+        let provider =
+            test_support::provider(ProviderDialect::OpenAi, "https://api.example.test/v1");
+        storage.set_kv_meta(
+            format!("provider.adv:{}", provider.id),
+            json!({ "modelOverrides": { TEST_CHAT_MODEL: { "contextLimit": 128_000 } } })
+                .to_string(),
+        )?;
+        storage.set_kv_meta(
+            "agent.workspace_root".to_owned(),
+            workspace.to_string_lossy().into_owned(),
+        )?;
+        storage.upsert_memory_entry(
+            None,
+            "global".to_owned(),
+            String::new(),
+            "preferred_style".to_owned(),
+            "Keep responses concise.".to_owned(),
+            None,
+            true,
+        )?;
+        seed_mcp_cache(&storage, mcp_tool_count)?;
+        let thread = storage.create_thread(None, "Step Test", ThreadMode::Act, None, None)?;
+        let leaf_id = seed_history(&storage, &thread.id, history_nodes)?;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake)?;
+        let (events_tx, _) = broadcast::channel(64);
+        Ok(Self {
+            _dir: dir,
+            storage,
+            services,
+            events_tx,
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+            provider,
+            keys: test_support::keys(&["sk-test-key"]),
+            thread_id: thread.id,
+            leaf_id,
+        })
+    }
+
+    fn durable_run(&self) -> DurableRun<'_> {
+        DurableRun {
+            storage: &self.storage,
+            services: &self.services,
+            events_tx: &self.events_tx,
+            cancel_flag: &self.cancel_flag,
+            thread_id: &self.thread_id,
+            run_id: "run-step-bench",
+            provider: &self.provider,
+            keys: &self.keys,
+            model: TEST_CHAT_MODEL,
+            system_prompt: "You are a helpful coding assistant.",
+            gen_params: GenerationParams::default(),
+            stateless_default: false,
+            max_steps: 20,
+            is_local: false,
+            scope: CatalogScope::of(&self.provider),
+            model_rates: None,
+            media_out: ModalitySet::default(),
+            reads: None,
+            catalog_voice: None,
+            media_pick: crate::media_wire::MediaPick::default(),
+            run_policy: RunApprovalPolicy::load(&self.storage, "run-step-bench"),
+            persistent_mode: false,
+            run_started: Instant::now(),
+            current_parent_id: self.leaf_id.clone(),
+            current_stream_node_id: "stream-node".to_owned(),
+            step_index: 0,
+            run_step_seq: 0,
+            total_cost: MoneyMicros::ZERO,
+            cum_in_tokens: 0,
+            cum_cached_tokens: 0,
+            cum_out_tokens: 0,
+            last_ctx_tokens: 0,
+            any_cost_known: false,
+            task_control_offered: false,
+            prune_offered: false,
+            cancelled: false,
+            failed_key: None,
+            retry_attempt: 0,
+            retry_started: None,
+            overflow_compacted: false,
+            consecutive_tool_failures: 0,
+            reactive_wakeups: 0,
+            auto_continue_count: 0,
+            short_retry_count: 0,
+            accumulated_res: None,
+            incomplete_reason: None,
+            manual_continue_source_id: None,
+            disable_chain_next_step: false,
+            resume_paused: false,
+            last_workspace_root: None,
+            frozen_system_prompt: None,
+            tool_batch_history: VecDeque::new(),
+            wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
+        }
+    }
+}
+
+fn seed_mcp_cache(
+    storage: &bistre_storage::StorageHandle,
+    count: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    storage.set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        json!([{
+            "id": "bench-srv", "name": "Bench MCP", "transport": "http",
+            "command": "", "args": [], "url": "http://127.0.0.1:9999", "enabled": true
+        }])
+        .to_string(),
+    )?;
+    let tools: Vec<_> = (0..count)
+        .map(|i| {
+            json!({
+                "server_id": "bench-srv",
+                "name": format!("mcp_tool_{i:02}"),
+                "description": format!("Cached MCP tool {i}"),
+                "input_schema": {
+                    "type": "object",
+                    "properties": { "query": { "type": "string" }, "limit": { "type": "integer" } },
+                    "required": ["query"]
+                }
+            })
+        })
+        .collect();
+    storage.set_kv_meta(
+        "mcp.tools_cache:bench-srv".to_owned(),
+        json!(tools).to_string(),
+    )?;
+    Ok(())
+}
+
+fn seed_history(
+    storage: &bistre_storage::StorageHandle,
+    thread_id: &str,
+    history_nodes: usize,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut parent = None;
+    for i in 0..history_nodes {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let node = storage.append_node(
+            thread_id.to_owned(),
+            parent,
+            role,
+            format!("Turn {i}: investigating architecture and validating step budgets."),
+            None,
+        )?;
+        parent = Some(node.id);
+    }
+    if history_nodes.is_multiple_of(2) {
+        let node = storage.append_node(
+            thread_id.to_owned(),
+            parent,
+            NodeRole::User,
+            "Continue to the next step.".to_owned(),
+            None,
+        )?;
+        parent = Some(node.id);
+    }
+    Ok(parent.ok_or("missing history leaf")?)
+}
+
+async fn prepare_ready(
+    run: &mut DurableRun<'_>,
+) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
+    match run.prepare_step().await {
+        StepPrep::Ready(p) => Ok(p),
+        _ => Err("prepare_step did not return Ready".into()),
+    }
+}
+
+fn fresh_total_tokens(step: &PreparedStep) -> u64 {
+    crate::compaction::estimate_branch_tokens_for_model(
+        &step.effective_system_prompt,
+        &step.history,
+        Some(TEST_CHAT_MODEL),
+    )
+    .saturating_add(step.tool_catalog.schema_tokens(Some(TEST_CHAT_MODEL)))
+}
+
+#[tokio::test]
+async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(40, 12)?;
+    let mut run = harness.durable_run();
+    let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
+    reset_counters();
+    let mut durations_us = Vec::with_capacity(10);
+    let mut first_prompt = String::new();
+    for step_idx in 0..10 {
+        let started = Instant::now();
+        let prepared = prepare_ready(&mut run).await?;
+        durations_us.push(started.elapsed().as_micros());
+        if step_idx == 0 {
+            first_prompt = prepared.effective_system_prompt;
+        } else {
+            assert_eq!(prepared.effective_system_prompt, first_prompt);
+        }
+    }
+    let counts = read_counters();
+    durations_us.sort_unstable();
+    eprintln!(
+        "PREPARE_STEP_BENCH: steps=10 median_us={} counts={counts:?}",
+        durations_us[durations_us.len() / 2]
+    );
+    assert_ne!(first_prompt, "");
+    assert_eq!(counts.append_agent_prompt, 1);
+    assert_eq!(counts.resolve_catalog, 10);
+    assert_eq!(counts.full_branch_tokens, 0);
+    assert_eq!(counts.schema_tokens, 10);
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
+-> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(4, 2)?;
+    let mut run = harness.durable_run();
+    reset_counters();
+    let step1 = prepare_ready(&mut run).await?;
+    let act_tokens = crate::compaction::estimate_tokens_for_text(&step1.effective_system_prompt);
+    assert_eq!(read_counters().append_agent_prompt, 1);
+    assert_eq!(
+        run.frozen_system_prompt.as_ref().map(|(m, _, t)| (*m, *t)),
+        Some((ThreadMode::Act, act_tokens))
+    );
+
+    reset_counters();
+    let step2 = prepare_ready(&mut run).await?;
+    assert_eq!(read_counters().append_agent_prompt, 0);
+    assert_eq!(step2.effective_system_prompt, step1.effective_system_prompt);
+
+    harness.storage.update_thread(
+        harness.thread_id.clone(),
+        ThreadPatch {
+            mode: Some(ThreadMode::Plan),
+            ..ThreadPatch::default()
+        },
+    )?;
+    reset_counters();
+    let step3 = prepare_ready(&mut run).await?;
+    let plan_tokens = crate::compaction::estimate_tokens_for_text(&step3.effective_system_prompt);
+    assert_eq!(read_counters().append_agent_prompt, 1);
+    assert_ne!(step3.effective_system_prompt, step1.effective_system_prompt);
+    assert_eq!(
+        run.frozen_system_prompt.as_ref().map(|(m, _, t)| (*m, *t)),
+        Some((ThreadMode::Plan, plan_tokens))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_open_available_matches_compacted_non_compacted_and_disabled_permission()
+-> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(1, 0)?;
+    let append_masked =
+        |parent: Option<String>, cid: &str| -> Result<String, Box<dyn std::error::Error>> {
+            let a = harness.storage.append_node(
+                harness.thread_id.clone(),
+                parent,
+                NodeRole::Assistant,
+                "calling tool".to_owned(),
+                Some(
+                    json!({ "tool_calls": [{ "id": cid, "name": "read", "arguments": "{}" }] })
+                        .to_string(),
+                ),
+            )?;
+            let t = harness.storage.append_node(
+                harness.thread_id.clone(),
+                Some(a.id),
+                NodeRole::Tool,
+                "large tool output payload".to_owned(),
+                Some(json!({ "tool_call_id": cid, "tool_name": "read" }).to_string()),
+            )?;
+            harness.storage.set_kv_meta(
+                format!("thread_masked_tools:{}", harness.thread_id),
+                json!([t.id]).to_string(),
+            )?;
+            Ok(t.id)
+        };
+    let t1 = append_masked(Some(harness.leaf_id.clone()), "tc-1")?;
+    let mut run = harness.durable_run();
+    run.current_parent_id = t1.clone();
+
+    reset_counters();
+    let non_compacted = prepare_ready(&mut run).await?;
+    assert_eq!(read_counters().resolve_catalog, 1);
+    assert!(
+        non_compacted
+            .history
+            .iter()
+            .all(|n| !n.content.contains("history_open"))
+    );
+
+    let summary = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(t1),
+        NodeRole::CompactionSummary,
+        "Summary of prior turns".to_owned(),
+        Some(json!({ "compacted_count": 3 }).to_string()),
+    )?;
+    run.current_parent_id = append_masked(Some(summary.id), "tc-2")?;
+    reset_counters();
+    let compacted = prepare_ready(&mut run).await?;
+    assert_eq!(read_counters().resolve_catalog, 1);
+    assert!(
+        compacted
+            .history
+            .iter()
+            .any(|n| n.content.contains("history_open"))
+    );
+
+    harness.storage.set_kv_meta(
+        "agent.tool_permissions".to_owned(),
+        json!({ "history_open": "off" }).to_string(),
+    )?;
+    reset_counters();
+    let disabled = prepare_ready(&mut run).await?;
+    assert_eq!(read_counters().resolve_catalog, 1);
+    assert!(
+        disabled
+            .history
+            .iter()
+            .all(|n| !n.content.contains("history_open"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_continuation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(6, 4)?;
+    crate::goal::set_objective(
+        &harness.storage,
+        &harness.thread_id,
+        "Verify token estimates",
+    )?;
+    let mut run = harness.durable_run();
+    run.task_control_offered = true;
+    run.prune_offered = true;
+
+    reset_counters();
+    let step_normal = prepare_ready(&mut run).await?;
+    assert_eq!(read_counters().full_branch_tokens, 0);
+    assert_eq!(read_counters().schema_tokens, 1);
+    assert_eq!(
+        step_normal.estimated_input_tokens,
+        fresh_total_tokens(&step_normal)
+    );
+
+    run.auto_continue_count = 1;
+    run.incomplete_reason = Some(crate::continuation::IncompleteReason::StreamInterrupted);
+    run.accumulated_res = Some(crate::providers::StreamOutcome {
+        full_text: "Partial answer that stopped mid-sentence while explaining step prep."
+            .to_owned(),
+        ..crate::providers::StreamOutcome::default()
+    });
+    reset_counters();
+    let step_cont = prepare_ready(&mut run).await?;
+    assert_eq!(read_counters().full_branch_tokens, 0);
+    assert_eq!(read_counters().schema_tokens, 1);
+    assert!(step_cont.hop_is_continuation);
+    assert_eq!(
+        step_cont.estimated_input_tokens,
+        fresh_total_tokens(&step_cont)
+    );
+    Ok(())
+}

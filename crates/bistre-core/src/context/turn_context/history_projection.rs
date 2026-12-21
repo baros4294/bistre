@@ -1,12 +1,91 @@
 //! Turn history projection, continuation-aware tool compaction gating, and strict tool catalog
 //! resolution (`PM-P1-11`, `3B-P0-3`, `D4-2`, `D4-4`).
 
-use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode};
+use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::agent_tools::ActiveToolCatalog;
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::compaction::{self, TurnToolCompactionPolicy};
+
+/// Per-step token estimate shared across pre-compaction, continuation planning, and budget
+/// reservation so `prepare_step` avoids repeated full-branch and schema BPE passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StepTokenEstimate {
+    pub(crate) branch_tokens: u64,
+    pub(crate) schema_tokens: u64,
+}
+
+impl StepTokenEstimate {
+    #[must_use]
+    pub(crate) const fn total(self) -> u64 {
+        self.branch_tokens.saturating_add(self.schema_tokens)
+    }
+
+    pub(crate) fn add_nodes(&mut self, nodes: &[NodeRecord], model: Option<&str>) {
+        self.branch_tokens = self
+            .branch_tokens
+            .saturating_add(compaction::estimate_history_tokens_for_model(nodes, model));
+    }
+
+    pub(crate) fn add_schemas(&mut self, schemas: &[Value], model: Option<&str>) {
+        for schema in schemas {
+            self.schema_tokens = self
+                .schema_tokens
+                .saturating_add(crate::context_breakdown::tool_schema_tokens(schema, model));
+        }
+    }
+
+    /// Injects the ephemeral `[Goal for this chat]` reminder into `history` and updates
+    /// `branch_tokens` incrementally for any appended or refreshed node.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Forwards goal reminder parameters plus model id for exact incremental token update."
+    )]
+    pub(crate) fn inject_goal_reminder(
+        &mut self,
+        storage: &StorageHandle,
+        thread_id: &str,
+        thread_mode: ThreadMode,
+        trust_preset: TrustPreset,
+        tools_wire: &[Value],
+        history: &mut Vec<NodeRecord>,
+        model: Option<&str>,
+    ) {
+        let len_before = history.len();
+        let replaced_tokens = history
+            .last()
+            .filter(|n| crate::goal::is_goal_reminder(n))
+            .map(|n| compaction::estimate_node_tokens_for_model(n, model));
+        if crate::goal::inject_goal_reminder(
+            storage,
+            thread_id,
+            thread_mode,
+            trust_preset,
+            tools_wire,
+            history,
+        ) {
+            if let Some(added) = history.get(len_before..)
+                && !added.is_empty()
+            {
+                self.add_nodes(added, model);
+            } else if let (Some(old_tokens), Some(new_last)) = (replaced_tokens, history.last()) {
+                self.branch_tokens = self
+                    .branch_tokens
+                    .saturating_sub(old_tokens)
+                    .saturating_add(compaction::estimate_node_tokens_for_model(new_last, model));
+            }
+        }
+    }
+}
+
+/// Whether `history_open` is permitted by `catalog` (independent of whether the current branch
+/// opens with a compaction summary).
+#[must_use]
+pub(crate) fn history_open_permitted(catalog: &ActiveToolCatalog) -> bool {
+    catalog.trust_preset != TrustPreset::Off
+        && catalog.permissions.get(crate::history_recall::OPEN) != Some(&ToolPermission::Off)
+}
 
 /// Projection options controlling continuation-aware tool compaction and recall-hint gating.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +96,7 @@ pub(crate) struct TurnHistoryOptions {
     pub(crate) base_tokens: u64,
     pub(crate) cache_ratio_permille: u64,
     pub(crate) history_open_available: Option<bool>,
+    pub(crate) history_open_permitted: Option<bool>,
 }
 
 impl Default for TurnHistoryOptions {
@@ -28,6 +108,7 @@ impl Default for TurnHistoryOptions {
             base_tokens: 0,
             cache_ratio_permille: 100,
             history_open_available: None,
+            history_open_permitted: None,
         }
     }
 }
@@ -39,6 +120,8 @@ pub(crate) fn resolve_turn_tool_catalog_strict(
     thread_id: &str,
     thread_mode: ThreadMode,
 ) -> BistreResult<ActiveToolCatalog> {
+    #[cfg(test)]
+    crate::engine::engine_runs_step_tests::note_resolve_turn_tool_catalog_strict();
     crate::agent_tools::resolve_active_tool_catalog(storage, Some(thread_id), thread_mode)
 }
 
@@ -131,6 +214,34 @@ pub(crate) fn load_turn_context_with(
     )
 }
 
+/// Reads the live [`ThreadMode`] for `thread_id` from storage (defaulting to `Act` when absent).
+pub(crate) fn load_thread_mode(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<ThreadMode> {
+    Ok(storage
+        .get_thread(thread_id)?
+        .map_or(ThreadMode::Act, |t| t.mode))
+}
+
+/// Assembles the frozen system prompt (project instructions, workspace `AGENTS.md`/`CLAUDE.md`,
+/// skills index, and saved memory entries) without dynamic goal reminders so `system_hash` and
+/// provider KV prefixes remain immutable.
+pub(crate) fn build_frozen_system_prompt(
+    storage: &StorageHandle,
+    thread_id: &str,
+    mode: ThreadMode,
+    system_prompt: &str,
+) -> BistreResult<String> {
+    let mut prompt = system_prompt.to_owned();
+    crate::projects::append_project_instructions(storage, thread_id, &mut prompt)?;
+    // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
+    crate::off_worker::in_place(|| {
+        crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
+    });
+    Ok(prompt)
+}
+
 /// Loads turn context with explicit continuation/context-budget options (`PM-P1-11`, `D4-2`, `D4-4`).
 /// Active goals are intentionally NOT appended to the returned frozen system prompt; callers inject
 /// `[Goal for this chat]` via [`crate::goal::inject_goal_reminder`] after resolving `tools_wire`.
@@ -141,15 +252,8 @@ pub(crate) fn load_turn_context_with_options(
     system_prompt: &str,
     mut opts: TurnHistoryOptions,
 ) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    let mode = storage
-        .get_thread(thread_id)?
-        .map_or(ThreadMode::Act, |t| t.mode);
-    let mut prompt = system_prompt.to_owned();
-    crate::projects::append_project_instructions(storage, thread_id, &mut prompt)?;
-    // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
-    crate::off_worker::in_place(|| {
-        crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
-    });
+    let mode = load_thread_mode(storage, thread_id)?;
+    let prompt = build_frozen_system_prompt(storage, thread_id, mode, system_prompt)?;
     if opts.base_tokens == 0 {
         opts.base_tokens = compaction::estimate_tokens_for_text(&prompt);
     }
@@ -230,7 +334,7 @@ pub(crate) fn project_turn_history_with_options(
     project_turn_history_with_mode(storage, thread_id, leaf_id, mode, opts)
 }
 
-fn project_turn_history_with_mode(
+pub(crate) fn project_turn_history_with_mode(
     storage: &StorageHandle,
     thread_id: &str,
     leaf_id: &str,
@@ -246,6 +350,8 @@ fn project_turn_history_with_mode(
     );
     let history_open_available = if let Some(flag) = opts.history_open_available {
         flag
+    } else if let Some(permitted) = opts.history_open_permitted {
+        permitted && compaction::history_opens_with_summary(&projected)
     } else {
         let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
         crate::history_recall::offer(&mut catalog, &projected);
