@@ -563,28 +563,15 @@ class _QuillInputState extends State<QuillInput>
     if (isEmpty != _wasEmpty) setState(() => _wasEmpty = isEmpty);
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    _idleCursor.wake(focused: _focused);
-    // Never intercept Enter while an IME composition (Vietnamese/CJK) is active.
-    if (event.logicalKey != LogicalKeyboardKey.enter ||
-        isImeComposing(widget.controller.value)) {
-      return KeyEventResult.ignored;
-    }
-    final keys = HardwareKeyboard.instance;
-    if (keys.isShiftPressed) return KeyEventResult.ignored;
-    // Ctrl+Enter (Cmd+Enter) always submits; plain Enter only when [submitOnEnter].
-    if (!widget.submitOnEnter &&
-        !keys.isControlPressed &&
-        !keys.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-    if (_imeGuard.recentlyEndedComposing()) {
-      return KeyEventResult.handled;
-    }
-    widget.onSubmitted();
-    return KeyEventResult.handled;
-  }
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) =>
+      handleQuillSubmitKeyEvent(
+        event: event,
+        value: widget.controller.value,
+        submitOnEnter: widget.submitOnEnter,
+        imeGuard: _imeGuard,
+        onWakeCursor: () => _idleCursor.wake(focused: _focused),
+        onSubmitted: widget.onSubmitted,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -603,17 +590,9 @@ class _QuillInputState extends State<QuillInput>
           : AlignmentDirectional.centerStart,
       children: [
         if (isEmpty)
-          IgnorePointer(
-            // The field carries the name; the drawn placeholder is not read twice.
-            child: ExcludeSemantics(
-              child: InkText(
-                widget.placeholder,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkMuted,
-                maxLines: wrapsPlaceholder ? widget.maxLines : 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+          QuillPlaceholder(
+            text: widget.placeholder,
+            maxLines: wrapsPlaceholder ? widget.maxLines : 1,
           ),
         Semantics(
           label: widget.semanticsLabel,

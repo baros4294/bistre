@@ -312,8 +312,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 BistreSettingsSection(
                   title: l10n.t(L10nKey.settingsAppearanceTypographySection),
                   children: [
-                    _buildFontRow(theme, l10n, ctrl, isMono: false),
-                    _buildFontRow(theme, l10n, ctrl, isMono: true),
+                    _buildFontRow(ctrl, isMono: false),
+                    _buildFontRow(ctrl, isMono: true),
                     BistreSettingRow(
                       anchorKey: 'appearance.font_size',
                       label: l10n.t(L10nKey.settingsAppearanceFontSize),
@@ -818,35 +818,31 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     ),
   );
 
-  Widget _buildFontRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl, {
-    required bool isMono,
-  }) => AppearanceFontPickerRow(
-    controller: ctrl,
-    isMono: isMono,
-    open: isMono ? _monoPickerOpen : _prosePickerOpen,
-    filterCtrl: isMono ? _monoFilterCtrl : _proseFilterCtrl,
-    filterFocus: isMono ? _monoFilterFocus : _proseFilterFocus,
-    filter: isMono ? _monoFilter : _proseFilter,
-    onToggleOpen: () => setState(() {
-      if (isMono) {
-        _monoPickerOpen = !_monoPickerOpen;
-      } else {
-        _prosePickerOpen = !_prosePickerOpen;
-      }
-    }),
-    onFilterChanged: (q) => setState(() {
-      final clean = q.trim().toLowerCase();
-      if (isMono) {
-        _monoFilter = clean;
-      } else {
-        _proseFilter = clean;
-      }
-    }),
-    onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
-  );
+  Widget _buildFontRow(FolioController ctrl, {required bool isMono}) =>
+      AppearanceFontPickerRow(
+        controller: ctrl,
+        isMono: isMono,
+        open: isMono ? _monoPickerOpen : _prosePickerOpen,
+        filterCtrl: isMono ? _monoFilterCtrl : _proseFilterCtrl,
+        filterFocus: isMono ? _monoFilterFocus : _proseFilterFocus,
+        filter: isMono ? _monoFilter : _proseFilter,
+        onToggleOpen: () => setState(() {
+          if (isMono) {
+            _monoPickerOpen = !_monoPickerOpen;
+          } else {
+            _prosePickerOpen = !_prosePickerOpen;
+          }
+        }),
+        onFilterChanged: (q) => setState(() {
+          final clean = q.trim().toLowerCase();
+          if (isMono) {
+            _monoFilter = clean;
+          } else {
+            _proseFilter = clean;
+          }
+        }),
+        onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
+      );
 
   static String _accentLabel(BistreLocalizationController l10n, String id) =>
       switch (id) {

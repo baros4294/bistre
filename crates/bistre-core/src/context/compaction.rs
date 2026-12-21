@@ -415,27 +415,26 @@ pub(crate) fn create_hierarchical_compaction(
     )
 }
 
+fn push_unique_bounded(list: &mut Vec<String>, item: &str, cap: usize) {
+    if !item.is_empty() && list.len() < cap && !list.iter().any(|x| x == item) {
+        list.push(item.to_owned());
+    }
+}
+
 fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) {
     let mut files = Vec::new();
     let mut blobs = Vec::new();
     for node in nodes {
         if node.role == NodeRole::Tool {
-            if let Some(path) = read_header_path(&node.content)
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
-            {
-                files.push(path.to_owned());
+            if let Some(path) = read_header_path(&node.content) {
+                push_unique_bounded(&mut files, path, 32);
             }
             for token in node
                 .content
                 .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
             {
-                if let Some(blob) = token.strip_prefix("blob:")
-                    && !blob.is_empty()
-                    && !blobs.iter().any(|b| b == blob)
-                    && blobs.len() < 16
-                {
-                    blobs.push(blob.to_owned());
+                if let Some(blob) = token.strip_prefix("blob:") {
+                    push_unique_bounded(&mut blobs, blob, 16);
                 }
             }
         }
@@ -443,12 +442,9 @@ fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) 
         for call in meta.tool_calls {
             if let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
                 && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
-                && !path.is_empty()
                 && !path.starts_with("blob:")
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
             {
-                files.push(path.to_owned());
+                push_unique_bounded(&mut files, path, 32);
             }
         }
     }
@@ -503,11 +499,10 @@ pub(crate) fn create_reversible_compaction(
         kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
         split_group = g_idx;
     }
-    let split_idx = if split_group > 0 {
-        groups.get(split_group).map_or(0, |&(s, _)| s)
-    } else {
-        0
-    };
+    let split_idx = groups
+        .get(split_group)
+        .filter(|_| split_group > 0)
+        .map_or(0, |&(s, _)| s);
     let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
         .then(|| regular.split_at_checked(split_idx))
         .flatten()
@@ -561,9 +556,8 @@ pub(crate) fn plan_image_retention(
     history: &[NodeRecord],
     max_recent_images: usize,
 ) -> std::collections::HashSet<String> {
-    let mut keep = std::collections::HashSet::new();
     if max_recent_images == 0 {
-        return keep;
+        return std::collections::HashSet::new();
     }
     let mut image_ids: Vec<String> = Vec::new();
     for node in history {
@@ -581,16 +575,13 @@ pub(crate) fn plan_image_retention(
     }
     // F-11a: quantize eviction to 2-image batches (rounding up so `keep.len() <= max_recent_images`)
     // so alternating screenshot turns keep the prompt KV prefix byte-identical.
-    let drop_count = if image_ids.len() <= max_recent_images {
-        0
-    } else if max_recent_images >= 4 {
-        let excess = image_ids.len() - max_recent_images;
+    let excess = image_ids.len().saturating_sub(max_recent_images);
+    let drop_count = if max_recent_images >= 4 {
         excess.div_ceil(2).saturating_mul(2).min(image_ids.len())
     } else {
-        image_ids.len() - max_recent_images
+        excess
     };
-    keep.extend(image_ids.into_iter().skip(drop_count));
-    keep
+    image_ids.into_iter().skip(drop_count).collect()
 }
 
 /// Performs one-shot overflow recovery by compacting the active branch into a hierarchical

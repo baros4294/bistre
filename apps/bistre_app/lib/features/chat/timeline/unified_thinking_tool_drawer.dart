@@ -632,11 +632,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       final isReads = readGroup.length >= 2;
       final groupEntries = isReads
           ? readGroup
-          : _takeCompletedGroup(
-              visible,
-              i,
-              (name) => name.toLowerCase() == 'skill_load',
-            );
+          : _takeCompletedGroup(visible, i, _isSkillLoad);
       if (groupEntries.length >= 2) {
         rows.add(
           GroupedActionRow(
@@ -696,6 +692,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       ),
     );
   }
+
+  static bool _isSkillLoad(String name) => name.toLowerCase() == 'skill_load';
 
   List<ToolActivityEntry> _takeCompletedGroup(
     List<TurnTimelineStep> steps,
