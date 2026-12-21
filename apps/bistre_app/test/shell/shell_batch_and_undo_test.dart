@@ -3,9 +3,11 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
@@ -15,7 +17,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/settings_fixtures.dart' show seedProjectGateway;
+import '../support/ota_fixtures.dart' show openSettingsTab;
+import '../support/settings_fixtures.dart'
+    show exerciseEscapeAndConfirm, seedProjectGateway;
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
@@ -616,6 +620,77 @@ void main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'Inline delete confirmation protects memory entries and scheduled tasks',
+    (t) async {
+      final memories = [
+        const EngineMemoryEntry(
+          id: 'mem-1',
+          scope: 'global',
+          scopeId: 'default',
+          key: 'style',
+          content: 'Prefer concise answers.',
+        ),
+      ];
+      final jobs = [
+        const EngineCronJob(
+          id: 'cron-1',
+          name: 'Morning digest',
+          scheduleExpr: '0 9 * * *',
+          prompt: 'Summarize open tasks.',
+        ),
+      ];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => [...memories])
+        ..on<void>(
+          'deleteMemoryEntry',
+          (c) => memories.removeWhere((m) => m.id == c.arg(0)),
+        )
+        ..on<List<EngineCronJob>>('listCronJobs', (_) => [...jobs])
+        ..on<void>(
+          'deleteCronJob',
+          (c) => jobs.removeWhere((j) => j.id == c.arg(0)),
+        );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'memory');
+        final mv = find.byType(MemorySkillsSettingsView);
+        Finder btn(L10nKey k) => find.descendant(
+          of: mv,
+          matching: find.widgetWithText(EngravedButton, s.t(k)),
+        );
+        Finder ico(L10nKey k, Map<String, Object?> a) => find.descendant(
+          of: mv,
+          matching: iconButtonByLabel(s.l10n.t(k, a)),
+        );
+        final memDel = ico(L10nKey.memoryDelete, {
+          'content': 'Prefer concise answers.',
+        });
+        await scrollSettingsTo(t, memDel);
+        final r = await exerciseEscapeAndConfirm(
+          t,
+          memDel,
+          btn(L10nKey.memoryDeleteConfirm),
+          () => expect(c.memoryEntries.length, 1),
+        );
+        expect((r, c.memoryEntries.length), ((true, false), 0));
+        final cronDel = ico(L10nKey.automationsDelete, {
+          'name': 'Morning digest',
+        });
+        await scrollSettingsTo(t, cronDel);
+        await tapSettled(t, cronDel);
+        expect(c.cronJobs.length, 1);
+        final cronConfirm = btn(L10nKey.automationsDeleteConfirm);
+        expect(cronConfirm, findsOneWidget);
+        await tapSettled(t, find.text('Morning digest'));
+        expect(cronConfirm, findsNothing);
+        await tapSettled(t, cronDel);
+        await tapSettled(t, cronConfirm);
+        expect(c.cronJobs, isEmpty);
+      });
     },
   );
 }

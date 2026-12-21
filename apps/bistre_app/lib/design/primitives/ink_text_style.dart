@@ -9,6 +9,7 @@ TextStyle resolveInkTextStyle(
   BistreThemeData theme, {
   required Color? color,
   required bool boldText,
+  FontWeight? fontWeight,
 }) {
   final baseColor =
       color ??
@@ -27,12 +28,15 @@ TextStyle resolveInkTextStyle(
     InkTextRole.codeBlock => BistreTypography.codeBlock,
   };
   final style = styleBuilder(baseColor, config: theme.typography);
-  if (!boldText) return style;
-  return style.copyWith(
-    fontWeight: switch (style.fontWeight) {
-      FontWeight.w400 || null => FontWeight.w600,
-      FontWeight.w500 => FontWeight.w700,
-      final other => other,
-    },
-  );
+  final baseWeight = fontWeight ?? style.fontWeight;
+  final effectiveWeight = boldText
+      ? switch (baseWeight) {
+          FontWeight.w400 || null => FontWeight.w600,
+          FontWeight.w500 || FontWeight.w600 => FontWeight.w700,
+          final other => other,
+        }
+      : baseWeight;
+  return effectiveWeight == style.fontWeight
+      ? style
+      : style.copyWith(fontWeight: effectiveWeight);
 }
