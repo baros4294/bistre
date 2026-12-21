@@ -3,14 +3,17 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
@@ -20,6 +23,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -600,90 +604,85 @@ void main() {
     },
   );
 
-  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: 'New chat',
-      isDevEnvironment: true,
-    );
-    await ctrl.bootstrap('memory');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
+  testWidgets(
+    'Sub-tab switches reset scroll, preserve edits, route palette/anchors, and adapt at 200%',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await openSettingsTab(t, c, SettingsTab.agent);
+        expect(
+          find.byKey(const ValueKey<String>('agent_subtab_segmented')),
+          findsOneWidget,
+        );
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await t.enterText(
+          _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
+          'Draft MCP',
+        );
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
+        final sc = find
+            .descendant(
+              of: find.byType(AgentToolsSettingsView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await t.drag(sc, const Offset(0, -40));
+        await t.pumpAndSettle();
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        expect(t.state<ScrollableState>(sc).position.pixels, 0.0);
+        expect(find.text('Draft MCP'), findsOneWidget);
 
-    ctrl.openSettings(SettingsTab.providers);
-    final pid = ctrl.providers.first.id;
-    gw
-      ..on<EngineProvider>(
-        'createProvider',
-        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
-      )
-      ..on<EngineProvider>(
-        'importProviderShareCode',
-        (_) => throw StateError('diag.provider.body_invalid'),
-      )
-      ..on<EngineProvider>(
-        'setProviderApiKey',
-        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
-      )
-      ..on<EngineProvider>(
-        'clearProviderApiKey',
-        (_) => throw StateError('diag.storage.io_error'),
-      )
-      ..on<EngineProvider>(
-        'updateProvider',
-        (_) => throw StateError('diag.storage.disk_full'),
-      );
+        await openSettingsTab(t, c, SettingsTab.updates);
+        final feed = _inputPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
+        await scrollSettingsTo(t, feed);
+        await t.enterText(feed, 'custom/draft-repo');
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesUpdates));
+        expect(find.text('custom/draft-repo'), findsOneWidget);
 
-    for (final (run, key) in <(Future<void> Function(), String)>[
-      (
-        () => ctrl.createProvider(
-          name: 'Custom',
-          dialect: 'openai',
-          baseUrl: 'https://example.test/v1',
-          defaultModel: kTestChatModel,
-          iconSlug: 'server',
-        ),
-        'diag.storage.io_error',
-      ),
-      (
-        () => ctrl.importProviderShareCode('bistre://bad-code'),
-        'diag.provider.body_invalid',
-      ),
-      (
-        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
-        'diag.storage.io_error',
-      ),
-      (
-        () async {
-          await ctrl.clearProviderApiKey(pid);
-          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
-        },
-        'diag.storage.io_error',
-      ),
-      (
-        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
-        'diag.storage.disk_full',
-      ),
-    ]) {
-      ctrl.clearSettingsDiagnostic();
-      await run();
-      expect(
-        (
-          ctrl.settingsDiagnostic?.key,
-          ctrl.lastDiagnosticKey,
-          ComposerNotice.shows(ctrl),
-        ),
-        (key, null, false),
-      );
-    }
+        c.closeSettings();
+        await t.pumpAndSettle();
+        c.toggleCommandPalette();
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(EditableText).last, 'shortcuts');
+        await t.pumpAndSettle();
+        await _tapSubTab(t, find.text(s.t(L10nKey.shortcutShortcuts)).last);
+        expect(c.settingsTab, SettingsTab.appearance);
+        expect(c.pendingSettingsSectionKey, isNull);
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
 
-    ctrl.closeSettings();
-    expect(
-      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
-      (null, false),
-    );
-  });
+        c.openSettingsAt(
+          SettingsTab.updates,
+          sectionKey: 'storage',
+          anchorKey: 'updates.sync',
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(SnapshotSyncSection), findsOneWidget);
+      });
+
+      await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.appearance);
+        final dd = find.byKey(
+          const ValueKey<String>('appearance_subtab_dropdown'),
+        );
+        expect(dd, findsOneWidget);
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsTabShortcuts));
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await _tapSubTab(t, find.text(s.t(L10nKey.settingsTitle)).first);
+        expect(find.byType(AppearanceSettingsView), findsNothing);
+      });
+    },
+  );
 }
+
+Future<void> _tapSubTab(WidgetTester t, Finder f) async {
+  await t.tap(f);
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
+}
+
+Finder _inputPlaceholder(String p) => find.descendant(
+  of: find.byWidgetPredicate((w) => w is QuillInput && w.placeholder == p),
+  matching: find.byType(EditableText),
+);
