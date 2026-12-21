@@ -262,8 +262,10 @@ class BistreListboxLiveAnnouncement extends StatelessWidget {
   final String announcement;
 
   @override
-  Widget build(BuildContext context) => BistreLiveStatus(
-    announcement: announcement,
-    child: const SizedBox.shrink(),
-  );
+  Widget build(BuildContext context) => announcement.isEmpty
+      ? const SizedBox.shrink()
+      : BistreLiveStatus(
+          announcement: announcement,
+          child: const SizedBox.shrink(),
+        );
 }
