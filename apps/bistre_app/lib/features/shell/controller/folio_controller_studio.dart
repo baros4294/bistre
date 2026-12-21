@@ -266,51 +266,44 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) async {
-    try {
-      final size = await File(path).length();
-      if (session.disposed) return;
-      if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
-    } catch (e) {
-      noteNonFatal('attachment_size', e);
-    }
-  }
+  }) => nonFatalVoid('attachment_size', () async {
+    final size = await File(path).length();
+    if (session.disposed) return;
+    if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
+  });
 
-  Future<(String, String)> loadProviderOverrides(String providerId) async {
-    try {
-      final raw = await gateway.getKvMeta('provider.overrides:$providerId');
-      if (raw == null || raw.trim().isEmpty) return ('', '');
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) {
-        return (
-          decoded['headers_json'] as String? ?? '',
-          decoded['body_json'] as String? ?? '',
-        );
-      }
-    } catch (e) {
-      noteNonFatal('provider_overrides_load', e);
-    }
-    return ('', '');
-  }
+  Future<(String, String)> loadProviderOverrides(String providerId) =>
+      nonFatalOr<(String, String)>(
+        'provider_overrides_load',
+        ('', ''),
+        () async {
+          final raw = await gateway.getKvMeta('provider.overrides:$providerId');
+          if (raw == null || raw.trim().isEmpty) return ('', '');
+          final decoded = jsonDecode(raw);
+          if (decoded is Map<String, Object?>) {
+            return (
+              decoded['headers_json'] as String? ?? '',
+              decoded['body_json'] as String? ?? '',
+            );
+          }
+          return ('', '');
+        },
+      );
 
   Future<void> saveProviderOverrides({
     required String providerId,
     required String headersJson,
     required String bodyJson,
-  }) async {
-    try {
-      // Rust validates both fields and binds the headers to the provider's origin.
-      await gateway.saveProviderOverrides(
-        providerId: providerId,
-        headersJson: headersJson,
-        bodyJson: bodyJson,
-      );
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    // Rust validates both fields and binds the headers to the provider's origin.
+    await gateway.saveProviderOverrides(
+      providerId: providerId,
+      headersJson: headersJson,
+      bodyJson: bodyJson,
+    );
+    showToast(L10nKey.toastSettingsSaved);
+    notify();
+  });
 
   // --- Memory, Progressive Skills & Scheduled Automations ---
 
@@ -320,36 +313,27 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() async {
-    try {
+  Future<void> refreshMemorySkillsAndCron() => nonFatalVoid(
+    'memory_cron_skills_refresh',
+    () async {
       catalog.memoryEntries = await gateway.listMemoryEntries();
       catalog.cronJobs = await gateway.listCronJobs();
-      if (threadStore.workspaceRootPath.isNotEmpty) {
-        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
-          threadStore.workspaceRootPath,
-        );
-      } else {
-        catalog.discoveredSkills = const <EngineSkillIndex>[];
-      }
+      catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
+          ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
+          : const <EngineSkillIndex>[];
       notify();
-    } catch (e) {
-      noteNonFatal('memory_cron_skills_refresh', e);
-    }
-  }
+    },
+  );
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
     L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    await action();
+    catalog.memoryEntries = await gateway.listMemoryEntries();
+    if (toast != null) showToast(toast);
+    notify();
+  });
 
   Future<void> addMemoryEntry({
     required String content,
@@ -386,30 +370,20 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   Future<String> loadSkillBody(String skillPath) async {
     if (threadStore.workspaceRootPath.isEmpty) return '';
-    try {
-      return await gateway.loadSkillBody(
-        threadStore.workspaceRootPath,
-        skillPath,
-      );
-    } catch (e) {
-      noteNonFatal('skill_body', e);
-      return '';
-    }
+    return nonFatalOr<String>(
+      'skill_body',
+      '',
+      () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+    );
   }
 
-  Future<void> _mutateCron(
-    Future<void> Function() action, {
-    L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.cronJobs = await gateway.listCronJobs();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
+      guardVoid(() async {
+        await action();
+        catalog.cronJobs = await gateway.listCronJobs();
+        if (toast != null) showToast(toast);
+        notify();
+      });
 
   Future<void> createCronJob({
     required String name,
@@ -514,12 +488,10 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshPromptInspector() async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await _loadInspectedRequest(active.id);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.

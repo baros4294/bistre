@@ -69,14 +69,12 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
     notify();
-    try {
-      await gateway.regenerateReply(
+    await guardVoid(
+      () => gateway.regenerateReply(
         threadId: run.threadId,
         userNodeId: lastUser.id,
-      );
-    } catch (e) {
-      fail(e);
-    }
+      ),
+    );
   }
 
   void onRunStarted(String threadId, String nodeId) {
@@ -146,14 +144,11 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> markThreadViewed(String threadId) async {
-    try {
-      final rev = await gateway.threadHistoryRev(threadId);
-      await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-    } catch (e) {
-      noteNonFatal('thread_viewed', e);
-    }
-  }
+  Future<void> markThreadViewed(String threadId) =>
+      nonFatalVoid('thread_viewed', () async {
+        final rev = await gateway.threadHistoryRev(threadId);
+        await gateway.setKvMeta(_viewedKey(threadId), '$rev');
+      });
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
@@ -273,11 +268,10 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {
     if (session.bootState != BootState.ready) return;
-    try {
-      await gateway.notifyPowerEvent('app_resumed');
-    } catch (e) {
-      noteNonFatal('app_resumed', e);
-    }
+    await nonFatalVoid(
+      'app_resumed',
+      () => gateway.notifyPowerEvent('app_resumed'),
+    );
     await reconcileLiveRuns();
     await restorePendingApprovals();
     if (BistrePowerGuardHost.isAndroid) {
@@ -463,14 +457,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
+    await nonFatalVoid('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify();
-    } catch (e) {
-      noteNonFatal('android_fgs_sync', e);
-    }
+    });
   }
 }

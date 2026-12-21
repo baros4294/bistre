@@ -192,11 +192,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(Future<void> Function() action) async {
+  Future<void> guardVoid(
+    Future<void> Function() action, {
+    String? threadId,
+  }) async {
     try {
       await action();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: threadId);
     }
   }
 
