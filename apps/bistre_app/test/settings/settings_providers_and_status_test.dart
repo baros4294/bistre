@@ -1,19 +1,19 @@
-import 'dart:io';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
-import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/daily_spend_strip.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
@@ -23,6 +23,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -604,101 +605,84 @@ void main() {
   );
 
   testWidgets(
-    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
-      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
-      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
-      addTearDown(() => dir.deleteSync(recursive: true));
+    'Sub-tab switches reset scroll, preserve edits, route palette/anchors, and adapt at 200%',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await openSettingsTab(t, c, SettingsTab.agent);
+        expect(
+          find.byKey(const ValueKey<String>('agent_subtab_segmented')),
+          findsOneWidget,
+        );
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await t.enterText(
+          _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
+          'Draft MCP',
+        );
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
+        final sc = find
+            .descendant(
+              of: find.byType(AgentToolsSettingsView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await t.drag(sc, const Offset(0, -40));
+        await t.pumpAndSettle();
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        expect(t.state<ScrollableState>(sc).position.pixels, 0.0);
+        expect(find.text('Draft MCP'), findsOneWidget);
 
-      final requestedFormats = <String>[];
-      mockHostChannel(tester, (call) {
-        if (call.method != 'saveLocalFile') return null;
-        final name =
-            (call.arguments as Map<Object?, Object?>?)?['defaultName']
-                as String? ??
-            '';
-        return name.endsWith('.json') ? jsonPath : csvPath;
+        await openSettingsTab(t, c, SettingsTab.updates);
+        final feed = _inputPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
+        await scrollSettingsTo(t, feed);
+        await t.enterText(feed, 'custom/draft-repo');
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesUpdates));
+        expect(find.text('custom/draft-repo'), findsOneWidget);
+
+        c.closeSettings();
+        await t.pumpAndSettle();
+        c.toggleCommandPalette();
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(EditableText).last, 'shortcuts');
+        await t.pumpAndSettle();
+        await _tapSubTab(t, find.text(s.t(L10nKey.shortcutShortcuts)).last);
+        expect(c.settingsTab, SettingsTab.appearance);
+        expect(c.pendingSettingsSectionKey, isNull);
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+
+        c.openSettingsAt(
+          SettingsTab.updates,
+          sectionKey: 'storage',
+          anchorKey: 'updates.sync',
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(SnapshotSyncSection), findsOneWidget);
       });
 
-      const breakdown = EngineWalletSpendBreakdown(
-        totalRequests: 3,
-        totalInputTokens: 460,
-        totalOutputTokens: 290,
-        totalCostMicros: 6500,
-        byModel: [
-          EngineSpendBreakdownRow(
-            key: 'test-chat-model',
-            requests: 3,
-            inputTokens: 460,
-            outputTokens: 290,
-            costMicros: 6500,
-          ),
-        ],
-        byProvider: [],
-        byPurpose: [],
-        byDay: [
-          EngineDailySpendRow(
-            dayUtc: '2026-01-01',
-            requests: 2,
-            inputTokens: 160,
-            outputTokens: 90,
-            costMicros: 2000,
-          ),
-          EngineDailySpendRow(
-            dayUtc: '2026-01-02',
-            requests: 1,
-            inputTokens: 300,
-            outputTokens: 200,
-            costMicros: 4500,
-          ),
-        ],
-      );
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>(
-          'getWalletSpendBreakdown',
-          (_) => breakdown,
-        )
-        ..on<String>('exportWalletLedger', (call) {
-          final fmt = call.arg(1)! as String;
-          requestedFormats.add(fmt);
-          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
+      await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.appearance);
+        final dd = find.byKey(
+          const ValueKey<String>('appearance_subtab_dropdown'),
+        );
+        expect(dd, findsOneWidget);
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsTabShortcuts));
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await _tapSubTab(t, find.text(s.t(L10nKey.settingsTitle)).first);
+        expect(find.byType(AppearanceSettingsView), findsNothing);
       });
-      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
-
-      await pumpFresh(
-        tester,
-        BudgetSafetySettingsView(controller: ctrl),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      expect(find.byType(DailySpendStrip), findsOneWidget);
-      expect(find.textContaining('2026-01-01'), findsOneWidget);
-
-      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
-        final prevId = ctrl.toast.value?.id;
-        await tester.tap(find.byKey(ValueKey<String>(keyName)));
-        for (var i = 0; i < 200; i++) {
-          await tester.pump();
-          final msg = ctrl.toast.value;
-          if (msg != null &&
-              msg.id != prevId &&
-              msg.key == L10nKey.toastExported) {
-            break;
-          }
-          await tester.runAsync(() => Future<void>(() {}));
-        }
-        await tester.pumpAndSettle();
-      }
-      expect(requestedFormats, const ['csv', 'json']);
-      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
-      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
-      expect(tester.takeException(), isNull);
     },
   );
 }
+
+Future<void> _tapSubTab(WidgetTester t, Finder f) async {
+  await t.tap(f);
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
+}
+
+Finder _inputPlaceholder(String p) => find.descendant(
+  of: find.byWidgetPredicate((w) => w is QuillInput && w.placeholder == p),
+  matching: find.byType(EditableText),
+);

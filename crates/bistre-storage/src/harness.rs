@@ -8,7 +8,7 @@ use bistre_protocol::{
 };
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
@@ -279,7 +279,7 @@ impl StorageHandle {
         }
         let now = now_unix_ms();
         self.try_write_queued("agent_run_chunks", move |conn| {
-            write_staged_chunks(conn, &batch, now)
+            crate::wal_maintenance::write_staged_chunks(conn, &batch, now)
         })
     }
 
@@ -292,7 +292,7 @@ impl StorageHandle {
             return Ok(());
         }
         let now = now_unix_ms();
-        self.write(move |conn| write_staged_chunks(conn, &batch, now))
+        self.write(move |conn| crate::wal_maintenance::write_staged_chunks(conn, &batch, now))
     }
 
     pub fn update_agent_run(
@@ -302,13 +302,15 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = crate::query_opt(
-                tx,
-                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                [&run_id],
-                map_agent_run_row,
-            )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = tx
+                .query_row(
+                    &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+                    [&run_id],
+                    map_agent_run_row,
+                )
+                .optional()
+                .map_err(map_sqlite_err)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
                 || patch.status.is_some_and(|st| {
@@ -585,27 +587,33 @@ impl StorageHandle {
         let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let batch_size = i64::try_from(capped).unwrap_or(500);
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
-        let mut out = Vec::with_capacity(capped);
-        while out.len() < capped {
-            let rows = crate::query_all(
-                &conn,
+        let mut stmt = conn
+            .prepare_cached(
                 "SELECT cursor, thread_id, event_json, created_at_ms
                  FROM engine_events_log
                  WHERE cursor > ?1
                  ORDER BY cursor ASC
                  LIMIT ?2",
-                params![scan_after, batch_size],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
-                    ))
-                },
-            )?;
-            let scanned = rows.len();
-            for (cursor_raw, thread_id, event_json, created_at_ms) in rows {
+            )
+            .map_err(map_sqlite_err)?;
+
+        let mut out = Vec::with_capacity(capped);
+        while out.len() < capped {
+            let rows = stmt
+                .query_map(params![scan_after, batch_size], |row| {
+                    let cursor_raw: i64 = row.get(0)?;
+                    let thread_id: Option<String> = row.get(1)?;
+                    let event_json: String = row.get(2)?;
+                    let created_at_ms: i64 = row.get(3)?;
+                    Ok((cursor_raw, thread_id, event_json, created_at_ms))
+                })
+                .map_err(map_sqlite_err)?;
+
+            let mut scanned = 0_usize;
+            for item in rows {
+                let (cursor_raw, thread_id, event_json, created_at_ms) =
+                    item.map_err(map_sqlite_err)?;
+                scanned += 1;
                 scan_after = cursor_raw;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
                     Ok(event) => {
@@ -716,45 +724,49 @@ fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage
     })
 }
 
-fn write_staged_chunks(
-    conn: &mut Connection,
-    batch: &[crate::wal_maintenance::StagedChunkWrite],
-    now: i64,
-) -> BistreResult<()> {
-    crate::run_tx(conn, |tx| {
-        let mut next_seq_stmt = tx
-            .prepare_cached(
-                "SELECT COALESCE(MAX(seq) + 1, 0) FROM agent_run_chunks WHERE run_id = ?1 AND kind = ?2",
-            )
-            .map_err(map_sqlite_err)?;
-        let mut insert_chunk = tx
-            .prepare_cached(
-                "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-            )
-            .map_err(map_sqlite_err)?;
-        let mut touch_run = tx
-            .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
-            .map_err(map_sqlite_err)?;
-        let mut seq_cache: std::collections::HashMap<(String, &'static str), i64> =
-            std::collections::HashMap::new();
-        for item in batch {
-            let kind_str = item.kind.as_str();
-            let key = (item.run_id.clone(), kind_str);
-            let seq = match seq_cache.get(&key).copied() {
-                Some(next) => next,
-                None => next_seq_stmt
-                    .query_row(params![&item.run_id, kind_str], |r| r.get::<_, i64>(0))
-                    .map_err(map_sqlite_err)?,
-            };
-            seq_cache.insert(key, seq.saturating_add(1));
-            insert_chunk
-                .execute(params![item.run_id, kind_str, seq, item.payload, now])
-                .map_err(map_sqlite_err)?;
-            touch_run
-                .execute(params![item.run_id, now])
-                .map_err(map_sqlite_err)?;
-        }
-        Ok(())
+fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceCheckpointRecord> {
+    Ok(WorkspaceCheckpointRecord {
+        id: row.get(0)?,
+        thread_id: row.get(1)?,
+        run_id: row.get(2)?,
+        node_id: row.get(3)?,
+        file_path: row.get(4)?,
+        before_blake3: row.get(5)?,
+        after_blake3: row.get(6)?,
+        pre_image_blob: row.get(7)?,
+        created_at_ms: row.get(8)?,
+    })
+}
+
+fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
+    let pinned: i64 = row.get(6)?;
+    Ok(MemoryEntryRecord {
+        id: row.get(0)?,
+        scope: row.get(1)?,
+        scope_id: row.get(2)?,
+        key: row.get(3)?,
+        content: row.get(4)?,
+        source_thread_id: row.get(5)?,
+        pinned: pinned != 0,
+        updated_at_ms: row.get(7)?,
+    })
+}
+
+fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> {
+    Ok(CronJobRecord {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        workspace_id: row.get(2)?,
+        assistant_id: row.get(3)?,
+        schedule_expr: row.get(4)?,
+        prompt: row.get(5)?,
+        mode: ThreadMode::parse(&row.get::<_, String>(6)?),
+        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(7)?),
+        use_worktree: row.get::<_, i64>(8)? != 0,
+        enabled: row.get::<_, i64>(9)? != 0,
+        next_run_ms: row.get(10)?,
+        last_run_id: row.get(11)?,
+        last_status: row.get(12)?,
     })
 }
 
