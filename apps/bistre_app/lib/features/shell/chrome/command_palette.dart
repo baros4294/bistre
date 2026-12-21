@@ -367,8 +367,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     );
   }
 
-  static const String _kArrowsKey = '↑+↓';
-  static const String _kEnterKey = 'Enter';
+  static const String _kArrowsKey = '↑+↓', _kEnterKey = 'Enter';
   static const String _kEscKey = 'Esc';
 
   Widget _buildPaletteRow(
@@ -463,9 +462,9 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
     textDirection: TextDirection.ltr,
     child: Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 3,
       children: [
-        for (var i = 0; i < keys.length; i++) ...[
-          if (i > 0) const SizedBox(width: 3),
+        for (final key in keys)
           DecoratedBox(
             decoration: BoxDecoration(
               color: theme.bgSurface,
@@ -478,7 +477,7 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
                 vertical: 2,
               ),
               child: Text(
-                keys[i],
+                key,
                 style: BistreTypography.codeBlock(
                   theme.inkMuted,
                   config: theme.typography,
@@ -486,7 +485,6 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
               ),
             ),
           ),
-        ],
       ],
     ),
   );
@@ -502,10 +500,8 @@ class _PaletteEntry {
     this.isKeyCombo = false,
   });
 
-  final String section;
+  final String section, label, shortcut;
   final BistreUiIcon icon;
-  final String label;
-  final String shortcut;
   final bool isKeyCombo;
   final VoidCallback onRun;
 }

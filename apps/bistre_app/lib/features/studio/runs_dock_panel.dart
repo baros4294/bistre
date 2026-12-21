@@ -155,12 +155,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < count; i++) ...[
-                if (i > 0) const SizedBox(height: BistreSpacing.s8),
-                row(i),
-              ],
-            ],
+            spacing: BistreSpacing.s8,
+            children: [for (var i = 0; i < count; i++) row(i)],
           );
     final sections = <Widget>[
       if (goal != null)
@@ -183,7 +179,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         ),
       if (steering.isNotEmpty)
         CollapsibleStudioSection(
-          title: l10n.t(L10nKey.composerSteerQueued, <String, Object?>{
+          title: l10n.t(L10nKey.composerSteerQueued, {
             'count': steering.length,
           }),
           count: steering.length,
@@ -192,14 +188,14 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
               _toggle('queued', current: _isOpen('queued', defaultOpen: true)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
-              for (var i = 0; i < steering.length; i++) ...[
-                if (i > 0) const SizedBox(height: 6),
+              for (final item in steering)
                 Row(
                   children: [
                     Expanded(
                       child: InkText(
-                        steering[i].content,
+                        item.content,
                         role: InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
                         maxLines: 3,
@@ -212,11 +208,10 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       dimension: 28,
                       semanticsLabel: l10n.t(L10nKey.shellRemove),
                       onPressed: () =>
-                          unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                          unawaited(ctrl.removeSteeringMessage(item.id)),
                     ),
                   ],
                 ),
-              ],
             ],
           ),
         ),

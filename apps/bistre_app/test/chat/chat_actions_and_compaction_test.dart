@@ -20,6 +20,7 @@ import '../support/chat_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'turn_rewind_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
 Finder _ed(String x) =>
@@ -499,6 +500,8 @@ void main() {
       });
     },
   );
+
+  registerTurnRewindTests();
 
   testWidgets(
     'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',

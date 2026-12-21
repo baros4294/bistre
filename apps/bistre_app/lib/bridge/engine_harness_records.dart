@@ -1,6 +1,7 @@
 import 'engine_settings_record.dart';
 
 export 'engine_context_records.dart';
+export 'engine_rewind_records.dart';
 export 'engine_subagent_records.dart';
 
 class EngineCheckpoint {
@@ -12,9 +13,12 @@ class EngineCheckpoint {
     required this.postHashBlake3,
     required this.createdAtMs,
     this.preImageBytes = 0,
+    this.runId,
+    this.nodeId,
   });
 
   final String id, threadId, filePath, preHashBlake3, postHashBlake3;
+  final String? runId, nodeId;
   final int createdAtMs, preImageBytes;
 
   static EngineCheckpoint fromJson(Map<String, Object?> m) => EngineCheckpoint(
@@ -25,6 +29,8 @@ class EngineCheckpoint {
     postHashBlake3: jsonStr(m, 'after_blake3'),
     createdAtMs: jsonInt(m, 'created_at_ms'),
     preImageBytes: jsonInt(m, 'pre_image_bytes'),
+    runId: m['run_id'] as String?,
+    nodeId: m['node_id'] as String?,
   );
 }
 

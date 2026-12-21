@@ -20,8 +20,7 @@ class PassageBranchPager extends StatelessWidget {
     required this.onDelta,
   });
 
-  final int index;
-  final int total;
+  final int index, total;
   final ValueChanged<int> onDelta;
 
   @override

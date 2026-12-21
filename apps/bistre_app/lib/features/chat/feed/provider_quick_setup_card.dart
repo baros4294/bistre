@@ -40,10 +40,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   final _focus = List.generate(4, (_) => FocusNode());
   late String _selectedId;
   String _selectedPresetSlug = 'ollama';
-  bool _showKey = false;
-  bool _showCustomKey = false;
-  bool _saving = false;
-  bool _verificationFailed = false;
+  bool _showKey = false, _showCustomKey = false;
+  bool _saving = false, _verificationFailed = false;
   (int, String)? _fieldError;
   String? _errorMessage;
 
@@ -269,9 +267,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final label = l10n.t(labelKey);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s8,
       children: [
         InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
-        const SizedBox(height: BistreSpacing.s8),
         QuillInput(
           key: Key(keyName),
           controller: _ctrls[i],
@@ -439,9 +437,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            spacing: BistreSpacing.s8,
             children: [
               const BistreIcon.accent(BistreUiIcon.key),
-              const SizedBox(width: BistreSpacing.s8),
               Expanded(
                 child: InkText(
                   l10n.t(L10nKey.providerSetupTitle),

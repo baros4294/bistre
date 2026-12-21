@@ -21,9 +21,7 @@ class ComposerTriggerItem {
     this.badge,
   });
 
-  final String token;
-  final String label;
-  final String description;
+  final String token, label, description;
   final BistreUiIcon icon;
   final String? badge;
 

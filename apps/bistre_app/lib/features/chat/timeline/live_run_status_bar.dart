@@ -43,8 +43,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   Duration? _lastWordFrameStamp;
   int _shownWords = -1;
   bool _shownHasAnswer = false;
-  String _shownElapsed = '';
-  String _cachedMessage = '';
+  String _shownElapsed = '', _cachedMessage = '';
   Color? _cachedDotColor;
   Widget? _cachedBody;
   Object? _cachedBodyKey;
@@ -128,10 +127,9 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             final String phaseAnnouncement;
             var immediateAnnounce = false;
             if (awaiting != null) {
-              message = l10n.t(
-                L10nKey.chatStatusWaitingApproval,
-                <String, Object?>{'elapsed': elapsedStr},
-              );
+              message = l10n.t(L10nKey.chatStatusWaitingApproval, {
+                'elapsed': elapsedStr,
+              });
               dotColor = theme.accentWax;
               phaseAnnouncement = l10n.t(
                 L10nKey.studioRunStatusWaitingApproval,
@@ -146,15 +144,15 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                   runningTool.argumentsJson,
                 ),
               );
-              message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
+              message = l10n.t(L10nKey.chatStatusRunningTool, {
                 'tool': toolLabel,
                 'elapsed': elapsedStr,
               });
               dotColor = theme.accentBrass;
-              phaseAnnouncement = l10n.t(
-                L10nKey.chatStatusRunningTool,
-                <String, Object?>{'tool': toolLabel, 'elapsed': ''},
-              );
+              phaseAnnouncement = l10n.t(L10nKey.chatStatusRunningTool, {
+                'tool': toolLabel,
+                'elapsed': '',
+              });
             } else {
               final textWords = turn?.resolvedTextWordCount ?? 0;
               final hasAnswer = textWords > 0;
@@ -162,7 +160,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 hasAnswer
                     ? L10nKey.chatStatusWritingLive
                     : L10nKey.chatStatusThinkingLive,
-                const <String, Object?>{'meta': ''},
+                const {'meta': ''},
               );
               final words = hasAnswer
                   ? textWords
@@ -192,9 +190,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 _lastWordFrameStamp = frameStamp;
                 final parts = <String>[
                   if (words > 0)
-                    l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
-                      'count': words,
-                    }),
+                    l10n.t(L10nKey.chatStatusWordCount, {'count': words}),
                   elapsedStr,
                 ];
                 final meta = l10n.joinMeta(parts);

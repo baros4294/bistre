@@ -4790,6 +4790,137 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "rewind.action_delete": {
+      "message": "حذف",
+      "context": "Badge for a file that will be deleted during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.action_recreate": {
+      "message": "إعادة إنشاء",
+      "context": "Badge for a deleted file that will be recreated during rewind",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "rewind.action_restore": {
+      "message": "استعادة",
+      "context": "Badge for a file whose previous content will be restored during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.active_run_warning": {
+      "message": "أوقف التشغيل النشط قبل التراجع.",
+      "context": "Warning banner when an agent run is active on the thread during rewind",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.binary_diff_note": {
+      "message": "تغيير في ملف ثنائي (لا يتوفر فرق نصي).",
+      "context": "Note shown when a rewound file is binary and cannot render a text diff",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.checkpoint_title": {
+      "message": "تأكيد التراجع عن الملف",
+      "context": "Modal title when confirming a single file checkpoint rewind",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.conflict_overwrite": {
+      "message": "استبدال",
+      "context": "Toggle action to confirm overwriting an externally edited file",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_skip": {
+      "message": "تخطي الملف",
+      "context": "Toggle action to skip an externally edited file during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_warning": {
+      "message": "تم التعديل خارج Bistre",
+      "context": "Conflict warning when a file on disk differs from the latest agent checkpoint",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.empty_turns": {
+      "message": "لا توجد أدوار سابقة للتراجع عنها بعد.",
+      "context": "Empty state in the turn rewind menu when the thread has no user prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "rewind.files_count": {
+      "message": "{count} ملفات",
+      "context": "Changed file count label on a turn row in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "rewind.no_file_changes": {
+      "message": "لا توجد تغييرات في ملفات مساحة العمل ضمن هذا النطاق.",
+      "context": "Message when selecting a turn that did not modify workspace files",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "rewind.restore_both": {
+      "message": "استعادة الكود والمحادثة",
+      "context": "Primary rewind action that restores workspace files and conversation branch",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "rewind.restore_code": {
+      "message": "استعادة الكود فقط",
+      "context": "Rewind action that restores workspace files without changing chat messages",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.restore_conversation": {
+      "message": "استعادة المحادثة فقط",
+      "context": "Rewind action that rewinds the chat branch without touching workspace files",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.title": {
+      "message": "التراجع عن الدور",
+      "context": "Modal title for the unified turn rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "rewind.toast_done": {
+      "message": "اكتمل التراجع",
+      "context": "Confirmation toast shown after completing a turn or file rewind",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.turns_heading": {
+      "message": "اختر دورًا",
+      "context": "Section heading above the list of prompt turns in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "إضافة مجلد",
       "context": "Add another workspace folder button",
@@ -11182,13 +11313,6 @@
       "context": "Restore file from pre-edit checkpoint",
       "tone": "concise_action",
       "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.rewind_confirm": {
-      "message": "تأكيد التراجع",
-      "context": "Second-press confirmation label before rewinding a workspace file from a checkpoint",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "tool.rewound_toast": {

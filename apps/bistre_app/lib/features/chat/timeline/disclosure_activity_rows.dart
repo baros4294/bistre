@@ -29,12 +29,9 @@ class CollapsibleThoughtRow extends StatefulWidget {
 
   final String text;
   final int durationMs;
-  final bool initiallyOpen;
-  final bool renderMath;
-  final bool foldCodeBlocks;
+  final bool initiallyOpen, renderMath, foldCodeBlocks;
   final ValueChanged<String> onCopyCode;
-  final ValueChanged<String>? onQuote;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onQuote, onOpenLink;
 
   @override
   State<CollapsibleThoughtRow> createState() => CollapsibleThoughtRowState();
@@ -103,8 +100,7 @@ class GroupedActionRow extends StatefulWidget {
   final BistreUiIcon icon;
   final String label;
   final List<ToolActivityEntry> entries;
-  final ValueChanged<String>? onOpenLink;
-  final ValueChanged<String>? onRewindCheckpoint;
+  final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
 
   @override
   State<GroupedActionRow> createState() => GroupedActionRowState();
@@ -125,16 +121,15 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       leadingIcon: widget.icon,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < widget.entries.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final entry in widget.entries)
             ToolTimelineRow(
-              key: ValueKey<String>(widget.entries[i].id),
-              entry: widget.entries[i],
+              key: ValueKey<String>(entry.id),
+              entry: entry,
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
             ),
-          ],
         ],
       ),
     );

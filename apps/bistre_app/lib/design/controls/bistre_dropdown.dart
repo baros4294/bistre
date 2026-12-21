@@ -73,9 +73,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     debugLabelPrefix: 'bistre_dropdown_option',
   );
 
-  bool _open = false;
+  bool _open = false, _keyboardFocus = false;
   int _highlightedIndex = 0;
-  bool _keyboardFocus = false;
 
   @override
   void initState() {

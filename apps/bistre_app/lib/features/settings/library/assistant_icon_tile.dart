@@ -27,8 +27,7 @@ class AssistantIconPickerRow extends StatelessWidget {
   final TextEditingController emojiController;
   final FocusNode emojiFocusNode;
   final VoidCallback onToggleOpen;
-  final ValueChanged<String> onSelectPreset;
-  final ValueChanged<String> onEmojiChanged;
+  final ValueChanged<String> onSelectPreset, onEmojiChanged;
 
   @override
   Widget build(BuildContext context) {

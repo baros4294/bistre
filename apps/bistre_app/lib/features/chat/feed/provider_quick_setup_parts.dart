@@ -56,13 +56,13 @@ Widget buildQuickSetupPresetSelector(
   required ValueChanged<EngineProviderPreset> onSelected,
 }) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: BistreSpacing.s8,
   children: [
     InkText(
       l10n.t(L10nKey.providerSetupServerPreset),
       role: InkTextRole.captionMeta,
       color: theme.inkMuted,
     ),
-    const SizedBox(height: BistreSpacing.s8),
     Wrap(
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s8,
@@ -89,6 +89,7 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
           ? const SizedBox.shrink()
           : Row(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: BistreSpacing.s8,
               children: [
                 Padding(
                   padding: const EdgeInsetsDirectional.only(top: 7),
@@ -98,7 +99,6 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
                     color: theme.statusErr,
                   ),
                 ),
-                const SizedBox(width: BistreSpacing.s8),
                 Expanded(child: QuillInlineError(message: message)),
               ],
             ),

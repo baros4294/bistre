@@ -95,9 +95,9 @@ Widget buildModelPickerUnconfiguredFooter(
                   p.name,
                   () => onSelectProvider(p),
                   Row(
+                    spacing: 8,
                     children: [
                       providerLabIcon(p, size: 14),
-                      const SizedBox(width: 8),
                       Expanded(
                         child: InkText(
                           p.name,
@@ -185,12 +185,12 @@ Widget buildModelPickerOptionRow(
       crossAxisAlignment: hasBadges
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
+      spacing: 8,
       children: [
         Padding(
           padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
           child: providerLabIcon(provider, modelId: modelId, size: 15),
         ),
-        const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

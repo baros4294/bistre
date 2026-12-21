@@ -42,16 +42,14 @@ class ToolTimelineRow extends StatefulWidget {
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
   final FutureOr<void> Function(String)? onStop;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
 }
 
 class ToolTimelineRowState extends State<ToolTimelineRow> {
-  bool _expanded = false;
-  bool _showAllSearchHits = false;
+  bool _expanded = false, _showAllSearchHits = false;
   bool _submittingDecision = false;
 
   @override
@@ -361,12 +359,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       padding: const EdgeInsetsDirectional.only(start: 16, top: 2, bottom: 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final hit in shown)
             PressableArea(
-              label: shown[i].title,
-              onPressed: () => widget.onOpenLink?.call(shown[i].url),
+              label: hit.title,
+              onPressed: () => widget.onOpenLink?.call(hit.url),
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
                   horizontal: 6,
@@ -382,7 +380,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: InkText(
-                        shown[i].title,
+                        hit.title,
                         role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
                         maxLines: 1,
@@ -391,7 +389,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ),
                     const SizedBox(width: 8),
                     InkText(
-                      shown[i].host,
+                      hit.host,
                       role: InkTextRole.captionMeta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -400,19 +398,15 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 ),
               ),
             ),
-          ],
           if (remaining > 0)
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(top: 4),
-                child: EngravedButton(
-                  label: l10n.t(L10nKey.chatActivityShowMore, {
-                    'count': remaining,
-                  }),
-                  compact: true,
-                  onPressed: () => setState(() => _showAllSearchHits = true),
-                ),
+              child: EngravedButton(
+                label: l10n.t(L10nKey.chatActivityShowMore, {
+                  'count': remaining,
+                }),
+                compact: true,
+                onPressed: () => setState(() => _showAllSearchHits = true),
               ),
             ),
         ],

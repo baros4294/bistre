@@ -55,16 +55,13 @@ class UsageDetailsPill extends StatefulWidget {
 class _UsageDetailsPillState extends State<UsageDetailsPill> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  bool _open = false;
-  bool _showWholeTurn = false;
+  bool _open = false, _showWholeTurn = false;
 
   /// Hover opens the breakdown after a short rest; a click or Enter pins it open.
   static const Duration _hoverDelay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   Timer? _hoverTimer;
-  bool _pinned = false;
-  bool _openedByHover = false;
-  bool _pillHovered = false;
+  bool _pinned = false, _openedByHover = false, _pillHovered = false;
   bool _surfaceHovered = false;
 
   void _cancelHoverTimer() {
@@ -390,24 +387,21 @@ class UsageBreakdownRows extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 3,
       children: [
-        for (var i = 0; i < rows.length; i++) ...[
-          if (i > 0) const SizedBox(height: 3),
+        for (final row in rows)
           _detailRow(
             theme,
-            label: l10n.t(rows[i].$1),
-            value: rows[i].$2,
-            accent: rows[i].$3,
+            label: l10n.t(row.$1),
+            value: row.$2,
+            accent: row.$3,
           ),
-        ],
-        if (u.usageEstimated) ...[
-          const SizedBox(height: 4),
+        if (u.usageEstimated)
           InkText(
             l10n.t(L10nKey.usageEstimatedNote),
             role: InkTextRole.captionMeta,
             color: theme.inkMuted,
           ),
-        ],
       ],
     );
   }

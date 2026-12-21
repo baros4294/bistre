@@ -101,14 +101,10 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
       );
     }
 
-    final headingParts = <String>[
-      l10n.t(L10nKey.shellTabsOpenHeading, <String, Object?>{
-        'count': tabs.length,
-      }),
+    final headingParts = [
+      l10n.t(L10nKey.shellTabsOpenHeading, {'count': tabs.length}),
       if (activeStreamingCount > 0)
-        l10n.t(L10nKey.shellTabsActiveCount, <String, Object?>{
-          'count': activeStreamingCount,
-        }),
+        l10n.t(L10nKey.shellTabsActiveCount, {'count': activeStreamingCount}),
     ];
     final newTabButton = EngravedButton(
       label: l10n.t(L10nKey.shellTabsNewTab),
@@ -123,7 +119,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
     final closeEmptyButton = ctrl.emptyOpenTabs.isEmpty
         ? null
         : EngravedButton(
-            label: l10n.t(L10nKey.shellTabsCloseEmpty, <String, Object?>{
+            label: l10n.t(L10nKey.shellTabsCloseEmpty, {
               'count': ctrl.emptyOpenTabs.length,
             }),
             compact: true,

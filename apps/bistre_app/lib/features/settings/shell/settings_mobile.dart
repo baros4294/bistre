@@ -123,21 +123,17 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   String _summary(BistreLocalizationController l10n, SettingsTab tab) {
     final ctrl = widget.controller;
     return switch (tab) {
-      SettingsTab.providers => l10n.joinMeta(<String>[
+      SettingsTab.providers => l10n.joinMeta([
         if (ctrl.activeProvider?.name.isNotEmpty ?? false)
           ctrl.activeProvider!.name,
-        l10n.t(L10nKey.settingsSubProviders, <String, Object?>{
-          'count': ctrl.providers.length,
-        }),
+        l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
       ]),
-      SettingsTab.assistants => l10n.t(
-        L10nKey.settingsSubAssistants,
-        <String, Object?>{'count': ctrl.assistants.length},
-      ),
-      SettingsTab.projects => l10n.t(
-        L10nKey.settingsSubProjects,
-        <String, Object?>{'count': ctrl.projects.length},
-      ),
+      SettingsTab.assistants => l10n.t(L10nKey.settingsSubAssistants, {
+        'count': ctrl.assistants.length,
+      }),
+      SettingsTab.projects => l10n.t(L10nKey.settingsSubProjects, {
+        'count': ctrl.projects.length,
+      }),
       SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
       SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
       SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),

@@ -53,8 +53,7 @@ class ContextGaugeRing extends StatefulWidget {
   /// Number of files currently attached to the composer.
   final int uploadedFilesCount;
   final Future<EngineContextBreakdown> Function()? loadWithDraft;
-  final VoidCallback? onShorten;
-  final VoidCallback? onOpenPrices;
+  final VoidCallback? onShorten, onOpenPrices;
 
   @override
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
@@ -220,8 +219,7 @@ class _GaugePainter extends CustomPainter {
   });
 
   final double fraction;
-  final Color track;
-  final Color fill;
+  final Color track, fill;
 
   @override
   void paint(Canvas canvas, Size size) {

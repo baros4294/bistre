@@ -146,7 +146,7 @@ final class _MathSpokenWriter {
     final supText = node.sup == null ? '' : _writeNorm(node.sup!, depth + 1);
     final subText = node.sub == null ? '' : _writeNorm(node.sub!, depth + 1);
     if (subText.isNotEmpty && supText.isNotEmpty) {
-      return l10n.t(L10nKey.chatMathSpokenScriptBoth, <String, Object?>{
+      return l10n.t(L10nKey.chatMathSpokenScriptBoth, {
         'base': baseText,
         'index': subText,
         'exponent': supText,
@@ -158,13 +158,10 @@ final class _MathSpokenWriter {
         '3' => L10nKey.chatMathSpokenCubed,
         _ => L10nKey.chatMathSpokenSuperscript,
       };
-      return l10n.t(key, <String, Object?>{
-        'base': baseText,
-        'exponent': supText,
-      });
+      return l10n.t(key, {'base': baseText, 'exponent': supText});
     }
     if (subText.isNotEmpty) {
-      return l10n.t(L10nKey.chatMathSpokenSubscript, <String, Object?>{
+      return l10n.t(L10nKey.chatMathSpokenSubscript, {
         'base': baseText,
         'index': subText,
       });
@@ -186,14 +183,14 @@ final class _MathSpokenWriter {
       if (cellTexts.isEmpty) continue;
       if (cellTexts.length > maxCols) maxCols = cellTexts.length;
       spokenRows.add(
-        l10n.t(L10nKey.chatMathSpokenMatrixRow, <String, Object?>{
+        l10n.t(L10nKey.chatMathSpokenMatrixRow, {
           'index': spokenRows.length + 1,
           'cells': cellTexts.join(', '),
         }),
       );
     }
     if (spokenRows.isEmpty) return '';
-    return l10n.t(L10nKey.chatMathSpokenMatrix, <String, Object?>{
+    return l10n.t(L10nKey.chatMathSpokenMatrix, {
       'rows': spokenRows.length,
       'columns': maxCols,
       'content': spokenRows.join('; '),

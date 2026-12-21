@@ -64,11 +64,7 @@ class BistreSafeArea extends StatelessWidget {
   });
 
   final Widget child;
-  final bool top;
-  final bool bottom;
-  final bool start;
-  final bool end;
-  final bool includeKeyboard;
+  final bool top, bottom, start, end, includeKeyboard;
 
   @override
   Widget build(BuildContext context) {

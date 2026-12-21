@@ -48,9 +48,7 @@ class ModelPickerPopover extends StatefulWidget {
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  String _providerFilter = '';
-  String _vendorFilter = '';
-  String _openFilterMenu = ''; // '' | 'provider' | 'family'
+  String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
   bool _unconfiguredOpen = false;
   List<_ModelOption> _cachedOptions = const <_ModelOption>[];
   FuzzySearchIndex<_ModelOption>? _cachedIndex;
@@ -415,9 +413,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                       l10n,
                       provider: opt.provider,
                       modelId: opt.modelId,
-                      selected:
-                          opt.provider.id == activeProvId &&
-                          opt.modelId == activeModelId,
+                      selected: isActive(opt),
                       showProviderBadge: providerNames.length > 1,
                       storesReplies:
                           providerMayStoreReplies(opt.provider) &&

@@ -33,8 +33,7 @@ class StudioGoalSection extends StatefulWidget {
 }
 
 class _StudioGoalSectionState extends State<StudioGoalSection> {
-  bool _expanded = false;
-  bool _editing = false;
+  bool _expanded = false, _editing = false;
   late int _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
   final TextEditingController _objCtrl = TextEditingController();
   final FocusNode _objFocus = FocusNode();
@@ -94,6 +93,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
           padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
               if (_editing) ...[
                 QuillInput(
@@ -105,7 +105,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   maxLines: 4,
                   onSubmitted: _commitEdit,
                 ),
-                const SizedBox(height: 6),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -200,7 +199,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                   ],
                 ),
-              const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -218,7 +216,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
-                const SizedBox(height: 6),
                 if (g.summary.trim().isNotEmpty)
                   InkText(
                     g.summary,
@@ -227,15 +224,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (g.verification.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                if (g.verification.trim().isNotEmpty)
                   InkText(
                     g.verification,
                     role: InkTextRole.captionMeta,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
               ],
             ],
           ),

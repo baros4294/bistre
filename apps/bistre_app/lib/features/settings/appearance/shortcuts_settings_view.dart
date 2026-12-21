@@ -46,8 +46,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
 
   /// Cached widest keycap strip width so the shortcuts section decides inline vs stacked once.
   Object? _keycapMeasureKey;
-  double _cachedWidestKeycap = 0;
-  double _cachedQuickKeycap = 0;
+  double _cachedWidestKeycap = 0, _cachedQuickKeycap = 0;
 
   double _measureKeycapStripWidth(
     String combo,
