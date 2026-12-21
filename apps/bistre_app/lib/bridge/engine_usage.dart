@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'engine_settings_record.dart';
-
 /// Parsed token usage, thinking trace, & model attribution metadata stored on assistant DAG nodes.
 class NodeUsageMeta {
   const NodeUsageMeta({
@@ -35,34 +33,15 @@ class NodeUsageMeta {
     this.editedFrom = '',
   });
 
-  final String providerId,
-      providerName,
-      iconSlug,
-      modelId,
-      thinkingText,
-      requestId,
-      editedFrom;
-  final int inputTokens,
-      outputTokens,
-      cachedInputTokens,
-      cacheCreationInputTokens,
-      reasoningTokens,
-      firstTokenMs,
-      firstVisibleMs,
-      costMicros,
-      thinkingDurationMs,
-      elapsedMs,
-      decodeMs,
-      decodeTokens,
-      generatedOutputTokens,
-      outputChunks,
-      compactedCount;
-  final bool usageEstimated,
-      costKnown,
-      cancelled,
-      decodeTokensNet,
-      goalCheck,
-      bgTaskWakeup;
+  final String providerId, providerName, iconSlug, modelId, thinkingText;
+  final String requestId, editedFrom;
+  final int inputTokens, outputTokens, cachedInputTokens;
+  final int cacheCreationInputTokens, reasoningTokens, firstTokenMs;
+  final int firstVisibleMs, costMicros, thinkingDurationMs, elapsedMs;
+  final int decodeMs, decodeTokens, generatedOutputTokens, outputChunks;
+  final int compactedCount;
+  final bool usageEstimated, costKnown, cancelled, decodeTokensNet;
+  final bool goalCheck, bgTaskWakeup;
 
   bool get hasTokens => inputTokens > 0 || outputTokens > 0;
   bool get hasThinking => thinkingText.trim().isNotEmpty;
@@ -91,37 +70,38 @@ class NodeUsageMeta {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, Object?>) return null;
       return NodeUsageMeta(
-        providerId: jsonStr(decoded, 'provider_id'),
-        providerName: jsonStr(decoded, 'provider_name'),
-        iconSlug: jsonStr(decoded, 'icon_slug'),
-        modelId: jsonStr(decoded, 'model_id'),
-        inputTokens: jsonInt(decoded, 'input_tokens'),
-        outputTokens: jsonInt(decoded, 'output_tokens'),
-        cachedInputTokens: jsonInt(decoded, 'cached_input_tokens'),
-        cacheCreationInputTokens: jsonInt(
-          decoded,
-          'cache_creation_input_tokens',
-        ),
-        reasoningTokens: jsonInt(decoded, 'reasoning_tokens'),
-        firstTokenMs: jsonInt(decoded, 'first_token_ms'),
-        firstVisibleMs: jsonInt(decoded, 'first_visible_ms'),
-        usageEstimated: jsonBool(decoded, 'usage_estimated'),
-        costMicros: jsonInt(decoded, 'cost_micros'),
-        costKnown: jsonBool(decoded, 'cost_known', true),
-        cancelled: jsonBool(decoded, 'cancelled'),
-        thinkingText: jsonStr(decoded, 'thinking_text'),
-        thinkingDurationMs: jsonInt(decoded, 'thinking_duration_ms'),
-        elapsedMs: jsonInt(decoded, 'elapsed_ms'),
-        decodeMs: jsonInt(decoded, 'decode_ms'),
-        decodeTokens: jsonInt(decoded, 'decode_tokens'),
-        decodeTokensNet: jsonBool(decoded, 'decode_tokens_net'),
-        generatedOutputTokens: jsonInt(decoded, 'generated_output_tokens'),
-        outputChunks: jsonInt(decoded, 'output_chunks'),
-        requestId: jsonStr(decoded, 'request_id'),
-        compactedCount: jsonInt(decoded, 'compacted_count'),
-        goalCheck: jsonBool(decoded, 'goal_check'),
-        bgTaskWakeup: jsonBool(decoded, 'bg_task_wakeup'),
-        editedFrom: jsonStr(decoded, 'edited_from'),
+        providerId: decoded['provider_id'] as String? ?? '',
+        providerName: decoded['provider_name'] as String? ?? '',
+        iconSlug: decoded['icon_slug'] as String? ?? '',
+        modelId: decoded['model_id'] as String? ?? '',
+        inputTokens: (decoded['input_tokens'] as num?)?.toInt() ?? 0,
+        outputTokens: (decoded['output_tokens'] as num?)?.toInt() ?? 0,
+        cachedInputTokens:
+            (decoded['cached_input_tokens'] as num?)?.toInt() ?? 0,
+        cacheCreationInputTokens:
+            (decoded['cache_creation_input_tokens'] as num?)?.toInt() ?? 0,
+        reasoningTokens: (decoded['reasoning_tokens'] as num?)?.toInt() ?? 0,
+        firstTokenMs: (decoded['first_token_ms'] as num?)?.toInt() ?? 0,
+        firstVisibleMs: (decoded['first_visible_ms'] as num?)?.toInt() ?? 0,
+        usageEstimated: decoded['usage_estimated'] as bool? ?? false,
+        costMicros: (decoded['cost_micros'] as num?)?.toInt() ?? 0,
+        costKnown: decoded['cost_known'] as bool? ?? true,
+        cancelled: decoded['cancelled'] as bool? ?? false,
+        thinkingText: decoded['thinking_text'] as String? ?? '',
+        thinkingDurationMs:
+            (decoded['thinking_duration_ms'] as num?)?.toInt() ?? 0,
+        elapsedMs: (decoded['elapsed_ms'] as num?)?.toInt() ?? 0,
+        decodeMs: (decoded['decode_ms'] as num?)?.toInt() ?? 0,
+        decodeTokens: (decoded['decode_tokens'] as num?)?.toInt() ?? 0,
+        decodeTokensNet: decoded['decode_tokens_net'] as bool? ?? false,
+        generatedOutputTokens:
+            (decoded['generated_output_tokens'] as num?)?.toInt() ?? 0,
+        outputChunks: (decoded['output_chunks'] as num?)?.toInt() ?? 0,
+        requestId: decoded['request_id'] as String? ?? '',
+        compactedCount: (decoded['compacted_count'] as num?)?.toInt() ?? 0,
+        goalCheck: decoded['goal_check'] as bool? ?? false,
+        bgTaskWakeup: decoded['bg_task_wakeup'] as bool? ?? false,
+        editedFrom: decoded['edited_from'] as String? ?? '',
       );
     } on FormatException {
       return null;
@@ -150,19 +130,11 @@ class TurnUsageSummary {
     required this.firstVisibleMs,
   });
 
-  final int requestCount,
-      totalInputTokens,
-      totalOutputTokens,
-      totalCachedInputTokens,
-      totalCacheCreationInputTokens,
-      totalReasoningTokens,
-      totalCostMicros,
-      totalElapsedMs,
-      totalDecodeMs,
-      totalDecodeTokens,
-      totalOutputChunks,
-      firstTokenMs,
-      firstVisibleMs;
+  final int requestCount, totalInputTokens, totalOutputTokens;
+  final int totalCachedInputTokens, totalCacheCreationInputTokens;
+  final int totalReasoningTokens, totalCostMicros, totalElapsedMs;
+  final int totalDecodeMs, totalDecodeTokens, totalOutputChunks;
+  final int firstTokenMs, firstVisibleMs;
   final bool allCostsKnown, anyEstimated, totalDecodeTokensNet;
 
   bool get isMultiRequest => requestCount > 1;

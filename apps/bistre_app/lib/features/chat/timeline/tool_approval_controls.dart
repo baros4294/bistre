@@ -19,6 +19,8 @@ typedef ToolApprovalResponder = FutureOr<void> Function(
   bool saveAllowlist,
 });
 
+typedef _StrCb = FutureOr<void> Function(String);
+
 /// Interactive action bar, collapsible steering comment box, and scoped keyboard shortcuts
 /// (`Enter`, `Shift+Tab`, `Tab`, `Esc`) for a pending tool approval card.
 class ToolApprovalControls extends StatefulWidget {
@@ -36,19 +38,16 @@ class ToolApprovalControls extends StatefulWidget {
   final ToolActivityEntry entry;
   final bool isActiveApproval;
   final ToolApprovalResponder? onToolApproval;
-  final FutureOr<void> Function(String)? onApproveOnce,
-      onApproveChat,
-      onDeny,
-      onStop;
+  final _StrCb? onApproveOnce, onApproveChat, onDeny, onStop;
 
   @override
   State<ToolApprovalControls> createState() => _ToolApprovalControlsState();
 }
 
 class _ToolApprovalControlsState extends State<ToolApprovalControls> {
-  final _feedbackCtrl = TextEditingController();
-  final _feedbackFocus = FocusNode();
-  bool _commentOpen = false, _submitting = false, _keyAttached = false;
+  final _fbCtrl = TextEditingController();
+  final _fbFocus = FocusNode();
+  bool _commentOpen = false, _busy = false, _keys = false;
 
   @override
   void initState() {
@@ -57,46 +56,44 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   }
 
   @override
-  void didUpdateWidget(covariant ToolApprovalControls oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.id != widget.entry.id ||
-        oldWidget.entry.status != widget.entry.status) {
-      _submitting = false;
+  void didUpdateWidget(covariant ToolApprovalControls old) {
+    super.didUpdateWidget(old);
+    if (old.entry.id != widget.entry.id ||
+        old.entry.status != widget.entry.status) {
+      _busy = false;
     }
     _syncKeys();
   }
 
   @override
   void dispose() {
-    if (_keyAttached) HardwareKeyboard.instance.removeHandler(_onKey);
-    _feedbackCtrl.dispose();
-    _feedbackFocus.dispose();
+    if (_keys) HardwareKeyboard.instance.removeHandler(_onKey);
+    _fbCtrl.dispose();
+    _fbFocus.dispose();
     super.dispose();
   }
 
   void _syncKeys() {
-    final active =
+    final on =
         widget.isActiveApproval && widget.entry.status == 'awaiting_approval';
-    if (active == _keyAttached) return;
-    (active
-        ? HardwareKeyboard.instance.addHandler
-        : HardwareKeyboard.instance.removeHandler)(_onKey);
-    _keyAttached = active;
+    if (on == _keys) return;
+    final kb = HardwareKeyboard.instance;
+    on ? kb.addHandler(_onKey) : kb.removeHandler(_onKey);
+    _keys = on;
   }
 
   bool _blocked() {
-    if (!mounted || _submitting || !widget.isActiveApproval) return true;
+    if (!mounted || _busy || !widget.isActiveApproval) return true;
     if (ModalRoute.of(context)?.isCurrent == false) return true;
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    return ctx != null &&
-        ctx.mounted &&
-        (ctx.widget is EditableText ||
-            ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
-            ctx.findAncestorWidgetOfExactType<BistreOverlayFocusTrap>() !=
-                null);
+    final c = FocusManager.instance.primaryFocus?.context;
+    return c != null &&
+        c.mounted &&
+        (c.widget is EditableText ||
+            c.findAncestorWidgetOfExactType<EditableText>() != null ||
+            c.findAncestorWidgetOfExactType<BistreOverlayFocusTrap>() != null);
   }
 
-  FutureOr<void> Function(String)? _fallback(String d) => switch (d) {
+  _StrCb? _fb(String d) => switch (d) {
     'approve_once' => widget.onApproveOnce,
     'approve_for_thread' => widget.onApproveChat,
     'deny' => widget.onDeny,
@@ -104,18 +101,19 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     _ => null,
   };
 
-  bool _can(String d) => widget.onToolApproval != null || _fallback(d) != null;
+  bool _can(String d) => widget.onToolApproval != null || _fb(d) != null;
 
-  bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || _blocked()) return false;
-    final kb = HardwareKeyboard.instance, k = event.logicalKey;
+  bool _onKey(KeyEvent e) {
+    final kb = HardwareKeyboard.instance;
+    if (e is! KeyDownEvent || _blocked()) return false;
     if (kb.isControlPressed || kb.isAltPressed || kb.isMetaPressed) {
       return false;
     }
-    final sh = kb.isShiftPressed;
-    final enter =
-        k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
-    if (enter && !sh && _can('approve_once')) {
+    final k = e.logicalKey, sh = kb.isShiftPressed;
+    if ((k == LogicalKeyboardKey.enter ||
+            k == LogicalKeyboardKey.numpadEnter) &&
+        !sh &&
+        _can('approve_once')) {
       unawaited(_send('approve_once'));
     } else if (k == LogicalKeyboardKey.tab &&
         sh &&
@@ -132,51 +130,51 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   }
 
   void _toggleComment() {
-    if (_submitting) return;
+    if (_busy) return;
     setState(() => _commentOpen = !_commentOpen);
     if (_commentOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _commentOpen) _feedbackFocus.requestFocus();
-      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => mounted && _commentOpen ? _fbFocus.requestFocus() : null,
+      );
     }
   }
 
-  Future<void> _send(String d, [String? feedback, bool save = false]) async {
-    if (_submitting) return;
-    setState(() => _submitting = true);
-    final fb = feedback?.trim();
+  Future<void> _send(String d, [String? fb, bool save = false]) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final t = fb?.trim();
     (d == 'deny' || d == 'stop'
         ? BistreHaptics.boundary
         : BistreHaptics.confirm)();
     try {
       final r = widget.onToolApproval;
-      final clean = fb == null || fb.isEmpty ? null : fb;
+      final clean = t == null || t.isEmpty ? null : t;
       await (r != null
           ? r(widget.entry.id, d, feedback: clean, saveAllowlist: save)
-          : _fallback(d)?.call(widget.entry.id));
+          : _fb(d)?.call(widget.entry.id));
     } catch (err, st) {
       FlutterError.reportError(FlutterErrorDetails(exception: err, stack: st));
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _deny() => unawaited(_send('deny', _feedbackCtrl.text));
+  void _deny() => unawaited(_send('deny', _fbCtrl.text));
 
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final prefix = widget.entry.allowlistPrefix?.trim() ?? '';
+    final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) => unawaited(_send(d, null, save));
-    Widget b(String label, VoidCallback tap, [String? hint, int style = 0]) =>
+    Widget b(String lbl, VoidCallback tap, [String? h, int st = 0]) =>
         EngravedButton(
-          label: label,
-          primary: style == 1,
-          destructive: style == 2,
+          label: lbl,
+          primary: st == 1,
+          destructive: st == 2,
           compact: true,
-          trailing: widget.isActiveApproval && hint != null
+          trailing: widget.isActiveApproval && h != null
               ? Container(
-                  padding: const EdgeInsetsDirectional.symmetric(
+                  padding: const EdgeInsets.symmetric(
                     horizontal: 4,
                     vertical: 1,
                   ),
@@ -186,16 +184,16 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                     border: Border.all(color: t.borderHairline, width: 0.75),
                   ),
                   child: InkText(
-                    hint,
+                    h,
                     role: InkTextRole.captionMeta,
                     color: t.inkMuted,
                   ),
                 )
               : null,
-          onPressed: _submitting ? null : tap,
+          onPressed: _busy ? null : tap,
         );
-    Widget k(L10nKey key, VoidCallback tap, [String? hint, int style = 0]) =>
-        b(l.t(key), tap, hint, style);
+    Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
+        b(l.t(key), tap, h, s);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -212,9 +210,9 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                 () => go('approve_for_thread'),
                 'Shift+Tab',
               ),
-            if (prefix.isNotEmpty && widget.onToolApproval != null)
+            if (px.isNotEmpty && widget.onToolApproval != null)
               b(
-                l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': prefix}),
+                l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
                 () => go('approve_once', true),
               ),
             k(L10nKey.toolComment, _toggleComment, 'Tab'),
@@ -225,8 +223,8 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         if (_commentOpen) ...[
           const SizedBox(height: 8),
           QuillInput(
-            controller: _feedbackCtrl,
-            focusNode: _feedbackFocus,
+            controller: _fbCtrl,
+            focusNode: _fbFocus,
             placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
             semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
             maxLines: 2,

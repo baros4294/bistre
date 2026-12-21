@@ -4,8 +4,12 @@ import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/android_termux_bridge_card.dart';
+import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
@@ -18,6 +22,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/settings_fixtures.dart';
 import 'support/shell_harness.dart';
 import 'support/test_helpers.dart';
 
@@ -557,6 +562,62 @@ void main() {
       }
     },
   );
+
+  testWidgets('Standalone Agent Settings cards expose header semantics', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = wireShareCodeGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_agent_card_headers');
+    final l10n = loadShellCatalogs();
+    Finder ink(String s) =>
+        find.byWidgetPredicate((w) => w is InkText && w.data == s);
+    bool isHdr(Finder f) =>
+        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
+    try {
+      await pumpFresh(
+        tester,
+        AgentToolsSettingsView(controller: ctrl),
+        size: const Size(1000, 1200),
+        settle: true,
+      );
+      await tester.tap(
+        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
+      );
+      await tester.pumpAndSettle();
+      final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
+      await tester.ensureVisible(mcp);
+      await tester.pump();
+      expect(isHdr(mcp), isTrue);
+
+      await pumpFresh(
+        tester,
+        WebSearchSettingsCard(controller: ctrl),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentWebSearch))), isTrue);
+
+      await pumpFresh(
+        tester,
+        AndroidTermuxBridgeCard(
+          controller: ctrl,
+          onToggle: (_) {},
+          onRequestGrant: () {},
+        ),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentTermuxTitle))), isTrue);
+    } finally {
+      handle.dispose();
+    }
+  });
 }
 
 SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {

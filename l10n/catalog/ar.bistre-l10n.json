@@ -225,6 +225,27 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "async.panel.error_label": {
+      "message": "خطأ",
+      "context": "Accessible label for the geometric status mark on an inline async panel error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "async.panel.load_failed": {
+      "message": "تعذّر تحميل هذا القسم.",
+      "context": "Inline error text shown inside a panel when an async load fails",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "async.panel.loading": {
+      "message": "جارٍ التحميل...",
+      "context": "Live status announcement while an async panel is loading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "إضافة جدول",
       "context": "Button to create a scheduled task",
@@ -3001,6 +3022,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "common.retry": {
+      "message": "إعادة المحاولة",
+      "context": "Button label to retry a failed async load inside an inline error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "composer.attach_file": {
       "message": "إرفاق ملف",
       "context": "Composer button to attach an image, PDF, or text file",
@@ -4616,6 +4644,62 @@
       "context": "Security assurance note in Providers & Keys tab",
       "tone": "calm_editorial",
       "max_chars": 112,
+      "placeholders": {}
+    },
+    "quick_ask.attach_clipboard": {
+      "message": "إرفاق من الحافظة",
+      "context": "Floating Quick Ask mini-window button that reads clipboard text, image, or files on click",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.clipboard_empty": {
+      "message": "لا يوجد محتوى في الحافظة لإرفاقه.",
+      "context": "Floating Quick Ask mini-window notice when the user clicks attach from clipboard and it is empty",
+      "tone": "calm_editorial",
+      "max_chars": 52,
+      "placeholders": {}
+    },
+    "quick_ask.empty_hint": {
+      "message": "اسأل أي شيء. اضغط Esc للإخفاء.",
+      "context": "Floating Quick Ask mini-window empty state hint",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.open_in_main": {
+      "message": "فتح في النافذة الرئيسية",
+      "context": "Floating Quick Ask mini-window header button to promote the current thread into the full main window",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.pin": {
+      "message": "تثبيت النافذة",
+      "context": "Floating Quick Ask mini-window toggle button to keep the window open when it loses focus",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.placeholder": {
+      "message": "اطرح سؤالاً سريعاً...",
+      "context": "Floating Quick Ask mini-window composer input placeholder",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "quick_ask.title": {
+      "message": "سؤال سريع",
+      "context": "Title of the floating Quick Ask mini-window",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.unpin": {
+      "message": "إلغاء تثبيت النافذة",
+      "context": "Floating Quick Ask mini-window toggle button to allow auto-hiding when focus leaves",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.add_folder": {
@@ -9457,6 +9541,13 @@
       "max_chars": 15,
       "placeholders": {}
     },
+    "shortcuts.quick_entry_unsupported": {
+      "message": "تمنع جلسة سطح المكتب الاختصارات العامة. استخدم سؤال سريع من شريط النظام.",
+      "context": "Settings > Shortcuts (Linux): shown when the Wayland/X11 session cannot register a global shortcut",
+      "tone": "calm_editorial",
+      "max_chars": 110,
+      "placeholders": {}
+    },
     "shortcuts.record_hint": {
       "message": "اضغط الاختصار الجديد أو Esc للإلغاء",
       "context": "Prompt while recording a custom keyboard shortcut",
@@ -11062,6 +11153,13 @@
     "tray.open": {
       "message": "فتح Bistre",
       "context": "Windows system tray icon menu: shows the Bistre window again",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tray.quick_ask": {
+      "message": "سؤال سريع",
+      "context": "Desktop system tray icon menu: opens the floating Quick Ask mini-window",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

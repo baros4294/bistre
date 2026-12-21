@@ -34,12 +34,8 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshShellPrefixAllowlist() =>
       reloadShellPrefixAllowlist(this);
 
-  Future<void> removeShellPrefixAllowlistEntry(String ws, String prefix) =>
-      persistShellPrefixAllowlistUpdate(
-        this,
-        workspaceRoot: ws,
-        prefix: prefix,
-      );
+  Future<void> removeShellPrefixAllowlistEntry(String ws, String p) =>
+      persistShellPrefixAllowlistUpdate(this, ws, p);
 
   Future<void> clearShellPrefixAllowlist() =>
       persistShellPrefixAllowlistUpdate(this);

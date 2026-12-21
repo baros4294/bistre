@@ -126,7 +126,7 @@ Object? _decodeJson(String? raw) =>
 Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
   try {
     final g = ctrl.gateway, ts = ctrl.threadStore;
-    final (rawRoot, rawSearch, rawPerms, rawAllowlist, rawMcp) = await (
+    final (root, search, perms, allow, mcp) = await (
       g.getKvMeta('agent.workspace_root'),
       g.getKvMeta('agent.web_search'),
       g.getKvMeta('agent.tool_permissions'),
@@ -134,23 +134,21 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
       g.getKvMeta('agent.mcp_servers'),
     ).wait;
     if (ctrl.session.disposed) return;
-    ts.workspaceRootPath = rawRoot ?? '';
-    ctrl.catalog.webSearchEndpoint = rawSearch ?? '';
+    ts.workspaceRootPath = root ?? '';
+    ctrl.catalog.webSearchEndpoint = search ?? '';
     ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
-    if (_decodeJson(rawPerms) case final Map<String, Object?> perms) {
+    if (_decodeJson(perms) case final Map<String, Object?> m) {
       ts.toolPermissions = {
-        for (final e in perms.entries)
+        for (final e in m.entries)
           if (e.value is String) e.key: e.value! as String,
       };
     }
-    ts.shellPrefixAllowlist = parseShellPrefixAllowlist(
-      _decodeJson(rawAllowlist),
-    );
-    if (_decodeJson(rawMcp) case final List<Object?> servers) {
-      ctrl.catalog.mcpServers = servers
-          .whereType<Map<String, Object?>>()
-          .map(EngineMcpServerConfig.fromJson)
-          .toList(growable: false);
+    ts.shellPrefixAllowlist = parseShellPrefixAllowlist(allow);
+    if (_decodeJson(mcp) case final List<Object?> s) {
+      ctrl.catalog.mcpServers = [
+        for (final x in s.whereType<Map<String, Object?>>())
+          EngineMcpServerConfig.fromJson(x),
+      ];
     }
   } catch (e) {
     ctrl.noteNonFatal('agent_workspace_config_load', e);
@@ -158,50 +156,49 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
 }
 
 /// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
-Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) =>
-    decoded is! Map<String, Object?>
-    ? {}
-    : {
-        for (final e in decoded.entries)
+Map<String, List<String>> parseShellPrefixAllowlist(String? raw) =>
+    switch (_decodeJson(raw)) {
+      final Map<String, Object?> d => {
+        for (final e in d.entries)
           if (e.key.trim().isNotEmpty && e.value is List<Object?>)
             if ([
                   for (final p in e.value! as List<Object?>)
                     if (p is String && p.trim().isNotEmpty) p.trim(),
                 ]..sort()
-                case final list when list.isNotEmpty)
-              e.key.trim(): list,
-      };
+                case final l when l.isNotEmpty)
+              e.key.trim(): l,
+      },
+      _ => {},
+    };
 
 /// Reloads `agent.shell_prefix_allowlist` from KV storage into [ctrl.threadStore].
 Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) async {
   try {
     final raw = await ctrl.gateway.getKvMeta(_kShellAllowlistKey);
     if (ctrl.session.disposed) return;
-    ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
-      _decodeJson(raw),
-    );
+    ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(raw);
     ctrl.notify(StoreMask.thread);
   } catch (e) {
     ctrl.noteNonFatal('shell_prefix_allowlist_load', e);
   }
 }
 
-/// Removes one saved shell command prefix (or clears all when [workspaceRoot] is null).
+/// Removes one saved shell command prefix (or clears all when [ws] is null).
 Future<void> persistShellPrefixAllowlistUpdate(
-  FolioControllerBase ctrl, {
-  String? workspaceRoot,
+  FolioControllerBase ctrl, [
+  String? ws,
   String? prefix,
-}) {
+]) {
   final ts = ctrl.threadStore;
-  final next = workspaceRoot == null
+  final next = ws == null
       ? const <String, List<String>>{}
       : {
           for (final e in ts.shellPrefixAllowlist.entries)
-            if (e.key != workspaceRoot)
+            if (e.key != ws)
               e.key: [...e.value]
-            else if (e.value.where((p) => p != prefix).toList() case final kept
-                when kept.isNotEmpty)
-              e.key: kept,
+            else if (e.value.where((p) => p != prefix).toList() case final k
+                when k.isNotEmpty)
+              e.key: k,
         };
   return persistOptimistic(
     ctrl,

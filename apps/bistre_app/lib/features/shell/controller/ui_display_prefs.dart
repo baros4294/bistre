@@ -40,41 +40,18 @@ class UiDisplayPrefs {
     this.customTheme = BistreCustomThemeOverrides.empty,
   });
 
-  final String messageNavVisibility, // always | while_scrolling | hidden
-      codeSyntaxThemeLight,
-      codeSyntaxThemeDark;
-  final bool showUserAvatar,
-      showUserName,
-      showUserTimestamp,
-      showModelIcon,
-      showModelName,
-      showProviderAfterModel,
-      showThinkingCards,
-      showToolCards,
-      showSentFiles,
-      renderUserMarkdown,
-      renderMathFormulas,
-      autoCollapseCodeBlocks,
-      autoCollapseThinking,
-      collapseLongMessages,
-      confirmBeforeDeletingChat,
-      confirmBeforeRegenerating,
-      showChatListDates,
-      desktopNotifyOnComplete,
-      desktopNotifySound,
-      runOnStartup,
-      systemTrayEnabled,
-      computerUseEnabled,
-      newChatOnLaunch,
-      newChatOnAssistantSwitch,
-      newChatAfterDelete,
-      followWhileStreaming;
-
-  /// The system-wide shortcut to a new chat (Windows), saved as `Ctrl+Alt+Shift+B`; `''`
-  /// turns it off.
+  final String messageNavVisibility, codeSyntaxThemeLight, codeSyntaxThemeDark;
   final String quickEntryShortcut;
-
-  /// Optional per-surface custom theme color overrides.
+  final bool showUserAvatar, showUserName, showUserTimestamp, showModelIcon;
+  final bool showModelName, showProviderAfterModel, showThinkingCards;
+  final bool showToolCards, showSentFiles, renderUserMarkdown;
+  final bool renderMathFormulas, autoCollapseCodeBlocks, autoCollapseThinking;
+  final bool collapseLongMessages, confirmBeforeDeletingChat;
+  final bool confirmBeforeRegenerating, showChatListDates;
+  final bool desktopNotifyOnComplete, desktopNotifySound, runOnStartup;
+  final bool systemTrayEnabled, computerUseEnabled, newChatOnLaunch;
+  final bool newChatOnAssistantSwitch, newChatAfterDelete;
+  final bool followWhileStreaming;
   final BistreCustomThemeOverrides customTheme;
 
   UiDisplayPrefs copyWith({

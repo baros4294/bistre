@@ -457,3 +457,16 @@ class ShellChatColumn extends StatelessWidget {
     ),
   );
 }
+
+/// Live-region status announcement for the shell message search bar.
+String folioSearchLiveStatusText(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) {
+  if (ctrl.searchQuery.isEmpty) return '';
+  if (ctrl.searchLoading) return l10n.t(L10nKey.asyncPanelLoading);
+  if (ctrl.searchError != null) return l10n.t(L10nKey.asyncPanelLoadFailed);
+  return l10n.t(L10nKey.shellSearchResults, <String, Object?>{
+    'count': ctrl.searchHits.length,
+  });
+}

@@ -19,3 +19,7 @@ pub(crate) mod tool_batch;
 pub(crate) mod tool_prefetch;
 
 pub(crate) use runner::*;
+
+#[cfg(test)]
+#[path = "../tests/approval_prefix_tests.rs"]
+mod approval_prefix_tests;

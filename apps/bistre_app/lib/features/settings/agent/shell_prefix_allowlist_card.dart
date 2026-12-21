@@ -19,45 +19,45 @@ Widget buildAgentRemovableListRow(
   String? subtitle,
   required String removeLabel,
   required VoidCallback onRemove,
-}) {
-  Widget line(String text, InkTextRole role, [Color? color]) => OwnDirection(
-    text: text,
-    child: InkText(
-      text,
-      role: role,
-      color: color,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-  );
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      children: [
-        BistreIcon(icon, size: 13, color: t.accentBrass),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              line(title, InkTextRole.codeBlock),
+}) => Padding(
+  padding: const EdgeInsets.only(bottom: 6),
+  child: Row(
+    children: [
+      BistreIcon(icon, size: 13, color: t.accentBrass),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (s, r, c) in [
+              (title, InkTextRole.codeBlock, null),
               if (subtitle != null)
-                line(subtitle, InkTextRole.captionMeta, t.inkMuted),
-            ],
-          ),
+                (subtitle, InkTextRole.captionMeta, t.inkMuted),
+            ])
+              OwnDirection(
+                text: s,
+                child: InkText(
+                  s,
+                  role: r,
+                  color: c,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
         ),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 12,
-          dimension: 28,
-          semanticsLabel: removeLabel,
-          onPressed: onRemove,
-        ),
-      ],
-    ),
-  );
-}
+      ),
+      BistreIconButton(
+        icon: BistreUiIcon.close,
+        size: 12,
+        dimension: 28,
+        semanticsLabel: removeLabel,
+        onPressed: onRemove,
+      ),
+    ],
+  ),
+);
 
 /// Settings card listing locally saved workspace-scoped shell command prefixes.
 class ShellPrefixAllowlistCard extends StatelessWidget {
@@ -69,9 +69,18 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final c = controller, rm = l.t(L10nKey.settingsAgentShellAllowlistRemove);
-    final entries = [
-      for (final ws in c.shellPrefixAllowlist.entries)
-        for (final p in ws.value) (ws.key, p),
+    final rows = [
+      for (final e in c.shellPrefixAllowlist.entries)
+        for (final p in e.value)
+          buildAgentRemovableListRow(
+            t,
+            BistreUiIcon.terminal,
+            p,
+            subtitle: e.key,
+            removeLabel: rm,
+            onRemove: () =>
+                unawaited(c.removeShellPrefixAllowlistEntry(e.key, p)),
+          ),
     ];
     return BistreSettingsSection(
       anchorKey: 'agent.shell_allowlist',
@@ -79,7 +88,7 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: entries.isEmpty
+          child: rows.isEmpty
               ? InkText(
                   l.t(L10nKey.settingsAgentShellAllowlistEmpty),
                   role: InkTextRole.bodyCompact,
@@ -88,16 +97,7 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final (ws, p) in entries)
-                      buildAgentRemovableListRow(
-                        t,
-                        BistreUiIcon.terminal,
-                        p,
-                        subtitle: ws,
-                        removeLabel: rm,
-                        onRemove: () =>
-                            unawaited(c.removeShellPrefixAllowlistEntry(ws, p)),
-                      ),
+                    ...rows,
                     const SizedBox(height: 4),
                     EngravedButton(
                       label: l.t(L10nKey.settingsAgentShellAllowlistClear),

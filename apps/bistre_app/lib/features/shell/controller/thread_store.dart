@@ -178,6 +178,10 @@ class ThreadStore extends ChangeNotifier {
       ? (a.isPinned ? -1 : 1)
       : b.updatedAtMs.compareTo(a.updatedAtMs);
 
+  /// Looks up a loaded thread by [threadId], or returns `null`.
+  EngineThread? findThread(String threadId) =>
+      threads.where((t) => t.id == threadId).firstOrNull;
+
   /// Inserts or replaces [updated] in [threads] and [activeThread], skipping pending deletes.
   void upsertThread(EngineThread updated, {bool reorder = false}) {
     if (pendingThreadDeletes.containsKey(updated.id)) return;

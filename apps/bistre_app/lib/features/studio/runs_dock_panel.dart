@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/press_feedback.dart';
-import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -17,6 +15,7 @@ import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
+import 'studio_section_header.dart';
 
 /// Single-column collapsible Studio workbench (`328 px` wide, docked at >= 960 dp or overlay
 /// below; ADR-0022). Surfaces Goal, Subagents, Background tasks, Queued messages, Files,
@@ -92,16 +91,6 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
     }
   }
 
-  static Widget _sepColumn(List<Widget> items, Widget sep) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (var i = 0; i < items.length; i++) ...[if (i > 0) sep, items[i]],
-    ],
-  );
-
-  static Widget _emptyText(BistreThemeData theme, String text) =>
-      InkText(text, role: InkTextRole.bodyCompact, color: theme.inkMuted);
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -157,6 +146,22 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       ),
       child: child,
     );
+    Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
+        count == 0
+        ? InkText(
+            l10n.t(emptyKey),
+            role: InkTextRole.bodyCompact,
+            color: theme.inkMuted,
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < count; i++) ...[
+                if (i > 0) const SizedBox(height: BistreSpacing.s8),
+                row(i),
+              ],
+            ],
+          );
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -177,7 +182,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           ),
         ),
       if (steering.isNotEmpty)
-        _CollapsibleStudioSection(
+        CollapsibleStudioSection(
           title: l10n.t(L10nKey.composerSteerQueued, <String, Object?>{
             'count': steering.length,
           }),
@@ -185,66 +190,72 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           open: _isOpen('queued', defaultOpen: true),
           onToggle: () =>
               _toggle('queued', current: _isOpen('queued', defaultOpen: true)),
-          child: _sepColumn([
-            for (final s in steering)
-              Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      s.content,
-                      role: InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < steering.length; i++) ...[
+                if (i > 0) const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkText(
+                        steering[i].content,
+                        role: InkTextRole.bodyCompact,
+                        color: theme.inkPrimary,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  _dockIconBtn(
-                    BistreUiIcon.close,
-                    l10n.t(L10nKey.shellRemove),
-                    () => unawaited(ctrl.removeSteeringMessage(s.id)),
-                    size: 12,
-                  ),
-                ],
-              ),
-          ], const SizedBox(height: 6)),
+                    BistreIconButton(
+                      icon: BistreUiIcon.close,
+                      size: 12,
+                      dimension: 28,
+                      semanticsLabel: l10n.t(L10nKey.shellRemove),
+                      onPressed: () =>
+                          unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabFiles),
         count: filesCount,
         open: filesOpen,
         onToggle: () => _toggle('files', current: filesOpen),
         child: ChatFilesTab(controller: ctrl, embedded: true),
       ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabSources),
         count: sources.length,
         open: sourcesOpen,
         onToggle: () => _toggle('sources', current: sourcesOpen),
-        child: sources.isEmpty
-            ? _emptyText(theme, l10n.t(L10nKey.studioSourcesEmpty))
-            : _sepColumn([
-                for (var i = 0; i < sources.length; i++)
-                  GroundingSourceRow(
-                    source: sources[i],
-                    citationIndex: i + 1,
-                    turnNumber: turnByNode[sources[i].nodeId],
-                    onOpenLink: () => ctrl.openLink(sources[i].url),
-                    onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
-                  ),
-              ], const SizedBox(height: BistreSpacing.s8)),
+        child: listOrEmpty(
+          sources.length,
+          L10nKey.studioSourcesEmpty,
+          (i) => GroundingSourceRow(
+            source: sources[i],
+            citationIndex: i + 1,
+            turnNumber: turnByNode[sources[i].nodeId],
+            onOpenLink: () => ctrl.openLink(sources[i].url),
+            onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
+          ),
+        ),
       ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabRuns),
         count: runs.length,
         open: runsOpen,
         onToggle: () => _toggle('runs', current: runsOpen),
-        child: runs.isEmpty
-            ? _emptyText(theme, l10n.t(L10nKey.studioRunsEmpty))
-            : _sepColumn([
-                for (final r in runs) StudioRunCard(run: r, controller: ctrl),
-              ], const SizedBox(height: 8)),
+        child: listOrEmpty(
+          runs.length,
+          L10nKey.studioRunsEmpty,
+          (i) => StudioRunCard(run: runs[i], controller: ctrl),
+        ),
       ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
         onToggle: _toggleNextRequest,
@@ -272,14 +283,15 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       l10n.t(L10nKey.studioTitle),
                       role: InkTextRole.labelStrong,
                       color: theme.inkPrimary,
+                      isHeader: true,
                     ),
                   ),
-                  _dockIconBtn(
-                    BistreUiIcon.close,
-                    l10n.t(L10nKey.shellClose),
-                    ctrl.toggleStudioPane,
+                  BistreIconButton(
+                    icon: BistreUiIcon.close,
                     size: 14,
-                    dim: 30,
+                    dimension: 30,
+                    semanticsLabel: l10n.t(L10nKey.shellClose),
+                    onPressed: ctrl.toggleStudioPane,
                   ),
                 ],
               ),
@@ -289,7 +301,15 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
               child: ScrollEdgeFade.singleChild(
                 fadeColor: theme.bgSurface,
                 padding: const EdgeInsetsDirectional.only(bottom: 16),
-                child: _sepColumn(sections, const FolioDivider()),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < sections.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      sections[i],
+                    ],
+                  ],
+                ),
               ),
             ),
             if (showFooter) ...[
@@ -303,103 +323,6 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           ],
         ),
       ),
-    );
-  }
-}
-
-Widget _dockIconBtn(
-  BistreUiIcon icon,
-  String label,
-  VoidCallback onPressed, {
-  double size = 13,
-  double dim = 28,
-}) => BistreIconButton(
-  icon: icon,
-  size: size,
-  dimension: dim,
-  semanticsLabel: label,
-  onPressed: onPressed,
-);
-
-/// Borderless collapsible section header and smoothly revealed body.
-class _CollapsibleStudioSection extends StatelessWidget {
-  const _CollapsibleStudioSection({
-    required this.title,
-    this.count,
-    required this.open,
-    required this.onToggle,
-    required this.child,
-  });
-
-  final String title;
-  final int? count;
-  final bool open;
-  final VoidCallback onToggle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PressableArea(
-          label: title,
-          expanded: open,
-          onPressed: onToggle,
-          borderRadius: BorderRadius.zero,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
-            child: Row(
-              children: [
-                BistreIcon(
-                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 13,
-                  color: theme.inkMuted,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: InkText(
-                    title,
-                    role: InkTextRole.labelStrong,
-                    color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (count != null && count! > 0) ...[
-                  const SizedBox(width: 6),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgCanvas,
-                      borderRadius: BistreRadius.full,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 7,
-                        vertical: 1,
-                      ),
-                      child: InkText(
-                        '$count',
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        DisclosureReveal(
-          open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
-            child: child,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -442,15 +365,19 @@ class _NextRequestSectionBody extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            _dockIconBtn(
-              BistreUiIcon.copy,
-              l10n.t(L10nKey.chatActionCopy),
-              () => unawaited(controller.copyText(req.bodyJson)),
+            BistreIconButton(
+              icon: BistreUiIcon.copy,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              onPressed: () => unawaited(controller.copyText(req.bodyJson)),
             ),
-            _dockIconBtn(
-              BistreUiIcon.refresh,
-              l10n.t(L10nKey.studioTabPrompt),
-              () => unawaited(controller.refreshPromptInspector()),
+            BistreIconButton(
+              icon: BistreUiIcon.refresh,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: l10n.t(L10nKey.studioTabPrompt),
+              onPressed: () => unawaited(controller.refreshPromptInspector()),
             ),
           ],
         ),
@@ -489,8 +416,7 @@ class _KeepAwakeFooter extends StatelessWidget {
     required this.controller,
   });
 
-  final bool isAwake;
-  final bool needsBatteryAction;
+  final bool isAwake, needsBatteryAction;
   final FolioController controller;
 
   @override
@@ -545,10 +471,8 @@ class GroundingSourceRow extends StatelessWidget {
   });
 
   final EngineGroundingSource source;
-  final int? citationIndex;
-  final int? turnNumber;
-  final VoidCallback onOpenLink;
-  final VoidCallback onCopyLink;
+  final int? citationIndex, turnNumber;
+  final VoidCallback onOpenLink, onCopyLink;
 
   @override
   Widget build(BuildContext context) {
@@ -618,15 +542,19 @@ class GroundingSourceRow extends StatelessWidget {
               ],
             ),
           ),
-          _dockIconBtn(
-            BistreUiIcon.globe,
-            l10n.t(L10nKey.chatSourceOpen),
-            onOpenLink,
+          BistreIconButton(
+            icon: BistreUiIcon.globe,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(L10nKey.chatSourceOpen),
+            onPressed: onOpenLink,
           ),
-          _dockIconBtn(
-            BistreUiIcon.copy,
-            l10n.t(L10nKey.chatSourcesCopyUrl),
-            onCopyLink,
+          BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
+            onPressed: onCopyLink,
           ),
         ],
       ),

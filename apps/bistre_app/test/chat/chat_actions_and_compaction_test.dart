@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -19,8 +17,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'approval_controls_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
 Finder _ed(String x) =>
@@ -488,125 +488,7 @@ void main() {
     },
   );
 
-  Future<String> emitShell(
-    ShellHarness s, {
-    String callId = 'call_shell_1',
-    String command = 'cargo test --workspace',
-    String? prefix,
-  }) async {
-    final tid = s.controller.activeThread!.id;
-    s.gateway
-      ..emit(RunStartedEvent(threadId: tid, nodeId: 'reply-live'))
-      ..emit(
-        ToolApprovalRequestedEvent(
-          threadId: tid,
-          runId: 'run-9',
-          callId: callId,
-          toolName: 'shell',
-          argumentsJson: jsonEncode({'command': command}),
-          riskTier: 'tier2_destructive',
-          allowlistPrefix: prefix,
-        ),
-      );
-    await pumpFrames(s.tester, 10);
-    return tid;
-  }
-
-  testWidgets('Always allow prefix button renders only for eligible shell', (
-    t,
-  ) async {
-    await withShell(t, (s) async {
-      final tid = await emitShell(s, prefix: 'cargo test');
-      final lbl = s.l10n.t(L10nKey.toolAlwaysAllowPrefix, {
-        'prefix': 'cargo test',
-      });
-      expect(find.text(lbl), findsOneWidget);
-      await t.tap(find.text(lbl));
-      await pumpFrames(t, 10);
-      expect(s.gateway.callsTo('respondToolApproval').single.args, {
-        'threadId': tid,
-        'runId': 'run-9',
-        'callId': 'call_shell_1',
-        'decision': 'approve_once',
-        'feedback': null,
-        'saveAllowlist': true,
-      });
-    });
-    await withShell(t, (s) async {
-      await emitShell(s, callId: 'call_pipe', command: 'cargo test | tee out');
-      expect(find.textContaining('Always allow'), findsNothing);
-    });
-  });
-
-  testWidgets('Tab opens comment box, Deny sends feedback, shortcuts scoped', (
-    t,
-  ) async {
-    await withShell(t, (s) async {
-      final tid = await emitShell(s, prefix: 'cargo test');
-      FocusManager.instance.primaryFocus?.unfocus();
-      await pumpFrames(t, 4);
-      await t.sendKeyEvent(LogicalKeyboardKey.tab);
-      await pumpFrames(t, 6);
-      final input = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
-      );
-      expect(input, findsOneWidget);
-      await t.enterText(input, 'Use --lib only');
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
-      expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
-      await t.tap(find.text(s.t(L10nKey.toolDeny)));
-      await pumpFrames(t, 10);
-      expect(s.gateway.callsTo('respondToolApproval').single.args, {
-        'threadId': tid,
-        'runId': 'run-9',
-        'callId': 'call_shell_1',
-        'decision': 'deny',
-        'feedback': 'Use --lib only',
-        'saveAllowlist': false,
-      });
-    });
-
-    for (final (keys, want) in [
-      ([LogicalKeyboardKey.enter], 'approve_once'),
-      (
-        [LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab],
-        'approve_for_thread',
-      ),
-      ([LogicalKeyboardKey.escape], 'deny'),
-    ]) {
-      await withShell(t, (s) async {
-        await emitShell(s, prefix: 'cargo test');
-        FocusManager.instance.primaryFocus?.unfocus();
-        await pumpFrames(t, 4);
-        if (keys.length == 2) {
-          await t.sendKeyDownEvent(keys.first);
-          await t.sendKeyEvent(keys.last);
-          await t.sendKeyUpEvent(keys.first);
-        } else {
-          await t.sendKeyEvent(keys.first);
-        }
-        await pumpFrames(t, 8);
-        expect(
-          s.gateway.callsTo('respondToolApproval').single.args['decision'],
-          want,
-        );
-      });
-    }
-
-    await withShell(t, (s) async {
-      await emitShell(s, prefix: 'cargo test');
-      await t.tap(find.byType(EditableText).first);
-      await pumpFrames(t, 4);
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await t.sendKeyEvent(LogicalKeyboardKey.enter);
-      await t.sendKeyEvent(LogicalKeyboardKey.tab);
-      await pumpFrames(t, 6);
-      expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
-    });
-  });
+  registerApprovalControlsTests();
 
   testWidgets(
     'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
@@ -762,4 +644,50 @@ void main() {
       expect(pos.pixels, 0);
     },
   );
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
 }
