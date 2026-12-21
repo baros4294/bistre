@@ -17,15 +17,8 @@ Widget _studioCountBadge(
     borderRadius: BistreRadius.full,
   ),
   child: Padding(
-    padding: EdgeInsetsDirectional.symmetric(
-      horizontal: horizontalPad,
-      vertical: 1,
-    ),
-    child: InkText(
-      '$count',
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-    ),
+    padding: BistreSpacing.xy(horizontalPad, 1),
+    child: InkText.caption('$count', color: theme.inkSecondary),
   ),
 );
 
@@ -33,12 +26,7 @@ Widget _studioCountBadge(
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
       children: [
-        InkText(
-          title,
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-          isHeader: true,
-        ),
+        InkText.caption(title, color: theme.inkMuted, isHeader: true),
         const SizedBox(width: 6),
         _studioCountBadge(theme, count, 6),
       ],

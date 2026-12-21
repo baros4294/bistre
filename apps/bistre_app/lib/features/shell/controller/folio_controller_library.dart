@@ -115,17 +115,16 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> refreshLibrary() =>
-      runNonFatal<void>('library_refresh', () async {
-        final raw = prefs.settings.promptPresetsJson;
-        catalog.library
-          ..loaded = true
-          ..appSkills = await gateway.listAppSkills()
-          ..wipePending = await gateway.dataWipePending()
-          ..presetsSourceJson = raw
-          ..presets = _parsePresets(raw);
-        notify(StoreMask.catalog);
-      }, null);
+  Future<void> refreshLibrary() => nonFatalVoid('library_refresh', () async {
+    final raw = prefs.settings.promptPresetsJson;
+    catalog.library
+      ..loaded = true
+      ..appSkills = await gateway.listAppSkills()
+      ..wipePending = await gateway.dataWipePending()
+      ..presetsSourceJson = raw
+      ..presets = _parsePresets(raw);
+    notify(StoreMask.catalog);
+  });
 
   List<PromptPreset> _parsePresets(String? raw) {
     if (raw == null || raw.isEmpty) return const <PromptPreset>[];
@@ -150,14 +149,11 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
     try {
-      await gateway.installSkill(clean);
-      catalog.library.appSkills = await gateway.listAppSkills();
-      if (prefs.settingsOpen) clearSettingsDiagnostic();
-      showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
+      return await guardBool(() async {
+        await gateway.installSkill(clean);
+        catalog.library.appSkills = await gateway.listAppSkills();
+        showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
+      });
     } finally {
       catalog.library.installingSkill = false;
       notify(StoreMask.catalog);
@@ -277,29 +273,25 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (clean.isEmpty) return;
     final firstLine = clean.split('\n').first.trim();
     final name = firstLine.characters.take(kPromptPresetNameChars).toString();
-    final next = <PromptPreset>[
-      PromptPreset(name: name, text: clean),
-      for (final p in catalog.library.presets)
-        if (p.name != name) p,
-    ].take(kMaxPromptPresets).toList();
-    await _savePresets(next);
+    await _savePresets(
+      [
+        PromptPreset(name: name, text: clean),
+        ...catalog.library.presets.where((p) => p.name != name),
+      ].take(kMaxPromptPresets).toList(),
+    );
     showToast(L10nKey.toastPresetSaved);
   }
 
-  Future<void> deletePromptPreset(PromptPreset preset) =>
-      _savePresets(<PromptPreset>[
-        for (final p in catalog.library.presets)
-          if (p.name != preset.name) p,
-      ]);
+  Future<void> deletePromptPreset(PromptPreset preset) => _savePresets(
+    catalog.library.presets.where((p) => p.name != preset.name).toList(),
+  );
 
   Future<void> _savePresets(List<PromptPreset> next) async {
     catalog.library.presets = List<PromptPreset>.unmodifiable(next);
     notify(StoreMask.catalog);
     await updateSettings(
       prefs.settings.copyWith(
-        promptPresetsJson: jsonEncode(<Object?>[
-          for (final p in next) p.toJson(),
-        ]),
+        promptPresetsJson: jsonEncode([for (final p in next) p.toJson()]),
       ),
     );
   }
@@ -324,14 +316,12 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    if (await _persistMcpList(<EngineMcpServerConfig>[
-      ...catalog.mcpServers,
+    final list = catalog.mcpServers;
+    if (await _persistMcpList([
+      ...list,
       server,
     ], toast: L10nKey.toastSettingsSaved)) {
-      catalog.mcpServers = <EngineMcpServerConfig>[
-        ...catalog.mcpServers,
-        server.withoutPlaintextEnv(),
-      ];
+      catalog.mcpServers = [...list, server.withoutPlaintextEnv()];
       notify(StoreMask.catalog);
     }
   }
@@ -353,11 +343,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
     EngineMcpServerConfig server,
   ) => guardNullable(() async {
     final report = await gateway.discoverMcpServer(server);
+    final sorted = report.toolNames.toSet().toList()..sort();
+    catalog.mcpCachedTools = <String, List<String>>{
+      ...catalog.mcpCachedTools,
+      server.id: List<String>.unmodifiable(sorted),
+    };
     if (prefs.settingsOpen) {
       clearSettingsDiagnostic();
+      notify(StoreMask.catalog);
     } else {
       session.lastDiagnosticKey = null;
-      notify(StoreMask.sessionComposer);
+      notify(StoreMask.catalog | StoreMask.sessionComposer);
     }
     return report;
   });
@@ -371,33 +367,31 @@ mixin FolioLibraryMixin on FolioControllerBase {
     final activeIds = activeThreadIdsIn(ids);
     threadStore.pendingThreadDeletes.drain();
     threadStore.pendingNodeDeletes.drain();
-    for (final id in ids) {
-      cleanupThreadState(id);
-    }
-    prefs.splitViewOpen = false;
-    prefs.splitSecondaryThreadId = null;
-    threadStore.openTabIds.clear();
-    threadStore.threads = const <EngineThread>[];
-    threadStore.activeThread = null;
+    ids.forEach(cleanupThreadState);
+    prefs
+      ..splitViewOpen = false
+      ..splitSecondaryThreadId = null;
+    threadStore
+      ..openTabIds.clear()
+      ..threads = const <EngineThread>[]
+      ..activeThread = null
+      ..nodes = const <EngineNode>[]
+      ..branchGeneration += 1;
     session.activeThreadId = null;
-    threadStore.nodes = const <EngineNode>[];
-    threadStore.branchGeneration++;
     liveTurn.clear();
     await cancelActiveRunsBounded(this, activeIds, 'clear_all_cancel');
     if (ids.isNotEmpty) {
-      await runNonFatal<void>(
+      await nonFatalVoid(
         'clear_all_delete',
         () => gateway.deleteThreadsBatch(ids.toList()),
-        null,
       );
     }
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    await runNonFatal<void>(
+    await nonFatalVoid(
       'clear_all_stats',
       () => refreshHealthAndStorageStats(this),
-      null,
     );
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);

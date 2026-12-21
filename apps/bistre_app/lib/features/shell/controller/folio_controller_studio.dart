@@ -172,7 +172,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
+      final copied = await runNonFatal(
         'clipboard_attachments',
         BistreDesktopHost.clipboardAttachments,
         null,
@@ -281,13 +281,13 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) => runNonFatal<void>('attachment_size', () async {
+  }) => nonFatalVoid('attachment_size', () async {
     final size = await File(path).length();
     if (session.disposed) return;
     if (media.updateAttachmentSizeFor(threadId, id, size)) {
       notify(StoreMask.media);
     }
-  }, null);
+  });
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
       runNonFatal('provider_overrides_load', () async {
@@ -326,7 +326,7 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() => runNonFatal<void>(
+  Future<void> refreshMemorySkillsAndCron() => nonFatalVoid(
     'memory_cron_skills_refresh',
     () async {
       final workspaceRoot = threadStore.workspaceRootPath;
@@ -343,7 +343,6 @@ mixin FolioStudioMixin on FolioControllerBase {
       catalog.discoveredSkills = skills;
       notify(StoreMask.catalog);
     },
-    null,
   );
 
   Future<void> _mutateMemory(
