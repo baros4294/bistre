@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -11,6 +12,23 @@ import 'folio_controller_base.dart';
 
 /// Shared KV-persistence rollback, error-toast reporting, and keyboard-image
 /// validation helpers used across `FolioController` mixins and the composer.
+Map<String, Object?>? decodeKvJsonMap(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  return decoded is Map<String, Object?> ? decoded : null;
+}
+
+List<String>? decodeKvStringList(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return null;
+  return decoded
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
 void failControllerWithToast(
   FolioControllerBase ctrl,
   Object error, {

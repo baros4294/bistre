@@ -65,6 +65,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
   /// Projects whose chats are hidden; for this sidebar's life only.
   final Set<String> _collapsedProjects = <String>{};
   final SidebarChatEntriesCache _entriesCache = SidebarChatEntriesCache();
+  final KeyedFocusNodes _threadFocusNodes = KeyedFocusNodes('sidebar_thread');
 
   @override
   void initState() {
@@ -85,6 +86,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     _filterFocus.dispose();
     _renameController.dispose();
     _renameFocus.dispose();
+    _threadFocusNodes.dispose();
     super.dispose();
   }
 
@@ -118,10 +120,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
     _renameFocus.requestFocus();
   }
 
-  void _commitRename(String threadId) {
+  void _finishRename(String threadId, {required bool commit}) {
     final text = _renameController.text.trim();
     setState(() => _renamingThreadId = null);
-    if (text.isNotEmpty) {
+    restoreFocusNextFrame(_threadFocusNodes.nodeFor(threadId));
+    if (commit && text.isNotEmpty) {
       unawaited(widget.controller.renameThread(threadId, text));
     }
   }
@@ -131,22 +134,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
     action();
   }
 
-  void _toggleSelectionMode() {
+  void _setSelectionMode(bool enabled) {
+    if (!enabled && !_selectionMode && _selectedThreadIds.isEmpty) return;
     setState(() {
-      _selectionMode = !_selectionMode;
+      _selectionMode = enabled;
       _selectedThreadIds.clear();
       _confirmingBulkDelete = false;
       _pendingDeleteThreadId = null;
       _renamingThreadId = null;
-    });
-  }
-
-  void _exitSelectionMode() {
-    if (!_selectionMode && _selectedThreadIds.isEmpty) return;
-    setState(() {
-      _selectionMode = false;
-      _selectedThreadIds.clear();
-      _confirmingBulkDelete = false;
     });
   }
 
@@ -195,7 +190,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     if (ids.length == 1 && !_selectionMode) {
       unawaited(ctrl.moveThreadToProject(ids.first, projectId));
     } else {
-      _exitSelectionMode();
+      _setSelectionMode(false);
       unawaited(ctrl.moveThreadsToProjectBatch(ids, projectId));
     }
   }
@@ -207,8 +202,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final ctrl = widget.controller;
     final liveIds = <String>{for (final t in ctrl.threads) t.id};
     _selectedThreadIds.retainAll(liveIds);
-    final visibleThreads = _visibleThreadsForTab(ctrl);
-    final visibleIds = <String>{for (final t in visibleThreads) t.id};
+    final visibleIds = {for (final t in _visibleThreadsForTab(ctrl)) t.id};
+    _threadFocusNodes.prune(visibleIds);
     final allVisibleSelected =
         visibleIds.isNotEmpty && visibleIds.every(_selectedThreadIds.contains);
     final selectedThreads = ctrl.threads
@@ -318,7 +313,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
                               semanticsLabel: l10n.t(
                                 L10nKey.sidebarSelectChats,
                               ),
-                              onPressed: _toggleSelectionMode,
+                              onPressed: () =>
+                                  _setSelectionMode(!_selectionMode),
                             ),
                           ],
                         ),
@@ -353,7 +349,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                     onTogglePin: () {
                       final ids = _selectedThreadIds.toList(growable: false);
                       final nextPinned = !allSelectedPinned;
-                      _exitSelectionMode();
+                      _setSelectionMode(false);
                       unawaited(
                         ctrl.setThreadsPinnedBatch(ids, isPinned: nextPinned),
                       );
@@ -365,10 +361,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                         return;
                       }
                       final ids = _selectedThreadIds.toList(growable: false);
-                      _exitSelectionMode();
+                      _setSelectionMode(false);
                       unawaited(ctrl.deleteThreadsBatch(ids));
                     },
-                    onCancel: _exitSelectionMode,
+                    onCancel: () => _setSelectionMode(false),
                   ),
                 Expanded(
                   // Filter keystrokes rebuild only this list.
@@ -623,7 +619,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
                 maxLines: 1,
                 compact: true,
-                onSubmitted: () => _commitRename(thread.id),
+                onSubmitted: () => _finishRename(thread.id, commit: true),
               ),
             ),
             const SizedBox(width: 4),
@@ -633,14 +629,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
               dimension: 28,
               color: theme.statusOk,
               semanticsLabel: l10n.t(L10nKey.threadSave),
-              onPressed: () => _commitRename(thread.id),
+              onPressed: () => _finishRename(thread.id, commit: true),
             ),
             BistreIconButton(
               icon: BistreUiIcon.close,
               size: 14,
               dimension: 28,
               semanticsLabel: l10n.t(L10nKey.threadCancel),
-              onPressed: () => setState(() => _renamingThreadId = null),
+              onPressed: () => _finishRename(thread.id, commit: false),
             ),
           ],
         ),
@@ -649,6 +645,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
     return ThreadListTile(
       thread: thread,
+      focusNode: _threadFocusNodes.nodeFor(thread.id),
       runState: ctrl.threadRunState(thread.id),
       isSelected: isSelected,
       isConfirmingDelete: isConfirmingDelete,
@@ -694,19 +691,13 @@ class _FolioSidebarState extends State<FolioSidebar> {
     expand: expand,
     selected: ctrl.sidebarTab,
     onSelected: ctrl.setSidebarTab,
-    options: <BistreSegmentedOption<SidebarTab>>[
-      BistreSegmentedOption<SidebarTab>(
-        value: SidebarTab.assistant,
-        label: l10n.t(L10nKey.sidebarTabAssistant),
-      ),
-      BistreSegmentedOption<SidebarTab>(
-        value: SidebarTab.chat,
-        label: l10n.t(L10nKey.sidebarTabChat),
-      ),
-      BistreSegmentedOption<SidebarTab>(
-        value: SidebarTab.pinned,
-        label: l10n.t(L10nKey.sidebarTabPinned),
-      ),
+    options: [
+      for (final (tab, key) in const [
+        (SidebarTab.assistant, L10nKey.sidebarTabAssistant),
+        (SidebarTab.chat, L10nKey.sidebarTabChat),
+        (SidebarTab.pinned, L10nKey.sidebarTabPinned),
+      ])
+        BistreSegmentedOption<SidebarTab>(value: tab, label: l10n.t(key)),
     ],
   );
 }

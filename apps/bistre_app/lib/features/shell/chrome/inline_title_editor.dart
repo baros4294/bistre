@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -73,8 +74,12 @@ class InlineTitleEditor extends StatefulWidget {
   final String placeholder;
   final ValueChanged<String> onRename;
 
-  /// The title at rest; calls the given callback to start editing.
-  final Widget Function(BuildContext context, VoidCallback startEditing)
+  /// The title at rest; calls the given callback to start editing and attaches the focus node.
+  final Widget Function(
+    BuildContext context,
+    VoidCallback startEditing,
+    FocusNode focusNode,
+  )
   displayBuilder;
 
   @override
@@ -86,6 +91,7 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
 
   final TextEditingController _ctrl = TextEditingController();
   final FocusNode _focus = FocusNode(debugLabel: 'title-rename');
+  final FocusNode _triggerFocus = FocusNode(debugLabel: 'title-rename-trigger');
   bool _editing = false;
 
   @override
@@ -99,6 +105,7 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
     _focus.removeListener(_onFocusChange);
     _ctrl.dispose();
     _focus.dispose();
+    _triggerFocus.dispose();
     super.dispose();
   }
 
@@ -117,24 +124,23 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
   }
 
   void _onFocusChange() {
-    if (_editing && !_focus.hasFocus) _commit();
+    if (_editing && !_focus.hasFocus)
+      _finish(commit: true, onlyIfUnclaimed: true);
   }
 
-  void _commit() {
+  void _finish({required bool commit, bool onlyIfUnclaimed = false}) {
     if (!_editing) return;
     final next = _ctrl.text.trim();
     setState(() => _editing = false);
-    if (next.isNotEmpty && next != widget.title) widget.onRename(next);
-  }
-
-  void _cancel() {
-    if (!_editing) return;
-    setState(() => _editing = false);
+    restoreFocusNextFrame(_triggerFocus, onlyIfUnclaimed: onlyIfUnclaimed);
+    if (commit && next.isNotEmpty && next != widget.title) {
+      widget.onRename(next);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_editing) return widget.displayBuilder(context, _start);
+    if (!_editing) return widget.displayBuilder(context, _start, _triggerFocus);
     return Flexible(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _maxWidth),
@@ -145,7 +151,7 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
               if (event is KeyDownEvent &&
                   event.logicalKey == LogicalKeyboardKey.escape &&
                   !isImeComposing(_ctrl.value)) {
-                _cancel();
+                _finish(commit: false);
                 return KeyEventResult.handled;
               }
               return KeyEventResult.ignored;
@@ -157,8 +163,8 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
               semanticsLabel: widget.placeholder,
               maxLines: 1,
               compact: true,
-              onSubmitted: _commit,
-              onTapOutside: (_) => _commit(),
+              onSubmitted: () => _finish(commit: true),
+              onTapOutside: (_) => _finish(commit: true, onlyIfUnclaimed: true),
             ),
           ),
         ),

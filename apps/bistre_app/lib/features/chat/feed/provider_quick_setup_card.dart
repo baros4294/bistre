@@ -325,6 +325,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         InkChip(
           key: ValueKey('quick_setup_chip_${p.id}'),
           label: p.name,
+          tooltip: l10n.t(L10nKey.providerSetupStarterHint, <String, Object?>{
+            'provider': p.name,
+          }),
           selected: selected?.id == p.id,
           leading: providerLabIcon(p, size: 15),
           onSelected: () => _selectOption(p.id),
@@ -332,6 +335,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       InkChip(
         key: const ValueKey('quick_setup_chip_custom'),
         label: l10n.t(L10nKey.providerSetupLocalOption),
+        tooltip: l10n.t(L10nKey.providerSetupLocalOptionHint),
         selected: selected == null,
         leading: BistreIcon(
           BistreUiIcon.server,

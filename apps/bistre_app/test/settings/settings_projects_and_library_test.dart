@@ -1,9 +1,12 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -140,7 +143,17 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(
         t,
-        _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
+        _in(
+          find.byType(ChatInspectorDrawer),
+          find.text(s.t(L10nKey.chatInspectorNoProject)),
+        ),
+      );
+      await tapSettled(
+        t,
+        _in(
+          find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          find.text('Novel'),
+        ),
       );
       expect(
         (
@@ -450,7 +463,7 @@ void main() {
       Finder pf() => _in(
         find.byType(ChatInspectorDrawer),
         find.byType(EditableText),
-      ).at(1);
+      ).first;
       pGw.gate('updateThread');
       await t.enterText(pf(), 'Answer in French');
       await t.pump();
@@ -474,6 +487,120 @@ void main() {
   });
 
   testWidgets(
+    'ChatInspectorDrawer scopes controls to active chat, spend limit, and disclosures',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final plain = gw.seedThread(title: 'Plain chat', updatedAtMs: 2000);
+      final tuned = gw.seedThread(title: 'Tuned chat', updatedAtMs: 1000);
+      await gw.updateThread(
+        threadId: tuned.id,
+        temperatureMilli: 400,
+        maxOutputTokens: 2048,
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        expect(_in(drawer, find.byType(ThinkingEffortPicker)), findsNothing);
+        expect(_in(drawer, find.byType(ModelPickerField)), findsNothing);
+        expect(
+          _in(
+            drawer,
+            find.text(s.t(L10nKey.settingsDefaultModelsGlobalHeading)),
+          ),
+          findsNothing,
+        );
+        expect(_in(drawer, find.byType(BistreSlider)), findsNothing);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsNothing,
+        );
+        final limitQuill = _in(drawer, find.byType(QuillInput)).at(1);
+        final limitField = _in(limitQuill, find.byType(EditableText));
+        final applyBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(limitField, 'abc');
+        await tapSettled(t, applyBtn);
+        expect(
+          t.widget<QuillInput>(limitQuill).errorText,
+          s.t(L10nKey.settingsBudgetInvalidAmount),
+        );
+        expect(c.activeChatSpendLimitMicros, isNull);
+        await t.enterText(limitField, '2.50');
+        await t.pump();
+        expect(t.widget<QuillInput>(limitQuill).errorText, isNull);
+        await tapSettled(t, applyBtn);
+        expect(c.activeChatSpendLimitMicros, 2500000);
+        final removeBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsProfileAvatarClear)),
+        );
+        expect(removeBtn, findsOneWidget);
+        await c.selectThread(tuned.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, isEmpty);
+        expect(_in(drawer, find.byType(BistreSlider)), findsNWidgets(3));
+        expect(
+          _in(
+            drawer,
+            find.text(
+              s.t(L10nKey.chatInspectorGenerationCustomCount, <String, Object?>{
+                'count': 2,
+              }),
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
+        );
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsOneWidget,
+        );
+        await c.selectThread(plain.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, '2.50');
+        await tapSettled(t, removeBtn);
+        expect(c.activeChatSpendLimitMicros, isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer renders without overflow at 200% text scale and RTL',
+    (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final (gw, _) = seedProjectGateway();
+      await withShell(t, gw: gw, locale: 'ar', (s) async {
+        final c = s.controller;
+        await c.setActiveChatSpendLimitMicros(5000000);
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorGenerationParams))),
+        );
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
+        );
+        expect(t.takeException(), isNull);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.settingsProfileAvatarClear))),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  testWidgets(
     'WebSearchSettingsCard and BudgetSafetySettingsView bind inline errorText and clear on edit',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -485,7 +612,6 @@ void main() {
       });
       await ctrl.bootstrap('/tmp/bistre_web_budget_err');
       await ctrl.selectThread(thread.id);
-
       final l = await pumpFresh(
         t,
         SingleChildScrollView(child: WebSearchSettingsCard(controller: ctrl)),
@@ -510,7 +636,6 @@ void main() {
       );
       await t.pump();
       expect(t.widget<QuillInput>(urlIn).errorText, isNull);
-
       final l2 = await pumpFresh(
         t,
         BudgetSafetySettingsView(controller: ctrl),
@@ -518,25 +643,12 @@ void main() {
         settle: true,
       );
       final dailyIn = find.byType(QuillInput).first;
-      final chatIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.settingsBudgetChatLimit),
-      );
-      final applyBtns = _btn(l2.t(L10nKey.settingsBudgetApplyAmount));
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '-2');
-      await tapSettled(t, applyBtns.first);
+      await tapSettled(t, _btn(l2.t(L10nKey.settingsBudgetApplyAmount)).first);
       expect(t.widget<QuillInput>(dailyIn).errorText, isNotNull);
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
       await t.pump();
       expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
-
-      await t.enterText(_in(chatIn, find.byType(EditableText)), '0');
-      await tapSettled(t, applyBtns.last);
-      expect(t.widget<QuillInput>(chatIn).errorText, isNotNull);
-      await t.enterText(_in(chatIn, find.byType(EditableText)), '2');
-      await t.pump();
-      expect(t.widget<QuillInput>(chatIn).errorText, isNull);
     },
   );
 
@@ -547,34 +659,25 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         final sb = find.byType(FolioSidebar);
-        await tapSettled(
-          t,
-          _in(sb, iconButtonByLabel(s.t(L10nKey.settingsProjectsNew))),
-        );
+        final newBtn = iconButtonByLabel(s.t(L10nKey.settingsProjectsNew));
+        await tapSettled(t, _in(sb, newBtn));
         expect(c.settingsOpen, isFalse);
         expect(c.projectEditorOpen, isTrue);
         final modal = find.byType(InlineProjectEditorModal);
         expect(modal, findsOneWidget);
 
         await t.enterText(_in(modal, find.byType(EditableText)).first, 'Atlas');
-        await tapSettled(
-          t,
-          _in(modal, _btn(s.t(L10nKey.settingsProjectsCreate))),
-        );
+        final createBtn = _btn(s.t(L10nKey.settingsProjectsCreate));
+        await tapSettled(t, _in(modal, createBtn));
         expect(c.projectEditorOpen, isFalse);
         expect(c.settingsOpen, isFalse);
         expect(projects.map((p) => p.name), contains('Atlas'));
         expect(c.toastKey, L10nKey.toastSettingsSaved);
 
-        await tapSettled(
-          t,
-          _in(
-            sb,
-            iconButtonByLabel(
-              s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
-            ),
-          ),
-        );
+        final editLabel = s.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        await tapSettled(t, _in(sb, iconButtonByLabel(editLabel)));
         expect(modal, findsOneWidget);
         expect(_in(modal, find.text('/books/novel')), findsOneWidget);
         await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));

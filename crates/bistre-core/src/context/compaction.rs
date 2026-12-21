@@ -17,10 +17,10 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
-use tool_compaction::read_header_path;
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
+use tool_compaction::{append_provenance_footer, extract_provenance_refs};
 #[cfg(test)]
 pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
 pub(crate) use tool_compaction::{
@@ -85,15 +85,8 @@ pub(crate) const AUTO_COMPACT_MAX_PERCENT: u8 = 95;
 
 /// The share of the context window kept free when a run shortens the chat once a request
 /// would fill `at_percent` of it (Settings), clamped to the allowed range.
-pub(crate) const fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
-    let at = if at_percent < AUTO_COMPACT_MIN_PERCENT {
-        AUTO_COMPACT_MIN_PERCENT
-    } else if at_percent > AUTO_COMPACT_MAX_PERCENT {
-        AUTO_COMPACT_MAX_PERCENT
-    } else {
-        at_percent
-    };
-    100 - at
+pub(crate) fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
+    100 - at_percent.clamp(AUTO_COMPACT_MIN_PERCENT, AUTO_COMPACT_MAX_PERCENT)
 }
 
 /// Returns `true` when estimated tokens cross the configurable compaction reserve threshold
@@ -106,11 +99,7 @@ pub(crate) fn should_auto_compact(
     if context_window_tokens == 0 {
         return false;
     }
-    let clamped_reserve = if reserve_percent > 50 {
-        50
-    } else {
-        reserve_percent
-    };
+    let clamped_reserve = reserve_percent.min(50);
     let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
     estimated_tokens >= active_limit
 }
@@ -415,69 +404,6 @@ pub(crate) fn create_hierarchical_compaction(
     )
 }
 
-fn push_unique_bounded(list: &mut Vec<String>, item: &str, cap: usize) {
-    if !item.is_empty() && list.len() < cap && !list.iter().any(|x| x == item) {
-        list.push(item.to_owned());
-    }
-}
-
-fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) {
-    let mut files = Vec::new();
-    let mut blobs = Vec::new();
-    for node in nodes {
-        if node.role == NodeRole::Tool {
-            if let Some(path) = read_header_path(&node.content) {
-                push_unique_bounded(&mut files, path, 32);
-            }
-            for token in node
-                .content
-                .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
-            {
-                if let Some(blob) = token.strip_prefix("blob:") {
-                    push_unique_bounded(&mut blobs, blob, 16);
-                }
-            }
-        }
-        let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-        for call in meta.tool_calls {
-            if let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
-                && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
-                && !path.starts_with("blob:")
-            {
-                push_unique_bounded(&mut files, path, 32);
-            }
-        }
-    }
-    (files, blobs)
-}
-
-fn append_provenance_footer(
-    mut body: String,
-    count: usize,
-    span: (&str, &str),
-    touched_files: &[String],
-    blob_refs: &[String],
-    include_recall_hint: bool,
-) -> String {
-    if body.contains("[provenance:") {
-        return body;
-    }
-    let mut parts = vec![format!("covered={count} msgs ({}..{})", span.0, span.1)];
-    if !touched_files.is_empty() {
-        parts.push(format!("files={}", touched_files.join(", ")));
-    }
-    if !blob_refs.is_empty() {
-        parts.push(format!("blobs={}", blob_refs.join(", ")));
-    }
-    if include_recall_hint {
-        parts.push("recall via history_search/history_open".to_owned());
-    }
-    body.push_str("\n\n[provenance: ");
-    body.push_str(&parts.join(" | "));
-    body.push(']');
-    body
-}
-
 /// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior
 /// nodes, honoring atomic tool-call pairing and any Fixed Context Start pin.
 pub(crate) fn create_reversible_compaction(
@@ -499,10 +425,11 @@ pub(crate) fn create_reversible_compaction(
         kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
         split_group = g_idx;
     }
-    let split_idx = groups
-        .get(split_group)
-        .filter(|_| split_group > 0)
-        .map_or(0, |&(s, _)| s);
+    let split_idx = if split_group > 0 {
+        groups.get(split_group).map_or(0, |&(s, _)| s)
+    } else {
+        0
+    };
     let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
         .then(|| regular.split_at_checked(split_idx))
         .flatten()
@@ -556,8 +483,9 @@ pub(crate) fn plan_image_retention(
     history: &[NodeRecord],
     max_recent_images: usize,
 ) -> std::collections::HashSet<String> {
+    let mut keep = std::collections::HashSet::new();
     if max_recent_images == 0 {
-        return std::collections::HashSet::new();
+        return keep;
     }
     let mut image_ids: Vec<String> = Vec::new();
     for node in history {
@@ -575,13 +503,16 @@ pub(crate) fn plan_image_retention(
     }
     // F-11a: quantize eviction to 2-image batches (rounding up so `keep.len() <= max_recent_images`)
     // so alternating screenshot turns keep the prompt KV prefix byte-identical.
-    let excess = image_ids.len().saturating_sub(max_recent_images);
-    let drop_count = if max_recent_images >= 4 {
+    let drop_count = if image_ids.len() <= max_recent_images {
+        0
+    } else if max_recent_images >= 4 {
+        let excess = image_ids.len() - max_recent_images;
         excess.div_ceil(2).saturating_mul(2).min(image_ids.len())
     } else {
-        excess
+        image_ids.len() - max_recent_images
     };
-    image_ids.into_iter().skip(drop_count).collect()
+    keep.extend(image_ids.into_iter().skip(drop_count));
+    keep
 }
 
 /// Performs one-shot overflow recovery by compacting the active branch into a hierarchical
