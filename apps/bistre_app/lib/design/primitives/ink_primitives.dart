@@ -9,6 +9,7 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
 import 'ink_primitive_painters.dart';
+import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
 
 export 'ink_primitive_painters.dart'
@@ -147,37 +148,12 @@ class InkText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final baseColor =
-        color ??
-        switch (role) {
-          InkTextRole.captionMeta => theme.inkMuted,
-          InkTextRole.labelStrong => theme.inkSecondary,
-          _ => theme.inkPrimary,
-        };
-    final cfg = theme.typography;
-    final styleBuilder = switch (role) {
-      InkTextRole.titleLarge => BistreTypography.titleLarge,
-      InkTextRole.titleMedium => BistreTypography.titleMedium,
-      InkTextRole.bodyProse => BistreTypography.bodyProse,
-      InkTextRole.bodyCompact => BistreTypography.bodyCompact,
-      InkTextRole.labelStrong => BistreTypography.labelStrong,
-      InkTextRole.captionMeta => BistreTypography.captionMeta,
-      InkTextRole.codeBlock => BistreTypography.codeBlock,
-    };
-    final style = styleBuilder(baseColor, config: cfg);
-
-    final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
-    final effectiveStyle = !boldText
-        ? style
-        : style.copyWith(
-            fontWeight: switch (style.fontWeight) {
-              FontWeight.w400 || null => FontWeight.w600,
-              FontWeight.w500 => FontWeight.w700,
-              final other => other,
-            },
-          );
-
+    final effectiveStyle = resolveInkTextStyle(
+      role,
+      BistreTheme.of(context),
+      color: color,
+      boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+    );
     return Text(
       data,
       style: effectiveStyle,

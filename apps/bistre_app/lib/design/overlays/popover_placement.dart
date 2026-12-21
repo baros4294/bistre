@@ -119,6 +119,7 @@ abstract final class PopoverPlacement {
     required double width,
     required bool alignStart,
   }) {
+    if (!anchor.mounted) return 0;
     final box = anchor.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return 0;
     final screen = MediaQuery.sizeOf(anchor).width;
@@ -144,10 +145,14 @@ abstract final class PopoverPlacement {
     bool preferAbove = false,
     bool preferBelow = false,
   }) {
-    final mq = MediaQuery.of(anchor);
-    final screenH = mq.size.height;
-    final usableBottom = screenH - mq.viewInsets.bottom - mq.padding.bottom;
-    final usableTop = mq.padding.top + margin;
+    if (!anchor.mounted) {
+      return (openBelow: preferBelow, maxHeight: preferredMaxHeight);
+    }
+    final screenH = MediaQuery.sizeOf(anchor).height;
+    final padding = MediaQuery.paddingOf(anchor);
+    final usableBottom =
+        screenH - MediaQuery.viewInsetsOf(anchor).bottom - padding.bottom;
+    final usableTop = padding.top + margin;
     final box = anchor.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) {
       return (
@@ -185,24 +190,26 @@ abstract final class PopoverPlacement {
     required double preferredMaxHeight,
     required double gap,
   }) {
-    final mq = MediaQuery.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
     final rtl = dir == TextDirection.rtl;
-    final minX = math.max(margin, mq.padding.left + margin);
+    final minX = math.max(margin, padding.left + margin);
     final maxX = math.max(
       minX,
-      mq.size.width - math.max(margin, mq.padding.right + margin),
+      size.width - math.max(margin, padding.right + margin),
     );
     final fullW = math.max(0.0, maxX - minX);
-    final minY = mq.padding.top + margin;
+    final minY = padding.top + margin;
     final maxY = math.max(
       minY,
-      mq.size.height -
-          math.max(mq.padding.bottom, mq.viewInsets.bottom) -
-          margin,
+      size.height - math.max(padding.bottom, viewInsets.bottom) - margin,
     );
     final maxH = math.min(preferredMaxHeight, math.max(0.0, maxY - minY));
     final baseDx = rtl ? gap : -gap;
-    final box = anchorContext?.findRenderObject();
+    final box = anchorContext != null && anchorContext.mounted
+        ? anchorContext.findRenderObject()
+        : null;
     if (box is! RenderBox || !box.hasSize || !box.attached) {
       return (
         width: math.min(preferredWidth, fullW),
@@ -393,8 +400,11 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
                 ? textScaledWidth(context, widget.minWidth!)
                 : widget.minWidth!,
           );
+    final anchor = widget.anchorContext.mounted
+        ? widget.anchorContext
+        : context;
     final v = PopoverPlacement.verticalPlacementFor(
-      widget.anchorContext,
+      anchor,
       preferredMaxHeight:
           widget.preferredMaxHeight * math.max(1.0, textScaleOf(context)),
       minAboveBeforeFlip: widget.minAboveBeforeFlip,
@@ -407,11 +417,13 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
         maxWidth: maxW,
         maxHeight: v.maxHeight,
       ),
-      shift: PopoverPlacement.popoverShiftFor(
-        widget.anchorContext,
-        width: maxW,
-        alignStart: widget.alignStart,
-      ),
+      shift: widget.anchorContext.mounted
+          ? PopoverPlacement.popoverShiftFor(
+              widget.anchorContext,
+              width: maxW,
+              alignStart: widget.alignStart,
+            )
+          : 0,
       openBelow: v.openBelow,
     );
   }

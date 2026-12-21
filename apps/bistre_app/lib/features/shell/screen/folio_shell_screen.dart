@@ -848,14 +848,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       BistreLiveStatus.text(
                         ctrl.searchQuery.isEmpty
                             ? ''
-                            : l10n.t(
-                                L10nKey.shellSearchResults,
-                                <String, Object?>{
-                                  'count': ctrl.searchHits.length,
-                                },
-                              ),
+                            : l10n.t(L10nKey.shellSearchResults, {
+                                'count': ctrl.searchHits.length,
+                              }),
                         padding: const EdgeInsetsDirectional.only(top: 6),
-                        debounce: BistreLiveStatus.defaultDebounce,
                       ),
                     ],
                   ),

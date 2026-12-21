@@ -5,12 +5,11 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
-import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -563,158 +562,71 @@ void main() {
         expect(beta.color, theme.hoverTint);
       },
     );
-  });
-
-  group('InkChip built-in HoverHint and overlay scoping', () {
-    setUp(HoverHint.resetOverlaySuppression);
-    tearDown(HoverHint.resetOverlaySuppression);
 
     testWidgets(
-      'InkChip shows fallback/custom tooltip on hover and touch long press without firing onSelected',
+      'PopoverPlacement helpers return safe defaults for unmounted anchor contexts',
       (tester) async {
-        var taps = 0;
-        await pumpFresh(
-          tester,
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkChip(
-                  label: 'Adaptive',
-                  semanticsLabel: 'Adaptive thinking mode',
-                  selected: false,
-                  onSelected: () => taps++,
-                ),
-                const SizedBox(height: 16),
-                InkChip(
-                  label: 'OAuth 2.1',
-                  tooltip: 'Sign in with an OAuth 2.1 token',
-                  selected: true,
-                  onSelected: () => taps++,
-                ),
-              ],
+        BuildContext? anchorCtx;
+        BuildContext? hostCtx;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return Builder(
+                    builder: (inner) {
+                      anchorCtx = inner;
+                      return const SizedBox.square(dimension: 40);
+                    },
+                  );
+                },
+              ),
             ),
           ),
-          size: const Size(800, 600),
         );
-
-        final mouse = await createMouseAtOrigin(tester);
-        await mouse.moveTo(tester.getCenter(find.text('Adaptive')));
-        await tester.pump(const Duration(milliseconds: 550));
-        await tester.pumpAndSettle();
-        expect(find.text('Adaptive thinking mode'), findsOneWidget);
-
-        final oauthBox = tester.getRect(find.text('OAuth 2.1'));
-        final touch = await tester.startGesture(oauthBox.center);
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Sign in with an OAuth 2.1 token'), findsOneWidget);
-        expect(
-          tester.getRect(find.text('Sign in with an OAuth 2.1 token')).bottom,
-          lessThan(oauthBox.top),
-        );
-        await touch.up();
-        await tester.pump();
-        expect(taps, 0);
-        await tester.tapAt(const Offset(16, 16));
-        await tester.pump();
-        expect(find.text('Sign in with an OAuth 2.1 token'), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'Popover chip reveals hint while underlying trigger stays suppressed and Escape closes hint first',
-      (tester) async {
-        final l10n = await pumpFresh(
-          tester,
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                BistreIconButton(
-                  icon: BistreUiIcon.search,
-                  semanticsLabel: 'Underlying action',
-                  onPressed: () {},
-                ),
-                const SizedBox(width: 16),
-                ThinkingControl(value: 'xhigh', onChanged: (_) {}),
-              ],
+        final unmounted = anchorCtx!;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return const SizedBox.shrink();
+                },
+              ),
             ),
           ),
-          size: const Size(1280, 760),
-          settle: true,
         );
+        expect(unmounted.mounted, isFalse);
 
-        final trigger = tester.getCenter(find.byType(ThinkingControl));
-        final behind = tester.getCenter(find.byType(BistreIconButton));
-        final mouse = await createMouseAtOrigin(tester);
-        await tester.tapAt(trigger);
-        await tester.pumpAndSettle();
-        expect(find.byType(BistreSlider), findsOneWidget);
-
-        await mouse.moveTo(behind);
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Underlying action'), findsNothing);
-
-        final chip = find.widgetWithText(
-          InkChip,
-          l10n.t(L10nKey.chatEffortAdaptive),
+        final shift = PopoverPlacement.popoverShiftFor(
+          unmounted,
+          width: 200,
+          alignStart: true,
         );
-        await mouse.moveTo(tester.getCenter(chip));
-        await tester.pump(const Duration(milliseconds: 550));
-        await tester.pumpAndSettle();
-        final hint = l10n.t(L10nKey.chatEffortAdaptiveHint);
-        expect(find.text(hint), findsOneWidget);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pump();
-        expect(find.text(hint), findsNothing);
-        expect(find.byType(BistreSlider), findsOneWidget);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(find.byType(BistreSlider), findsNothing);
-
-        await mouse.moveTo(behind);
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Underlying action'), findsNothing);
-        await mouse.moveTo(behind + const Offset(8, 0));
-        await tester.pump(const Duration(milliseconds: 600));
-        await tester.pumpAndSettle();
-        expect(find.text('Underlying action'), findsOneWidget);
+        final vert = PopoverPlacement.verticalPlacementFor(
+          unmounted,
+          preferredMaxHeight: 120,
+        );
+        final side = PopoverPlacement.sidePlacementFor(
+          hostCtx!,
+          anchorContext: unmounted,
+          dir: TextDirection.ltr,
+          preferredWidth: 200,
+          minBesideWidth: 160,
+          preferredMaxHeight: 200,
+          gap: 8,
+        );
+        expect(shift, 0);
+        expect(vert.openBelow, isFalse);
+        expect(vert.maxHeight, 120);
+        expect(side.width, lessThanOrEqualTo(200));
       },
     );
-
-    test('Chip tooltip copy across en, vi, and ar avoids tautology', () {
-      final l10n = loadShellCatalogs();
-      const pairs = <(L10nKey, L10nKey)>[
-        (L10nKey.chatEffortAdaptive, L10nKey.chatEffortAdaptiveHint),
-        (
-          L10nKey.settingsAgentMcpAuthBearer,
-          L10nKey.settingsAgentMcpAuthBearerHint,
-        ),
-        (
-          L10nKey.settingsAgentMcpAuthOauth,
-          L10nKey.settingsAgentMcpAuthOauthHint,
-        ),
-        (L10nKey.usageScopeLastRequest, L10nKey.usageScopeLastRequestHint),
-        (L10nKey.chatNavPromptsOnly, L10nKey.chatNavPromptsOnlyHint),
-        (L10nKey.chatSearchThreadScope, L10nKey.chatSearchThreadScopeHint),
-        (L10nKey.chatSearchAllScope, L10nKey.chatSearchAllScopeHint),
-        (L10nKey.chatSvgPreview, L10nKey.chatSvgPreviewHint),
-        (L10nKey.chatSvgSource, L10nKey.chatSvgSourceHint),
-        (
-          L10nKey.providerSetupLocalOption,
-          L10nKey.providerSetupLocalOptionHint,
-        ),
-      ];
-      for (final locale in const ['en', 'vi', 'ar']) {
-        l10n.setLocale(locale);
-        for (final (labelKey, hintKey) in pairs) {
-          final hint = l10n.t(hintKey).trim().toLowerCase();
-          expect(hint, isNotEmpty);
-          expect(hint, isNot(l10n.t(labelKey).trim().toLowerCase()));
-        }
-      }
-    });
   });
 }

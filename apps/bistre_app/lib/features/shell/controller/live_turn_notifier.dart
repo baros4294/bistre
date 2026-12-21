@@ -45,6 +45,7 @@ class LiveTurn {
     this.thinkingStartedAtMs,
     this.runStartedAtMs,
     this.textVersion = 0,
+    this.thinkingVersion = 0,
     this.textRope,
     this.thinkingRope,
   }) : _text = text,
@@ -55,6 +56,7 @@ class LiveTurn {
   final String _text;
   final String _thinking;
   final int textVersion;
+  final int thinkingVersion;
   final LiveTextRope? textRope;
   final LiveTextRope? thinkingRope;
 
@@ -86,6 +88,7 @@ class LiveTurn {
     LiveTextRope? textRope,
     LiveTextRope? thinkingRope,
     int? textVersion,
+    int? thinkingVersion,
     int? textWordCount,
     int? thinkingWordCount,
     int? thinkingStartedAtMs,
@@ -98,6 +101,7 @@ class LiveTurn {
     textRope: text != null ? null : (textRope ?? this.textRope),
     thinkingRope: thinking != null ? null : (thinkingRope ?? this.thinkingRope),
     textVersion: textVersion ?? this.textVersion,
+    thinkingVersion: thinkingVersion ?? this.thinkingVersion,
     textWordCount:
         textWordCount ??
         (text == null && textRope == null ? this.textWordCount : null),
@@ -163,6 +167,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   final ChunkedTextAccumulator _publishedText = ChunkedTextAccumulator();
   final ChunkedTextAccumulator _publishedThinking = ChunkedTextAccumulator();
   int _textVersion = 0;
+  int _thinkingVersion = 0;
   int _textWordCount = 0;
   bool _textInWord = false;
   int _thinkingWordCount = 0;
@@ -179,6 +184,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _publishedText.reset();
     _publishedThinking.reset();
     _textVersion = 0;
+    _thinkingVersion = 0;
     _textWordCount = 0;
     _textInWord = false;
     _thinkingWordCount = 0;
@@ -201,6 +207,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void _publishThinkingSegment(String segment) {
     if (segment.isEmpty) return;
     _publishedThinking.append(segment);
+    _thinkingVersion++;
     final (words, inWord) = _advanceWordCount(
       _thinkingWordCount,
       _thinkingInWord,
@@ -237,6 +244,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           ? _publishedThinking.snapshot()
           : turn.thinkingRope,
       textVersion: _textVersion,
+      thinkingVersion: _thinkingVersion,
       textWordCount: _textWordCount,
       thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
