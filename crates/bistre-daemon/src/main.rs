@@ -34,7 +34,7 @@ use bistre_core::power::PowerGuardBackend;
 use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
 use housekeeping::spawn_idle_and_cron_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 #[derive(Default)]
 struct DaemonCli {
@@ -323,7 +323,7 @@ async fn spawn_resident_tasks(
     let power_task = spawn_power_event_task(Arc::clone(engine));
     let tray_active = Arc::new(AtomicBool::new(false));
     #[cfg(target_os = "linux")]
-    let tray_stop = Arc::new(Notify::new());
+    let tray_stop = Arc::new(tokio::sync::Notify::new());
     #[cfg(target_os = "linux")]
     let tray_task = tray_linux::spawn_linux_tray_task(
         bistre_core::ipc_client::data_dir_instance_key(&cli.data_dir),
@@ -419,7 +419,7 @@ struct ResidentTasks {
     idle_task: tokio::task::JoinHandle<()>,
     power_task: tokio::task::JoinHandle<()>,
     #[cfg(target_os = "linux")]
-    tray_stop: Arc<Notify>,
+    tray_stop: Arc<tokio::sync::Notify>,
     #[cfg(target_os = "linux")]
     tray_task: tokio::task::JoinHandle<()>,
     #[cfg(target_os = "linux")]

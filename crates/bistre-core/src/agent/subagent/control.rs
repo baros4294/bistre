@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord,
-    NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
-    lock_or_recover,
+    AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
+    NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
+    SubagentControlResult, SubagentTranscriptSlice, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
@@ -183,7 +183,13 @@ pub(crate) fn control_subagent(
     let run = storage
         .get_agent_run(&req.sub_run_id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-
+    let ctx = ControlCtx {
+        storage,
+        events_tx,
+        registry,
+        bg_tasks,
+        actor,
+    };
     match req.action {
         SubagentControlAction::Inspect => {
             let slice = list_subagent_transcript(
@@ -194,175 +200,173 @@ pub(crate) fn control_subagent(
                 req.step_range,
                 req.max_chars,
             )?;
-            Ok(SubagentControlResult {
-                sub_run_id: run.id,
-                action: req.action,
-                ok: true,
-                status: run.status,
-                held_by: run.held_by,
-                stop_reason: run.stop_reason,
-                mailbox_seq: None,
-                message: format!("inspected {} transcript entries", slice.total_entries),
-                inspect: Some(slice),
-            })
+            let msg = format!("inspected {} transcript entries", slice.total_entries);
+            Ok(control_result(
+                run,
+                req.action,
+                true,
+                None,
+                msg,
+                Some(slice),
+            ))
         }
-        SubagentControlAction::Stop => {
-            let _signaled = registry.signal_stop(&req.sub_run_id);
-            let reason = match actor {
-                ControlActor::User => "stopped_by_user",
-                ControlActor::Parent => "stopped_by_parent",
-            };
-            let updated = storage.update_agent_run(
-                req.sub_run_id.clone(),
-                AgentRunUpdate {
-                    status: Some(RunStatus::Stopped),
-                    held_by: Some(Some(actor.as_sender().to_owned())),
-                    stop_reason: Some(Some(reason.to_owned())),
-                    ..AgentRunUpdate::default()
-                },
-            )?;
-            emit(
-                events_tx,
-                EngineEvent::RunStateChanged {
-                    run: updated.clone(),
-                },
-            );
-            if actor == ControlActor::User {
-                emit_user_control_wakeup(bg_tasks, &updated, "User stopped child subagent.");
-            }
-            Ok(SubagentControlResult {
-                sub_run_id: updated.id,
-                action: req.action,
-                ok: true,
-                status: updated.status,
-                held_by: updated.held_by,
-                stop_reason: updated.stop_reason,
-                mailbox_seq: None,
-                message: reason.to_owned(),
-                inspect: None,
-            })
-        }
-        SubagentControlAction::Continue => {
-            if actor == ControlActor::Parent && run.held_by.as_deref() == Some("user") {
-                return Ok(SubagentControlResult {
-                    sub_run_id: run.id,
-                    action: req.action,
-                    ok: false,
-                    status: run.status,
-                    held_by: run.held_by,
-                    stop_reason: run.stop_reason,
-                    mailbox_seq: None,
-                    message: "held_by_user: awaiting user continue".to_owned(),
-                    inspect: None,
-                });
-            }
-            let mut seq = None;
-            if let Some(msg) = req
-                .message
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let queued = storage.enqueue_subagent_mailbox(
-                    req.sub_run_id.clone(),
-                    actor.as_sender(),
-                    "continue",
-                    msg.to_owned(),
-                )?;
-                seq = Some(queued.seq);
-                emit(
-                    events_tx,
-                    EngineEvent::SubagentMailboxUpdated {
-                        thread_id: run.thread_id.clone(),
-                        sub_run_id: run.id.clone(),
-                        seq: queued.seq,
-                        sender: queued.sender,
-                        delivery_mode: queued.delivery_mode,
-                        consumed: false,
-                    },
-                );
-            }
-            let updated = storage.update_agent_run(
-                req.sub_run_id.clone(),
-                AgentRunUpdate {
-                    status: Some(RunStatus::Running),
-                    held_by: Some(None),
-                    stop_reason: Some(None),
-                    ..AgentRunUpdate::default()
-                },
-            )?;
-            emit(
-                events_tx,
-                EngineEvent::RunStateChanged {
-                    run: updated.clone(),
-                },
-            );
-            Ok(SubagentControlResult {
-                sub_run_id: updated.id,
-                action: req.action,
-                ok: true,
-                status: updated.status,
-                held_by: updated.held_by,
-                stop_reason: updated.stop_reason,
-                mailbox_seq: seq,
-                message: "continued".to_owned(),
-                inspect: None,
-            })
-        }
-        SubagentControlAction::Steer => {
-            let content = req
-                .message
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "steer_empty")
-                })?;
-            let delivery_mode = if req.interrupt {
-                "interrupt"
-            } else {
-                "next_step"
-            };
-            let queued = storage.enqueue_subagent_mailbox(
-                req.sub_run_id.clone(),
-                actor.as_sender(),
-                delivery_mode,
-                content.to_owned(),
-            )?;
-            if req.interrupt && !registry.signal_stop(&req.sub_run_id) {
-                tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
-            }
-            emit(
-                events_tx,
-                EngineEvent::SubagentMailboxUpdated {
-                    thread_id: run.thread_id.clone(),
-                    sub_run_id: run.id.clone(),
-                    seq: queued.seq,
-                    sender: queued.sender,
-                    delivery_mode: queued.delivery_mode,
-                    consumed: false,
-                },
-            );
-            Ok(SubagentControlResult {
-                sub_run_id: run.id,
-                action: req.action,
-                ok: true,
-                status: run.status,
-                held_by: run.held_by,
-                stop_reason: run.stop_reason,
-                mailbox_seq: Some(queued.seq),
-                message: format!("queued ({delivery_mode})"),
-                inspect: None,
-            })
-        }
+        SubagentControlAction::Stop => ctx.stop(&req.sub_run_id),
+        SubagentControlAction::Continue => ctx.continue_run(run, req),
+        SubagentControlAction::Steer => ctx.steer(run, req),
     }
 }
 
-fn emit_user_control_wakeup(
-    bg_tasks: &BackgroundTaskManager,
-    run: &bistre_protocol::AgentRunRecord,
-    summary: &str,
-) {
+struct ControlCtx<'a> {
+    storage: &'a StorageHandle,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
+    registry: &'a SubagentRuntimeRegistry,
+    bg_tasks: &'a BackgroundTaskManager,
+    actor: ControlActor,
+}
+
+fn control_result(
+    run: AgentRunRecord,
+    action: SubagentControlAction,
+    ok: bool,
+    mailbox_seq: Option<i64>,
+    message: String,
+    inspect: Option<SubagentTranscriptSlice>,
+) -> SubagentControlResult {
+    SubagentControlResult {
+        sub_run_id: run.id,
+        action,
+        ok,
+        status: run.status,
+        held_by: run.held_by,
+        stop_reason: run.stop_reason,
+        mailbox_seq,
+        message,
+        inspect,
+    }
+}
+
+impl ControlCtx<'_> {
+    fn enqueue_mailbox(
+        &self,
+        run: &AgentRunRecord,
+        delivery_mode: &str,
+        content: String,
+    ) -> BistreResult<i64> {
+        let queued = self.storage.enqueue_subagent_mailbox(
+            run.id.clone(),
+            self.actor.as_sender(),
+            delivery_mode,
+            content,
+        )?;
+        emit(
+            self.events_tx,
+            EngineEvent::SubagentMailboxUpdated {
+                thread_id: run.thread_id.clone(),
+                sub_run_id: run.id.clone(),
+                seq: queued.seq,
+                sender: queued.sender,
+                delivery_mode: queued.delivery_mode,
+                consumed: false,
+            },
+        );
+        Ok(queued.seq)
+    }
+
+    fn stop(&self, sub_run_id: &str) -> BistreResult<SubagentControlResult> {
+        let _signaled = self.registry.signal_stop(sub_run_id);
+        let reason = match self.actor {
+            ControlActor::User => "stopped_by_user",
+            ControlActor::Parent => "stopped_by_parent",
+        };
+        let updated = self.storage.update_agent_run(
+            sub_run_id.to_owned(),
+            AgentRunUpdate {
+                status: Some(RunStatus::Stopped),
+                held_by: Some(Some(self.actor.as_sender().to_owned())),
+                stop_reason: Some(Some(reason.to_owned())),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        emit(
+            self.events_tx,
+            EngineEvent::RunStateChanged {
+                run: updated.clone(),
+            },
+        );
+        if self.actor == ControlActor::User {
+            emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
+        }
+        Ok(control_result(
+            updated,
+            SubagentControlAction::Stop,
+            true,
+            None,
+            reason.to_owned(),
+            None,
+        ))
+    }
+
+    fn continue_run(
+        &self,
+        run: AgentRunRecord,
+        req: &SubagentControlRequest,
+    ) -> BistreResult<SubagentControlResult> {
+        if self.actor == ControlActor::Parent && run.held_by.as_deref() == Some("user") {
+            let msg = "held_by_user: awaiting user continue".to_owned();
+            return Ok(control_result(run, req.action, false, None, msg, None));
+        }
+        let seq = match trimmed_message(req) {
+            Some(text) => Some(self.enqueue_mailbox(&run, "continue", text.to_owned())?),
+            None => None,
+        };
+        let updated = self.storage.update_agent_run(
+            req.sub_run_id.clone(),
+            AgentRunUpdate {
+                status: Some(RunStatus::Running),
+                held_by: Some(None),
+                stop_reason: Some(None),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        emit(
+            self.events_tx,
+            EngineEvent::RunStateChanged {
+                run: updated.clone(),
+            },
+        );
+        let msg = "continued".to_owned();
+        Ok(control_result(updated, req.action, true, seq, msg, None))
+    }
+
+    fn steer(
+        &self,
+        run: AgentRunRecord,
+        req: &SubagentControlRequest,
+    ) -> BistreResult<SubagentControlResult> {
+        let content = trimmed_message(req)
+            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "steer_empty"))?;
+        let mode = if req.interrupt {
+            "interrupt"
+        } else {
+            "next_step"
+        };
+        let seq = self.enqueue_mailbox(&run, mode, content.to_owned())?;
+        if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
+            tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
+        }
+        let msg = format!("queued ({mode})");
+        Ok(control_result(run, req.action, true, Some(seq), msg, None))
+    }
+}
+
+fn trimmed_message(req: &SubagentControlRequest) -> Option<&str> {
+    req.message
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn emit_user_control_wakeup(bg_tasks: &BackgroundTaskManager, run: &AgentRunRecord, summary: &str) {
     bg_tasks.enqueue_external_wakeup(
         &run.thread_id,
         CompletedWakeup {
