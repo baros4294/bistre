@@ -312,7 +312,13 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
+            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
+                || patch.status.is_some_and(|st| {
+                    matches!(
+                        st,
+                        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
+                    )
+                });
             let touch_buffers =
                 patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
             let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
@@ -770,23 +776,33 @@ fn write_staged_chunks(
     now: i64,
 ) -> BistreResult<()> {
     crate::run_tx(conn, |tx| {
+        let mut next_seq_stmt = tx
+            .prepare_cached(
+                "SELECT COALESCE(MAX(seq) + 1, 0) FROM agent_run_chunks WHERE run_id = ?1 AND kind = ?2",
+            )
+            .map_err(map_sqlite_err)?;
         let mut insert_chunk = tx
             .prepare_cached(
-                "INSERT OR REPLACE INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
             )
             .map_err(map_sqlite_err)?;
         let mut touch_run = tx
             .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
             .map_err(map_sqlite_err)?;
+        let mut seq_cache: std::collections::HashMap<(String, &'static str), i64> =
+            std::collections::HashMap::new();
         for item in batch {
+            let kind_str = item.kind.as_str();
+            let key = (item.run_id.clone(), kind_str);
+            let seq = match seq_cache.get(&key).copied() {
+                Some(next) => next,
+                None => next_seq_stmt
+                    .query_row(params![&item.run_id, kind_str], |r| r.get::<_, i64>(0))
+                    .map_err(map_sqlite_err)?,
+            };
+            seq_cache.insert(key, seq.saturating_add(1));
             insert_chunk
-                .execute(params![
-                    item.run_id,
-                    item.kind.as_str(),
-                    item.seq,
-                    item.payload,
-                    now
-                ])
+                .execute(params![item.run_id, kind_str, seq, item.payload, now])
                 .map_err(map_sqlite_err)?;
             touch_run
                 .execute(params![item.run_id, now])

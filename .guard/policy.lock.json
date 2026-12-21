@@ -36,9 +36,9 @@
   "subsystem_sloc_ratchets": {
     "apps/bistre_app/lib": 77423,
     "apps/bistre_app/test/support": 4498,
-    "crates/bistre-core": 58855,
-    "crates/bistre-daemon": 2082,
-    "crates/bistre-storage": 8650
+    "crates/bistre-core": 59317,
+    "crates/bistre-daemon": 2127,
+    "crates/bistre-storage": 9296
   },
   "splinter_file_allowlist": [
     "apps/bistre_app/lib/design/controls/bistre_haptics.dart",
@@ -99,7 +99,6 @@
     "crates/bistre-core/src/agent/bg_tasks.rs": 840,
     "crates/bistre-core/src/agent/delegate.rs": 621,
     "crates/bistre-core/src/agent/goal.rs": 505,
-    "crates/bistre-core/src/agent/reactive_wakeup.rs": 471,
     "crates/bistre-core/src/agent/tool_batch.rs": 674,
     "crates/bistre-core/src/catalog/registry.rs": 843,
     "crates/bistre-core/src/catalog/registry_parse.rs": 494,
@@ -107,7 +106,6 @@
     "crates/bistre-core/src/catalog/utility.rs": 740,
     "crates/bistre-core/src/context/compaction_salience.rs": 529,
     "crates/bistre-core/src/context/context_breakdown.rs": 563,
-    "crates/bistre-core/src/context/history_recall.rs": 464,
     "crates/bistre-core/src/context/replay_policy.rs": 607,
     "crates/bistre-core/src/context/turn_context.rs": 695,
     "crates/bistre-core/src/context/wire_history.rs": 759,

@@ -1,6 +1,5 @@
 //! Engine calls beside the chat runs: the files of a chat, Bistre's own skills, a drafted next
-//! message, an assistant's opening message, every chat as a zip with its files, and a
-//! character card saved as a PNG.
+//! message, an assistant's opening message, and every chat as a zip with its files.
 
 use std::io::{Read, Write};
 use std::path::Path;
