@@ -439,6 +439,74 @@ void main() {
   );
 
   testWidgets(
+    'BistreSegmentedControl exposes group semantics labels on agent tools and MCP transport',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          const tools = <(String, L10nKey)>[
+            ('read_file', L10nKey.settingsAgentToolReadFile),
+            ('edit_file', L10nKey.settingsAgentToolEditFile),
+            ('grep', L10nKey.settingsAgentToolGrep),
+            ('glob', L10nKey.settingsAgentToolGlob),
+            ('shell', L10nKey.settingsAgentToolShell),
+            ('web_fetch', L10nKey.settingsAgentToolWebFetch),
+            ('web_search', L10nKey.settingsAgentWebSearch),
+            ('mcp', L10nKey.settingsAgentToolMcp),
+            ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
+          ];
+          for (final (toolId, nameKey) in tools) {
+            final row = _k('tool_perm_row_$toolId');
+            await scrollSettingsTo(t, row);
+            final seg = _in(row, find.byType(BistreSegmentedControl<String>));
+            expect(seg, findsOneWidget);
+            expect(t.getSemantics(seg).label, s.t(nameKey));
+          }
+
+          final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
+          final transportSeg = find.byWidgetPredicate(
+            (w) =>
+                w is BistreSegmentedControl<String> &&
+                w.semanticsLabel == transportLabel,
+          );
+          await scrollSettingsTo(t, transportSeg);
+          expect(transportSeg, findsOneWidget);
+          expect(t.getSemantics(transportSeg).label, transportLabel);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets('MCP env editor remove button announces variable name', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await withShell(t, (s) async {
+        await s.controller.addMcpServer(
+          kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
+        );
+        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
+        await scrollSettingsTo(t, editBtn);
+        await tapSettled(t, editBtn);
+        final removeLabel = s.l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+          'name': 'API_TOKEN',
+        });
+        final removeBtn = iconButtonByLabel(removeLabel);
+        await scrollSettingsTo(t, removeBtn);
+        expect(removeBtn, findsOneWidget);
+        expect(find.bySemanticsLabel(removeLabel), findsOneWidget);
+      });
+    } finally {
+      sem.dispose();
+    }
+  });
+
+  testWidgets(
     'AgentToolsSettingsView, McpImportDialog, and MemorySkillsSettingsView bind inline errorText',
     (tester) async {
       final (gw, ctrl, _) = await _bootedBudgetChat();

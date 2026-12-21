@@ -59,10 +59,7 @@ class _UpdatesStorageSettingsViewState
   @override
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_syncFeedUrl);
-      widget.controller.addListener(_syncFeedUrl);
-    }
+    rebindListenable(oldWidget.controller, widget.controller, _syncFeedUrl);
     _syncFeedUrl();
   }
 
@@ -241,11 +238,8 @@ class _UpdatesStorageSettingsViewState
           : l10n.t(L10nKey.settingsOtaCheckButton),
       primary: checkIsPrimary,
       compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.download,
-        size: 13,
-        color: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
-      ),
+      icon: BistreUiIcon.download,
+      iconColor: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
       onPressed: ctrl.checkingUpdates
           ? null
           : () => unawaited(_saveFeedAndCheck()),
@@ -451,13 +445,10 @@ class _UpdatesStorageSettingsViewState
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsOtaTechnicalDetails),
                           compact: true,
-                          leading: BistreIcon(
-                            _showOtaDetails
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown,
-                            size: 12,
-                            color: theme.inkSecondary,
-                          ),
+                          icon: _showOtaDetails
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown,
+                          iconSize: 12,
                           onPressed: () => setState(
                             () => _showOtaDetails = !_showOtaDetails,
                           ),
@@ -634,11 +625,8 @@ class _UpdatesStorageSettingsViewState
                 trailing: EngravedButton(
                   label: l10n.t(L10nKey.settingsStorageOpenFolder),
                   compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.folder,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  icon: BistreUiIcon.folder,
+                  iconColor: theme.accentBrass,
                   onPressed: () => unawaited(ctrl.openDataFolder()),
                 ),
                 bottom: ctrl.isDevEnvironment

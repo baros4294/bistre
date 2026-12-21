@@ -261,11 +261,16 @@
       }
     },
     "automations.delete": {
-      "message": "حذف الجدول",
-      "context": "Accessible label for deleting a scheduled task row in Settings > Agent",
+      "message": "حذف الجدول {name}",
+      "context": "Accessible label for deleting a specific scheduled task row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Morning brief"
+        }
+      }
     },
     "automations.empty": {
       "message": "لا توجد مهام مجدولة بعد. أنشئ ملخصات أو فحوصات أو تذكيرات دورية.",
@@ -3599,11 +3604,16 @@
       "placeholders": {}
     },
     "memory.delete": {
-      "message": "حذف الذاكرة",
-      "context": "Accessible label for deleting a saved memory row in Settings > Agent",
+      "message": "حذف الذاكرة: {content}",
+      "context": "Accessible label for deleting a specific saved memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "memory.empty": {
       "message": "لا توجد ذكريات محفوظة بعد. أضف معلومات تريد تذكرها عبر المحادثات.",
@@ -3613,11 +3623,16 @@
       "placeholders": {}
     },
     "memory.pin": {
-      "message": "تثبيت الذاكرة",
-      "context": "Accessible label for pinning a saved memory row in Settings > Agent",
+      "message": "تثبيت الذاكرة: {content}",
+      "context": "Accessible label for pinning a specific saved memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "memory.title": {
       "message": "الذاكرة المحفوظة",
@@ -3627,11 +3642,16 @@
       "placeholders": {}
     },
     "memory.unpin": {
-      "message": "إلغاء تثبيت الذاكرة",
-      "context": "Accessible label for unpinning a pinned memory row in Settings > Agent",
+      "message": "إلغاء تثبيت الذاكرة: {content}",
+      "context": "Accessible label for unpinning a specific pinned memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "mode.act": {
       "message": "تنفيذ",
@@ -4234,6 +4254,18 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "provider.model_settings_named": {
+      "message": "إعدادات النموذج {model}",
+      "context": "Accessible label for opening settings of a specific model row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
+    },
     "provider.multi_key_hint": {
       "message": "مشفّرة على هذا الجهاز. الصق عدة مفاتيح (مفتاح بكل سطر) للتبديل التلقائي عند حد الطلبات.",
       "context": "Hint explaining multi-API-key rotation and local vault storage",
@@ -4647,6 +4679,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.agent.mcp_env_remove": {
+      "message": "إزالة {name}",
+      "context": "Accessible label for removing a specific MCP environment variable row",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "API_TOKEN"
+        }
+      }
+    },
     "settings.agent.mcp_env_required": {
       "message": "أدخل اسم المتغير وقيمته.",
       "context": "Inline validation error when adding an MCP environment variable with both fields empty",
@@ -4788,11 +4832,16 @@
       "placeholders": {}
     },
     "settings.agent.mcp_remove": {
-      "message": "إزالة خادم MCP",
-      "context": "Accessible label for removing an MCP server in Settings > Agent",
+      "message": "إزالة خادم MCP {name}",
+      "context": "Accessible label for removing a specific MCP server row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Docs"
+        }
+      }
     },
     "settings.agent.mcp_server_placeholder": {
       "message": "خادم MCP",
@@ -4861,6 +4910,13 @@
           "example": "6"
         }
       }
+    },
+    "settings.agent.mcp_transport": {
+      "message": "نقل MCP",
+      "context": "Accessible group label for the MCP server transport mode segmented control",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
     },
     "settings.agent.mcp_url_label": {
       "message": "رابط الخادم",
@@ -4975,11 +5031,16 @@
       "placeholders": {}
     },
     "settings.agent.remove_folder": {
-      "message": "إزالة المجلد",
-      "context": "Accessible label for removing a workspace folder in Settings > Agent",
+      "message": "إزالة المجلد {folder}",
+      "context": "Accessible label for removing a specific workspace folder row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "folder": {
+          "type": "string",
+          "example": "/workspace/docs"
+        }
+      }
     },
     "settings.agent.termux_copy_cmd": {
       "message": "نسخ أمر الإعداد",
@@ -5812,12 +5873,36 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.assistants.delete_named": {
+      "message": "حذف {name}",
+      "context": "Accessible label for deleting a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
     "settings.assistants.duplicate": {
       "message": "تكرار",
       "context": "Assistant editor button: make a copy of this assistant",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "settings.assistants.edit_named": {
+      "message": "تعديل {name}",
+      "context": "Accessible label for editing a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
     },
     "settings.assistants.edit_title": {
       "message": "تعديل المساعد",
@@ -7579,11 +7664,16 @@
       "placeholders": {}
     },
     "settings.provider.remove_model": {
-      "message": "إزالة النموذج",
-      "context": "Accessible label for removing a model row in Settings > Providers",
+      "message": "إزالة {model}",
+      "context": "Accessible label for removing a specific model row in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 60,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
     },
     "settings.provider.requests_go_to": {
       "message": "تُرسل الطلبات إلى {url}",
@@ -7992,11 +8082,16 @@
       "placeholders": {}
     },
     "settings.storage.delete_file": {
-      "message": "حذف الملف",
-      "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
+      "message": "حذف {name}",
+      "context": "Accessible label for deleting a specific storage file row in Settings > Updates & Data",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "notes.md"
+        }
+      }
     },
     "settings.storage.dev_badge": {
       "message": "بيئة التطوير",
@@ -8726,6 +8821,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "shell.close_tab_named": {
+      "message": "إغلاق {title}",
+      "context": "Accessible label for closing a specific open chat tab",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "shell.composer.message_bistre": {
       "message": "راسل Bistre...",
       "context": "Composer placeholder when using the built-in default assistant",
@@ -9424,6 +9531,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "sidebar.tabs_label": {
+      "message": "أقسام الشريط الجانبي",
+      "context": "Accessible group label for the sidebar top segmented control switching between Assistant, Chat, and Pinned",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "sidebar.toggle": {
       "message": "إظهار أو إخفاء الشريط الجانبي",
       "context": "Button to show or hide left sidebar",
@@ -9908,6 +10022,18 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "thread.confirm_delete_named": {
+      "message": "تأكيد حذف {title}",
+      "context": "Accessible label for confirming deletion of a specific chat row",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.delete": {
       "message": "حذف المحادثة",
       "context": "Delete chat action",
@@ -9915,12 +10041,36 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "thread.delete_named": {
+      "message": "حذف {title}",
+      "context": "Accessible label for deleting a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.move_to_project": {
       "message": "نقل إلى مشروع",
       "context": "Menu and row action to move a chat into or out of a project",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
+    },
+    "thread.move_to_project_named": {
+      "message": "نقل {title} إلى مشروع",
+      "context": "Accessible label for moving a specific chat row to a project",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
     },
     "thread.open_in_split_view": {
       "message": "فتح في العرض المنقسم",
@@ -9936,6 +10086,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "thread.pin_named": {
+      "message": "تثبيت {title}",
+      "context": "Accessible label for pinning a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.regenerate_title": {
       "message": "إعادة إنشاء العنوان",
       "context": "Menu action on a chat row to ask the title model for a new short chat title.",
@@ -9943,12 +10105,36 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "thread.regenerate_title_named": {
+      "message": "إعادة إنشاء عنوان {title}",
+      "context": "Accessible label for regenerating the title of a specific chat row",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.rename": {
       "message": "إعادة تسمية",
       "context": "Rename chat action",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "thread.rename_named": {
+      "message": "إعادة تسمية {title}",
+      "context": "Accessible label for renaming a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
     },
     "thread.rename_placeholder": {
       "message": "عنوان المحادثة...",
@@ -9977,6 +10163,18 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "thread.unpin_named": {
+      "message": "إلغاء تثبيت {title}",
+      "context": "Accessible label for unpinning a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
     },
     "toast.assistant_created": {
       "message": "تمت إضافة المساعد",
