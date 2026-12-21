@@ -1,6 +1,10 @@
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/appearance/language_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
@@ -9,11 +13,13 @@ import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -261,29 +267,17 @@ void main() {
         }
 
         final missing = <String>[];
-        (SettingsTab, String?)? mountedScope;
-        Future<void> openEntry(SettingsSearchEntry e) async {
-          s.controller.openSettingsAt(
-            e.tab,
-            sectionKey: e.sectionKey,
-            anchorKey: e.anchorKey,
-            disclosureId: e.disclosureId,
-          );
-          await t.pumpAndSettle();
-        }
-
         for (final entry in kSettingsSearchRegistry) {
           if (!entry.platform.isVisibleOnCurrentPlatform) continue;
-          final scope = (entry.tab, entry.disclosureId);
-          if (mountedScope != scope) {
-            await openEntry(entry);
-            mountedScope = scope;
-          }
+          s.controller.openSettingsAt(
+            entry.tab,
+            sectionKey: entry.sectionKey,
+            anchorKey: entry.anchorKey,
+            disclosureId: entry.disclosureId,
+          );
+          await t.pumpAndSettle();
           if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
-            await openEntry(entry);
-            if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
-              missing.add('${entry.tab.name}:${entry.anchorKey}');
-            }
+            missing.add('${entry.tab.name}:${entry.anchorKey}');
           }
         }
         expect(missing, isEmpty, reason: 'Unmounted anchors: $missing');
@@ -658,6 +652,55 @@ void main() {
         settle: true,
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Scoped sub-tabs isolate content across Agent, Appearance, and Updates',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        Future<void> go(L10nKey k, Finder yes, [Finder? no]) async {
+          await tapSettled(t, find.text(s.t(k)));
+          expect(yes, findsOneWidget);
+          if (no != null) expect(no, findsNothing);
+        }
+
+        await openSettingsTab(t, c, SettingsTab.agent);
+        expect(_anchorFinder('agent.persistent_mode'), findsOneWidget);
+        expect(_anchorFinder('agent.mcp'), findsNothing);
+        await go(
+          L10nKey.settingsSubtabAgentMcpRuntime,
+          _anchorFinder('agent.mcp'),
+          _anchorFinder('agent.persistent_mode'),
+        );
+        await go(
+          L10nKey.settingsSubtabAgentMemorySchedules,
+          find.byType(MemorySkillsSettingsView),
+        );
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        expect(find.byType(AppearancePreviewCard), findsOneWidget);
+        expect(find.byType(LanguageSettingsView), findsNothing);
+        await go(
+          L10nKey.settingsSubtabAppearanceProfileLanguage,
+          find.byType(LanguageSettingsView),
+        );
+        await go(
+          L10nKey.settingsTabShortcuts,
+          find.byType(ShortcutsSettingsView),
+        );
+        await openSettingsTab(t, c, SettingsTab.updates);
+        expect(_anchorFinder('updates.current_version'), findsOneWidget);
+        expect(_anchorFinder('updates.data_dir'), findsNothing);
+        await go(
+          L10nKey.settingsSubtabUpdatesStorageBackup,
+          _anchorFinder('updates.data_dir'),
+        );
+        await go(
+          L10nKey.settingsSubtabUpdatesSync,
+          find.byType(SnapshotSyncSection),
+        );
+      });
     },
   );
 }

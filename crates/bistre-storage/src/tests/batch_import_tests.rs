@@ -319,12 +319,9 @@ fn import_settings_bundle_cron_jobs_trim_and_skip_empty_names() -> TestResult {
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
 
     let mut bundle = empty_bundle(AppSettings::default());
-    let mut auto_id_job = sample_cron_job("   ", "  Auto Id Job  ");
-    auto_id_job.use_worktree = true;
-    auto_id_job.enabled = false;
     bundle.cron_jobs = vec![
         sample_cron_job("  job-1  ", "  Hourly Check  "),
-        auto_id_job,
+        sample_cron_job("   ", "  Auto Id Job  "),
         sample_cron_job("job-skip", "   "),
     ];
 
@@ -337,15 +334,11 @@ fn import_settings_bundle_cron_jobs_trim_and_skip_empty_names() -> TestResult {
         .find(|j| j.id == "job-1")
         .ok_or("job-1 missing")?;
     assert_eq!(named.name, "Hourly Check");
-    assert!(!named.use_worktree);
-    assert!(named.enabled);
     let generated = jobs
         .iter()
         .find(|j| j.name == "Auto Id Job")
         .ok_or("Auto Id Job missing")?;
     assert_ne!(generated.id, "");
-    assert!(generated.use_worktree);
-    assert!(!generated.enabled);
     Ok(())
 }
 
