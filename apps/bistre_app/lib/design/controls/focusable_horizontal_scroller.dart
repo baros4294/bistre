@@ -40,17 +40,14 @@ class FocusableHorizontalScroller extends StatefulWidget {
 
 class _FocusableHorizontalScrollerState
     extends State<FocusableHorizontalScroller> {
-  static const Map<ShortcutActivator, Intent> _shortcuts =
-      <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.arrowLeft): _HScrollIntent(-1),
-        SingleActivator(LogicalKeyboardKey.arrowRight): _HScrollIntent(1),
-        SingleActivator(LogicalKeyboardKey.home): _HScrollIntent(
-          double.negativeInfinity,
-        ),
-        SingleActivator(LogicalKeyboardKey.end): _HScrollIntent(
-          double.infinity,
-        ),
-      };
+  static const Map<ShortcutActivator, Intent> _shortcuts = {
+    SingleActivator(LogicalKeyboardKey.arrowLeft): _HScrollIntent(-1),
+    SingleActivator(LogicalKeyboardKey.arrowRight): _HScrollIntent(1),
+    SingleActivator(LogicalKeyboardKey.home): _HScrollIntent(
+      double.negativeInfinity,
+    ),
+    SingleActivator(LogicalKeyboardKey.end): _HScrollIntent(double.infinity),
+  };
 
   ScrollController? _owned;
   late final FocusNode _focusNode = FocusNode(

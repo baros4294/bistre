@@ -177,13 +177,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
-            InkText(
+            InkText.caption(
               l10n.t(L10nKey.chatModeHeading),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 6),
-            BistreSegmentedControl<String>(
+            BistreSegmentedControl(
               expand: true,
               semanticsLabel: l10n.t(L10nKey.chatModeHeading),
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
@@ -202,16 +201,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkText(
+                  InkText.caption(
                     l10n.t(L10nKey.chatPersistentMode),
-                    role: InkTextRole.captionMeta,
                     color: theme.inkPrimary,
                   ),
                   const SizedBox(height: 2),
-                  InkText(
-                    l10n.t(L10nKey.chatPersistentModeHint),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                 ],
               ),
               BistreSwitch(
@@ -224,9 +219,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
           row(
-            InkText(
+            InkText.caption(
               l10n.t(L10nKey.settingsTrustPresetHeading),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
             BistreDropdown<String>(
@@ -240,12 +234,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           if (hasOverride && asst != null) ...[
             const SizedBox(height: 6),
             row(
-              InkText(
+              InkText.caption(
                 l10n.t(
                   L10nKey.chatToolsAssistantOverrideBadge,
                   <String, Object?>{'assistant': asst.name},
                 ),
-                role: InkTextRole.captionMeta,
                 color: theme.accentBrass,
               ),
               EngravedButton(
@@ -258,10 +251,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
           ],
           const SizedBox(height: 5),
-          InkText(
-            l10n.t(trustPresetDescriptionKey(effectivePreset)),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(trustPresetDescriptionKey(effectivePreset))),
           ...div,
           // 3. Workspace folder with native OS folder picker
           row(
@@ -314,9 +304,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             gap: 6,
           ),
           ...div,
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.chatToolsPrefillLabel),
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
           ),
           const SizedBox(height: BistreSpacing.s4),

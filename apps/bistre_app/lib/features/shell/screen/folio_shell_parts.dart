@@ -147,11 +147,7 @@ class BootFailedPage extends StatelessWidget {
                     ),
                     if (detail != null) ...[
                       const SizedBox(height: BistreSpacing.s8),
-                      InkText(
-                        detail,
-                        role: InkTextRole.captionMeta,
-                        textAlign: TextAlign.center,
-                      ),
+                      InkText.caption(detail, textAlign: TextAlign.center),
                     ],
                   ],
                 ),
@@ -233,21 +229,19 @@ class UpdateTopBanner extends StatelessWidget {
     UpdateDownloadProgress p,
   ) {
     if (p.isVerifying) {
-      return l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
-        'version': p.version,
-      });
+      return l10n.t(L10nKey.settingsOtaVerifying, {'version': p.version});
     }
     final dl = UpdateDownloadProgress.formatBytes(p.downloadedBytes);
     if (p.totalBytes > 0) {
       final pct = ((p.downloadedBytes * 100) ~/ p.totalBytes).clamp(0, 100);
-      return l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
+      return l10n.t(L10nKey.settingsOtaDownloadingProgress, {
         'version': p.version,
         'percent': '$pct',
         'downloaded': dl,
         'total': UpdateDownloadProgress.formatBytes(p.totalBytes),
       });
     }
-    return l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
+    return l10n.t(L10nKey.settingsOtaDownloadingBytes, {
       'version': p.version,
       'downloaded': dl,
     });
@@ -259,7 +253,7 @@ class UpdateTopBanner extends StatelessWidget {
     final ctrl = controller;
     final reduceMotion = ctrl.settings.reduceMotionOverride;
 
-    return ValueListenableBuilder<UpdateDownloadProgress?>(
+    return ValueListenableBuilder(
       valueListenable: ctrl.updateDownloadProgress,
       builder: (context, progress, _) {
         final check = ctrl.updateCheck;
@@ -299,14 +293,14 @@ class UpdateTopBanner extends StatelessWidget {
           barProgress = sample.isVerifying ? -1 : (sample.fraction ?? -1);
         } else if (pending != null) {
           icon = BistreUiIcon.check;
-          message = l10n.t(L10nKey.settingsOtaStagedReady, <String, Object?>{
+          message = l10n.t(L10nKey.settingsOtaStagedReady, {
             'version': pending,
           });
           actionLabel = l10n.t(L10nKey.settingsOtaInstall);
           actionEnabled = !ctrl.hasAnyActiveRun;
           onAction = () => unawaited(ctrl.installUpdate());
         } else if (check != null && check.updateAvailable) {
-          message = l10n.t(L10nKey.settingsUpdatesAvailable, <String, Object?>{
+          message = l10n.t(L10nKey.settingsUpdatesAvailable, {
             'version': check.latestVersion,
           });
           actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
@@ -356,7 +350,7 @@ class HeaderTitleRow extends StatelessWidget {
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
-          key: ValueKey<String>('${thread?.id}|${controller.settingsOpen}'),
+          key: ValueKey('${thread?.id}|${controller.settingsOpen}'),
           title: thread?.title ?? '',
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
@@ -452,17 +446,4 @@ class ShellChatColumn extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Live-region status announcement for the shell message search bar.
-String folioSearchLiveStatusText(
-  FolioController ctrl,
-  BistreLocalizationController l10n,
-) {
-  if (ctrl.searchQuery.isEmpty) return '';
-  if (ctrl.searchLoading) return l10n.t(L10nKey.asyncPanelLoading);
-  if (ctrl.searchError != null) return l10n.t(L10nKey.asyncPanelLoadFailed);
-  return l10n.t(L10nKey.shellSearchResults, <String, Object?>{
-    'count': ctrl.searchHits.length,
-  });
 }

@@ -196,6 +196,10 @@ abstract interface class EngineThreadGateway {
     String query, {
     String? threadId,
     int limit = 20,
+    String? workspaceId,
+    String? role,
+    int? createdAfterMs,
+    int? createdBeforeMs,
   });
   Future<EngineContextBreakdown> contextBreakdown(
     String threadId,

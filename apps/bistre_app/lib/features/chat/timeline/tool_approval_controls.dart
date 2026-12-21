@@ -173,20 +173,18 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           destructive: st == 2,
           compact: true,
           trailing: widget.isActiveApproval && h != null
-              ? Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
+              ? DecoratedBox(
                   decoration: BoxDecoration(
                     color: t.bgSurface,
                     borderRadius: BistreRadius.chip,
                     border: Border.all(color: t.borderHairline, width: 0.75),
                   ),
-                  child: InkText(
-                    h,
-                    role: InkTextRole.captionMeta,
-                    color: t.inkMuted,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 1,
+                    ),
+                    child: InkText.caption(h, color: t.inkMuted),
                   ),
                 )
               : null,

@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../bridge/bistre_engine.dart';
+import '../features/chat/feed/search_highlight_spans.dart'
+    show SearchHighlightSpec;
+import '../features/shell/chrome/shell_search_coordinator.dart'
+    show InlineFindMatch;
 import '../l10n/l10n_keys.g.dart';
 
 /// Semantic tone for a floating pill toast.
@@ -198,50 +202,85 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
   }
 }
 
-/// Chat search query, scope, and results. Only the search bar and the feed listen, so each
-/// keystroke rebuilds those two and nothing else.
+/// In-chat inline find query, FTS5 hits, and chronological navigable match state.
+/// Only the inline find bar and the message feed listen, so each keystroke or step
+/// rebuilds only those two regions.
 class SearchNotifier extends ChangeNotifier {
   String _query = '';
-  List<EngineSearchHit> _hits = const <EngineSearchHit>[];
-  bool _allThreads = false, _loading = false;
-  Object? _error;
+  List<EngineSearchHit> _hits = const [];
+  List<InlineFindMatch> _matches = const [];
+  int _activeMatchIndex = -1;
+  Set<String> _matchingNodeIds = const <String>{};
 
   String get query => _query;
   List<EngineSearchHit> get hits => _hits;
-  bool get allThreads => _allThreads;
-  bool get loading => _loading;
-  Object? get error => _error;
+  List<InlineFindMatch> get matches => _matches;
+  int get activeMatchIndex => _activeMatchIndex;
+  InlineFindMatch? get activeMatch =>
+      _activeMatchIndex >= 0 && _activeMatchIndex < _matches.length
+      ? _matches[_activeMatchIndex]
+      : null;
+
+  /// Returns a [SearchHighlightSpec] for [nodeId] when it contains an active match,
+  /// or `null` for non-matching messages (preserving `MarkdownFolioView` static caching).
+  SearchHighlightSpec? highlightForNode(String nodeId) {
+    if (_query.isEmpty || !_matchingNodeIds.contains(nodeId)) return null;
+    final active = activeMatch;
+    return SearchHighlightSpec(
+      query: _query,
+      focusedOccurrenceIndex: active?.nodeId == nodeId
+          ? active!.occurrenceInNode
+          : null,
+    );
+  }
 
   /// Sets any of the fields and notifies once when something changed.
   void update({
     String? query,
     List<EngineSearchHit>? hits,
-    bool? allThreads,
-    bool? loading,
-    Object? error,
-    bool clearError = false,
+    List<InlineFindMatch>? matches,
+    int? activeMatchIndex,
   }) {
-    final nextError = clearError ? null : (error ?? _error);
+    final nextQuery = query ?? _query;
+    final nextHits = hits ?? _hits;
+    final nextMatches = matches ?? _matches;
+    final clampedIndex = nextMatches.isEmpty
+        ? -1
+        : (activeMatchIndex ?? _activeMatchIndex).clamp(
+            0,
+            nextMatches.length - 1,
+          );
     final changed =
-        (query != null && query != _query) ||
-        (hits != null && !identical(hits, _hits)) ||
-        (allThreads != null && allThreads != _allThreads) ||
-        (loading != null && loading != _loading) ||
-        nextError != _error;
+        nextQuery != _query ||
+        !identical(nextHits, _hits) ||
+        !identical(nextMatches, _matches) ||
+        clampedIndex != _activeMatchIndex;
     if (!changed) return;
-    _query = query ?? _query;
-    _hits = hits ?? _hits;
-    _allThreads = allThreads ?? _allThreads;
-    _loading = loading ?? _loading;
-    _error = nextError;
+    _query = nextQuery;
+    _hits = nextHits;
+    if (!identical(nextMatches, _matches)) {
+      _matches = nextMatches;
+      _matchingNodeIds = <String>{for (final m in nextMatches) m.nodeId};
+    }
+    _activeMatchIndex = clampedIndex;
     notifyListeners();
   }
 
-  /// Clears the query, results, loading, and error; the chosen scope stays.
+  /// Moves the active match index by [delta] (wrapping around) and returns the new match.
+  InlineFindMatch? step(int delta) {
+    if (_matches.isEmpty) return null;
+    final current = _activeMatchIndex < 0 ? 0 : _activeMatchIndex;
+    final next = (current + delta) % _matches.length;
+    final normalized = next < 0 ? next + _matches.length : next;
+    update(activeMatchIndex: normalized);
+    return activeMatch;
+  }
+
+  /// Clears the query, hits, and active match state.
   void clear() => update(
     query: '',
-    hits: const <EngineSearchHit>[],
-    loading: false,
-    clearError: true,
+    hits: const [],
+    matches: const [],
+    activeMatchIndex: -1,
   );
 }

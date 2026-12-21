@@ -42,7 +42,9 @@ class AgentToolsSettingsView extends StatefulWidget {
 }
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
-    with SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab> {
+    with
+        SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab>,
+        SettingsControllerListenerMixin<AgentToolsSettingsView> {
   final SettingsTextFields _mcpFields = SettingsTextFields(2);
 
   String _mcpTransport = 'http';
@@ -63,11 +65,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   @override
   AgentSubTab? resolveSubTab(String? sec, String? anc) =>
       resolveAgentSubTab(sec, anc);
+  @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() {
+    if (mounted) _syncTarget();
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _syncTarget(fromInit: true);
     // After the first frame: a refresh can notify the controller, which must never happen
     // while this view is still being built.
@@ -82,13 +89,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   @override
-  void didUpdateWidget(covariant AgentToolsSettingsView old) {
-    super.didUpdateWidget(old);
-    rebindListenable(old.controller, widget.controller, _onControllerChanged);
+  void didUpdateWidget(covariant AgentToolsSettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
     _syncTarget();
   }
-
-  void _onControllerChanged() => mounted ? _syncTarget() : null;
 
   void _syncTarget({bool fromInit = false}) {
     syncSubTabTarget(fromInit: fromInit);
@@ -101,7 +105,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
     _mcpFields.dispose();
     super.dispose();
   }
@@ -148,21 +151,19 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   Future<void> _addMcpServer() async {
-    final name = _mcpFields.ctrls[0].text.trim();
-    final endpoint = _mcpFields.ctrls[1].text.trim();
-    final isHttp = _mcpTransport == 'http';
+    final name = _mcpFields.ctrls[0].text.trim(),
+        ep = _mcpFields.ctrls[1].text.trim(),
+        isHttp = _mcpTransport == 'http';
     final tokens = isHttp
         ? const <String>[]
-        : (tokenizeCommandArgs(endpoint) ?? const <String>[]);
-    final nameErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
-    final targetErr = isHttp
-        ? (isValidSettingsHttpUrl(endpoint)
-              ? null
-              : L10nKey.settingsAgentInvalidUrl)
+        : (tokenizeCommandArgs(ep) ?? const <String>[]);
+    final nErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
+    final tErr = isHttp
+        ? (isValidSettingsHttpUrl(ep) ? null : L10nKey.settingsAgentInvalidUrl)
         : (tokens.isEmpty ? L10nKey.settingsAgentMcpInvalidCmd : null);
-    if (nameErr != null || targetErr != null) {
-      _setMcpErrors(nameErr, targetErr);
-      _mcpFields.focus[nameErr != null ? 0 : 1].requestFocus();
+    if (nErr != null || tErr != null) {
+      _setMcpErrors(nErr, tErr);
+      _mcpFields.focus[nErr != null ? 0 : 1].requestFocus();
       return;
     }
     if (_mcpErrors[0] != null || _mcpErrors[1] != null) _setMcpErrors();
@@ -172,14 +173,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         id: uniqueSettingsId('mcp', c.mcpServers.map((s) => s.id)),
         name: name,
         transport: _mcpTransport,
-        command: tokens.isNotEmpty ? tokens.first : '',
-        args: tokens.length > 1 ? tokens.sublist(1) : const <String>[],
-        url: isHttp ? endpoint : '',
+        command: tokens.firstOrNull ?? '',
+        args: tokens.length > 1 ? tokens.sublist(1) : const [],
+        url: isHttp ? ep : '',
       ),
     );
     if (mounted) {
-      for (final c in _mcpFields.ctrls) {
-        c.clear();
+      for (final f in _mcpFields.ctrls) {
+        f.clear();
       }
     }
   }
@@ -293,9 +294,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   const SizedBox(height: 8),
                 ],
                 if (ctrl.workspaceFolders.isEmpty)
-                  InkText(
+                  InkText.compact(
                     tr(L10nKey.settingsAgentNoFolders),
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkMuted,
                   )
                 else

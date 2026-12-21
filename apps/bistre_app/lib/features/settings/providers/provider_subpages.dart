@@ -123,10 +123,9 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     final keepsState = isGemini || wire == 'openai_responses';
     final isCustom = p.dialect == 'custom_openai';
     final loaded = widget.configLoaded;
-    final pageTitle = l10n.t(
-      L10nKey.settingsProviderAdvancedPageTitle,
-      <String, Object?>{'name': p.name},
-    );
+    final pageTitle = l10n.t(L10nKey.settingsProviderAdvancedPageTitle, {
+      'name': p.name,
+    });
 
     Widget advToggle(
       String label,
@@ -148,31 +147,22 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         title: l10n.t(L10nKey.settingsProviderProtocolHeading),
         children: [
           if (isCustom)
-            SettingsDropdownRow<String>(
-              dropdownKey: const ValueKey<String>(
-                'provider_custom_format_dropdown',
-              ),
+            SettingsDropdownRow(
+              dropdownKey: const ValueKey('provider_custom_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _cfg.customDialect,
               onSelected: (v) => _patch(_cfg.copyWith(customDialect: v)),
-              options: settingsDropdownOptions<String>(
-                l10n,
-                const <(String, L10nKey)>[
-                  ('openai_chat', L10nKey.settingsProviderFormatChat),
-                  ('openai_responses', L10nKey.settingsProviderFormatResponses),
-                  (
-                    'anthropic_messages',
-                    L10nKey.settingsProviderFormatAnthropic,
-                  ),
-                  ('gemini_interactions', L10nKey.settingsProviderFormatGemini),
-                ],
-              ),
+              options: settingsDropdownOptions(l10n, const [
+                ('openai_chat', L10nKey.settingsProviderFormatChat),
+                ('openai_responses', L10nKey.settingsProviderFormatResponses),
+                ('anthropic_messages', L10nKey.settingsProviderFormatAnthropic),
+                ('gemini_interactions', L10nKey.settingsProviderFormatGemini),
+              ]),
             ),
           BistreSettingRow(
-            label: l10n.t(
-              L10nKey.settingsProviderRequestsGoTo,
-              <String, Object?>{'url': _previewChatUrl(ctrl, p, wire)},
-            ),
+            label: l10n.t(L10nKey.settingsProviderRequestsGoTo, {
+              'url': _previewChatUrl(ctrl, p, wire),
+            }),
           ),
           BistreSettingRow(
             label: l10n.t(L10nKey.settingsProviderEndpointOverride),
@@ -188,19 +178,16 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               ),
             ),
           ),
-          SettingsDropdownRow<String>(
-            dropdownKey: const ValueKey<String>('provider_auth_mode_dropdown'),
+          SettingsDropdownRow(
+            dropdownKey: const ValueKey('provider_auth_mode_dropdown'),
             label: l10n.t(L10nKey.settingsProviderAuthMode),
             selected: _cfg.authHeaderMode,
             onSelected: (v) => _patch(_cfg.copyWith(authHeaderMode: v)),
-            options: settingsDropdownOptions<String>(
-              l10n,
-              const <(String, L10nKey)>[
-                ('native', L10nKey.settingsProviderAuthNative),
-                ('bearer_only', L10nKey.settingsProviderAuthBearer),
-                ('query_param', L10nKey.settingsProviderAuthQuery),
-              ],
-            ),
+            options: settingsDropdownOptions(l10n, const [
+              ('native', L10nKey.settingsProviderAuthNative),
+              ('bearer_only', L10nKey.settingsProviderAuthBearer),
+              ('query_param', L10nKey.settingsProviderAuthQuery),
+            ]),
           ),
           advToggle(
             l10n.t(L10nKey.settingsProviderAutoFetch),
@@ -223,9 +210,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           ],
           if (isAnthropic || isGemini)
             advToggle(
-              l10n.t(L10nKey.settingsProviderOwnTools, <String, Object?>{
-                'name': p.name,
-              }),
+              l10n.t(L10nKey.settingsProviderOwnTools, {'name': p.name}),
               _cfg.providerTools,
               (v) => _cfg.copyWith(providerTools: v),
               description: l10n.t(
@@ -236,24 +221,19 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               ),
             ),
           if (isAnthropic || isGemini || wire == 'openai_responses') ...[
-            SettingsDropdownRow<String>(
-              dropdownKey: const ValueKey<String>(
-                'provider_service_tier_dropdown',
-              ),
+            SettingsDropdownRow(
+              dropdownKey: const ValueKey('provider_service_tier_dropdown'),
               label: l10n.t(L10nKey.settingsProviderServiceTier),
               description: l10n.t(L10nKey.settingsProviderServiceTierHint),
               selected: _cfg.serviceTier,
               onSelected: (v) => _patch(_cfg.copyWith(serviceTier: v)),
-              options: settingsDropdownOptions<String>(
-                l10n,
-                <(String, L10nKey)>[
-                  ('auto', L10nKey.settingsProviderTierAuto),
-                  ('standard', L10nKey.settingsProviderTierStandard),
-                  ('flex', L10nKey.settingsProviderTierFlex),
-                  ('priority', L10nKey.settingsProviderTierPriority),
-                  if (isAnthropic) ('fast', L10nKey.settingsProviderTierFast),
-                ],
-              ),
+              options: settingsDropdownOptions(l10n, <(String, L10nKey)>[
+                ('auto', L10nKey.settingsProviderTierAuto),
+                ('standard', L10nKey.settingsProviderTierStandard),
+                ('flex', L10nKey.settingsProviderTierFlex),
+                ('priority', L10nKey.settingsProviderTierPriority),
+                if (isAnthropic) ('fast', L10nKey.settingsProviderTierFast),
+              ]),
             ),
             if (wire == 'openai_responses' || isGemini)
               advToggle(
@@ -267,15 +247,12 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                     : l10n.t(L10nKey.settingsProviderBackgroundLongDecodeHint),
               ),
             advToggle(
-              l10n.t(L10nKey.settingsProviderPaidTools, <String, Object?>{
-                'name': p.name,
-              }),
+              l10n.t(L10nKey.settingsProviderPaidTools, {'name': p.name}),
               _cfg.paidProviderTools,
               (v) => _cfg.copyWith(paidProviderTools: v),
-              description: l10n.t(
-                L10nKey.settingsProviderPaidToolsHint,
-                <String, Object?>{'name': p.name},
-              ),
+              description: l10n.t(L10nKey.settingsProviderPaidToolsHint, {
+                'name': p.name,
+              }),
             ),
           ],
         ],
@@ -286,7 +263,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           children: [
             // Safety & Budget > Private requests wins over this switch.
             SettingsToggleRow(
-              key: const ValueKey<String>('provider_store_server_row'),
+              key: const ValueKey('provider_store_server_row'),
               label: l10n.t(L10nKey.settingsProviderStoreServer),
               description: ctrl.settings.providerStatelessDefault
                   ? l10n.t(L10nKey.settingsProviderStoreServerPrivate)
@@ -325,19 +302,15 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         title: l10n.t(L10nKey.chatReasoningEffort),
         children: [
           Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: BistreSpacing.s16,
-              vertical: 14,
-            ),
+            padding: BistreSpacing.xy(BistreSpacing.s16, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (isExplicitThinkingValue(_cfg.defaultThinkingEffort)) ...[
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
-                    child: InkText(
+                    child: InkText.caption(
                       thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
-                      role: InkTextRole.captionMeta,
                       color: theme.accentBrass,
                     ),
                   ),
@@ -443,7 +416,7 @@ class ProviderModelConfigSubpage extends StatefulWidget {
 
 class _ProviderModelConfigSubpageState
     extends State<ProviderModelConfigSubpage> {
-  static const List<L10nKey> _priceLabels = <L10nKey>[
+  static const List<L10nKey> _priceLabels = [
     L10nKey.settingsModelPriceInput,
     L10nKey.settingsModelPriceOutput,
     L10nKey.settingsModelPriceReused,
@@ -643,12 +616,12 @@ class _ProviderModelConfigSubpageState
               L10nKey.settingsModelReplyLimit,
               L10nKey.placeholderNumberTokens,
             ),
-            SettingsDropdownRow<String>(
-              dropdownKey: const ValueKey<String>('model_output_kind_dropdown'),
+            SettingsDropdownRow(
+              dropdownKey: const ValueKey('model_output_kind_dropdown'),
               label: l10n.t(L10nKey.settingsModelOutputKind),
               selected: _outputKind,
               onSelected: (v) => setState(() => _outputKind = v),
-              options: settingsDropdownOptions<String>(l10n, _outputKinds),
+              options: settingsDropdownOptions(l10n, _outputKinds),
             ),
           ],
         ),

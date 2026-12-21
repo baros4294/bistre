@@ -55,9 +55,8 @@ class BistreSelectionControls extends TextSelectionControls
   }
 
   @override
-  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
-    return const Offset(_handleHitSize / 2, 4);
-  }
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) =>
+      const Offset(_handleHitSize / 2, 4);
 
   @override
   Size getHandleSize(double textLineHeight) =>
@@ -167,10 +166,7 @@ Widget _bistreContextMenu(
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: 10,
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s8,
-          vertical: BistreSpacing.s4,
-        ),
+        padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
         child: ScrollEdgeFade.singleChild(
           child: Wrap(
             spacing: BistreSpacing.s4,

@@ -29,7 +29,11 @@ typedef _J = Map<String, Object?>;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin, FrbRewindRpcMixin, FrbSubagentRpcMixin
+    with
+        FrbSyncRpcMixin,
+        FrbSearchRpcMixin,
+        FrbRewindRpcMixin,
+        FrbSubagentRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -581,13 +585,6 @@ class FrbBistreEngineGateway
           as String? ??
       '';
 
-  @override
-  Future<List<EngineSearchHit>> searchNodes(
-    String query, {
-    String? threadId,
-    int limit = 20,
-  }) =>
-      _list('search_nodes', EngineSearchHit.fromJson, [query, threadId, limit]);
   @override
   Future<List<EngineAgentRun>> listAgentRuns({
     String? threadId,

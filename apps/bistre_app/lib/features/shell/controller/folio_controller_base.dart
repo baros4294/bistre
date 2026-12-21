@@ -85,8 +85,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
-  bool get searchLoading => threadStore.search.loading;
-  Object? get searchError => threadStore.search.error;
   String get appWorkspaceRootPath => threadStore.workspaceRootPath;
   String get webSearchEndpoint => catalog.webSearchEndpoint;
   List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
@@ -268,7 +266,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   );
   List<EngineProvider> get providers => catalog.providers;
   List<EngineProviderModel> modelsForProvider(String providerId) =>
-      catalog.modelsByProvider[providerId] ?? const <EngineProviderModel>[];
+      catalog.modelsByProvider[providerId] ?? const [];
   List<EngineAssistant> get assistants => catalog.assistants;
   List<EngineThread> get threads => threadStore.threads;
   EngineThread? get activeThread => threadStore.activeThread;
@@ -279,12 +277,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
       catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
       catalog.assistants.firstOrNull;
 
-  bool get isStreaming {
-    final active = threadStore.activeThread?.id;
-    return active != null &&
-        (session.liveRuns.containsKey(active) ||
-            session.startingRuns.contains(active));
-  }
+  bool get isStreaming =>
+      threadStore.activeThread != null &&
+      isThreadStreaming(threadStore.activeThread!.id);
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
@@ -429,6 +424,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String guidance = '',
   });
   Future<void> updateSearch(String query);
+  Future<void> revealNode(String threadId, String nodeId);
+  void refreshInlineFindMatches({
+    String? preferredNodeId,
+    List<EngineSearchHit>? hits,
+  });
   Future<void> setWorkspaceRootPath(String path);
   Future<void> setWebSearchEndpoint(String endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server);
@@ -496,10 +496,10 @@ abstract class FolioControllerBase extends ChangeNotifier {
       unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
-    final activeVoiceId = media.liveVoiceSessionId;
-    media.liveVoiceSessionId = null;
-    if (activeVoiceId != null)
+    if (media.liveVoiceSessionId case final activeVoiceId?) {
+      media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
+    }
     unawaited(flushPendingDeletes());
     stores.dispose();
     super.dispose();

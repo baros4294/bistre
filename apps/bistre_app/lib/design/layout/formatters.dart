@@ -54,19 +54,19 @@ String normalizeTrustPreset(String raw) => switch (raw) {
 List<BistreDropdownOption<String>> trustPresetOptions(
   BistreLocalizationController l10n,
 ) => <BistreDropdownOption<String>>[
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'off',
     label: l10n.t(L10nKey.settingsTrustOffLabel),
   ),
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'strict',
     label: l10n.t(L10nKey.settingsTrustParchment),
   ),
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'guided_craft',
     label: l10n.t(L10nKey.settingsTrustGuided),
   ),
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'unchained_sandbox',
     label: l10n.t(L10nKey.settingsTrustUnchained),
   ),

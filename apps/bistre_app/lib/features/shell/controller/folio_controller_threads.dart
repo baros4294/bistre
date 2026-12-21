@@ -9,7 +9,6 @@ import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
 import 'stores/thread_workspace_helpers.dart';
-import 'thread_store.dart';
 
 /// Draft, message, branch, agent-workspace, MCP, and tool actions of [FolioController].
 mixin FolioThreadsMixin on FolioControllerBase {
@@ -73,20 +72,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await flushPendingNodeDeletes(threadId: active.id);
     if (!isStillOn(active.id, generation)) return false;
 
-    final inlineRefs = threadAttachments
-        .where((a) => a.inlineReference.isNotEmpty)
-        .map((a) => a.inlineReference)
-        .toList(growable: false);
-    final fileAttachments = threadAttachments
-        .where((a) => a.inlineReference.isEmpty && a.path.isNotEmpty)
-        .map(
-          (a) => EngineAttachmentInput(
+    final inlineRefs = [
+      for (final a in threadAttachments)
+        if (a.inlineReference.isNotEmpty) a.inlineReference,
+    ];
+    final fileAttachments = [
+      for (final a in threadAttachments)
+        if (a.inlineReference.isEmpty && a.path.isNotEmpty)
+          EngineAttachmentInput(
             name: a.name,
             mimeType: a.mimeType,
             localPath: a.path,
           ),
-        )
-        .toList(growable: false);
+    ];
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
     final fullPrompt = threadStore.quotedExcerpt != null
         ? '$refPrefix> ${threadStore.quotedExcerpt}\n\n$body'
@@ -119,11 +117,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
 
       EngineThread? renamed;
       if (willAutoTitle) {
-        final rawTitleSource = body.isNotEmpty
+        final raw = body.isNotEmpty
             ? body
-            : (fileAttachments.isNotEmpty ? fileAttachments.first.name : '');
-        final derived = rawTitleSource.replaceAll(RegExp(r'\s+'), ' ').trim();
-        final shortTitle = clipText(derived, 44).trim();
+            : (fileAttachments.firstOrNull?.name ?? '');
+        final shortTitle = clipText(
+          raw.replaceAll(RegExp(r'\s+'), ' ').trim(),
+          44,
+        ).trim();
         if (shortTitle.isNotEmpty) {
           renamed = await gateway.updateThread(
             threadId: active.id,
@@ -132,7 +132,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
           if (isStillOn(active.id, generation))
             threadStore.activeThread = renamed;
         }
-        // Trigger AI title generation immediately on the first message in parallel with the reply.
         if (body.isNotEmpty || fileAttachments.isNotEmpty) {
           unawaited(
             regenerateThreadTitle(
@@ -144,13 +143,12 @@ mixin FolioThreadsMixin on FolioControllerBase {
         }
       }
 
-      // The user may have switched chats while this send was in flight.
       if (session.disposed) return false;
       media.clearAttachmentsFor(active.id);
       threadStore.bumpThreadRevision(active.id);
       if (isStillOn(active.id, generation)) {
         if (!threadStore.nodes.any((n) => n.id == committed.id)) {
-          threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
+          threadStore.nodes = [...threadStore.nodes, committed];
         }
         threadStore.quotedExcerpt = null;
         draftSavedState.value = false;
@@ -246,11 +244,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       catalog.walletDailySpendMicros = spend;
     } catch (e) {
-      if (!quiet) {
-        fail(e);
-      } else {
-        noteNonFatal('auto_title', e);
-      }
+      quiet ? noteNonFatal('auto_title', e) : fail(e);
     } finally {
       session.chatState.generatingTitleThreads.remove(threadId);
       if (!session.disposed) {
@@ -499,32 +493,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid != null) await cancelStreamingFor(tid);
   }
 
-  Future<void> updateSearch(String query) async {
-    final seq = ++threadStore.searchSeq;
-    final trimmed = query.trim();
-    final tid = threadStore.activeThread?.id;
-    if (trimmed.isEmpty) {
-      search.clear();
-      return;
-    }
-    search.update(query: trimmed, loading: true, clearError: true);
-    // Debounce keystrokes; only the newest query may publish results.
-    await Future<void>.delayed(ThreadStore.searchDebounce);
-    if (seq != threadStore.searchSeq || session.disposed) return;
-    try {
-      final hits = await gateway.searchNodes(
-        trimmed,
-        threadId: search.allThreads ? null : tid,
-      );
-      if (seq != threadStore.searchSeq || session.disposed) return;
-      search.update(hits: hits, loading: false, clearError: true);
-    } catch (e) {
-      noteNonFatal('search_nodes', e);
-      if (seq != threadStore.searchSeq || session.disposed) return;
-      search.update(hits: const <EngineSearchHit>[], loading: false, error: e);
-    }
-  }
-
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---
 
   /// The open chat's tool rows: never another chat's.
@@ -592,22 +560,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> togglePinNode(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    final next = Set<String>.from(threadStore.pinnedNodeIds);
+    final ts = threadStore, next = Set<String>.from(ts.pinnedNodeIds);
     final pinned = next.add(nodeId);
     if (!pinned) next.remove(nodeId);
-    threadStore.threadExtrasVersion++;
-    threadStore.pinnedNodeIds = next;
+    ts.threadExtrasVersion++;
+    ts.pinnedNodeIds = next;
     if (!pinned) {
-      threadStore.pinnedNodesCache = threadStore.pinnedNodesCache
-          .where((n) => n.id != nodeId)
-          .toList(growable: false);
-    } else if (!threadStore.pinnedNodesCache.any((n) => n.id == nodeId)) {
-      final loaded = threadStore.nodes.where((n) => n.id == nodeId).firstOrNull;
-      if (loaded != null) {
-        threadStore.pinnedNodesCache = <EngineNode>[
-          ...threadStore.pinnedNodesCache,
-          loaded,
-        ];
+      ts.pinnedNodesCache = [
+        for (final n in ts.pinnedNodesCache)
+          if (n.id != nodeId) n,
+      ];
+    } else if (!ts.pinnedNodesCache.any((n) => n.id == nodeId)) {
+      if (ts.nodes.where((n) => n.id == nodeId).firstOrNull case final n?) {
+        ts.pinnedNodesCache = [...ts.pinnedNodesCache, n];
       }
     }
     notify(StoreMask.thread);
@@ -793,8 +758,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     clearDiagnostic: clearDiagnostic,
   );
 
-  /// Condenses the open chat into a summary; [instructions] say what it should keep.
-  Future<void> compactActiveThread({
+  Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
     String? instructions,
   }) => _mutateCompaction(
@@ -806,7 +770,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     clearDiagnostic: true,
   );
 
-  /// Saves the user's own text for a summary of the open chat. Returns whether it saved.
   Future<bool> rewriteCompactionSummary(String nodeId, String text) =>
       _mutateCompaction(
         (id) => gateway.rewriteCompactionSummary(
@@ -817,11 +780,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
         clearDiagnostic: true,
       );
 
-  Future<void> undoCompaction(String compactionNodeId) => _mutateCompaction(
-    (id) => gateway.undoCompaction(
-      threadId: id,
-      compactionNodeId: compactionNodeId,
-    ),
+  Future<void> undoCompaction(String id) => _mutateCompaction(
+    (t) => gateway.undoCompaction(threadId: t, compactionNodeId: id),
     toast: L10nKey.toastNodeDeleted,
   );
 }

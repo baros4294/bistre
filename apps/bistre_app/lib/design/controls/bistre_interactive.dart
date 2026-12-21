@@ -33,11 +33,10 @@ class BistreInteractive extends StatefulWidget {
     this.focusBorderRadius = 8,
   });
 
-  static const Map<ShortcutActivator, Intent> defaultShortcuts =
-      <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      };
+  static const Map<ShortcutActivator, Intent> defaultShortcuts = {
+    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+  };
 
   final VoidCallback? onTap;
   final Widget Function(BuildContext context, bool hovered, bool focused)

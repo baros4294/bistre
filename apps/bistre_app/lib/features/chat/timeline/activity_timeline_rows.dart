@@ -320,10 +320,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
               label: shown[i].title,
               onPressed: () => widget.onOpenLink?.call(shown[i].url),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 6,
-                  vertical: 3,
-                ),
+                padding: BistreSpacing.xy(6, 3),
                 child: Row(
                   children: [
                     BistreIcon(
@@ -363,11 +360,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
 
   Widget _compactPill(BistreThemeData theme, String text) => Container(
     padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: theme.bgSurface,
-      borderRadius: BistreRadius.full,
-    ),
-    child: InkText(text, role: InkTextRole.captionMeta, color: theme.inkMuted),
+    decoration: bistreBox(color: theme.bgSurface, radius: BistreRadius.full),
+    child: InkText.caption(text, color: theme.inkMuted),
   );
 
   Widget _diffCountBadges(
@@ -432,21 +426,20 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
       ),
     );
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BistreRadius.chip,
+    return DecoratedBox(
+      decoration: bistreBox(color: theme.bgCanvas, radius: BistreRadius.chip),
+      child: Padding(
+        padding: padding,
+        child: trailing == null
+            ? content
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: content),
+                  trailing,
+                ],
+              ),
       ),
-      child: trailing == null
-          ? content
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: content),
-                trailing,
-              ],
-            ),
     );
   }
 }

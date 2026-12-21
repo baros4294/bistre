@@ -38,40 +38,28 @@ class ToolActivityEntry {
   final String? allowlistPrefix;
   final List<EngineNodeAttachment> attachments;
 
-  /// This row with its output replaced (the timeline keeps a capped copy).
-  ToolActivityEntry copyWithOutput(String output) => ToolActivityEntry(
-    id: id,
-    toolName: toolName,
-    summary: summary,
-    status: status,
-    argumentsJson: argumentsJson,
-    riskTier: riskTier,
-    outputText: output,
-    diffText: diffText,
-    checkpointId: checkpointId,
-    durationMs: durationMs,
-    threadId: threadId,
-    runId: runId,
-    allowlistPrefix: allowlistPrefix,
-    attachments: attachments,
-  );
+  ToolActivityEntry _copy({String? status, String? outputText}) =>
+      ToolActivityEntry(
+        id: id,
+        toolName: toolName,
+        summary: summary,
+        status: status ?? this.status,
+        argumentsJson: argumentsJson,
+        riskTier: riskTier,
+        outputText: outputText ?? this.outputText,
+        diffText: diffText,
+        checkpointId: checkpointId,
+        durationMs: durationMs,
+        threadId: threadId,
+        runId: runId,
+        allowlistPrefix: allowlistPrefix,
+        attachments: attachments,
+      );
 
-  ToolActivityEntry withStatus(String next) => ToolActivityEntry(
-    id: id,
-    toolName: toolName,
-    summary: summary,
-    status: next,
-    argumentsJson: argumentsJson,
-    riskTier: riskTier,
-    outputText: outputText,
-    diffText: diffText,
-    checkpointId: checkpointId,
-    durationMs: durationMs,
-    threadId: threadId,
-    runId: runId,
-    allowlistPrefix: allowlistPrefix,
-    attachments: attachments,
-  );
+  /// This row with its output replaced (the timeline keeps a capped copy).
+  ToolActivityEntry copyWithOutput(String output) => _copy(outputText: output);
+
+  ToolActivityEntry withStatus(String next) => _copy(status: next);
 }
 
 /// The row name of a step's thinking in a checklist (never a tool's name: tools are
@@ -89,9 +77,7 @@ typedef SplitDiffRow = ({String? left, String? right, bool header});
 /// additions that follows it, and context lines appear on both sides. Every source line appears
 /// exactly once (context lines once per side).
 List<SplitDiffRow> pairSplitDiffRows(String diffText) {
-  final rows = <SplitDiffRow>[];
-  final removed = <String>[];
-  final added = <String>[];
+  final rows = <SplitDiffRow>[], removed = <String>[], added = <String>[];
   void flush() {
     final n = removed.length > added.length ? removed.length : added.length;
     for (var i = 0; i < n; i++) {
@@ -106,13 +92,8 @@ List<SplitDiffRow> pairSplitDiffRows(String diffText) {
   }
 
   for (final line in diffText.split('\n')) {
-    final isHeader =
-        line.startsWith('@@') ||
-        line.startsWith('+++') ||
-        line.startsWith('---') ||
-        line.startsWith('diff ') ||
-        line.startsWith('index ');
-    if (isHeader) {
+    const hdr = ['@@', '+++', '---', 'diff ', 'index '];
+    if (hdr.any(line.startsWith)) {
       flush();
       rows.add((left: line, right: null, header: true));
     } else if (line.startsWith('-')) {
@@ -132,8 +113,7 @@ List<SplitDiffRow> pairSplitDiffRows(String diffText) {
 /// Counts added (`+`) and removed (`-`) content lines in a unified diff,
 /// ignoring file header markers (`+++` and `---`).
 ({int added, int removed}) diffLineCounts(String diffText) {
-  var added = 0;
-  var removed = 0;
+  var added = 0, removed = 0;
   for (final line in diffText.split('\n')) {
     if (line.startsWith('+') && !line.startsWith('+++')) {
       added++;
@@ -168,8 +148,7 @@ String? diffLineRangeLabel(String? diffText) {
 /// Bounded 64-entry LRU cache keyed by `(callId, payloadHash, length)` (`A-099`).
 final class _TimelineMemoLru<V> {
   static const int maxEntries = 64;
-  final Map<(String, int, int), ({String raw, V value})> _map =
-      <(String, int, int), ({String raw, V value})>{};
+  final _map = <(String, int, int), ({String raw, V value})>{};
 
   int get length => _map.length;
   void clear() => _map.clear();
@@ -188,15 +167,11 @@ final class _TimelineMemoLru<V> {
   }
 }
 
-final _TimelineMemoLru<Map<String, Object?>> _argsMemo =
-    _TimelineMemoLru<Map<String, Object?>>();
-final _TimelineMemoLru<List<String>> _diffLinesMemo =
-    _TimelineMemoLru<List<String>>();
-final _TimelineMemoLru<List<SplitDiffRow>> _splitDiffMemo =
-    _TimelineMemoLru<List<SplitDiffRow>>();
-final _TimelineMemoLru<({int added, int removed})> _diffCountsMemo =
-    _TimelineMemoLru<({int added, int removed})>();
-final _TimelineMemoLru<Object?> _outputMemo = _TimelineMemoLru<Object?>();
+final _argsMemo = _TimelineMemoLru<Map<String, Object?>>();
+final _diffLinesMemo = _TimelineMemoLru<List<String>>();
+final _splitDiffMemo = _TimelineMemoLru<List<SplitDiffRow>>();
+final _diffCountsMemo = _TimelineMemoLru<({int added, int removed})>();
+final _outputMemo = _TimelineMemoLru<Object?>();
 
 int _debugDiffParseCount = 0;
 int _debugArgsDecodeCount = 0;
@@ -328,10 +303,9 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             SizedBox(
               height: viewportHeight,
               child: DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: bistreBox(
                   color: theme.bgCanvas,
-                  borderRadius: BistreRadius.control,
-                  border: Border.all(color: theme.borderHairline),
+                  borderColor: theme.borderHairline,
                 ),
                 // Diffs are source code: always left-to-right, even in RTL chats.
                 child: Directionality(
@@ -395,18 +369,14 @@ Widget _diffLine(String line, BistreThemeData theme) {
   return ColoredBox(
     color: bg ?? theme.bgCanvas.withValues(alpha: 0),
     child: Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 6,
-        vertical: 1,
-      ),
+      padding: BistreSpacing.xy(6, 1),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: InkText(
           line,
           role: InkTextRole.codeBlock,
           color: fg,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          singleLine: true,
         ),
       ),
     ),

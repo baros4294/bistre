@@ -39,9 +39,7 @@ class PinnedRepliesModal extends StatelessWidget {
     final maxW = (media.width * 0.92).clamp(280.0, 560.0);
 
     return BistreModalDialog(
-      title: l10n.t(L10nKey.chatPinnedTitle, <String, Object?>{
-        'count': pinned.length,
-      }),
+      title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: onClose,
       maxWidth: maxW,
@@ -55,13 +53,10 @@ class PinnedRepliesModal extends StatelessWidget {
           const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                vertical: BistreSpacing.s24,
-              ),
+              padding: BistreSpacing.xy(0, BistreSpacing.s24),
               child: Center(
-                child: InkText(
+                child: InkText.compact(
                   l10n.t(L10nKey.chatPinnedEmpty),
-                  role: InkTextRole.bodyCompact,
                   color: theme.inkMuted,
                 ),
               ),
@@ -93,6 +88,8 @@ class PinnedRepliesModal extends StatelessWidget {
     final roleLabel = node.role == 'user'
         ? l10n.t(L10nKey.shellRoleUser)
         : l10n.t(L10nKey.shellRoleAssistant);
+    Widget btn(L10nKey key, VoidCallback onPressed) =>
+        EngravedButton(label: l10n.t(key), compact: true, onPressed: onPressed);
     return FolioSurface(
       borderRadius: 10,
       child: Column(
@@ -113,34 +110,25 @@ class PinnedRepliesModal extends StatelessWidget {
                 spacing: BistreSpacing.s4,
                 runSpacing: BistreSpacing.s4,
                 children: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatPinnedShow),
-                    compact: true,
-                    onPressed: () {
-                      onClose();
-                      unawaited(controller.revealNode(node.threadId, node.id));
-                    },
+                  btn(L10nKey.chatPinnedShow, () {
+                    onClose();
+                    unawaited(controller.revealNode(node.threadId, node.id));
+                  }),
+                  btn(
+                    L10nKey.chatActionCopy,
+                    () => unawaited(controller.copyText(node.content)),
                   ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActionCopy),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(controller.copyText(node.content)),
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatUnpinReply),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(controller.togglePinNode(node.id)),
+                  btn(
+                    L10nKey.chatUnpinReply,
+                    () => unawaited(controller.togglePinNode(node.id)),
                   ),
                 ],
               ),
             ],
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
+          InkText.compact(
             node.content.trim(),
-            role: InkTextRole.bodyCompact,
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
           ),
@@ -238,7 +226,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               InkText(
                 usage.providerName.isEmpty
                     ? l10n.isolate(usage.modelId)
-                    : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                    : l10n.t(L10nKey.shellModelOnProvider, {
                         'model': l10n.isolate(usage.modelId),
                         'provider': l10n.isolate(usage.providerName),
                       }),
@@ -250,9 +238,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
             ],
             if (sources.isNotEmpty) ...[
               InkText(
-                l10n.t(L10nKey.chatTurnSources, <String, Object?>{
-                  'count': sources.length,
-                }),
+                l10n.t(L10nKey.chatTurnSources, {'count': sources.length}),
                 role: InkTextRole.labelStrong,
                 color: theme.accentBrass,
               ),
@@ -320,10 +306,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
       child: widget.loading
           ? const SizedBox.shrink()
           : exchange == null
-          ? InkText(
-              l10n.t(L10nKey.chatTurnRawGone),
-              role: InkTextRole.captionMeta,
-            )
+          ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -349,9 +332,8 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                     padding: const EdgeInsetsDirectional.only(
                       top: BistreSpacing.s4,
                     ),
-                    child: InkText(
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatTurnRawTruncated),
-                      role: InkTextRole.captionMeta,
                     ),
                   ),
               ],
@@ -500,38 +482,19 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final maxW = (media.width * 0.92).clamp(280.0, 720.0);
     final att = widget.attachment;
     final actions = <ViewerAction>[
-      if (widget.onPlay case final play?)
-        (label: L10nKey.viewerPlay, icon: BistreUiIcon.volume, onPressed: play),
-      if (widget.onStop case final stop?)
+      for (final (k, i, cb) in [
+        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
+        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
+        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
+        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
+        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
         (
-          label: L10nKey.chatActionStop,
-          icon: BistreUiIcon.stop,
-          onPressed: stop,
+          L10nKey.settingsStorageOpenFolder,
+          BistreUiIcon.folder,
+          widget.onOpenFolder,
         ),
-      if (widget.onCopyPicture case final copy?)
-        (
-          label: L10nKey.viewerCopyPicture,
-          icon: BistreUiIcon.copy,
-          onPressed: copy,
-        ),
-      if (widget.onSaveCopy case final save?)
-        (
-          label: L10nKey.viewerSaveCopy,
-          icon: BistreUiIcon.download,
-          onPressed: save,
-        ),
-      if (widget.onOpenInApp case final open?)
-        (
-          label: L10nKey.viewerOpenApp,
-          icon: BistreUiIcon.exportIcon,
-          onPressed: open,
-        ),
-      if (widget.onOpenFolder case final folder?)
-        (
-          label: L10nKey.settingsStorageOpenFolder,
-          icon: BistreUiIcon.folder,
-          onPressed: folder,
-        ),
+      ])
+        if (cb != null) (label: k, icon: i, onPressed: cb),
     ];
 
     return _overlayModalFrame(
@@ -551,15 +514,13 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
                 InkText(
                   att.name,
                   role: InkTextRole.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
-                InkText(
+                InkText.caption(
                   l10n.joinMeta(<String>[
                     att.mimeType,
                     l10n.fileSize(att.sizeBytes),
                   ]),
-                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),
@@ -641,11 +602,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
   Widget _note(BistreThemeData theme, String message) => Padding(
     padding: const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s16),
-    child: InkText(
-      message,
-      role: InkTextRole.bodyCompact,
-      color: theme.inkMuted,
-    ),
+    child: InkText.compact(message, color: theme.inkMuted),
   );
 
   Widget _textPanel(
@@ -690,11 +647,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       if (cut)
         Padding(
           padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-          child: InkText(
-            l10n.t(L10nKey.viewerTextCut, <String, Object?>{
+          child: InkText.caption(
+            l10n.t(L10nKey.viewerTextCut, {
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
-            role: InkTextRole.captionMeta,
           ),
         ),
     ],

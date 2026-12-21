@@ -72,7 +72,7 @@ Widget buildProviderSidebarList({
       if (showSearch) ...[
         const SizedBox(height: BistreSpacing.s8),
         SettingsSearchField(
-          fieldKey: const ValueKey<String>('providers_sidebar_search'),
+          fieldKey: const ValueKey('providers_sidebar_search'),
           controller: searchCtrl,
           focusNode: searchFocus,
           placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
@@ -83,10 +83,7 @@ Widget buildProviderSidebarList({
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
         BistreLiveStatus.text(
           l10n.t(L10nKey.commonNoMatches),
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 8,
-            vertical: 10,
-          ),
+          padding: BistreSpacing.xy(8, 10),
           debounce: BistreLiveStatus.defaultDebounce,
         )
       else if (shown.isNotEmpty)
@@ -350,10 +347,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                   message: l10n.t(L10nKey.providerImportKeyWarning),
                 )
               else
-                InkText(
-                  l10n.t(L10nKey.providerImportSecurityNote),
-                  role: InkTextRole.captionMeta,
-                ),
+                InkText.caption(l10n.t(L10nKey.providerImportSecurityNote)),
             ],
           ),
         ),

@@ -89,9 +89,8 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
           child: rows.isEmpty
-              ? InkText(
+              ? InkText.compact(
                   l.t(L10nKey.settingsAgentShellAllowlistEmpty),
-                  role: InkTextRole.bodyCompact,
                   color: t.inkMuted,
                 )
               : Column(
