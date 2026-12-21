@@ -140,7 +140,10 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     child: FolioDivider(),
   );
 
-  List<Widget> _buildExportMenuRows(BistreLocalizationController l10n) => [
+  List<Widget> _buildExportMenuRows(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) => [
     _menuDivider,
     Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
@@ -153,8 +156,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       ContextMenuRow(
         icon: fmt.icon,
         label: l10n.t(fmt.inspectorKey),
-        onSelected: () =>
-            _runMenuAction(() => fmt.run(l10n, widget.controller)),
+        onSelected: () => _runMenuAction(() => fmt.run(l10n, ctrl)),
       ),
   ];
 
@@ -227,7 +229,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
                   ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
                   : null,
             ),
-            ..._buildExportMenuRows(l10n),
+            ..._buildExportMenuRows(l10n, ctrl),
           ],
         ],
       ),

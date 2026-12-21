@@ -150,13 +150,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     }
   }
 
-  Widget _buildOtaProgressPanel(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    UpdateDownloadProgress? progress,
-    EngineUpdateCheck? check,
-  ) {
+  Widget _buildOtaProgressPanel(UpdateDownloadProgress? progress) {
+    final ctrl = widget.controller;
+    final check = ctrl.updateCheck;
     final sample =
         progress ??
         UpdateDownloadProgress(
@@ -169,9 +165,12 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkText(
-          UpdateTopBanner.progressLabel(l10n, sample),
+          UpdateTopBanner.progressLabel(
+            BistreLocalizations.of(context),
+            sample,
+          ),
           role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
+          color: BistreTheme.of(context).inkSecondary,
         ),
         const SizedBox(height: 6),
         FolioProgressBar(
@@ -183,7 +182,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   }
 
   Widget _exportButton(
-    BistreLocalizationController l10n,
     L10nKey labelKey,
     String defaultName,
     L10nKey filterKey,
@@ -192,7 +190,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     L10nKey? titleKey,
     bool enabled = true,
   }) => EngravedButton(
-    label: l10n.t(labelKey),
+    label: BistreLocalizations.of(context).t(labelKey),
     compact: true,
     onPressed: !enabled
         ? null
@@ -208,23 +206,25 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   );
 
   Widget _importButton(
-    BistreLocalizationController l10n,
     L10nKey labelKey,
     L10nKey filterKey,
     String filterSpec,
     Future<void> Function(String path) onPicked,
-  ) => EngravedButton(
-    label: l10n.t(labelKey),
-    compact: true,
-    onPressed: () => unawaited(() async {
-      final chosen = await BistreDesktopHost.pickLocalFile(
-        title: l10n.t(labelKey),
-        filterLabel: l10n.t(filterKey),
-        filterSpec: filterSpec,
-      );
-      if (chosen != null && chosen.isNotEmpty) await onPicked(chosen);
-    }()),
-  );
+  ) {
+    final l10n = BistreLocalizations.of(context);
+    return EngravedButton(
+      label: l10n.t(labelKey),
+      compact: true,
+      onPressed: () => unawaited(() async {
+        final chosen = await BistreDesktopHost.pickLocalFile(
+          title: l10n.t(labelKey),
+          filterLabel: l10n.t(filterKey),
+          filterSpec: filterSpec,
+        );
+        if (chosen != null && chosen.isNotEmpty) await onPicked(chosen);
+      }()),
+    );
+  }
 
   Widget _confirmBtn(
     String label,
@@ -338,13 +338,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                       ),
                       if (ctrl.stagingUpdate || progress != null) ...[
                         const SizedBox(height: 10),
-                        _buildOtaProgressPanel(
-                          theme,
-                          l10n,
-                          ctrl,
-                          progress,
-                          check,
-                        ),
+                        _buildOtaProgressPanel(progress),
                       ],
                     ],
                   ),
@@ -433,13 +427,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                             onPressed: () =>
                                 unawaited(ctrl.stageAvailableUpdate()),
                           )
-                        : _buildOtaProgressPanel(
-                            theme,
-                            l10n,
-                            ctrl,
-                            progress,
-                            check,
-                          ),
+                        : _buildOtaProgressPanel(progress),
                   ),
                 ],
               ),
@@ -567,7 +555,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               secondary: [
                 for (final fmt in ChatExportFormat.values)
                   _exportButton(
-                    l10n,
                     fmt.settingsKey,
                     'bistre-chat.${fmt.ext}',
                     fmt.filterKey,
@@ -581,7 +568,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     enabled: ctrl.activeThread != null,
                   ),
                 _exportButton(
-                  l10n,
                   L10nKey.settingsStorageExportAll,
                   'bistre-chats.zip',
                   L10nKey.fileFilterZip,
@@ -589,7 +575,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   (p) => ctrl.exportChatsZip(p, notifySuccess: false),
                 ),
                 _importButton(
-                  l10n,
                   L10nKey.settingsStorageImportChats,
                   L10nKey.fileFilterZip,
                   '*.zip;*.json',
@@ -607,7 +592,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               breakpoint: 520,
               secondary: [
                 _exportButton(
-                  l10n,
                   L10nKey.settingsStorageExportSettings,
                   'bistre-settings.json',
                   L10nKey.fileFilterJson,
@@ -615,7 +599,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   (p) => ctrl.exportSettingsToFile(p, notifySuccess: false),
                 ),
                 _importButton(
-                  l10n,
                   L10nKey.settingsStorageImportSettings,
                   L10nKey.fileFilterJson,
                   '*.json',
