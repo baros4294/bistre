@@ -25,15 +25,9 @@ class ManageProvidersRow extends StatelessWidget {
       semanticsLabel: label,
       onTap: onTap,
       builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-        ),
+        decoration: bistreBox(color: hovered ? theme.hoverTint : null),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: BistreSpacing.xy(10, 8),
           child: Row(
             children: [
               const BistreIcon.accent(BistreUiIcon.settings, size: 14),
@@ -43,8 +37,7 @@ class ManageProvidersRow extends StatelessWidget {
                   label,
                   role: InkTextRole.labelStrong,
                   color: theme.accentBrass,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],

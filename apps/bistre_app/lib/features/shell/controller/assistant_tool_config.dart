@@ -7,7 +7,7 @@ class AssistantToolConfig {
   const AssistantToolConfig({
     this.trustPreset,
     this.webSearchEndpoint,
-    this.toolPermissions = const <String, String>{},
+    this.toolPermissions = const {},
     this.workspaceRoot,
   });
 
@@ -55,7 +55,7 @@ class AssistantToolConfig {
         : workspaceRoot as String?,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     if (trustPreset != null) 'trust_preset': trustPreset,
     if (webSearchEndpoint != null) 'web_search_endpoint': webSearchEndpoint,
     if (toolPermissions.isNotEmpty) 'tool_permissions': toolPermissions,

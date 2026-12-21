@@ -100,11 +100,7 @@ class QuillInlineError extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(top: 6),
       child: Semantics(
         liveRegion: true,
-        child: InkText(
-          message,
-          role: InkTextRole.captionMeta,
-          color: theme.statusErr,
-        ),
+        child: InkText.caption(message, color: theme.statusErr),
       ),
     );
   }

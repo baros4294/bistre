@@ -2,8 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/theme/bistre_theme.dart';
 
-final Map<String, _CodeHighlightStyles> _codeStyleCache =
-    <String, _CodeHighlightStyles>{};
+final Map<String, _CodeHighlightStyles> _codeStyleCache = {};
 const int _kMaxCodeStyleCacheEntries = 32;
 BistreThemeData? _lastStyleTheme;
 String? _lastStyleSyntaxOverride;

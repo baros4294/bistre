@@ -107,9 +107,8 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
             ),
           ),
           const SizedBox(width: BistreSpacing.s4),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
           ),
         ],
@@ -119,10 +118,9 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
         min: kAutoCompactMinPercent.toDouble(),
         max: kAutoCompactMaxPercent.toDouble(),
         semanticsLabel: label,
-        valueLabel: l10n.t(
-          L10nKey.settingsDefaultModelsAutoCompactValue,
-          <String, Object?>{'percent': shown},
-        ),
+        valueLabel: l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
+          'percent': shown,
+        }),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onChanged: (v) {
           setState(() => _dragging = v.round());
@@ -151,19 +149,17 @@ class HistoryLimitRow extends StatelessWidget {
       label: label,
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
       trailing: BistreDropdown<int>(
-        key: const ValueKey<String>('history_limit_dropdown'),
+        key: const ValueKey('history_limit_dropdown'),
         semanticsLabel: label,
         selected: ctrl.historyMessageLimit,
         onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
-        options: <BistreDropdownOption<int>>[
+        options: [
           for (final limit in kHistoryLimits)
             BistreDropdownOption<int>(
               value: limit,
               label: limit == 0
                   ? l10n.t(L10nKey.settingsHistoryLimitAll)
-                  : l10n.t(L10nKey.settingsHistoryLimitCount, <String, Object?>{
-                      'count': limit,
-                    }),
+                  : l10n.t(L10nKey.settingsHistoryLimitCount, {'count': limit}),
             ),
         ],
       ),

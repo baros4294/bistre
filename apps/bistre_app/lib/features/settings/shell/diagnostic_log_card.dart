@@ -13,7 +13,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_helpers.dart' show rebindListenable;
 import 'settings_search_registry.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -51,10 +50,10 @@ class MobileSettingsCard extends StatelessWidget {
         : matches.take(kSettingsSearchCollapsedLimit).toList(growable: false);
 
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: theme.borderHairline),
+        radius: BistreRadius.surface,
+        borderColor: theme.borderHairline,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -72,22 +71,17 @@ class MobileSettingsCard extends StatelessWidget {
                 onPressed: onTap,
                 child: ExcludeSemantics(
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 14,
-                      vertical: 13,
-                    ),
+                    padding: BistreSpacing.xy(14, 13),
                     child: Row(
                       children: [
                         SizedBox.square(
                           dimension: 36,
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
+                            decoration: bistreBox(
                               color: theme.accentBrass.withValues(alpha: 0.14),
-                              borderRadius: BistreRadius.control,
-                              border: Border.all(
-                                color: theme.accentBrass.withValues(
-                                  alpha: 0.45,
-                                ),
+                              radius: BistreRadius.control,
+                              borderColor: theme.accentBrass.withValues(
+                                alpha: 0.45,
                               ),
                             ),
                             child: Center(
@@ -106,9 +100,8 @@ class MobileSettingsCard extends StatelessWidget {
                             children: [
                               InkText(label, role: InkTextRole.labelStrong),
                               const SizedBox(height: 2),
-                              InkText(
+                              InkText.caption(
                                 summary,
-                                role: InkTextRole.captionMeta,
                                 color: theme.inkSecondary,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -134,7 +127,7 @@ class MobileSettingsCard extends StatelessWidget {
               announcement: matches.map((m) => m.label).join(', '),
               debounce: BistreLiveStatus.defaultDebounce,
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+                padding: BistreSpacing.steb(14, 0, 14, 12),
                 child: Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -186,30 +179,23 @@ class _MobileMatchChip extends StatelessWidget {
         borderRadius: BistreRadius.chip,
         onPressed: onPressed,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: muted
                 ? theme.bgSurface
                 : theme.accentBrass.withValues(
                     alpha: theme.isDark ? 0.16 : 0.1,
                   ),
-            borderRadius: BistreRadius.chip,
-            border: Border.all(
-              color: muted
-                  ? theme.borderHairline
-                  : theme.accentBrass.withValues(alpha: 0.35),
-            ),
+            radius: BistreRadius.chip,
+            borderColor: muted
+                ? theme.borderHairline
+                : theme.accentBrass.withValues(alpha: 0.35),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 5,
-            ),
-            child: InkText(
+            padding: BistreSpacing.xy(9, 5),
+            child: InkText.caption(
               label,
-              role: InkTextRole.captionMeta,
               color: muted ? theme.inkSecondary : theme.accentBrass,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -244,11 +230,10 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
   @override
   void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
     _maybeExpandForSearch();
   }
 
@@ -345,7 +330,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
         DisclosureReveal(
           open: _expanded,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
+            padding: BistreSpacing.steb(
               BistreSpacing.s16,
               0,
               BistreSpacing.s16,

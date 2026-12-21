@@ -65,7 +65,7 @@ final class MdParserCaches {
       <(MdSpanKind, String, Object?), MdBlockContent>{};
   final Map<(int, int, MdBlockContent), MdSpanBlock> _blocks =
       <(int, int, MdBlockContent), MdSpanBlock>{};
-  final Map<String, MdInlineFlags> _inlineFlags = <String, MdInlineFlags>{};
+  final Map<String, MdInlineFlags> _inlineFlags = {};
   final Map<String, List<String>> _tableRows = <String, List<String>>{};
   final Map<String, List<TextAlign>?> _tableDelimiters =
       <String, List<TextAlign>?>{};

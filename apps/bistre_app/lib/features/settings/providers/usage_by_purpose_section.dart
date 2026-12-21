@@ -33,7 +33,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
     return FutureBuilder<List<EnginePurposeUsage>?>(
       future: _usage,
       builder: (context, snap) {
-        final rows = snap.data ?? const <EnginePurposeUsage>[];
+        final rows = snap.data ?? const [];
         if (rows.isEmpty) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s24),
@@ -43,19 +43,15 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
               for (final u in rows)
                 BistreSettingRow(
                   label: l10n.t(spendPurposeLabel(u.purpose)),
-                  trailing: InkText(
-                    l10n.t(
-                      L10nKey.settingsDefaultModelsUsageValue,
-                      <String, Object?>{
-                        'requests': u.requests,
-                        'cost': formatMicrosUsd(
-                          u.costMicros,
-                          showSubCent: true,
-                          isolateLtr: l10n.textDirection == TextDirection.rtl,
-                        ),
-                      },
-                    ),
-                    role: InkTextRole.captionMeta,
+                  trailing: InkText.caption(
+                    l10n.t(L10nKey.settingsDefaultModelsUsageValue, {
+                      'requests': u.requests,
+                      'cost': formatMicrosUsd(
+                        u.costMicros,
+                        showSubCent: true,
+                        isolateLtr: l10n.textDirection == TextDirection.rtl,
+                      ),
+                    }),
                     color: theme.inkSecondary,
                   ),
                 ),

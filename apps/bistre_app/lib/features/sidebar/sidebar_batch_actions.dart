@@ -37,10 +37,7 @@ extension SidebarBatchActions on FolioControllerBase {
       _syncActiveThread();
       syncChatFolder();
       if (moved > 0) {
-        showToast(
-          L10nKey.toastChatsMoved,
-          args: <String, Object?>{'count': moved},
-        );
+        showToast(L10nKey.toastChatsMoved, args: {'count': moved});
       }
       notify();
     } catch (e) {
@@ -63,7 +60,7 @@ extension SidebarBatchActions on FolioControllerBase {
       if (updated > 0) {
         showToast(
           isPinned ? L10nKey.toastChatsPinned : L10nKey.toastChatsUnpinned,
-          args: <String, Object?>{'count': updated},
+          args: {'count': updated},
         );
       }
       notify();

@@ -376,9 +376,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                       key: const ValueKey<String>('model_picker_popover'),
                       tone: FolioTone.elevated,
                       borderRadius: BistreRadius.r12,
-                      padding: const EdgeInsetsDirectional.all(
-                        BistreSpacing.s8,
-                      ),
+                      padding: BistreSpacing.xy(8, 8),
                       boxShadow: theme.floatingShadow,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -388,13 +386,12 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                           Row(
                             children: [
                               Expanded(
-                                child: InkText(
-                                  loading
-                                      ? l10n.t(
-                                          L10nKey.providerActionLoadingModels,
-                                        )
-                                      : l10n.t(L10nKey.providerFieldModel),
-                                  role: InkTextRole.captionMeta,
+                                child: InkText.caption(
+                                  l10n.t(
+                                    loading
+                                        ? L10nKey.providerActionLoadingModels
+                                        : L10nKey.providerFieldModel,
+                                  ),
                                   color: theme.inkMuted,
                                 ),
                               ),
@@ -420,14 +417,13 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                           const SizedBox(height: 6),
                           if (matches.isEmpty)
                             BistreLiveStatus.text(
-                              loading
-                                  ? l10n.t(L10nKey.providerActionLoadingModels)
-                                  : l10n.t(L10nKey.settingsModelNoLoaded),
-                              color: theme.inkMuted,
-                              padding: const EdgeInsetsDirectional.symmetric(
-                                vertical: 6,
-                                horizontal: 8,
+                              l10n.t(
+                                loading
+                                    ? L10nKey.providerActionLoadingModels
+                                    : L10nKey.settingsModelNoLoaded,
                               ),
+                              color: theme.inkMuted,
+                              padding: BistreSpacing.xy(8, 6),
                               debounce: BistreLiveStatus.defaultDebounce,
                             )
                           else

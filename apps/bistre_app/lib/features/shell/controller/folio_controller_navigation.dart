@@ -286,10 +286,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
-  void setSearchAllThreads(bool allThreads) {
-    search.update(allThreads: allThreads);
-    if (search.query.isNotEmpty) unawaited(updateSearch(search.query));
-  }
+  void _setGlobalSearch(bool open) => _setBoolFlag(
+    prefs.globalSearchOpen != open,
+    () => prefs.globalSearchOpen = open,
+  );
+  void openGlobalSearch() => _setGlobalSearch(true);
+  void closeGlobalSearch() => _setGlobalSearch(false);
+  void toggleGlobalSearch() => _setGlobalSearch(!prefs.globalSearchOpen);
 
   String? get pendingSettingsSectionKey => prefs.pendingSettingsSectionKey;
 
@@ -305,8 +308,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       return appTitle;
     final raw = threadStore.activeThread?.title.trim() ?? '';
     final def = defaultThreadTitle ?? threadStore.defaultThreadTitle;
-    if (raw.isEmpty || raw == def) return appTitle;
-    return '$raw — $appTitle';
+    return raw.isEmpty || raw == def ? appTitle : '$raw — $appTitle';
   }
 
   void syncPrivacyWindowTitle({required String appTitle}) {
@@ -392,6 +394,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.tabSwitcherOpen, closeTabSwitcher),
       (prefs.rewindMenuOpen, closeRewindMenu),
       (prefs.sessionTreeOpen, closeSessionTree),
+      (prefs.globalSearchOpen, closeGlobalSearch),
       (prefs.commandPaletteOpen, closeCommandPalette),
       (prefs.settingsOpen, closeSettings),
       (threadStore.quotedExcerpt != null, clearQuote),
@@ -400,10 +403,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.studioPaneOpen, toggleStudioPane),
     ];
     for (final (open, dismiss) in actions) {
-      if (open) {
-        dismiss();
-        return;
-      }
+      if (open) return dismiss();
     }
   }
 

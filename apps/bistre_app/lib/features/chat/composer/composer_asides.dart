@@ -94,14 +94,13 @@ class _GoalStrip extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.compact(
                           l10n.t(
                             completed
                                 ? L10nKey.composerGoalDone
                                 : L10nKey.composerGoalOpen,
                             <String, Object?>{'goal': goal.objective},
                           ),
-                          role: InkTextRole.bodyCompact,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -114,9 +113,8 @@ class _GoalStrip extends StatelessWidget {
                     ],
                   ),
                   if (completed && goal.summary.isNotEmpty)
-                    InkText(
+                    InkText.caption(
                       goal.summary,
-                      role: InkTextRole.captionMeta,
                       color: theme.inkSecondary,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
@@ -156,30 +154,21 @@ class ComposerQuoteBanner extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: theme.bgSurface.withValues(alpha: 0.55),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+            radius: const BorderRadius.vertical(top: Radius.circular(15)),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              BistreSpacing.s12,
-              8,
-              8,
-              8,
-            ),
+            padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
             child: Row(
               children: [
                 const BistreIcon.accent(BistreUiIcon.reply, size: 13),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.chatReplyingTo, <String, Object?>{
-                      'excerpt': quote,
-                    }),
-                    role: InkTextRole.captionMeta,
+                  child: InkText.caption(
+                    l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
                     color: theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 BistreIconButton(
@@ -292,17 +281,15 @@ class _SideAnswerCard extends StatelessWidget {
       viewportCap,
     );
     final headerRow = _buildHeader(theme, l10n, answer);
-    final questionText = InkText(
+    final questionText = InkText.caption(
       ctrl.sideQuestion,
-      role: InkTextRole.captionMeta,
       color: theme.inkSecondary,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
     final answerView = answer == null
-        ? InkText(
+        ? InkText.compact(
             l10n.t(L10nKey.composerSideAnswering),
-            role: InkTextRole.bodyCompact,
             color: theme.inkMuted,
           )
         : MarkdownFolioView(
@@ -318,7 +305,7 @@ class _SideAnswerCard extends StatelessWidget {
         tone: FolioTone.elevated,
         borderRadius: 11,
         boxShadow: theme.cardShadow,
-        padding: EdgeInsetsDirectional.fromSTEB(
+        padding: BistreSpacing.steb(
           BistreSpacing.s12,
           compactViewport ? 4 : 8,
           6,

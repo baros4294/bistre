@@ -113,8 +113,8 @@ class PastedFileStaging {
   String? _dataDir, _stageDirPath;
   bool _wipedDir = false;
   Future<void> _cleanupQueue = Future<void>.value();
-  final Set<String> _trackedPaths = <String>{};
-  final Set<String> _pendingAttach = <String>{};
+  final Set<String> _trackedPaths = {};
+  final Set<String> _pendingAttach = {};
 
   /// Returns (creating on demand) the staging manager associated with [owner].
   static PastedFileStaging forOwner(Object owner, {String? dataDir}) {

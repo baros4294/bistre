@@ -265,4 +265,26 @@ class BistreSpacing {
   static const double readingWidthMin = 600,
       readingWidthDefault = 760,
       readingWidthMax = 1120;
+
+  static EdgeInsetsDirectional xy(double h, double v) =>
+      EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
+
+  static EdgeInsetsDirectional steb(double s, double t, double e, double b) =>
+      EdgeInsetsDirectional.fromSTEB(s, t, e, b);
 }
+
+/// Rounded surface decoration with optional border and shadow.
+BoxDecoration bistreBox({
+  Color? color,
+  Color? borderColor,
+  double borderWidth = 1,
+  BorderRadius? radius,
+  List<BoxShadow>? boxShadow,
+}) => BoxDecoration(
+  color: color,
+  borderRadius: radius ?? BistreRadius.control,
+  border: borderColor == null
+      ? null
+      : Border.all(color: borderColor, width: borderWidth),
+  boxShadow: boxShadow,
+);

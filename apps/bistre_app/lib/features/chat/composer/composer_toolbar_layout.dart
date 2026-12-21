@@ -15,7 +15,7 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
     this.onMeasured,
     this.gap = 8,
     this.rowGap = 8,
-  }) : super(children: <Widget>[leading, gauge, trailing]);
+  }) : super(children: [leading, gauge, trailing]);
 
   /// Reports the width one row needs and the width it had, after each layout (never during
   /// a dry layout).

@@ -332,7 +332,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton(bool compact) => ValueListenableBuilder(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -371,7 +371,7 @@ class _FolioComposerState extends State<FolioComposer> {
         ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
-      ValueListenableBuilder<int>(
+      ValueListenableBuilder(
         valueListenable: ctrl.voiceState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _textController,
@@ -480,7 +480,7 @@ class _FolioComposerState extends State<FolioComposer> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
         child: Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
+          padding: BistreSpacing.steb(
             BistreSpacing.s24,
             isCompactHeight(context) ? BistreSpacing.s4 : BistreSpacing.s8,
             BistreSpacing.s24,
@@ -532,7 +532,7 @@ class _FolioComposerState extends State<FolioComposer> {
                           ),
                         ),
                         child: Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
+                          padding: BistreSpacing.steb(
                             BistreSpacing.s12,
                             8,
                             8,
@@ -561,12 +561,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                   child: Row(
                                     children: [
                                       Expanded(
-                                        child: InkText(
+                                        child: InkText.caption(
                                           item.content,
-                                          role: InkTextRole.captionMeta,
                                           color: theme.inkPrimary,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                          singleLine: true,
                                         ),
                                       ),
                                       const SizedBox(width: 6),
@@ -638,7 +636,7 @@ class _FolioComposerState extends State<FolioComposer> {
                     ],
                     if (ctrl.attachments.isNotEmpty) ...[
                       Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
+                        padding: BistreSpacing.steb(
                           BistreSpacing.s12,
                           8,
                           BistreSpacing.s12,
@@ -668,7 +666,7 @@ class _FolioComposerState extends State<FolioComposer> {
                       const FolioDivider(),
                     ],
                     Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(
+                      padding: BistreSpacing.steb(
                         compact ? 10 : BistreSpacing.s16,
                         compact ? 8 : 12,
                         compact ? 10 : BistreSpacing.s16,
@@ -799,10 +797,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                 ),
                               ),
                               child: Padding(
-                                padding: const EdgeInsetsDirectional.symmetric(
-                                  horizontal: 10,
-                                  vertical: 7,
-                                ),
+                                padding: BistreSpacing.xy(10, 7),
                                 child: ComposerTrayPillScope(
                                   child: Row(
                                     children: [
@@ -856,12 +851,7 @@ class _FolioComposerState extends State<FolioComposer> {
                       )
                     else
                       Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          10,
-                          0,
-                          10,
-                          10,
-                        ),
+                        padding: BistreSpacing.steb(10, 0, 10, 10),
                         child: ComposerToolbar(
                           // The model decides which chips show (Thinking, Format). Streaming
                           // stays out of the key so starting a reply never bounces the toolbar
@@ -894,10 +884,9 @@ class _FolioComposerState extends State<FolioComposer> {
     FolioController ctrl,
     ComposerAttachment att,
   ) => DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: bistreBox(
       color: theme.bgSurface,
-      borderRadius: BistreRadius.control,
-      border: Border.all(color: theme.borderHairline),
+      borderColor: theme.borderHairline,
     ),
     child: Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 4, 0),
@@ -923,12 +912,10 @@ class _FolioComposerState extends State<FolioComposer> {
                         ),
                         const SizedBox(width: 5),
                         Flexible(
-                          child: InkText(
+                          child: InkText.caption(
                             att.name,
-                            role: InkTextRole.captionMeta,
                             color: theme.inkPrimary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            singleLine: true,
                           ),
                         ),
                       ],

@@ -147,8 +147,8 @@ ParsedMermaidDiagram parseMermaidDiagram(String raw) {
     return ParsedMermaidDiagram(
       kind: 'flowchart',
       horizontal: false,
-      nodes: const <MermaidDiagramNode>[],
-      edges: const <MermaidDiagramEdge>[],
+      nodes: const [],
+      edges: const [],
       parseSteps: work.steps,
     );
   }

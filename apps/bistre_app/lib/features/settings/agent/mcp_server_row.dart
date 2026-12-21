@@ -104,7 +104,7 @@ class _McpServerRowState extends State<McpServerRow> {
         children: [
           InkText(s.name, role: InkTextRole.labelStrong),
           const SizedBox(height: 2),
-          InkText(
+          InkText.caption(
             l10n.joinMeta([
               s.transport.toUpperCase(),
               widget.report != null
@@ -113,9 +113,7 @@ class _McpServerRowState extends State<McpServerRow> {
               if (widget.report != null || count > 0)
                 l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': count}),
             ]),
-            role: InkTextRole.captionMeta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ],
       ),

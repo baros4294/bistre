@@ -26,9 +26,8 @@ Widget _mcpTokenRow(
   bool muted = false,
   Widget? trailing,
 }) {
-  final tok = InkText(
+  final tok = InkText.caption(
     l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
-    role: InkTextRole.captionMeta,
   );
   return Padding(
     padding: header
@@ -124,9 +123,8 @@ Widget buildContextMcpPage(
               if (breakdown.mcpTruncated)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(top: 6),
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(L10nKey.chatContextMcpTruncated),
-                    role: InkTextRole.captionMeta,
                   ),
                 ),
             ],

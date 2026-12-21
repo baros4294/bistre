@@ -57,7 +57,7 @@ class FolioWelcomeDesk extends StatelessWidget {
                   DecoratedBox(
                     decoration: rubricMark(theme),
                     child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
+                      padding: BistreSpacing.steb(
                         BistreSpacing.s12,
                         BistreSpacing.s4,
                         BistreSpacing.s8,

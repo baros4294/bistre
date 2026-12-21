@@ -582,10 +582,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         expanded: _moreDisplayOpen,
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 4,
-            vertical: 10,
-          ),
+          padding: BistreSpacing.xy(4, 10),
           child: Row(
             children: [
               BistreIcon(

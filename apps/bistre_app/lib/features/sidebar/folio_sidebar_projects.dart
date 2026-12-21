@@ -80,7 +80,7 @@ final class SidebarChatEntriesCache {
   List<EngineThread>? _threadsRef;
   List<EngineProject>? _projectsRef;
   Object? _sig;
-  List<ChatListEntry> _entries = const <ChatListEntry>[];
+  List<ChatListEntry> _entries = const [];
 
   static Object _threadSig(EngineThread t) =>
       (t.id, t.workspaceId, t.isPinned, t.updatedAtMs);
@@ -147,13 +147,10 @@ final class SidebarChatEntriesCache {
         ? threads
         : threads.where((t) => !projectIds.contains(t.workspaceId)).toList();
     if (loose.isEmpty && projectEntries.isEmpty) {
-      return const <ChatListEntry>[];
+      return const [];
     }
     if (!showDates) {
-      return <ChatListEntry>[
-        ...projectEntries,
-        for (final t in loose) ChatListThread(t),
-      ];
+      return [...projectEntries, for (final t in loose) ChatListThread(t)];
     }
     final todayMs = DateTime(
       now.year,
@@ -224,17 +221,12 @@ class ProjectHeaderRow extends StatelessWidget {
                   builder: (_, _, _) => ConstrainedBox(
                     constraints: BoxConstraints(minHeight: minTapTarget),
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
+                      decoration: bistreBox(
                         color: hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.card,
+                        radius: BistreRadius.card,
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          8,
-                          6,
-                          6,
-                          6,
-                        ),
+                        padding: BistreSpacing.steb(8, 6, 6, 6),
                         child: Row(
                           children: [
                             BistreIcon(
@@ -257,8 +249,7 @@ class ProjectHeaderRow extends StatelessWidget {
                                   name,
                                   role: InkTextRole.labelStrong,
                                   color: theme.inkPrimary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                             ),
@@ -278,20 +269,18 @@ class ProjectHeaderRow extends StatelessWidget {
                       icon: BistreUiIcon.plus,
                       size: 13,
                       dimension: 26,
-                      semanticsLabel: l10n.t(
-                        L10nKey.sidebarProjectNewChatIn,
-                        <String, Object?>{'name': name},
-                      ),
+                      semanticsLabel: l10n.t(L10nKey.sidebarProjectNewChatIn, {
+                        'name': name,
+                      }),
                       onPressed: onNewChat,
                     ),
                     BistreIconButton(
                       icon: BistreUiIcon.settings,
                       size: 13,
                       dimension: 26,
-                      semanticsLabel: l10n.t(
-                        L10nKey.sidebarProjectSettings,
-                        <String, Object?>{'name': name},
-                      ),
+                      semanticsLabel: l10n.t(L10nKey.sidebarProjectSettings, {
+                        'name': name,
+                      }),
                       onPressed: onEdit,
                     ),
                   ],
