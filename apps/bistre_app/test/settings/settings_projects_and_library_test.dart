@@ -1,8 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
-import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/shell/chrome/inline_project_editor_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -83,25 +82,43 @@ void main() {
         final gear = iconButtonByLabel(
           s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
         );
-        await tapSettled(t, _in(find.byType(FolioComposer), gear));
+        await tapSettled(t, _in(find.byType(FolioSidebar), gear));
         expect(c.editingProjectId, 'p1');
-        final v = find.byType(ProjectsSettingsView);
+        expect(c.settingsOpen, isFalse);
+        final v = find.byType(InlineProjectEditorModal);
+        expect(v, findsOneWidget);
         expect(_in(v, find.text('lint.sh')), findsOneWidget);
-        await tapSettled(t, _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))));
+        await tapScrolled(
+          t,
+          _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))),
+        );
         final hc = hGw.callsTo('approveWorkspaceHooks').single;
         expect((hc.arg(0), hc.arg(1)), ('/books/novel', 'd1'));
         expect(_in(v, f(L10nKey.settingsAgentHooksAllowed)), findsOneWidget);
 
-        c.closeSettings();
+        c.closeProjectEditor();
         await t.pumpAndSettle();
         final appFolder = c.appWorkspaceRootPath;
+        const desktopHostChannel = MethodChannel('bistre/desktop_host');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              desktopHostChannel,
+              (call) async =>
+                  call.method == 'pickLocalFolder' ? '/books/novel-v2' : null,
+            );
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(desktopHostChannel, null),
+        );
         await t.enterText(find.byType(EditableText).last, '@mount');
         await t.pumpAndSettle();
         await t.sendKeyEvent(LogicalKeyboardKey.enter);
         await t.pumpAndSettle();
-        expect(v, findsOneWidget);
+        expect(c.settingsOpen, isFalse);
+        expect(c.workspaceRootPath, '/books/novel-v2');
         expect(c.appWorkspaceRootPath, appFolder);
-        c.closeSettings();
         await c.selectThread(loose.id);
         await t.pumpAndSettle();
         expect(c.workspaceRootPath, c.appWorkspaceRootPath);
@@ -139,7 +156,7 @@ void main() {
         c.openProjectEditor('');
         await t.pumpAndSettle();
         final ed = _in(
-          find.byType(ProjectsSettingsView),
+          find.byType(InlineProjectEditorModal),
           find.byType(EditableText),
         );
         await t.enterText(ed.first, 'Thesis');

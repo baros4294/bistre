@@ -293,17 +293,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               EngravedButton(
                 label: l10n.t(L10nKey.settingsAgentChooseFolder),
                 compact: true,
-                onPressed: () {
-                  // A project chat's pick opens Settings; the popover closes first.
-                  if (ctrl.folderProject != null) _popover.hide();
-                  unawaited(
-                    chooseChatFolder(
-                      ctrl,
-                      l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                      add: false,
-                    ),
-                  );
-                },
+                onPressed: () => unawaited(
+                  chooseChatFolder(
+                    ctrl,
+                    l10n.t(L10nKey.settingsAgentWorkspaceDir),
+                    add: false,
+                  ),
+                ),
               ),
             ],
           ),

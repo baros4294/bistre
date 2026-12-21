@@ -44,6 +44,8 @@ class UiPrefsStore extends ChangeNotifier {
   bool settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
+  bool projectEditorOpen = false;
+  bool assistantEditorOpen = false;
   bool commandPaletteOpen = false;
   bool tabSwitcherOpen = false;
   bool pinnedPanelOpen = false;
@@ -78,6 +80,8 @@ class UiPrefsStore extends ChangeNotifier {
     }
     pendingSettingsSectionKey = sectionKey;
     commandPaletteOpen = false;
+    projectEditorOpen = false;
+    assistantEditorOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;
