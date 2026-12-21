@@ -223,4 +223,13 @@ test('sample', () {
     expect(growth.dropPercent, 0.0);
     expect(growth.exceedsDropBudget, isFalse);
   });
+
+  test(
+    'sprawl fix hint is non-empty and omits removed legacyPartOfAllowlist',
+    () {
+      final hint = fixHintForRule('sprawl');
+      expect(hint, isNotEmpty);
+      expect(hint, isNot(contains('legacyPartOfAllowlist')));
+    },
+  );
 }

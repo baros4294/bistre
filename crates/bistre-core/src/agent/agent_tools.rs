@@ -630,28 +630,24 @@ pub(super) async fn dispatch_single_tool(
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
-        "read"
-            if args
-                .get("path")
-                .and_then(Value::as_str)
-                .is_some_and(|p| p.trim().starts_with("blob:")) =>
-        {
-            let raw = args
-                .get("path")
-                .and_then(Value::as_str)
-                .map_or("", str::trim);
-            let blob_name = raw.strip_prefix("blob:").unwrap_or("").to_owned();
-            let start = crate::agent_context::opt_usize(args, "start_line");
-            let end = crate::agent_context::opt_usize(args, "end_line");
-            let data_dir = services.data_dir.clone();
-            let tid = thread_id.to_owned();
-            crate::off_worker::blocking(move || {
-                crate::tool_spill::read_thread_blob(&data_dir, &tid, &blob_name, start, end)
-            })
-            .await
-        }
         "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
         | "fs_multi_edit" | "fs_move" | "fs_delete" => {
+            if tool_name == "read"
+                && let Some(blob_name) = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(|p| p.trim().strip_prefix("blob:"))
+                    .map(str::to_owned)
+            {
+                let start = crate::agent_context::opt_usize(args, "start_line");
+                let end = crate::agent_context::opt_usize(args, "end_line");
+                let data_dir = services.data_dir.clone();
+                let tid = thread_id.to_owned();
+                return crate::off_worker::blocking(move || {
+                    crate::tool_spill::read_thread_blob(&data_dir, &tid, &blob_name, start, end)
+                })
+                .await;
+            }
             let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
             })?;

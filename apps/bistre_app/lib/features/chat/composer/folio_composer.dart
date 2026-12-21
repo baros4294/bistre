@@ -930,10 +930,9 @@ class _FolioComposerState extends State<FolioComposer> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        BistreIcon(
+                        const BistreIcon.accent(
                           BistreUiIcon.paperclip,
                           size: 11,
-                          color: theme.accentBrass,
                         ),
                         const SizedBox(width: 5),
                         Flexible(

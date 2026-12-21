@@ -13,6 +13,7 @@ import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
+import '../chrome/inline_editor_dialog.dart';
 import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
@@ -104,6 +105,10 @@ class FolioModalOverlays extends StatelessWidget {
       listenable: ctrl,
       selector: () => (
         ctrl.settingsOpen,
+        ctrl.projectEditorOpen,
+        ctrl.editingProjectId,
+        ctrl.assistantEditorOpen,
+        ctrl.editingAssistantId,
         ctrl.inspectorOpen,
         ctrl.studioPaneOpen,
         ctrl.commandPaletteOpen,
@@ -158,6 +163,16 @@ class FolioModalOverlays extends StatelessWidget {
         ),
       if (ctrl.pinnedPanelOpen)
         PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
+      if (ctrl.projectEditorOpen)
+        InlineProjectEditorModal(
+          key: ValueKey<String?>('project_editor_${ctrl.editingProjectId}'),
+          controller: ctrl,
+        ),
+      if (ctrl.assistantEditorOpen)
+        InlineAssistantEditorModal(
+          key: ValueKey<String?>('assistant_editor_${ctrl.editingAssistantId}'),
+          controller: ctrl,
+        ),
       if (ctrl.inspectingTurnNode case final inspected?)
         TurnDetailsModal(
           node: inspected,

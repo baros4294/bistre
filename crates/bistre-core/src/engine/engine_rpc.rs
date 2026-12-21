@@ -550,16 +550,12 @@ impl LocalIpcEngine {
         activate_failover(dir, &self.failover, &self.failover_lock, &self.events_tx).await
     }
 
-    async fn call_rpc<P, R>(
+    async fn call_rpc<P: Serialize, R: DeserializeOwned>(
         &self,
         method: &str,
         wait: RpcWaitKind,
         params: &P,
-    ) -> Result<R, RpcCallError>
-    where
-        P: Serialize,
-        R: DeserializeOwned,
-    {
+    ) -> Result<R, RpcCallError> {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let request = DaemonRpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
