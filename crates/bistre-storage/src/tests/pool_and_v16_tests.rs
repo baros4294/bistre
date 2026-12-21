@@ -452,6 +452,8 @@ fn atomic_recovery_handles_replay_safe_steps_and_orphaned_cron_jobs() -> TestRes
     let jobs = storage.list_cron_jobs()?;
     let recovered_job = jobs.iter().find(|j| j.id == job.id).ok_or("missing job")?;
     assert_eq!(recovered_job.last_status, "interrupted");
+    assert!(!recovered_job.use_worktree);
+    assert!(recovered_job.enabled);
 
     // Verify direct Connection::open still sees v16 cleanly after batched recovery.
     let conn = Connection::open(storage.db_path())?;
