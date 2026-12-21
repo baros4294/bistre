@@ -297,9 +297,8 @@ class SettingsDirtyBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
-      child: FolioSurface(
+    return (const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12)).pad(
+      FolioSurface(
         padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
         child: Wrap(
           spacing: BistreSpacing.s8,

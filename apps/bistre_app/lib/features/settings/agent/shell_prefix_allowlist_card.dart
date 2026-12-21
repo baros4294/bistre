@@ -19,35 +19,26 @@ Widget buildAgentRemovableListRow(
   String? subtitle,
   required String removeLabel,
   required VoidCallback onRemove,
-}) => Padding(
-  padding: const EdgeInsets.only(bottom: 6),
-  child: Row(
+}) => (const EdgeInsets.only(bottom: 6)).pad(
+  Row(
     children: [
-      BistreIcon(icon, size: 13, color: t.accentBrass),
+      BistreIcon.accent(icon, size: 13),
       const SizedBox(width: 8),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (s, r, c) in [
-              (title, InkTextRole.codeBlock, null),
-              if (subtitle != null)
-                (subtitle, InkTextRole.captionMeta, t.inkMuted),
-            ])
-              OwnDirection(
-                text: s,
-                child: InkText(
-                  s,
-                  role: r,
-                  color: c,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-        ),
-      ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (s, r, c) in [
+            (title, InkTextRole.codeBlock, null),
+            if (subtitle != null)
+              (subtitle, InkTextRole.captionMeta, t.inkMuted),
+          ])
+            OwnDirection(
+              text: s,
+              child: InkText(s, role: r, color: c, singleLine: true),
+            ),
+        ],
+      ).exp,
       BistreIconButton(
         icon: BistreUiIcon.close,
         size: 12,
@@ -86,9 +77,8 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
       anchorKey: 'agent.shell_allowlist',
       title: l.t(L10nKey.settingsAgentShellAllowlistTitle),
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: rows.isEmpty
+        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+          rows.isEmpty
               ? InkText.compact(
                   l.t(L10nKey.settingsAgentShellAllowlistEmpty),
                   color: t.inkMuted,

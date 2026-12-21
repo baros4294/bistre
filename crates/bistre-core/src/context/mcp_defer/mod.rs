@@ -18,18 +18,7 @@ const MAX_SEARCH_RESULTS: usize = 8;
 /// Static schema for `mcp_search(query, server?)` exposed alongside `mcp_call` when MCP tools
 /// are deferred on non-Anthropic dialects.
 pub(crate) fn mcp_search_schema() -> Value {
-    json!({
-        "name": "mcp_search",
-        "description": "Search deferred MCP tools by keywords (BM25 ranked) and inspect their parameter schemas without mutating the active tool list.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": { "type": "string", "description": "Keywords describing the capability or tool name to find." },
-                "server": { "type": "string", "description": "Optional MCP server ID or name filter." }
-            },
-            "required": ["query"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"mcp_search","description":"Search deferred MCP tools by keywords (BM25 ranked) and inspect their parameter schemas without mutating the active tool list.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Keywords describing the capability or tool name to find."},"server":{"type":"string","description":"Optional MCP server ID or name filter."}},"required":["query"]}}"#).unwrap_or(Value::Null)
 }
 
 /// Builds Anthropic `tools` entries for deferred MCP schemas: emits `tool_search_tool_bm25_20251119`

@@ -63,10 +63,7 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkText(
-            l10n.t(L10nKey.chatCostUnavailableTitle),
-            role: InkTextRole.labelStrong,
-          ),
+          InkText.label(l10n.t(L10nKey.chatCostUnavailableTitle)),
           const SizedBox(height: 4),
           InkText.compact(
             l10n.t(L10nKey.chatCostUnavailableBody),

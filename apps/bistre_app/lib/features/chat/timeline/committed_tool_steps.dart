@@ -263,9 +263,8 @@ class AskUserCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final answer = onAnswer;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
-      child: FolioSurface(
+    return const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12).pad(
+      FolioSurface(
         tone: FolioTone.elevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

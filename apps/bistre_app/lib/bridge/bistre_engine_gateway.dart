@@ -262,7 +262,7 @@ abstract interface class EngineThreadGateway {
 
 /// Providers, models, assistants, projects, wallet/prices, storage, OTA updates,
 /// skills, MCP, memory, and scheduled jobs (`CatalogStore`).
-abstract interface class EngineCatalogGateway {
+abstract interface class EngineCatalogGateway implements EnginePromptGateway {
   Future<List<EngineProvider>> listProviders();
   Future<EngineProvider> createProvider({
     required String name,

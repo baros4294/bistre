@@ -8,7 +8,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::skills;
 use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
@@ -273,39 +273,12 @@ pub(crate) fn append_agent_prompt_context(
 
 /// JSON schema for the `skill_load` built-in tool.
 pub(crate) fn skill_load_schema() -> Value {
-    json!({
-        "name": "skill_load",
-        "description": "Load the full instructions of an indexed workspace SKILL.md file.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string" }
-            },
-            "required": ["path"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed workspace SKILL.md file.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#).unwrap_or(Value::Null)
 }
 
 /// JSON schema for the `agent_memory` built-in tool.
 pub(crate) fn agent_memory_schema() -> Value {
-    json!({
-        "name": "agent_memory",
-        "description": "List, search, save, or delete persistent memory notes across thread, project, or global scope.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": { "type": "string", "enum": ["list", "search", "save", "delete"] },
-                "query": { "type": "string", "description": "Full-text search query for action='search'." },
-                "scope": { "type": "string", "enum": ["thread", "project", "global"], "description": "Memory scope (default: global)." },
-                "key": { "type": "string" },
-                "content": { "type": "string" },
-                "id": { "type": "string" },
-                "pinned": { "type": "boolean" },
-                "rejected_approach": { "type": "boolean", "description": "Tag this memory entry as a rejected approach so future turns avoid repeating it." }
-            },
-            "required": ["action"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"agent_memory","description":"List, search, save, or delete persistent memory notes across thread, project, or global scope.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","project","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}}"#).unwrap_or(Value::Null)
 }
 
 fn ok_tool_output(

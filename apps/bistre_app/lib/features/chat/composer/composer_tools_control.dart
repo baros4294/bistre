@@ -90,10 +90,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         leading: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIcon(
-              BistreUiIcon.terminal,
-              size: 14,
-              color: hasActiveTool ? theme.accentBrass : theme.inkSecondary,
+            BistreUiIcon.terminal.glyph(
+              14,
+              hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
             if (hasActiveTool) ...[
               const SizedBox(width: 4),
@@ -128,20 +127,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final asst = ctrl.activeAssistant;
     final hasOverride = ctrl.activeAssistantHasToolOverrides;
 
-    final maxPopoverHeight = (MediaQuery.sizeOf(context).height * 0.72).clamp(
-      240.0,
-      560.0,
-    );
-    const div = <Widget>[
-      SizedBox(height: BistreSpacing.s8),
-      FolioDivider(),
-      SizedBox(height: BistreSpacing.s8),
-    ];
-    Widget row(Widget lead, Widget trail, {double gap = 8}) => Row(
+    final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
+    const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
+    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
       children: [
-        Expanded(child: lead),
+        a.exp,
         if (gap > 0) SizedBox(width: gap),
-        trail,
+        b,
       ],
     );
     return BistreAnchoredPopover(
@@ -150,7 +142,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       onDismiss: _hidePopover,
       preferredWidth: 412,
       minWidth: 340,
-      preferredMaxHeight: maxPopoverHeight,
+      preferredMaxHeight: maxH,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       scrollable: true,
       child: Column(
@@ -158,10 +150,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           row(
-            InkText(
-              l10n.t(L10nKey.chatToolsTitle),
-              role: InkTextRole.labelStrong,
-            ),
+            InkText.label(l10n.t(L10nKey.chatToolsTitle)),
             BistreIconButton(
               icon: BistreUiIcon.settings,
               size: 13,
@@ -223,8 +212,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               l10n.t(L10nKey.settingsTrustPresetHeading),
               color: theme.inkSecondary,
             ),
-            BistreDropdown<String>(
-              key: const ValueKey<String>('composer_tool_access_dropdown'),
+            BistreDropdown(
+              key: const ValueKey('composer_tool_access_dropdown'),
               semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
               selected: normalizeTrustPreset(effectivePreset),
               onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
@@ -235,10 +224,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             const SizedBox(height: 6),
             row(
               InkText.caption(
-                l10n.t(
-                  L10nKey.chatToolsAssistantOverrideBadge,
-                  <String, Object?>{'assistant': asst.name},
-                ),
+                l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
+                  'assistant': asst.name,
+                }),
                 color: theme.accentBrass,
               ),
               EngravedButton(
@@ -344,28 +332,21 @@ class _StatusRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = active ? theme.statusOk : theme.inkMuted;
-    Widget line(String s, Color c) => InkText(
-      s,
-      role: InkTextRole.captionMeta,
-      color: c,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    Widget line(String s, Color c) =>
+        InkText.caption(s, color: c, singleLine: true);
     return Row(
       children: [
         BistreIcon(icon, size: 13, color: accent),
         const SizedBox(width: BistreSpacing.s8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              line(label, muted ? theme.inkMuted : theme.inkPrimary),
-              // A folder path keeps its own order in RTL.
-              if (detail case final text?)
-                OwnDirection(text: text, child: line(text, accent)),
-            ],
-          ),
-        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            line(label, muted ? theme.inkMuted : theme.inkPrimary),
+            // A folder path keeps its own order in RTL.
+            if (detail case final text?)
+              OwnDirection(text: text, child: line(text, accent)),
+          ],
+        ).exp,
       ],
     );
   }

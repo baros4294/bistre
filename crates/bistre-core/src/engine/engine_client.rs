@@ -23,8 +23,9 @@ use crate::{
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
-    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp,
-    ota_install, skills,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    catalog::prompts::EnginePromptClient, hooks, mcp, ota_install, skills,
+    sync::engine_ops::EngineSyncClient, tools::engine_ops::EngineRewindClient,
 };
 
 /// Unified engine boundary implemented by:
@@ -332,10 +333,7 @@ macro_rules! engine_client_trait_methods {
     reason = "Explicit provider creation fields map directly across EngineClient implementations."
 )]
 pub trait EngineClient:
-    crate::sync::engine_ops::EngineSyncClient
-    + crate::tools::engine_ops::EngineRewindClient
-    + Send
-    + Sync
+    EngineSyncClient + EnginePromptClient + EngineRewindClient + Send + Sync
 {
     with_engine_rpc_table!(engine_client_trait_methods);
 

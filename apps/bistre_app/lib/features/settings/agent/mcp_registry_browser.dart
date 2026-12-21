@@ -117,14 +117,11 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
                 : BistreLiveStatus.defaultDebounce,
           ),
           if (_cursor != null && !_failed && _entries.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
-                compact: true,
-                onPressed: _loading ? null : () => unawaited(_load(more: true)),
-              ),
-            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
+              compact: true,
+              onPressed: _loading ? null : () => unawaited(_load(more: true)),
+            ).align(AlignmentDirectional.centerStart),
         ],
       ),
     );
@@ -154,25 +151,23 @@ class _RegistryRow extends StatelessWidget {
     return FolioSurface(
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkText(s.name, role: InkTextRole.labelStrong),
-                if (entry.description.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  InkText.caption(
-                    entry.description,
-                    color: theme.inkSecondary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkText.label(s.name),
+              if (entry.description.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                InkText.caption(l10n.isolate(target), singleLine: true),
+                InkText.caption(
+                  entry.description,
+                  color: theme.inkSecondary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
-            ),
-          ),
+              const SizedBox(height: 2),
+              InkText.caption(l10n.isolate(target), singleLine: true),
+            ],
+          ).exp,
           const SizedBox(width: BistreSpacing.s8),
           EngravedButton(
             label: l10n.t(

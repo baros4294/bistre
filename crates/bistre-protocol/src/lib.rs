@@ -26,6 +26,8 @@ pub use path_utils::{
 };
 pub mod presets;
 pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};
+mod prompts;
+pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, PromptTemplateRecord};
 mod queries;
 mod records;
 mod rewind;

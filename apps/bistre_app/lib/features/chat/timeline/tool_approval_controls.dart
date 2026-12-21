@@ -59,9 +59,8 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   void didUpdateWidget(covariant ToolApprovalControls old) {
     super.didUpdateWidget(old);
     if (old.entry.id != widget.entry.id ||
-        old.entry.status != widget.entry.status) {
+        old.entry.status != widget.entry.status)
       _busy = false;
-    }
     _syncKeys();
   }
 
@@ -105,15 +104,16 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   bool _onKey(KeyEvent e) {
     final kb = HardwareKeyboard.instance;
-    if (e is! KeyDownEvent || _blocked()) return false;
-    if (kb.isControlPressed || kb.isAltPressed || kb.isMetaPressed) {
+    if (e is! KeyDownEvent ||
+        _blocked() ||
+        kb.isControlPressed ||
+        kb.isAltPressed ||
+        kb.isMetaPressed)
       return false;
-    }
     final k = e.logicalKey, sh = kb.isShiftPressed;
-    if ((k == LogicalKeyboardKey.enter ||
-            k == LogicalKeyboardKey.numpadEnter) &&
-        !sh &&
-        _can('approve_once')) {
+    final enter =
+        k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
+    if (enter && !sh && _can('approve_once')) {
       unawaited(_send('approve_once'));
     } else if (k == LogicalKeyboardKey.tab &&
         sh &&
@@ -179,13 +179,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                     borderRadius: BistreRadius.chip,
                     border: Border.all(color: t.borderHairline, width: 0.75),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 1,
-                    ),
-                    child: InkText.caption(h, color: t.inkMuted),
-                  ),
+                  child: BistreSpacing.xy(
+                    4,
+                    1,
+                  ).pad(InkText.caption(h, color: t.inkMuted)),
                 )
               : null,
           onPressed: _busy ? null : tap,

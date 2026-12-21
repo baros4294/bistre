@@ -168,9 +168,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _SyncField field, {
     String placeholder = '',
     bool obscure = false,
-  }) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 10),
-    child: SettingsLabeledInput(
+  }) => (const EdgeInsetsDirectional.only(bottom: 10)).pad(
+    SettingsLabeledInput(
       inputKey: Key(keyName),
       label: label,
       controller: _ctrl(field),
@@ -242,9 +241,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
         true,
       ),
     ];
-    return Padding(
-      padding: BistreSpacing.steb(16, 16, 16, 6),
-      child: Column(
+    return BistreSpacing.steb(16, 16, 16, 6).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (key, labelKey, field, placeholder, obscure) in specs)
@@ -267,9 +265,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     EngineRemoteSyncManifest conflict,
   ) => ColoredBox(
     color: theme.bgSurface.withValues(alpha: 0.55),
-    child: Padding(
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-      child: Column(
+    child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkText.caption(
@@ -311,9 +308,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: BistreActionBar(
+  ) => (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+    BistreActionBar(
       breakpoint: 520,
       primary: EngravedButton(
         key: const Key('sync.save'),
@@ -409,18 +405,14 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             _buildConflictBanner(theme, l10n, ctrl, conflict),
           _buildActionBar(theme, l10n, ctrl),
         ] else if (_dirty)
-          Padding(
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                key: const Key('sync.save'),
-                label: l10n.t(L10nKey.settingsSyncSave),
-                primary: true,
-                compact: true,
-                onPressed: _sync.busy ? null : () => unawaited(_saveConfig()),
-              ),
-            ),
+          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            EngravedButton(
+              key: const Key('sync.save'),
+              label: l10n.t(L10nKey.settingsSyncSave),
+              primary: true,
+              compact: true,
+              onPressed: _sync.busy ? null : () => unawaited(_saveConfig()),
+            ).align(AlignmentDirectional.centerStart),
           ),
       ],
     );

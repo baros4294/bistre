@@ -199,16 +199,14 @@ impl InProcessEngine {
     ) -> BistreResult<(ProviderProfile, String)> {
         let is_usable =
             |p: &ProviderProfile| p.is_enabled && (!p.requires_api_key() || p.has_api_key);
-        let thread = match thread_id {
-            Some(tid) => self.storage.get_thread(tid)?,
-            None => None,
-        };
-        let assistant = match thread.as_ref() {
-            Some(t) => self
-                .storage
-                .list_assistants()?
-                .into_iter()
-                .find(|a| a.id == t.assistant_id),
+        let thread = thread_id
+            .map(|tid| self.storage.get_thread(tid))
+            .transpose()?
+            .flatten();
+        let assistant = match &thread {
+            Some(t) => {
+                crate::engine::engine_queries::find_assistant(&self.storage, &t.assistant_id)?
+            }
             None => None,
         };
         // When no explicit global provider is configured, follow the chat's own target

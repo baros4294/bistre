@@ -3230,6 +3230,210 @@
         }
       }
     },
+    "composer.prompts.all_tags": {
+      "message": "Tất cả",
+      "context": "Tag filter chip showing prompts from every tag",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.badge": {
+      "message": "Mẫu",
+      "context": "Short badge on prompt template entries in the slash menu",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.body_hint": {
+      "message": "Dùng {example} cho ô điền nhanh",
+      "context": "Placeholder explaining placeholder variable syntax in prompt body",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "example": {
+          "type": "String",
+          "example": "{{topic}}"
+        }
+      }
+    },
+    "composer.prompts.body_label": {
+      "message": "Nội dung mẫu",
+      "context": "Field label for the prompt template body",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.prompts.button": {
+      "message": "Mẫu câu",
+      "context": "Composer toolbar button opening the prompt library popover",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.duplicate": {
+      "message": "Nhân bản",
+      "context": "Action button to duplicate a prompt template into an editable copy",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.edit": {
+      "message": "Sửa",
+      "context": "Action button to edit a custom prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.editor_edit_title": {
+      "message": "Sửa mẫu câu",
+      "context": "Dialog title when editing an existing custom prompt template",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.prompts.editor_new_title": {
+      "message": "Tạo mẫu câu",
+      "context": "Dialog title when creating a new prompt template",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.prompts.empty": {
+      "message": "Không có mẫu phù hợp.",
+      "context": "Empty state shown in prompt picker when search or tag filter has no results",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.export": {
+      "message": "Xuất",
+      "context": "Button in prompt picker to export custom prompts to JSON",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.fill_title": {
+      "message": "Điền mẫu: {title}",
+      "context": "Dialog title when filling template variables before inserting into composer",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "title": {
+          "type": "String",
+          "example": "Code review"
+        }
+      }
+    },
+    "composer.prompts.hide": {
+      "message": "Ẩn",
+      "context": "Action button to hide a built-in prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.import": {
+      "message": "Nhập",
+      "context": "Button in prompt picker to import custom prompts from JSON",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.insert": {
+      "message": "Chèn",
+      "context": "Primary button in variable-fill dialog to insert resolved prompt into composer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.json_filter": {
+      "message": "Tệp JSON thư viện mẫu",
+      "context": "File picker filter label for prompt library JSON import/export",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.new": {
+      "message": "Mẫu mới",
+      "context": "Button in prompt picker to create a new reusable prompt",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.preview": {
+      "message": "Xem trước",
+      "context": "Label above live rendered prompt preview in variable-fill dialog",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.save_draft": {
+      "message": "Lưu bản nháp",
+      "context": "Button in prompt picker to save the current composer text as a prompt",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.search": {
+      "message": "Tìm mẫu câu...",
+      "context": "Search input placeholder in the composer prompt picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.show_hidden": {
+      "message": "Hiện mẫu đã ẩn",
+      "context": "Toggle chip in prompt picker to reveal hidden built-in prompts",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.prompts.tags_hint": {
+      "message": "lập trình, viết lách",
+      "context": "Placeholder showing comma-separated tag examples",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.tags_label": {
+      "message": "Thẻ",
+      "context": "Field label for comma-separated prompt tags",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.title_hint": {
+      "message": "Tên ngắn cho mẫu",
+      "context": "Placeholder for the prompt template title input",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.title_label": {
+      "message": "Tiêu đề",
+      "context": "Field label for the prompt template title",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.unhide": {
+      "message": "Hiện",
+      "context": "Action button to restore a hidden built-in prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.vars_badge": {
+      "message": "{count} trường",
+      "context": "Badge showing how many template variables a prompt contains",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
     "composer.queue_action": {
       "message": "Xếp hàng",
       "context": "Button label to enqueue a mid-stream steering message",

@@ -561,42 +561,40 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                                   BistreSpacing.readingWidthMax,
                                 ) +
                                 88)))
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 10),
-                  child: ValueListenableBuilder(
-                    valueListenable: _navRailScrollActive,
-                    builder: (context, railScrollActive, _) => MessageNavRail(
-                      nodes: visibleNodes,
-                      visible:
-                          ctrl.messageNavVisibility == 'always' ||
-                          (ctrl.messageNavVisibility == 'while_scrolling' &&
-                              railScrollActive),
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onHoverChanged: (hovering) {
-                        _navRailHovering = hovering;
-                        if (hovering) {
-                          _navRailHideTimer?.cancel();
-                          _navRailHideTimer = null;
-                        } else if (_navRailScrollActive.value) {
-                          _bumpNavRailScrollCooldown();
-                        }
-                      },
-                      onJumpTop: () => _onNavJump(() {
-                        _autoFollow = false;
-                        _scrollToOffset(0);
-                      }),
-                      onJumpPrev: () =>
-                          _stepFeedPage(-1, disableAutoFollow: true),
-                      onJumpNext: () => _stepFeedPage(1),
-                      onJumpLatest: () => _onNavJump(_jumpToLatest),
-                      onJumpToIndex: (i) =>
-                          _onNavJump(() => _jumpToTurnIndex(i)),
+              (const EdgeInsetsDirectional.only(end: 10))
+                  .pad(
+                    ValueListenableBuilder(
+                      valueListenable: _navRailScrollActive,
+                      builder: (context, railScrollActive, _) => MessageNavRail(
+                        nodes: visibleNodes,
+                        visible:
+                            ctrl.messageNavVisibility == 'always' ||
+                            (ctrl.messageNavVisibility == 'while_scrolling' &&
+                                railScrollActive),
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        onHoverChanged: (hovering) {
+                          _navRailHovering = hovering;
+                          if (hovering) {
+                            _navRailHideTimer?.cancel();
+                            _navRailHideTimer = null;
+                          } else if (_navRailScrollActive.value) {
+                            _bumpNavRailScrollCooldown();
+                          }
+                        },
+                        onJumpTop: () => _onNavJump(() {
+                          _autoFollow = false;
+                          _scrollToOffset(0);
+                        }),
+                        onJumpPrev: () =>
+                            _stepFeedPage(-1, disableAutoFollow: true),
+                        onJumpNext: () => _stepFeedPage(1),
+                        onJumpLatest: () => _onNavJump(_jumpToLatest),
+                        onJumpToIndex: (i) =>
+                            _onNavJump(() => _jumpToTurnIndex(i)),
+                      ),
                     ),
-                  ),
-                ),
-              ),
+                  )
+                  .align(AlignmentDirectional.centerEnd),
             ValueListenableBuilder(
               valueListenable: _completionNotice,
               builder: (_, done, _) => BistreLiveStatus(
@@ -613,31 +611,31 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 final canJump = visibleNodes.isNotEmpty;
                 final showJump = _showJumpToLatest.value && canJump;
                 if (!showJump && !voiceActive) return const SizedBox.shrink();
-                return Align(
-                  alignment: voiceActive
-                      ? AlignmentDirectional.bottomCenter
-                      : AlignmentDirectional.bottomEnd,
-                  child: Padding(
-                    padding: BistreSpacing.steb(16, 0, 16, BistreSpacing.s12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: voiceActive
-                          ? CrossAxisAlignment.center
-                          : CrossAxisAlignment.end,
-                      children: [
-                        if (showJump)
-                          JumpToLatestPill(
-                            visible: showJump,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            onPressed: _jumpToLatest,
-                          ),
-                        if (showJump && voiceActive)
-                          const SizedBox(height: BistreSpacing.s8),
-                        if (voiceActive) FloatingVoicePill(controller: ctrl),
-                      ],
-                    ),
-                  ),
-                );
+                return BistreSpacing.steb(16, 0, 16, BistreSpacing.s12)
+                    .pad(
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: voiceActive
+                            ? CrossAxisAlignment.center
+                            : CrossAxisAlignment.end,
+                        children: [
+                          if (showJump)
+                            JumpToLatestPill(
+                              visible: showJump,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              onPressed: _jumpToLatest,
+                            ),
+                          if (showJump && voiceActive)
+                            const SizedBox(height: BistreSpacing.s8),
+                          if (voiceActive) FloatingVoicePill(controller: ctrl),
+                        ],
+                      ),
+                    )
+                    .align(
+                      voiceActive
+                          ? AlignmentDirectional.bottomCenter
+                          : AlignmentDirectional.bottomEnd,
+                    );
               },
             ),
           ],

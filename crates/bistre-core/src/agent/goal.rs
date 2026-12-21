@@ -416,18 +416,7 @@ pub fn has_goal_chain_drift(
 }
 
 fn schema() -> Value {
-    json!({
-        "name": GOAL_COMPLETE,
-        "description": "Mark the chat's goal complete. Call it only when every part is done and checked.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "summary": { "type": "string", "description": "What was done." },
-                "verification": { "type": "string", "description": "How each part was checked." }
-            },
-            "required": ["summary", "verification"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"goal_complete","description":"Mark the chat's goal complete. Call it only when every part is done and checked.","parameters":{"type":"object","properties":{"summary":{"type":"string","description":"What was done."},"verification":{"type":"string","description":"How each part was checked."}},"required":["summary","verification"]}}"#).unwrap_or(Value::Null)
 }
 
 /// Offers `goal_complete`, in name order, while the chat has an open goal in `Act` mode and tools are on.

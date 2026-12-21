@@ -11,15 +11,13 @@ Widget _studioCountBadge(
   BistreThemeData theme,
   int count,
   double horizontalPad,
-) => DecoratedBox(
-  decoration: BoxDecoration(
-    color: theme.bgCanvas,
-    borderRadius: BistreRadius.full,
-  ),
-  child: Padding(
-    padding: BistreSpacing.xy(horizontalPad, 1),
-    child: InkText.caption('$count', color: theme.inkSecondary),
-  ),
+) => bistrePanel(
+  theme.bgCanvas,
+  radius: BistreRadius.full,
+  child: BistreSpacing.xy(
+    horizontalPad,
+    1,
+  ).pad(InkText.caption('$count', color: theme.inkSecondary)),
 );
 
 /// Section header with title and compact count badge for Studio Overview groups.
@@ -60,9 +58,8 @@ class CollapsibleStudioSection extends StatelessWidget {
           expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
-            child: Row(
+          child: (const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10)).pad(
+            Row(
               children: [
                 BistreIcon(
                   open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
@@ -70,16 +67,12 @@ class CollapsibleStudioSection extends StatelessWidget {
                   color: theme.inkMuted,
                 ),
                 const SizedBox(width: 8),
-                Flexible(
-                  child: InkText(
-                    title,
-                    role: InkTextRole.labelStrong,
-                    color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    isHeader: true,
-                  ),
-                ),
+                InkText.label(
+                  title,
+                  color: theme.inkPrimary,
+                  isHeader: true,
+                  singleLine: true,
+                ).flexible,
                 if (count != null && count! > 0) ...[
                   const SizedBox(width: 6),
                   _studioCountBadge(theme, count!, 7),
@@ -90,10 +83,12 @@ class CollapsibleStudioSection extends StatelessWidget {
         ),
         DisclosureReveal(
           open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
-            child: child,
-          ),
+          child: (const EdgeInsetsDirectional.fromSTEB(
+            14,
+            0,
+            14,
+            12,
+          )).pad(child),
         ),
       ],
     );

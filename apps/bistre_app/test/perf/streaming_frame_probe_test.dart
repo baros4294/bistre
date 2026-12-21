@@ -6,6 +6,7 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -44,6 +45,72 @@ void main() {
     expect(result.thinkingLen, result.expectedThinkingLen);
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
+
+  testWidgets('variable fill dialog previews, substitutes, and honors IME', (
+    t,
+  ) async {
+    final composerEd = find.descendant(
+      of: find.byKey(const Key('composer_input')),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await s.controller.savePromptTemplate(
+        const EnginePromptTemplate(
+          title: 'Explain Topic',
+          body: 'Explain {{topic}} for {{audience|beginners}} clearly.',
+          tags: <String>['learn'],
+        ),
+        showSavedToast: false,
+      );
+      await t.tap(composerEd);
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('prompt_variable_fill_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Explain  for beginners clearly.'), findsOneWidget);
+
+      final topicField = find.descendant(
+        of: find.byKey(const Key('prompt_var_input_topic')),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(topicField, 'B-trees');
+      await t.pump();
+      expect(
+        find.text('Explain B-trees for beginners clearly.'),
+        findsOneWidget,
+      );
+
+      final composerCtrl = t.widget<EditableText>(composerEd).controller;
+      composerCtrl.value = const TextEditingValue(
+        text: '/explain',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 0, end: 8),
+      );
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(composerCtrl.text, '/explain');
+
+      composerCtrl.value = const TextEditingValue(
+        text: '/ex',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      await t.enterText(topicField, 'B-trees');
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<EditableText>(composerEd).controller.text,
+        'Explain B-trees for beginners clearly.',
+      );
+    });
+  });
 
   _registerAsyncPanelTests();
 }

@@ -237,26 +237,19 @@ class _PassageItemState extends State<PassageItem>
                   isAssistant,
                 ),
               if (isAssistant && widget.node.isIncomplete)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 8),
-                  child: Row(
+                (const EdgeInsetsDirectional.only(top: 8)).pad(
+                  Row(
                     children: [
-                      BistreIcon(
-                        BistreUiIcon.info,
-                        size: 13,
-                        color: theme.statusWarn,
-                      ),
+                      BistreUiIcon.info.glyph(13, theme.statusWarn),
                       const SizedBox(width: 6),
-                      Expanded(
-                        child: InkText.caption(
-                          l10n.t(
-                            widget.node.truncated
-                                ? L10nKey.chatTruncatedReply
-                                : L10nKey.chatIncompleteReply,
-                          ),
-                          color: theme.inkSecondary,
+                      InkText.caption(
+                        l10n.t(
+                          widget.node.truncated
+                              ? L10nKey.chatTruncatedReply
+                              : L10nKey.chatIncompleteReply,
                         ),
-                      ),
+                        color: theme.inkSecondary,
+                      ).exp,
                       if (widget.onContinue case final onContinue?) ...[
                         const SizedBox(width: 8),
                         EngravedButton(
@@ -273,9 +266,8 @@ class _PassageItemState extends State<PassageItem>
               // own pictures and media always show: they are the reply.
               if (widget.node.attachments.isNotEmpty &&
                   (isAssistant || widget.prefs.showSentFiles))
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 8),
-                  child: Wrap(
+                (const EdgeInsetsDirectional.only(top: 8)).pad(
+                  Wrap(
                     spacing: BistreSpacing.s8,
                     runSpacing: BistreSpacing.s4,
                     children: [
@@ -338,12 +330,8 @@ class _PassageItemState extends State<PassageItem>
                     start: BorderSide(color: theme.borderHairline, width: 2),
                   ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 10),
-                  child: BistreTheme(
-                    data: excludedMutedTheme(theme),
-                    child: readBody,
-                  ),
+                child: (const EdgeInsetsDirectional.only(start: 10)).pad(
+                  BistreTheme(data: excludedMutedTheme(theme), child: readBody),
                 ),
               ),
             ],
@@ -364,15 +352,12 @@ class _PassageItemState extends State<PassageItem>
       if (isAssistant) {
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
-        inner = Padding(
-          padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-          child: Column(
+        inner = (const EdgeInsetsDirectional.symmetric(vertical: 6)).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-                child: speakerHeader,
-              ),
+              (const EdgeInsetsDirectional.symmetric(horizontal: 4))
+                  .pad(speakerHeader),
               const SizedBox(height: 6),
               FolioSurface(
                 tone: FolioTone.elevated,
@@ -397,29 +382,17 @@ class _PassageItemState extends State<PassageItem>
           ),
         );
       } else {
-        inner = Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: 6,
-              bottom: 6,
-              start: phone ? 28 : 48,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
+        inner = BistreSpacing.only(t: 6, b: 6, s: phone ? 28 : 48)
+            .pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IntrinsicWidth(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 4,
-                          ),
-                          child: speakerHeader,
-                        ),
+                        (const EdgeInsetsDirectional.symmetric(horizontal: 4))
+                            .pad(speakerHeader),
                         const SizedBox(height: 4),
                         FolioSurface(
                           padding: BistreSpacing.xy(
@@ -444,60 +417,61 @@ class _PassageItemState extends State<PassageItem>
                       pad: const EdgeInsetsDirectional.only(top: 4, end: 2),
                     ),
                 ],
-              ),
-            ),
-          ),
-        );
+              ).constrain(maxWidth: 560),
+            )
+            .align(AlignmentDirectional.centerEnd);
       }
     } else if (!isAssistant) {
-      inner = Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s8,
-          bottom: BistreSpacing.s12,
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgSurface.withValues(
-              alpha: theme.isDark ? 0.58 : 0.65,
+      inner =
+          (const EdgeInsetsDirectional.only(
+            top: BistreSpacing.s8,
+            bottom: BistreSpacing.s12,
+          )).pad(
+            bistrePanel(
+              theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
+              radius: BistreRadius.surface,
+              child:
+                  (phone
+                          ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
+                          : const EdgeInsetsDirectional.fromSTEB(
+                              16,
+                              12,
+                              14,
+                              14,
+                            ))
+                      .pad(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            speakerHeader,
+                            const SizedBox(height: 6),
+                            contentBody,
+                            if (phone) _phoneBar(actionBar),
+                          ],
+                        ),
+                      ),
             ),
-            borderRadius: BistreRadius.surface,
-          ),
-          child: Padding(
-            padding: phone
-                ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
-                : const EdgeInsetsDirectional.fromSTEB(16, 12, 14, 14),
-            child: Column(
+          );
+    } else {
+      inner =
+          (const EdgeInsetsDirectional.only(
+            top: BistreSpacing.s8,
+            bottom: BistreSpacing.s16,
+          )).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 speakerHeader,
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 contentBody,
                 if (phone) _phoneBar(actionBar),
+                if (widget.showBottomDivider) ...[
+                  const SizedBox(height: BistreSpacing.s24),
+                  const FolioDivider(),
+                ],
               ],
             ),
-          ),
-        ),
-      );
-    } else {
-      inner = Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s8,
-          bottom: BistreSpacing.s16,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            speakerHeader,
-            const SizedBox(height: 10),
-            contentBody,
-            if (phone) _phoneBar(actionBar),
-            if (widget.showBottomDivider) ...[
-              const SizedBox(height: BistreSpacing.s24),
-              const FolioDivider(),
-            ],
-          ],
-        ),
-      );
+          );
     }
 
     return FocusableActionDetector(
@@ -594,18 +568,13 @@ class _PassageItemState extends State<PassageItem>
 
     return Row(
       children: [
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: UsageDetailsPill(
-              usage: usage,
-              turnUsage: widget.turnGroup?.turnUsage,
-              summaryText: summary,
-              spokenLabel: spoken,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ),
-          ),
-        ),
+        UsageDetailsPill(
+          usage: usage,
+          turnUsage: widget.turnGroup?.turnUsage,
+          summaryText: summary,
+          spokenLabel: spoken,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        ).align(AlignmentDirectional.centerStart).exp,
         if (!usage.costKnown && usage.hasTokens)
           CostUnavailableButton(usage: usage),
       ],
@@ -676,46 +645,44 @@ class _PassageItemState extends State<PassageItem>
               fallbackColor: theme.inkSecondary,
             )
           else
-            BistreIcon(BistreUiIcon.user, size: 14, color: theme.inkSecondary),
+            BistreUiIcon.user.glyph(14, theme.inkSecondary),
           const SizedBox(width: BistreSpacing.s8),
         ],
         // One line: the name, then the model label, which shortens first. The free room
         // stays before the actions, so they sit at the end of the row; when even a short
         // name cannot sit beside them (a phone at 200% text) they drop below it.
-        Expanded(
-          child: LabelControlLayout(
-            gap: BistreSpacing.s8,
-            stackGap: BistreSpacing.s4,
-            minLabelWidth: 72,
-            control: actionBar,
-            label: Text.rich(
-              TextSpan(
-                children: [
-                  if (speaker.isNotEmpty)
-                    TextSpan(
-                      text: l10n.isolate(speaker),
-                      style: BistreTypography.labelStrong(
-                        isAssistant ? theme.inkPrimary : theme.inkSecondary,
-                        config: theme.typography,
-                      ),
+        LabelControlLayout(
+          gap: BistreSpacing.s8,
+          stackGap: BistreSpacing.s4,
+          minLabelWidth: 72,
+          control: actionBar,
+          label: Text.rich(
+            TextSpan(
+              children: [
+                if (speaker.isNotEmpty)
+                  TextSpan(
+                    text: l10n.isolate(speaker),
+                    style: BistreTypography.labelStrong(
+                      isAssistant ? theme.inkPrimary : theme.inkSecondary,
+                      config: theme.typography,
                     ),
-                  if (_modelLabel(usage) case final label?) ...[
-                    metaGap,
-                    TextSpan(text: label, style: metaStyle),
-                  ],
-                  if (timeLabel != null) ...[
-                    if (speaker.isNotEmpty) metaGap,
-                    TextSpan(text: timeLabel, style: metaStyle),
-                  ],
+                  ),
+                if (_modelLabel(usage) case final label?) ...[
+                  metaGap,
+                  TextSpan(text: label, style: metaStyle),
                 ],
-              ),
-              maxLines: isPhoneWidth(context) || textScaleOf(context) >= 1.3
-                  ? 2
-                  : 1,
-              overflow: TextOverflow.ellipsis,
+                if (timeLabel != null) ...[
+                  if (speaker.isNotEmpty) metaGap,
+                  TextSpan(text: timeLabel, style: metaStyle),
+                ],
+              ],
             ),
+            maxLines: isPhoneWidth(context) || textScaleOf(context) >= 1.3
+                ? 2
+                : 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        ),
+        ).exp,
       ],
     );
   }
@@ -742,13 +709,10 @@ class _PassageItemState extends State<PassageItem>
           message
         else
           ClipRect(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: height),
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: message,
-              ),
-            ),
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: message,
+            ).constrain(maxHeight: height),
           ),
         const SizedBox(height: BistreSpacing.s4),
         EngravedButton(
@@ -767,12 +731,7 @@ class _PassageItemState extends State<PassageItem>
     Widget bar, {
     EdgeInsetsGeometry pad = const EdgeInsetsDirectional.only(top: 6),
     bool alignStart = false,
-  }) => Padding(
-    padding: pad,
-    child: alignStart
-        ? Align(alignment: AlignmentDirectional.centerStart, child: bar)
-        : bar,
-  );
+  }) => pad.pad(alignStart ? bar.align(AlignmentDirectional.centerStart) : bar);
 
   Widget? _actionBtn(
     BistreUiIcon icon,

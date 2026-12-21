@@ -31,6 +31,7 @@ typedef _J = Map<String, Object?>;
 class FrbBistreEngineGateway
     with
         FrbSyncRpcMixin,
+        FrbPromptRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
         FrbSubagentRpcMixin
@@ -724,11 +725,6 @@ class FrbBistreEngineGateway
     required String outputText,
     String? imageBase64,
   }) => _bool('respond_host_action', [requestId, ok, outputText, imageBase64]);
-  @override
-  Future<String> rewindCheckpoint({
-    required String workspaceRoot,
-    required String checkpointId,
-  }) => _str('rewind_checkpoint', [workspaceRoot, checkpointId]);
   @override
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {

@@ -17,6 +17,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_gateway.dart';
+import 'shell_harness.dart'
+    show configureTestView, loadShellCatalogs, pumpFrames;
 
 export 'fake_context.dart' show kTestDialectDescriptors;
 export 'gallery_gateway.dart';
@@ -27,14 +29,18 @@ Future<void> loadBundledFonts() async {
       ? Directory('assets/fonts')
       : Directory('apps/bistre_app/assets/fonts');
 
-  Future<void> loadFamily(String family, List<String> files) async {
+  Future<void> loadBytes(String family, List<Uint8List> list) async {
     final loader = FontLoader(family);
-    for (final name in files) {
-      final bytes = File('${fontRoot.path}/$name').readAsBytesSync();
-      loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+    for (final b in list) {
+      loader.addFont(Future<ByteData>.value(ByteData.sublistView(b)));
     }
     await loader.load();
   }
+
+  Future<void> loadFamily(String family, List<String> files) => loadBytes(
+    family,
+    [for (final n in files) File('${fontRoot.path}/$n').readAsBytesSync()],
+  );
 
   await loadFamily('Inter', const ['inter-variable.ttf']);
   await loadFamily('JetBrainsMono', const [
@@ -47,34 +53,24 @@ Future<void> loadBundledFonts() async {
     source: Future<ByteData>.value(ByteData.sublistView(mathBytes)),
   );
 
-  var arabicLoaded = false;
   final bundledArabic = File('${fontRoot.path}/noto-sans-arabic-regular.ttf');
+  var arabicLoaded = false;
   if (bundledArabic.existsSync()) {
-    final bytes = bundledArabic.readAsBytesSync();
-    for (final family in const <String>[
-      'NotoSansArabic',
-      'BistreArabicFallback',
-    ]) {
-      final loader = FontLoader(family);
-      loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
-      await loader.load();
-    }
+    final bytes = [bundledArabic.readAsBytesSync()];
+    await loadBytes('NotoSansArabic', bytes);
+    await loadBytes('BistreArabicFallback', bytes);
     arabicLoaded = true;
   } else {
     final envArabicFont = Platform.environment['BISTRE_ARABIC_FONT']?.trim();
-    final arabicCandidates = <String>[
+    for (final candidate in <String>[
       if (envArabicFont != null && envArabicFont.isNotEmpty) envArabicFont,
       r'C:\Windows\Fonts\segoeui.ttf',
       r'C:\Windows\Fonts\tahoma.ttf',
       '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
-    ];
-    for (final candidate in arabicCandidates) {
+    ]) {
       final f = File(candidate);
       if (f.existsSync()) {
-        final loader = FontLoader('BistreArabicFallback');
-        final bytes = f.readAsBytesSync();
-        loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
-        await loader.load();
+        await loadBytes('BistreArabicFallback', [f.readAsBytesSync()]);
         arabicLoaded = true;
         break;
       }
@@ -85,38 +81,7 @@ Future<void> loadBundledFonts() async {
   }
 }
 
-Map<String, BistreLocaleCatalog>? _cachedGalleryCatalogs;
-
-BistreLocalizationController loadDiskCatalogs() {
-  final cached = _cachedGalleryCatalogs;
-  if (cached != null) {
-    return BistreLocalizationController(catalogs: cached);
-  }
-  final minifiedRoot = Directory('assets/l10n').existsSync()
-      ? Directory('assets/l10n')
-      : Directory('apps/bistre_app/assets/l10n').existsSync()
-      ? Directory('apps/bistre_app/assets/l10n')
-      : null;
-  final fallbackRoot = Directory('../../l10n/catalog').existsSync()
-      ? Directory('../../l10n/catalog')
-      : Directory('l10n/catalog');
-  final catalogs = <String, BistreLocaleCatalog>{};
-  for (final code in const <String>['en', 'vi', 'ar']) {
-    final minFile = minifiedRoot == null
-        ? null
-        : File('${minifiedRoot.path}/$code.bistre-l10n.json');
-    final file = minFile != null && minFile.existsSync()
-        ? minFile
-        : File('${fallbackRoot.path}/$code.bistre-l10n.json');
-    catalogs[code] = BistreLocaleCatalog.fromJsonString(
-      file.readAsStringSync(),
-    );
-  }
-  _cachedGalleryCatalogs = Map<String, BistreLocaleCatalog>.unmodifiable(
-    catalogs,
-  );
-  return BistreLocalizationController(catalogs: _cachedGalleryCatalogs!);
-}
+BistreLocalizationController loadDiskCatalogs() => loadShellCatalogs();
 
 /// `BISTRE_GOLDENS=compare` (Linux CI only, Spec 08 §4): byte-for-byte baseline comparison.
 final bool _compareGoldens =
@@ -130,6 +95,9 @@ final bool shouldCaptureGalleryPng =
     const String.fromEnvironment('BISTRE_CAPTURE_GALLERY') == '1' ||
     const bool.fromEnvironment('BISTRE_CAPTURE_GALLERY');
 
+Future<void> _settleOrTick(WidgetTester tester, bool settle, int frames) =>
+    settle ? tester.pumpAndSettle() : pumpFrames(tester, frames);
+
 Future<void> capturePng(
   WidgetTester tester,
   GlobalKey boundaryKey,
@@ -138,13 +106,7 @@ Future<void> capturePng(
   bool settle = true,
 }) async {
   Uint8List? captured;
-  if (settle) {
-    await tester.pumpAndSettle();
-  } else {
-    for (var i = 0; i < 24; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-  }
+  await _settleOrTick(tester, settle, 24);
   if (!shouldCaptureGalleryPng) {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
@@ -199,14 +161,21 @@ final List<String> _goldenProblems = <String>[];
 bool _goldenCheckRegistered = false;
 
 Future<(FolioController, GalleryGateway, BistreLocalizationController)>
-bootGalleryController() async {
+bootGalleryController({
+  bool connected = true,
+  bool seed = true,
+  DateTime Function()? clock,
+  void Function(GalleryGateway gw)? fixtures,
+}) async {
   final l10n = loadDiskCatalogs();
-  final gw = GalleryGateway(connected: true);
+  final gw = GalleryGateway(connected: connected, seedConversation: seed);
+  fixtures?.call(gw);
   final ctrl = FolioController(
     gateway: gw,
     defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
     onLocaleSynced: l10n.setLocale,
     isDevEnvironment: true,
+    clock: clock ?? DateTime.now,
   );
   await ctrl.bootstrap('memory');
   return (ctrl, gw, l10n);
@@ -226,11 +195,7 @@ Future<void> runGallerySheet(
   Future<void> Function()? afterPump,
   bool settle = true,
 }) async {
-  tester.view
-    ..physicalSize = size
-    ..devicePixelRatio = 1.0
-    ..viewInsets = FakeViewPadding.zero;
-  tester.platformDispatcher.textScaleFactorTestValue = 1.0;
+  configureTestView(tester, size, registerTearDown: false);
   final key = GlobalKey();
   await tester.pumpWidget(
     RepaintBoundary(
@@ -259,13 +224,7 @@ Future<void> runGallerySheet(
       ),
     ),
   );
-  if (settle) {
-    await tester.pumpAndSettle();
-  } else {
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-  }
+  await _settleOrTick(tester, settle, 6);
   if (afterPump != null) await afterPump();
   await capturePng(tester, key, outDir, fileName, settle: settle);
   while (true) {
@@ -278,39 +237,23 @@ Future<void> runGallerySheet(
 }
 
 const String kWalPatternReply =
-    '## Clean Single-Writer WAL Pattern\n\n'
-    'Isolating writes on one actor thread eliminates write-write `SQLITE_BUSY` while readers run concurrently:\n\n'
+    '## Clean Single-Writer WAL Pattern\n\nIsolating writes on one actor thread eliminates write-write `SQLITE_BUSY` while readers run concurrently:\n\n'
     '- **Writer**: One thread owning the `READ_WRITE` handle with `PRAGMA synchronous = NORMAL`.\n'
     '- **Readers**: Short-lived read-only connections dropped immediately so `wal_checkpoint(TRUNCATE)` never stalls.\n\n'
-    '```rust\n'
-    'pub fn checkpoint_truncate(conn: &Connection) -> Result<i64> {\n'
-    '    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))\n'
-    '}\n'
-    '```\n\n'
+    '```rust\npub fn checkpoint_truncate(conn: &Connection) -> Result<i64> {\n    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))\n}\n```\n\n'
     '> Tip: Switch between versions using the `< 2 / 2 >` arrows above, or click **Reply** to quote this block.';
 
-const String kRichReply = r'''
-## Pure-Widgets & Rust Core Budgets
-
-Frame budget scales cleanly with token throughput $\tau$ and batching interval $\Delta t = 16\text{ms}$:
-
-$$
-T_{\text{frame}} = \frac{C_{\text{layout}} + C_{\text{paint}}}{\sqrt{N_{\text{slivers}}}}
-$$
-
-| Layer | Implementation | Budget |
-| :--- | :---: | ---: |
-| UI Shell | Pure Widgets | 10 primitives |
-| Daemon | Rust Tokio | <= 30 MB |
-| Storage | SQLite WAL | p95 <= 15 ms |
-
-```mermaid
-flowchart LR
-  UI[Sepia UI] --> FFI[FRB v2 16ms]
-  FFI --> Core[Rust Core]
-  Core --> DB[SQLite WAL]
-```
-''';
+const String kRichReply =
+    '## Pure-Widgets & Rust Core Budgets\n\n'
+    r'Frame budget scales cleanly with token throughput $\tau$ and batching interval $\Delta t = 16\text{ms}$:'
+    '\n\n\$\$\n'
+    r'T_{\text{frame}} = \frac{C_{\text{layout}} + C_{\text{paint}}}{\sqrt{N_{\text{slivers}}}}'
+    '\n\$\$\n\n'
+    '| Layer | Implementation | Budget |\n| :--- | :---: | ---: |\n'
+    '| UI Shell | Pure Widgets | 10 primitives |\n'
+    '| Daemon | Rust Tokio | <= 30 MB |\n| Storage | SQLite WAL | p95 <= 15 ms |\n\n'
+    '```mermaid\nflowchart LR\n  UI[Sepia UI] --> FFI[FRB v2 16ms]\n'
+    '  FFI --> Core[Rust Core]\n  Core --> DB[SQLite WAL]\n```\n';
 
 const String kWriteReply =
     '*Lyra turns the copperplate ring toward the warm lantern glow, tracing the stamped Roman numerals with her thumb.*\n\n'
