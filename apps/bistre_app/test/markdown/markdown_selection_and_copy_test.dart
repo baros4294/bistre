@@ -1,12 +1,18 @@
+import 'package:bistre_app/design/controls/bistre_selection_frame.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/layout/line_selection.dart';
 import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 List<String?> _mockClipboard(WidgetTester tester) {
   final box = <String?>[null];
@@ -562,6 +569,121 @@ void main() {
       await tester.pump();
       expect(clip[0], isNotNull);
       expect(clip[0], contains('Sources'));
+    },
+  );
+
+  Border frameBorder(WidgetTester tester, Finder root) {
+    final box = find.descendant(
+      of: root,
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).border is Border,
+      ),
+    );
+    return (tester.widget<DecoratedBox>(box.first).decoration as BoxDecoration)
+            .border!
+        as Border;
+  }
+
+  Finder checkIconsIn(Finder root) => find.descendant(
+    of: root,
+    matching: find.byWidgetPredicate(
+      (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
+    ),
+  );
+
+  testWidgets(
+    'BistreSelectionFrame and Settings pickers show 2px border, check icon, and 36x36/48dp tile target',
+    (tester) async {
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AccentSwatchPill(
+                  label: 'Wax',
+                  swatch: BistreThemeData.warmSepia.accentWax,
+                  selected: true,
+                  onTap: () {},
+                ),
+                AccentSwatchPill(
+                  label: 'Brass',
+                  swatch: BistreThemeData.warmSepia.accentBrass,
+                  selected: false,
+                  onTap: () {},
+                ),
+                ThemePresetChoices(
+                  activePresetId: 'day',
+                  l10n: BistreLocalizations.of(context),
+                  onSelectPreset: (_) {},
+                ),
+                AssistantIconPickerRow(
+                  iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                  open: true,
+                  emojiController: emojiController,
+                  emojiFocusNode: emojiFocusNode,
+                  onToggleOpen: () {},
+                  onSelectPreset: (_) {},
+                  onEmojiChanged: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final selPill = find.widgetWithText(AccentSwatchPill, 'Wax');
+      final unselPill = find.widgetWithText(AccentSwatchPill, 'Brass');
+      expect(
+        find.descendant(
+          of: selPill,
+          matching: find.byType(BistreSelectionFrame),
+        ),
+        findsOneWidget,
+      );
+      expect(frameBorder(tester, selPill).top.width, 2.0);
+      expect(checkIconsIn(selPill), findsOneWidget);
+      expect(frameBorder(tester, unselPill).top.width, 1.0);
+      expect(checkIconsIn(unselPill), findsNothing);
+
+      final presets = find.byType(ThemePresetChoices);
+      expect(
+        find.descendant(
+          of: presets,
+          matching: find.byType(BistreSelectionFrame),
+        ),
+        findsNWidgets(BistreThemePreset.presets.length),
+      );
+      expect(checkIconsIn(presets), findsOneWidget);
+
+      final iconRow = find.byType(AssistantIconPickerRow);
+      Finder iconFrame({required bool selected}) => find.descendant(
+        of: iconRow,
+        matching: find.byWidgetPredicate(
+          (w) => w is BistreSelectionFrame && w.selected == selected,
+        ),
+      );
+      final selFrame = iconFrame(selected: true);
+      final unselFrame = iconFrame(selected: false).first;
+      expect(selFrame, findsOneWidget);
+      expect(tester.getSize(selFrame), const Size.square(36));
+      final expander = tester.widget<TapTargetExpander>(
+        find.ancestor(of: selFrame, matching: find.byType(TapTargetExpander)),
+      );
+      expect(expander.minSize, greaterThanOrEqualTo(48));
+      expect(frameBorder(tester, selFrame).top.width, 2.0);
+      expect(checkIconsIn(selFrame), findsOneWidget);
+      expect(frameBorder(tester, unselFrame).top.width, 1.0);
+      expect(checkIconsIn(unselFrame), findsNothing);
     },
   );
 }

@@ -1,19 +1,16 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_selection_frame.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -577,118 +574,70 @@ void main() {
     },
   );
 
-  Border frameBorder(WidgetTester tester, Finder root) {
-    final box = find.descendant(
-      of: root,
-      matching: find.byWidgetPredicate(
-        (w) =>
-            w is DecoratedBox &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).border is Border,
-      ),
-    );
-    return (tester.widget<DecoratedBox>(box.first).decoration as BoxDecoration)
-            .border!
-        as Border;
-  }
-
-  Finder checkIconsIn(Finder root) => find.descendant(
-    of: root,
-    matching: find.byWidgetPredicate(
-      (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
-    ),
-  );
-
   testWidgets(
-    'BistreSelectionFrame and Settings pickers show 2px border, check icon, and 36x36/48dp tile target',
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
     (tester) async {
-      final emojiController = TextEditingController();
-      final emojiFocusNode = FocusNode();
-      addTearDown(emojiController.dispose);
-      addTearDown(emojiFocusNode.dispose);
-
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
+          ),
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
       await pumpFresh(
         tester,
-        Builder(
-          builder: (context) => SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AccentSwatchPill(
-                  label: 'Wax',
-                  swatch: BistreThemeData.warmSepia.accentWax,
-                  selected: true,
-                  onTap: () {},
-                ),
-                AccentSwatchPill(
-                  label: 'Brass',
-                  swatch: BistreThemeData.warmSepia.accentBrass,
-                  selected: false,
-                  onTap: () {},
-                ),
-                ThemePresetChoices(
-                  activePresetId: 'day',
-                  l10n: BistreLocalizations.of(context),
-                  onSelectPreset: (_) {},
-                ),
-                AssistantIconPickerRow(
-                  iconSlug: AssistantPresetIcon.values.first.storedSlug,
-                  open: true,
-                  emojiController: emojiController,
-                  emojiFocusNode: emojiFocusNode,
-                  onToggleOpen: () {},
-                  onSelectPreset: (_) {},
-                  onEmojiChanged: (_) {},
-                ),
-              ],
-            ),
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
           ),
         ),
+        settle: true,
       );
-
-      final selPill = find.widgetWithText(AccentSwatchPill, 'Wax');
-      final unselPill = find.widgetWithText(AccentSwatchPill, 'Brass');
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
       expect(
-        find.descendant(
-          of: selPill,
-          matching: find.byType(BistreSelectionFrame),
-        ),
-        findsOneWidget,
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
       );
-      expect(frameBorder(tester, selPill).top.width, 2.0);
-      expect(checkIconsIn(selPill), findsOneWidget);
-      expect(frameBorder(tester, unselPill).top.width, 1.0);
-      expect(checkIconsIn(unselPill), findsNothing);
-
-      final presets = find.byType(ThemePresetChoices);
       expect(
-        find.descendant(
-          of: presets,
-          matching: find.byType(BistreSelectionFrame),
-        ),
-        findsNWidgets(BistreThemePreset.presets.length),
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
       );
-      expect(checkIconsIn(presets), findsOneWidget);
-
-      final iconRow = find.byType(AssistantIconPickerRow);
-      Finder iconFrame({required bool selected}) => find.descendant(
-        of: iconRow,
-        matching: find.byWidgetPredicate(
-          (w) => w is BistreSelectionFrame && w.selected == selected,
-        ),
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
       );
-      final selFrame = iconFrame(selected: true);
-      final unselFrame = iconFrame(selected: false).first;
-      expect(selFrame, findsOneWidget);
-      expect(tester.getSize(selFrame), const Size.square(36));
-      final expander = tester.widget<TapTargetExpander>(
-        find.ancestor(of: selFrame, matching: find.byType(TapTargetExpander)),
-      );
-      expect(expander.minSize, greaterThanOrEqualTo(48));
-      expect(frameBorder(tester, selFrame).top.width, 2.0);
-      expect(checkIconsIn(selFrame), findsOneWidget);
-      expect(frameBorder(tester, unselFrame).top.width, 1.0);
-      expect(checkIconsIn(unselFrame), findsNothing);
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
     },
   );
 }

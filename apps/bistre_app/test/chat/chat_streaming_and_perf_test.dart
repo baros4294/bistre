@@ -1,9 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -11,6 +12,7 @@ import 'package:bistre_app/main.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -560,76 +562,80 @@ void main() {
   });
 
   testWidgets(
-    'TabSwitcherModal and FloatingVoicePill keep StreamingPulseDot decorative',
+    'BistreDropdown moves roving platform focus, scrolls long menu, and restores trigger focus',
     (tester) async {
-      final sem = tester.ensureSemantics();
-      try {
-        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-        final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
-        final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
-        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-        addTearDown(() async {
-          ctrl.dispose();
-          await gw.shutdown();
-        });
-        await ctrl.bootstrap('memory');
-        await ctrl.selectThread(t2.id);
-        await ctrl.selectThread(t1.id);
-        gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
-        ctrl.media.dictatingActive = true;
-
-        final l10n = await pumpFresh(
-          tester,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 500,
-                height: 320,
-                child: TabSwitcherModal(
-                  controller: ctrl,
-                  isWide: true,
-                  onClose: () {},
-                ),
+      var selected = 'opt-0';
+      final options = <BistreDropdownOption<String>>[
+        for (var i = 0; i < 14; i++)
+          BistreDropdownOption<String>(value: 'opt-$i', label: 'Option $i'),
+      ];
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(24),
+            child: StatefulBuilder(
+              builder: (_, setState) => BistreDropdown<String>(
+                options: options,
+                selected: selected,
+                semanticsLabel: 'Choice',
+                onSelected: (v) => setState(() => selected = v),
               ),
-              FloatingVoicePill(controller: ctrl),
-            ],
+            ),
           ),
-        );
-        await tester.pump();
-
-        List<String> labelsOf(SemanticsNode root) {
-          final out = <String>[];
-          void visit(SemanticsNode n) {
-            if (n.label.isNotEmpty) out.add(n.label);
-            n.visitChildren((c) {
-              visit(c);
-              return true;
-            });
-          }
-
-          visit(root);
-          return out;
-        }
-
-        final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
-        final modalLabels = labelsOf(
-          tester.getSemantics(find.byType(TabSwitcherModal)),
-        );
-        expect(modalLabels.where((l) => l.contains(replyingBg)).length, 1);
-
-        final voiceLabels = labelsOf(
-          tester.getSemantics(find.byType(FloatingVoicePill)),
-        );
-        expect(
-          voiceLabels
-              .where((l) => l.contains(l10n.t(L10nKey.voicePillListening)))
-              .length,
-          1,
-        );
-      } finally {
-        sem.dispose();
-      }
+        ),
+        settle: true,
+      );
+      final trigger = find.byType(BistreDropdown<String>);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      final menuScroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: menu, matching: find.byType(Scrollable)),
+          )
+          .position;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_1',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_13',
+      );
+      expect(menuScroll.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      expect(menuScroll.pixels, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      final triggerNode = Focus.of(
+        tester.element(
+          find.descendant(of: trigger, matching: find.byType(InkText)).first,
+        ),
+      );
+      expect(triggerNode.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(selected, 'opt-1');
+      expect(triggerNode.hasFocus, isTrue);
     },
   );
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -55,22 +56,13 @@ class _CommandPaletteState extends State<CommandPalette> {
 
   void _selectAndReveal(int index) {
     setState(() => _selectedIndex = index);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctx = _itemKeys[index]?.currentContext;
-      if (ctx == null) return;
-      Scrollable.ensureVisible(
-        ctx,
-        duration:
-            BistreMotion.shouldReduceMotion(
-              context,
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-            )
-            ? Duration.zero
-            : BistreMotion.leaving,
-        alignment: 0.5,
-      );
-    });
+    BistreListboxScroll.revealKeyedItem(
+      context,
+      _itemKeys[index],
+      alignment: 0.5,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
   }
 
   List<_PaletteEntry> _buildEntries(
@@ -229,16 +221,14 @@ class _CommandPaletteState extends State<CommandPalette> {
                 isImeComposing(_queryController.value)) {
               return KeyEventResult.ignored;
             }
-            if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-                entries.isNotEmpty) {
-              _selectAndReveal((clampedIndex + 1) % entries.length);
-              return KeyEventResult.handled;
-            }
-            if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                entries.isNotEmpty) {
-              _selectAndReveal(
-                (clampedIndex - 1 + entries.length) % entries.length,
-              );
+            final next = BistreListboxStep.nextIndex(
+              event,
+              currentIndex: clampedIndex,
+              itemCount: entries.length,
+              composingValue: _queryController.value,
+            );
+            if (next != null) {
+              _selectAndReveal(next);
               return KeyEventResult.handled;
             }
             if (event.logicalKey == LogicalKeyboardKey.enter &&
@@ -299,6 +289,11 @@ class _CommandPaletteState extends State<CommandPalette> {
                         ),
                       ),
                       const FolioDivider(),
+                      BistreListboxLiveAnnouncement(
+                        announcement: entries.isEmpty
+                            ? ''
+                            : entries[clampedIndex].label,
+                      ),
                       Flexible(
                         child: entries.isEmpty
                             ? BistreLiveStatus.text(

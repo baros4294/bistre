@@ -539,15 +539,12 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    try {
+    return runNonFatal(tag, () async {
       final changed = await loader(tid, () => isStillOn(tid, gen));
       if (!changed) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal(tag, e);
-      return 0;
-    }
+    }, 0);
   }
 
   @override
