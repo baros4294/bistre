@@ -202,6 +202,8 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           trailing: h && hint != null ? chip(hint) : null,
           onPressed: _submitting ? null : tap,
         );
+    Widget k(L10nKey key, VoidCallback tap, [String? hint, int style = 0]) =>
+        b(l.t(key), tap, hint, style);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -211,15 +213,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           runSpacing: 6,
           children: [
             if (_can('approve_once'))
-              b(
-                l.t(L10nKey.toolApproveOnce),
-                () => go('approve_once'),
-                'Enter',
-                1,
-              ),
+              k(L10nKey.toolApproveOnce, () => go('approve_once'), 'Enter', 1),
             if (_can('approve_for_thread'))
-              b(
-                l.t(L10nKey.toolApproveChat),
+              k(
+                L10nKey.toolApproveChat,
                 () => go('approve_for_thread'),
                 'Shift+Tab',
               ),
@@ -228,11 +225,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                 l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': prefix}),
                 () => go('approve_once', save: true),
               ),
-            b(l.t(L10nKey.toolComment), _toggleComment, 'Tab'),
+            k(L10nKey.toolComment, _toggleComment, 'Tab'),
             if (_can('deny'))
-              b(l.t(L10nKey.toolDeny), () => unawaited(_sendDeny()), 'Esc'),
-            if (_can('stop'))
-              b(l.t(L10nKey.toolStop), () => go('stop'), null, 2),
+              k(L10nKey.toolDeny, () => unawaited(_sendDeny()), 'Esc'),
+            if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
           ],
         ),
         if (_commentOpen) ...[

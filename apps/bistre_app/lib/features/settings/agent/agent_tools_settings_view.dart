@@ -202,14 +202,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
     setState(() => _discoveringIdBusy = true);
     final report = await widget.controller.discoverMcpServer(server);
-    if (mounted) {
-      setState(() {
-        _discoveringIdBusy = false;
-        if (report != null) {
-          _mcpReports[server.id] = report;
-        }
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _discoveringIdBusy = false;
+      if (report != null) _mcpReports[server.id] = report;
+    });
   }
 
   /// Cached width measurement for the per-tool permission section (`TextPainter` memoization).
@@ -247,6 +244,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     final ctrl = widget.controller;
     final servers = ctrl.mcpServers;
 
+    final isAndroid = BistrePowerGuardHost.isAndroid;
     final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
       child: ListView(
@@ -639,44 +637,33 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             title: l10n.t(L10nKey.settingsSleepSectionTitle),
             subtitle: l10n.t(L10nKey.settingsSleepSectionSubtitle),
             children: [
-              for (final (anchorKey, labelKey, descKey, val, patch)
-                  in <
-                    (
-                      String?,
-                      L10nKey,
-                      L10nKey?,
-                      bool,
-                      EngineSettings Function(bool),
-                    )
-                  >[
-                    (
-                      'agent.keep_awake',
-                      L10nKey.settingsSleepKeepAwake,
-                      null,
-                      ctrl.settings.keepAwakeWhileRunning,
-                      (v) => ctrl.settings.copyWith(keepAwakeWhileRunning: v),
-                    ),
-                    if (ctrl.powerStatus.daemonConnected)
-                      (
-                        null,
-                        L10nKey.settingsSleepDaemonActive,
-                        L10nKey.settingsSleepDaemonActiveDesc,
-                        ctrl.settings.daemonKeepAliveWhenActive,
-                        (v) => ctrl.settings.copyWith(
-                          daemonKeepAliveWhenActive: v,
-                        ),
-                      ),
-                    if (Platform.isWindows)
-                      (
-                        'agent.windows_battery',
-                        L10nKey.settingsSleepWindowsBattery,
-                        L10nKey.settingsSleepWindowsBatteryDesc,
-                        ctrl.settings.windowsKeepAwakeOnBattery,
-                        (v) => ctrl.settings.copyWith(
-                          windowsKeepAwakeOnBattery: v,
-                        ),
-                      ),
-                  ])
+              for (final (anchorKey, labelKey, descKey, val, patch) in [
+                (
+                  'agent.keep_awake',
+                  L10nKey.settingsSleepKeepAwake,
+                  null,
+                  ctrl.settings.keepAwakeWhileRunning,
+                  (bool v) => ctrl.settings.copyWith(keepAwakeWhileRunning: v),
+                ),
+                if (ctrl.powerStatus.daemonConnected)
+                  (
+                    null,
+                    L10nKey.settingsSleepDaemonActive,
+                    L10nKey.settingsSleepDaemonActiveDesc,
+                    ctrl.settings.daemonKeepAliveWhenActive,
+                    (bool v) =>
+                        ctrl.settings.copyWith(daemonKeepAliveWhenActive: v),
+                  ),
+                if (Platform.isWindows)
+                  (
+                    'agent.windows_battery',
+                    L10nKey.settingsSleepWindowsBattery,
+                    L10nKey.settingsSleepWindowsBatteryDesc,
+                    ctrl.settings.windowsKeepAwakeOnBattery,
+                    (bool v) =>
+                        ctrl.settings.copyWith(windowsKeepAwakeOnBattery: v),
+                  ),
+              ])
                 SettingsToggleRow(
                   anchorKey: anchorKey,
                   label: l10n.t(labelKey),
@@ -687,9 +674,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 ),
               SettingsDropdownRow<String>(
                 anchorKey: 'agent.unattended_policy',
-                dropdownKey: const ValueKey<String>(
-                  'agent_unattended_policy_dropdown',
-                ),
+                dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
                 label: l10n.t(L10nKey.settingsSleepUnattendedPolicy),
                 selected: ctrl.settings.unattendedPolicy,
                 onSelected: (v) => unawaited(
@@ -697,9 +682,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     ctrl.settings.copyWith(unattendedPolicy: v),
                   ),
                 ),
-                options: settingsDropdownOptions<String>(l10n, const <
-                  (String, L10nKey)
-                >[
+                options: settingsDropdownOptions(l10n, const [
                   ('pause_and_notify', L10nKey.settingsSleepPolicyPause),
                   ('deny_tier2_and_continue', L10nKey.settingsSleepPolicyDeny),
                   ('sandbox_worktree_auto', L10nKey.settingsSleepPolicySandbox),
@@ -708,24 +691,24 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
               if (!(Platform.isLinux &&
                   (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
                 SettingsToggleRow(
-                  key: const ValueKey<String>('agent_phone_use_row'),
-                  anchorKey: BistrePowerGuardHost.isAndroid
+                  key: const ValueKey('agent_phone_use_row'),
+                  anchorKey: isAndroid
                       ? 'agent.phone_use'
                       : 'agent.computer_use',
                   label: l10n.t(
-                    BistrePowerGuardHost.isAndroid
+                    isAndroid
                         ? L10nKey.settingsAgentPhoneUse
                         : L10nKey.settingsAgentComputerUse,
                   ),
                   description: l10n.t(
-                    BistrePowerGuardHost.isAndroid
+                    isAndroid
                         ? L10nKey.settingsAgentPhoneUseHint
                         : L10nKey.settingsAgentComputerUseHint,
                   ),
                   value: ctrl.uiPrefs.computerUseEnabled,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                   onChanged: (v) => unawaited(_togglePhoneUse(v)),
-                  bottom: BistrePowerGuardHost.isAndroid
+                  bottom: isAndroid
                       ? Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: _statusOrButton(
@@ -743,7 +726,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         )
                       : null,
                 ),
-              if (BistrePowerGuardHost.isAndroid) ...[
+              if (isAndroid) ...[
                 SettingsToggleRow(
                   anchorKey: 'agent.android_keep_ready',
                   label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
@@ -766,26 +749,24 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     () => unawaited(ctrl.requestAndroidBatteryUnrestricted()),
                   ),
                 ),
-                for (final (show, labelKey, btnKey, onTap)
-                    in <(bool, L10nKey, L10nKey, VoidCallback)>[
-                      (
-                        !ctrl.androidPowerState.notificationsEnabled,
-                        L10nKey.settingsSleepAndroidNotifications,
-                        L10nKey.settingsSleepAndroidNotificationsAllow,
-                        () => unawaited(
-                          ctrl.requestAndroidNotificationPermission(),
-                        ),
-                      ),
-                      (
-                        ctrl.androidPowerState.backgroundRestricted ||
-                            ctrl.androidPowerState.isStandbyRestricted,
-                        L10nKey.settingsSleepAndroidBgRestricted,
-                        L10nKey.settingsSleepAndroidOpenAppInfo,
-                        () => unawaited(
-                          BistrePowerGuardHost.openAndroidAppSettings(),
-                        ),
-                      ),
-                    ])
+                for (final (show, labelKey, btnKey, onTap) in [
+                  (
+                    !ctrl.androidPowerState.notificationsEnabled,
+                    L10nKey.settingsSleepAndroidNotifications,
+                    L10nKey.settingsSleepAndroidNotificationsAllow,
+                    () =>
+                        unawaited(ctrl.requestAndroidNotificationPermission()),
+                  ),
+                  (
+                    ctrl.androidPowerState.backgroundRestricted ||
+                        ctrl.androidPowerState.isStandbyRestricted,
+                    L10nKey.settingsSleepAndroidBgRestricted,
+                    L10nKey.settingsSleepAndroidOpenAppInfo,
+                    () => unawaited(
+                      BistrePowerGuardHost.openAndroidAppSettings(),
+                    ),
+                  ),
+                ])
                   if (show)
                     BistreSettingRow(
                       label: l10n.t(labelKey),
@@ -799,7 +780,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             ],
           ),
           // 5. Optional Android Termux Bridge (hidden on Windows/Linux desktops)
-          if (BistrePowerGuardHost.isAndroid) ...[
+          if (isAndroid) ...[
             const SizedBox(height: 16),
             AndroidTermuxBridgeCard(
               controller: ctrl,

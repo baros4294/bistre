@@ -8,7 +8,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'media_options_control.dart';
 
-const List<String> _kDefaultImageRatios = <String>[
+const _kDefaultImageRatios = [
   '1:1',
   '16:9',
   '9:16',
@@ -18,7 +18,7 @@ const List<String> _kDefaultImageRatios = <String>[
   '2:3',
   '21:9',
 ];
-const List<String> _kDefaultImageSizes = <String>[
+const _kDefaultImageSizes = [
   '1K',
   '2K',
   '4K',
@@ -26,30 +26,12 @@ const List<String> _kDefaultImageSizes = <String>[
   '1536x1024',
   '1024x1536',
 ];
-const List<String> _kDefaultVideoRatios = <String>[
-  '16:9',
-  '9:16',
-  '1:1',
-  '4:3',
-  '3:4',
-  '21:9',
-];
-const List<String> _kDefaultVideoSizes = <String>[
-  '480p',
-  '720p',
-  '1080p',
-  '4k',
-];
-const List<int> _kDefaultVideoDurations = <int>[4, 5, 8, 10, 15];
-const List<int> _kSpeedPresetsMilli = <int>[750, 1000, 1250, 1500, 2000];
-const List<String> _kImageFormats = <String>['png', 'webp', 'jpeg'];
-const List<String> _kAudioFormats = <String>[
-  'wav',
-  'mp3',
-  'flac',
-  'opus',
-  'aac',
-];
+const _kDefaultVideoRatios = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
+const _kDefaultVideoSizes = ['480p', '720p', '1080p', '4k'];
+const _kDefaultVideoDurations = [4, 5, 8, 10, 15];
+const _kSpeedPresetsMilli = [750, 1000, 1250, 1500, 2000];
+const _kImageFormats = ['png', 'webp', 'jpeg'];
+const _kAudioFormats = ['wav', 'mp3', 'flac', 'opus', 'aac'];
 
 /// Scrollable popover body rendering modality-scoped Image, Video, or Audio controls with
 /// IME-safe custom text inputs and progressive disclosure (`DisclosureReveal`).
@@ -193,7 +175,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     placeholder,
     (s) => onApply(_parsePositiveClamped(s, max)),
   );
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -600,33 +581,43 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ValueChanged<T?> onSelect, {
     Widget? Function(T)? leading,
     Widget? customRow,
-  }) => _col([
-    InkText(l10n.t(title), role: InkTextRole.labelStrong),
-    const SizedBox(height: BistreSpacing.s4),
-    Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        InkChip(
-          label: l10n.t(L10nKey.chatMediaDefault),
-          selected: chosen == null,
-          onSelected: () => onSelect(null),
-        ),
-        for (final c in choices)
+  }) {
+    final optionLabel = l10n.t(title);
+    return _col([
+      InkText(optionLabel, role: InkTextRole.labelStrong),
+      const SizedBox(height: BistreSpacing.s4),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
           InkChip(
-            label: label(c),
-            leading: leading?.call(c),
-            selected: c == chosen,
-            onSelected: () => onSelect(c),
+            label: l10n.t(L10nKey.chatMediaDefault),
+            tooltip: l10n.t(L10nKey.chatMediaDefaultHint, {
+              'option': optionLabel,
+            }),
+            selected: chosen == null,
+            onSelected: () => onSelect(null),
           ),
+          for (final c in choices)
+            InkChip(
+              label: label(c),
+              tooltip: l10n.t(L10nKey.chatMediaChoiceHint, {
+                'option': optionLabel,
+                'value': label(c),
+              }),
+              leading: leading?.call(c),
+              selected: c == chosen,
+              onSelected: () => onSelect(c),
+            ),
+        ],
+      ),
+      if (customRow != null) ...[
+        const SizedBox(height: BistreSpacing.s8),
+        customRow,
       ],
-    ),
-    if (customRow != null) ...[
-      const SizedBox(height: BistreSpacing.s8),
-      customRow,
-    ],
-    const SizedBox(height: BistreSpacing.s12),
-  ]);
+      const SizedBox(height: BistreSpacing.s12),
+    ]);
+  }
 
   Widget _customApplyRow(
     BistreLocalizationController l10n,

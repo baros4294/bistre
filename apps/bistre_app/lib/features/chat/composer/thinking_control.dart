@@ -146,12 +146,16 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
           children: [
             InkChip(
               label: l10n.t(L10nKey.chatEffortAdaptive),
+              tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
               selected: isAdaptive,
               onSelected: () => widget.onChanged('adaptive'),
             ),
             if (levels.length == 1)
               InkChip(
                 label: l10n.t(levels.single.$2),
+                tooltip: l10n.t(L10nKey.chatEffortFixedHint, <String, Object?>{
+                  'level': l10n.t(levels.single.$2),
+                }),
                 selected: at == 0,
                 onSelected: () => widget.onChanged(levels.single.$1),
               ),

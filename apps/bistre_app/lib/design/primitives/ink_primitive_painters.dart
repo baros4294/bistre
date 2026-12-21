@@ -377,14 +377,13 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   );
   bool _closing = false;
   bool _started = false;
-  bool _overlayTracked = false;
+  int _overlayDepth = 0;
 
   @override
   void initState() {
     super.initState();
     widget.controller._fade = this;
-    _overlayTracked = true;
-    HoverHint.beginOverlay();
+    _overlayDepth = HoverHint.beginOverlay();
   }
 
   @override
@@ -412,11 +411,9 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   }
 
   void _resetVisible() {
-    if (_closing && mounted) setState(() => _closing = false);
-    if (!_overlayTracked) {
-      _overlayTracked = true;
-      HoverHint.beginOverlay();
-    }
+    final reopened = _overlayDepth == 0;
+    if (reopened) _overlayDepth = HoverHint.beginOverlay();
+    if ((_closing || reopened) && mounted) setState(() => _closing = false);
     if (mounted && BistreMotion.shouldReduceMotion(context)) {
       _opacity.value = 1;
     } else {
@@ -425,8 +422,8 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   }
 
   void _endOverlay() {
-    if (!_overlayTracked) return;
-    _overlayTracked = false;
+    if (_overlayDepth == 0) return;
+    _overlayDepth = 0;
     HoverHint.endOverlay();
   }
 
@@ -447,7 +444,10 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   Widget build(BuildContext context) => IgnorePointer(
     ignoring: _closing,
-    child: FadeTransition(opacity: _curved, child: widget.child),
+    child: HoverHint.overlayScope(
+      depth: _overlayDepth,
+      child: FadeTransition(opacity: _curved, child: widget.child),
+    ),
   );
 }
 

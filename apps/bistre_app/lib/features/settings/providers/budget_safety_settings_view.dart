@@ -231,6 +231,14 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                                 label: rtl
                                     ? l10n.isolateLtr(preset.$2)
                                     : preset.$2,
+                                tooltip: l10n.t(
+                                  L10nKey.settingsBudgetQuickCapHint,
+                                  <String, Object?>{
+                                    'amount': rtl
+                                        ? l10n.isolateLtr(preset.$2)
+                                        : preset.$2,
+                                  },
+                                ),
                                 selected: capMicros == preset.$1,
                                 onSelected: () {
                                   setState(() => _customAmountInvalid = false);

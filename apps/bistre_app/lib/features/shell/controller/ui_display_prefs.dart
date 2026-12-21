@@ -185,6 +185,13 @@ class UiDisplayPrefs {
       'customTheme': customTheme.toJson(),
   };
 
+  /// Reads a boolean preference by its JSON key.
+  bool flag(String jsonKey) => toJson()[jsonKey] as bool;
+
+  /// Returns a copy with [jsonKey] set to [value].
+  UiDisplayPrefs withFlag(String jsonKey, bool value) =>
+      fromJson(<String, Object?>{...toJson(), jsonKey: value});
+
   static UiDisplayPrefs fromJson(Map<String, Object?> m) {
     bool b(String k, bool d) => m[k] as bool? ?? d;
     final light = m['codeSyntaxThemeLight'] as String? ?? '';

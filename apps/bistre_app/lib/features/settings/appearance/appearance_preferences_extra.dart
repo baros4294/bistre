@@ -55,32 +55,33 @@ Widget buildAppearancePreferencesExtraSliver(
 WidgetBuilder _toggleRow(
   BistreLocalizationController l10n,
   FolioController ctrl,
+  UiDisplayPrefs p,
   String anchorKey,
   L10nKey key,
-  bool value,
-  UiDisplayPrefs Function(bool v) update, {
+  String field, {
   ValueChanged<bool>? sideEffect,
   Widget? bottom,
 }) =>
     (_) => SettingsToggleRow(
       anchorKey: anchorKey,
       label: l10n.t(key),
-      value: value,
+      value: p.flag(field),
       reduceMotionOverride: ctrl.reduceMotionOverride,
       bottom: bottom,
       onChanged: (v) {
         sideEffect?.call(v);
-        unawaited(ctrl.saveUiPrefs(update(v), quiet: true));
+        unawaited(ctrl.saveUiPrefs(p.withFlag(field, v), quiet: true));
       },
     );
 
 List<WidgetBuilder> _prefToggles(
   BistreLocalizationController l10n,
   FolioController ctrl,
-  List<(String, L10nKey, bool, UiDisplayPrefs Function(bool))> specs,
+  UiDisplayPrefs p,
+  List<(String, L10nKey, String)> specs,
 ) => <WidgetBuilder>[
-  for (final (suffix, key, value, update) in specs)
-    _toggleRow(l10n, ctrl, 'appearance.prefs.$suffix', key, value, update),
+  for (final (suffix, key, field) in specs)
+    _toggleRow(l10n, ctrl, p, 'appearance.prefs.$suffix', key, field),
 ];
 
 List<WidgetBuilder> _displayRowBuilders(
@@ -102,61 +103,28 @@ List<WidgetBuilder> _displayRowBuilders(
       ('hidden', L10nKey.settingsPrefsNavHidden),
     ]),
   ),
-  ..._prefToggles(l10n, ctrl, [
-    (
-      'show_model_icon',
-      L10nKey.settingsPrefsShowModelIcon,
-      p.showModelIcon,
-      (v) => p.copyWith(showModelIcon: v),
-    ),
-    (
-      'show_model_name',
-      L10nKey.settingsPrefsShowModelName,
-      p.showModelName,
-      (v) => p.copyWith(showModelName: v),
-    ),
+  ..._prefToggles(l10n, ctrl, p, const [
+    ('show_model_icon', L10nKey.settingsPrefsShowModelIcon, 'showModelIcon'),
+    ('show_model_name', L10nKey.settingsPrefsShowModelName, 'showModelName'),
     (
       'show_provider_model',
       L10nKey.settingsPrefsShowProviderModel,
-      p.showProviderAfterModel,
-      (v) => p.copyWith(showProviderAfterModel: v),
+      'showProviderAfterModel',
     ),
-    (
-      'show_thinking',
-      L10nKey.settingsPrefsShowThinking,
-      p.showThinkingCards,
-      (v) => p.copyWith(showThinkingCards: v),
-    ),
-    (
-      'show_tools',
-      L10nKey.settingsPrefsShowTools,
-      p.showToolCards,
-      (v) => p.copyWith(showToolCards: v),
-    ),
+    ('show_thinking', L10nKey.settingsPrefsShowThinking, 'showThinkingCards'),
+    ('show_tools', L10nKey.settingsPrefsShowTools, 'showToolCards'),
     (
       'show_chat_dates',
       L10nKey.settingsPrefsShowChatDates,
-      p.showChatListDates,
-      (v) => p.copyWith(showChatListDates: v),
+      'showChatListDates',
     ),
     (
       'show_timestamps',
       L10nKey.settingsPrefsShowTimestamps,
-      p.showUserTimestamp,
-      (v) => p.copyWith(showUserTimestamp: v),
+      'showUserTimestamp',
     ),
-    (
-      'show_user_name',
-      L10nKey.settingsPrefsShowUserName,
-      p.showUserName,
-      (v) => p.copyWith(showUserName: v),
-    ),
-    (
-      'show_sent_files',
-      L10nKey.settingsPrefsShowSentFiles,
-      p.showSentFiles,
-      (v) => p.copyWith(showSentFiles: v),
-    ),
+    ('show_user_name', L10nKey.settingsPrefsShowUserName, 'showUserName'),
+    ('show_sent_files', L10nKey.settingsPrefsShowSentFiles, 'showSentFiles'),
   ]),
 ];
 
@@ -166,24 +134,13 @@ List<WidgetBuilder> _renderingRowBuilders(
   FolioController ctrl,
   UiDisplayPrefs p,
 ) => <WidgetBuilder>[
-  ..._prefToggles(l10n, ctrl, [
-    (
-      'render_user_md',
-      L10nKey.settingsPrefsRenderUserMd,
-      p.renderUserMarkdown,
-      (v) => p.copyWith(renderUserMarkdown: v),
-    ),
-    (
-      'render_math',
-      L10nKey.settingsPrefsRenderMath,
-      p.renderMathFormulas,
-      (v) => p.copyWith(renderMathFormulas: v),
-    ),
+  ..._prefToggles(l10n, ctrl, p, const [
+    ('render_user_md', L10nKey.settingsPrefsRenderUserMd, 'renderUserMarkdown'),
+    ('render_math', L10nKey.settingsPrefsRenderMath, 'renderMathFormulas'),
     (
       'collapse_code',
       L10nKey.settingsPrefsCollapseCode,
-      p.autoCollapseCodeBlocks,
-      (v) => p.copyWith(autoCollapseCodeBlocks: v),
+      'autoCollapseCodeBlocks',
     ),
   ]),
   (_) => _buildSyntaxThemeRow(theme, l10n, ctrl, p),
@@ -249,54 +206,38 @@ List<WidgetBuilder> _behaviorRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
   UiDisplayPrefs p,
-) => _prefToggles(l10n, ctrl, [
+) => _prefToggles(l10n, ctrl, p, const [
   (
     'collapse_thinking',
     L10nKey.settingsPrefsCollapseThinking,
-    p.autoCollapseThinking,
-    (v) => p.copyWith(autoCollapseThinking: v),
+    'autoCollapseThinking',
   ),
   (
     'confirm_regenerate',
     L10nKey.settingsPrefsConfirmRegenerate,
-    p.confirmBeforeRegenerating,
-    (v) => p.copyWith(confirmBeforeRegenerating: v),
+    'confirmBeforeRegenerating',
   ),
-  (
-    'collapse_long',
-    L10nKey.settingsPrefsCollapseLong,
-    p.collapseLongMessages,
-    (v) => p.copyWith(collapseLongMessages: v),
-  ),
+  ('collapse_long', L10nKey.settingsPrefsCollapseLong, 'collapseLongMessages'),
   (
     'follow_replies',
     L10nKey.settingsPrefsFollowReplies,
-    p.followWhileStreaming,
-    (v) => p.copyWith(followWhileStreaming: v),
+    'followWhileStreaming',
   ),
-  (
-    'new_chat_launch',
-    L10nKey.settingsPrefsNewChatOnLaunch,
-    p.newChatOnLaunch,
-    (v) => p.copyWith(newChatOnLaunch: v),
-  ),
+  ('new_chat_launch', L10nKey.settingsPrefsNewChatOnLaunch, 'newChatOnLaunch'),
   (
     'new_chat_assistant',
     L10nKey.settingsPrefsNewChatOnAssistant,
-    p.newChatOnAssistantSwitch,
-    (v) => p.copyWith(newChatOnAssistantSwitch: v),
+    'newChatOnAssistantSwitch',
   ),
   (
     'new_chat_delete',
     L10nKey.settingsPrefsNewChatAfterDelete,
-    p.newChatAfterDelete,
-    (v) => p.copyWith(newChatAfterDelete: v),
+    'newChatAfterDelete',
   ),
   (
     'confirm_delete',
     L10nKey.settingsPrefsConfirmDelete,
-    p.confirmBeforeDeletingChat,
-    (v) => p.copyWith(confirmBeforeDeletingChat: v),
+    'confirmBeforeDeletingChat',
   ),
 ]);
 
@@ -308,18 +249,18 @@ List<WidgetBuilder> _desktopRowBuilders(
   _toggleRow(
     l10n,
     ctrl,
+    p,
     'appearance.desktop.notify',
     L10nKey.settingsDesktopNotify,
-    p.desktopNotifyOnComplete,
-    (v) => p.copyWith(desktopNotifyOnComplete: v),
+    'desktopNotifyOnComplete',
   ),
   _toggleRow(
     l10n,
     ctrl,
+    p,
     'appearance.desktop.notify_sound',
     L10nKey.settingsDesktopNotifySound,
-    p.desktopNotifySound,
-    (v) => p.copyWith(desktopNotifySound: v),
+    'desktopNotifySound',
     bottom: Align(
       alignment: AlignmentDirectional.centerStart,
       child: EngravedButton(
@@ -333,19 +274,19 @@ List<WidgetBuilder> _desktopRowBuilders(
     _toggleRow(
       l10n,
       ctrl,
+      p,
       'appearance.desktop.run_startup',
       L10nKey.settingsDesktopRunStartup,
-      p.runOnStartup,
-      (v) => p.copyWith(runOnStartup: v),
+      'runOnStartup',
       sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
     ),
     _toggleRow(
       l10n,
       ctrl,
+      p,
       'appearance.desktop.system_tray',
       L10nKey.settingsDesktopSystemTray,
-      p.systemTrayEnabled,
-      (v) => p.copyWith(systemTrayEnabled: v),
+      'systemTrayEnabled',
       sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
     ),
   ],
