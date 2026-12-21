@@ -8,7 +8,7 @@ mod worktree;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use bistre_protocol::{
     BistreError, BistreResult, CronJobRecord, DiagnosticKey, RunStatus, lock_or_recover,
@@ -34,7 +34,7 @@ pub use worktree::{
 pub const MAX_SCHEDULED_WORKTREES: usize = 8;
 
 /// Shared notification woken immediately on cron job upserts and OS power-resume events (`D4-7`).
-static CRON_WAKE_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
+static CRON_WAKE_NOTIFY: LazyLock<Arc<Notify>> = LazyLock::new(|| Arc::new(Notify::new()));
 static CRON_WAKE_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// Process-wide atomic claim guard keyed by `(db_path, job_id)` preventing overlapping launches
@@ -44,7 +44,7 @@ static CRON_CLAIM_GUARD: LazyLock<Mutex<HashMap<(PathBuf, String), i64>>> =
 
 /// Returns the shared wake `Notify` observed by the daemon cron scheduler loop (`D4-7`).
 pub fn cron_wake_notify() -> Arc<Notify> {
-    Arc::clone(CRON_WAKE_NOTIFY.get_or_init(|| Arc::new(Notify::new())))
+    Arc::clone(&CRON_WAKE_NOTIFY)
 }
 
 /// Monotonic wake counter incremented on every [`notify_cron_scheduler`] call so loops never lose
