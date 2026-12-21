@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -110,16 +111,17 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             ),
             const SizedBox(height: BistreSpacing.s8),
           ],
-          if (_failed || (!_loading && _entries.isEmpty))
-            InkText(
-              l10n.t(
-                _failed
-                    ? L10nKey.settingsAgentMcpRegistryFailed
-                    : L10nKey.settingsAgentMcpRegistryEmpty,
-              ),
-              role: InkTextRole.captionMeta,
-              color: _failed ? theme.statusWarn : theme.inkSecondary,
-            ),
+          BistreLiveStatus.text(
+            _failed
+                ? l10n.t(L10nKey.settingsAgentMcpRegistryFailed)
+                : !_loading && _entries.isEmpty
+                ? l10n.t(L10nKey.settingsAgentMcpRegistryEmpty)
+                : '',
+            color: _failed ? theme.statusWarn : theme.inkSecondary,
+            debounce: _failed
+                ? Duration.zero
+                : BistreLiveStatus.defaultDebounce,
+          ),
           if (_cursor != null && !_failed && _entries.isNotEmpty)
             Align(
               alignment: AlignmentDirectional.centerStart,
