@@ -25,10 +25,12 @@ class ShortcutsSettingsView extends StatefulWidget {
     super.key,
     required this.controller,
     this.embedded = false,
+    @visibleForTesting this.showQuickEntry,
   });
 
   final FolioController controller;
   final bool embedded;
+  final bool? showQuickEntry;
 
   @override
   State<ShortcutsSettingsView> createState() => _ShortcutsSettingsViewState();
@@ -114,6 +116,14 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     });
   }
 
+  static bool _isArrowKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.arrowUp ||
+      key == LogicalKeyboardKey.arrowDown ||
+      key == LogicalKeyboardKey.arrowLeft ||
+      key == LogicalKeyboardKey.arrowRight;
+
+  bool get _showQuickEntry => widget.showQuickEntry ?? Platform.isWindows;
+
   KeyEventResult _handleKeyCapture(FocusNode node, KeyEvent event) {
     if (_recordingActionId == null || event is! KeyDownEvent) {
       return KeyEventResult.ignored;
@@ -124,6 +134,14 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return KeyEventResult.handled;
     }
     final hw = HardwareKeyboard.instance;
+    final bareKey =
+        !hw.isControlPressed && !hw.isAltPressed && !hw.isMetaPressed;
+    if (bareKey &&
+        (key == LogicalKeyboardKey.tab ||
+            (!hw.isShiftPressed && _isArrowKey(key)))) {
+      _cancelRecording();
+      return KeyEventResult.ignored;
+    }
     final ctrl = widget.controller;
     final targetId = _recordingActionId!;
     final quickEntry = targetId == _kQuickEntryId;
@@ -139,8 +157,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final combo = pressed.combo;
     // A function key alone is fine inside Bistre, but from any app it would take the key
     // from every other program.
-    final bareKey =
-        !hw.isControlPressed && !hw.isAltPressed && !hw.isMetaPressed;
     final takenBy = combo == null
         ? null
         : ShortcutActionSpec.defaults
@@ -152,7 +168,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                   .firstOrNull
                   ?.labelKey ??
               (!quickEntry &&
-                      Platform.isWindows &&
+                      _showQuickEntry &&
                       ShortcutCombo.same(ctrl.uiPrefs.quickEntryShortcut, combo)
                   ? L10nKey.shortcutsQuickEntry
                   : null);
@@ -217,7 +233,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             ctrl.shortcutFor(spec.id),
           _kEscCombo,
         ];
-        final quickCombo = Platform.isWindows
+        final quickCombo = _showQuickEntry
             ? ctrl.uiPrefs.quickEntryShortcut
             : '';
         final measureKey = Object.hash(
@@ -232,23 +248,12 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             theme.inkPrimary,
             config: theme.typography,
           ).copyWith(fontSize: 12);
-          var widest = 0.0;
-          for (final combo in combos) {
-            final w = _measureKeycapStripWidth(
-              combo,
-              keyStyle,
-              textDirection,
-              scaler,
-            );
-            if (w > widest) widest = w;
-          }
-          _cachedWidestKeycap = widest;
-          _cachedQuickKeycap = _measureKeycapStripWidth(
-            quickCombo,
-            keyStyle,
-            textDirection,
-            scaler,
-          );
+          double measure(String c) =>
+              _measureKeycapStripWidth(c, keyStyle, textDirection, scaler);
+          _cachedWidestKeycap = combos
+              .map(measure)
+              .fold(0.0, (a, b) => a > b ? a : b);
+          _cachedQuickKeycap = measure(quickCombo);
           _keycapMeasureKey = measureKey;
         }
         final rowInnerWidth =
@@ -273,7 +278,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     combo: ctrl.shortcutFor(spec.id),
                     recording: _recordingActionId == spec.id,
                     recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-                    isRefusal: _refusal != null,
                     stacked: stackAll,
                     onTap: () => _startRecording(spec.id),
                   ),
@@ -306,7 +310,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                 ),
               ],
             ),
-            if (Platform.isWindows) ...[
+            if (_showQuickEntry) ...[
               const SizedBox(height: BistreSpacing.s16),
               _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
             ],
@@ -360,7 +364,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               emptyLabel: l10n.t(L10nKey.shortcutsOff),
               recording: _recordingActionId == _kQuickEntryId,
               recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-              isRefusal: _refusal != null,
               stacked: stacked,
               onTap: () => _startRecording(_kQuickEntryId),
             ),
@@ -384,10 +387,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                         refused && combo.isNotEmpty
                         ? Padding(
                             padding: const EdgeInsetsDirectional.only(top: 6),
-                            child: InkText(
-                              l10n.t(L10nKey.shortcutsQuickEntryRefused),
-                              role: InkTextRole.captionMeta,
-                              color: theme.statusWarn,
+                            child: Semantics(
+                              liveRegion: true,
+                              child: InkText(
+                                l10n.t(L10nKey.shortcutsQuickEntryRefused),
+                                role: InkTextRole.captionMeta,
+                                color: theme.statusWarn,
+                              ),
                             ),
                           )
                         : const SizedBox.shrink(),
@@ -421,7 +427,6 @@ class _ShortcutRow extends StatelessWidget {
     required this.recording,
     required this.recordHint,
     required this.onTap,
-    this.isRefusal = false,
     this.stacked = false,
     this.emptyLabel = '',
   });
@@ -433,35 +438,30 @@ class _ShortcutRow extends StatelessWidget {
   final String emptyLabel;
   final bool recording;
   final String recordHint;
-  final bool isRefusal;
   final bool stacked;
   final VoidCallback onTap;
 
   Widget _buildStatus(BistreThemeData theme) {
     if (recording) {
-      final badge = WaxSealBadge(label: recordHint, status: WaxSealStatus.warn);
-      return isRefusal
-          ? Semantics(liveRegion: true, child: badge)
-          : ExcludeSemantics(child: badge);
-    }
-    if (combo.isEmpty) {
-      return ExcludeSemantics(
-        child: InkText(emptyLabel, role: InkTextRole.captionMeta),
+      return Semantics(
+        liveRegion: true,
+        child: WaxSealBadge(label: recordHint, status: WaxSealStatus.warn),
       );
     }
-    return ExcludeSemantics(child: _KeycapStrip(combo: combo));
+    return ExcludeSemantics(
+      child: combo.isEmpty
+          ? InkText(
+              emptyLabel,
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            )
+          : _KeycapStrip(combo: combo),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final labelText = ExcludeSemantics(
-      child: InkText(
-        label,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkPrimary,
-      ),
-    );
     return SettingsHoverTile(
       label: label,
       borderRadius: BorderRadius.zero,
@@ -478,7 +478,13 @@ class _ShortcutRow extends StatelessWidget {
           ),
           child: _ShortcutsSettingsViewState._pairLayout(
             stacked: stacked,
-            leading: labelText,
+            leading: ExcludeSemantics(
+              child: InkText(
+                label,
+                role: InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+              ),
+            ),
             trailing: _buildStatus(theme),
             flexTrailing: recording,
           ),
