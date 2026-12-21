@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
-import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 
@@ -224,16 +223,7 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> _refreshAfterRun(String threadId) => guardVoid(() async {
     final active = threadStore.activeThread?.id == threadId;
-    final (
-      threads,
-      dailySpend,
-      health,
-      stats,
-      runs,
-      power,
-      steering,
-      _,
-    ) = await (
+    final (threads, spend, health, stats, runs, power, steer, _) = await (
       gateway.listThreads(),
       gateway.getWalletDailySpendMicros(),
       gateway.getHealth(),
@@ -248,18 +238,17 @@ mixin FolioSessionMixin on FolioControllerBase {
     threadStore
       ..threads = withoutPendingDeletes(threads)
       ..syncActiveThreadFromList();
-    catalog.walletDailySpendMicros = dailySpend;
+    catalog.walletDailySpendMicros = spend;
     session.health = health;
     catalog.storageStats = stats;
     session.agentRuns = runs;
     session.powerStatus = power;
-    if (steering != null) {
-      session.setPendingSteeringFor(threadId, steering);
-    }
-    final mask = steering != null
-        ? StoreMask.sessionComposer
-        : StoreMask.session;
-    notify(StoreMask.thread | StoreMask.catalog | mask);
+    if (steer != null) session.setPendingSteeringFor(threadId, steer);
+    notify(
+      StoreMask.thread |
+          StoreMask.catalog |
+          (steer != null ? StoreMask.sessionComposer : StoreMask.session),
+    );
   }, threadId: threadId);
 
   Future<void> refreshRunsAndPower() =>
@@ -289,7 +278,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     final clean = rawText.trim();
     final targetThreadId = threadStore.activeThread?.id;
     if (clean.isEmpty || targetThreadId == null) return false;
-    return guardOr(false, () async {
+    return guardControllerBool(this, () async {
       await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
       final list = await gateway.listPendingSteering(targetThreadId);
       if (session.disposed) return false;

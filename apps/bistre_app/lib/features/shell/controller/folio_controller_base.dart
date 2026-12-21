@@ -12,6 +12,7 @@ import '../../../platform/power_guard_host.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'catalog_store.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'live_turn_notifier.dart';
 import 'media_voice_store.dart';
 import 'session_store.dart';
@@ -206,7 +207,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
-      guardOr<void>(null, action, threadId: threadId);
+      guardControllerOrNull<void>(this, action, threadId: threadId);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();

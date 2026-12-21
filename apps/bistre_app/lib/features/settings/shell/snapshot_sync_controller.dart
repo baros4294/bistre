@@ -34,6 +34,12 @@ class SnapshotSyncController extends ChangeNotifier {
     super.dispose();
   }
 
+  Future<void> loadConfig() =>
+      _folio.runNonFatal<void>('load_sync_config', () async {
+        config = await _folio.gateway.getSyncConfig();
+        _emit();
+      }, null);
+
   Future<T> _runBusy<T>(
     T fallback,
     Future<T> Function() action, {
@@ -52,12 +58,6 @@ class SnapshotSyncController extends ChangeNotifier {
       _emit();
     }
   }
-
-  Future<void> loadConfig() =>
-      _folio.runNonFatal<void>('load_sync_config', () async {
-        config = await _folio.gateway.getSyncConfig();
-        _emit();
-      }, null);
 
   Future<bool> saveConfig(EngineSyncConfigInput input) =>
       _runBusy(false, () async {

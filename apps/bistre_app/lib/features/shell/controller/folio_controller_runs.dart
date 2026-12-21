@@ -120,24 +120,27 @@ mixin FolioRunsMixin on FolioControllerBase {
     }
   }
 
-  void onTextDelta(String threadId, String delta, String nodeId) {
-    if (liveTurn.value?.threadId == threadId) {
-      liveTurn.appendText(threadId, delta, nodeId: nodeId);
-      return;
-    }
-    final turn = session.backgroundTurns[threadId];
-    if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    turn.appendText(delta);
-  }
+  void onTextDelta(String threadId, String delta, String nodeId) =>
+      _appendDelta(threadId, delta, nodeId, thinking: false);
 
-  void onThinkingDelta(String threadId, String delta, String nodeId) {
+  void onThinkingDelta(String threadId, String delta, String nodeId) =>
+      _appendDelta(threadId, delta, nodeId, thinking: true);
+
+  void _appendDelta(
+    String threadId,
+    String delta,
+    String nodeId, {
+    required bool thinking,
+  }) {
     if (liveTurn.value?.threadId == threadId) {
-      liveTurn.appendThinking(threadId, delta, nodeId: nodeId);
+      thinking
+          ? liveTurn.appendThinking(threadId, delta, nodeId: nodeId)
+          : liveTurn.appendText(threadId, delta, nodeId: nodeId);
       return;
     }
     final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    turn.appendThinking(delta);
+    thinking ? turn.appendThinking(delta) : turn.appendText(delta);
   }
 
   static String _viewedKey(String threadId) =>
@@ -232,9 +235,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     for (final threadId in stale) {
       session.endLiveRun(threadId);
     }
-    if (stale.isNotEmpty) {
-      notify(StoreMask.run);
-    }
+    if (stale.isNotEmpty) notify(StoreMask.run);
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
@@ -384,7 +385,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    return guardOr(false, () async {
+    return guardControllerBool(this, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,

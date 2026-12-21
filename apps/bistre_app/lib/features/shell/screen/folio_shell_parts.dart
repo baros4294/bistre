@@ -64,43 +64,39 @@ class CompactTabBadge extends StatelessWidget {
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
-          builder: (_, hovered, focused) => ConstrainedBox(
+          builder: (_, hovered, focused) => Container(
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: active
-                    ? theme.accentBrass.withValues(alpha: 0.16)
-                    : (hovered ? theme.hoverTint : theme.bgSurface),
-                borderRadius: BistreRadius.chip,
-                border: Border.all(
-                  color: focused || active
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: focused ? 1.8 : 1,
-                ),
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: active
+                  ? theme.accentBrass.withValues(alpha: 0.16)
+                  : (hovered ? theme.hoverTint : theme.bgSurface),
+              borderRadius: BistreRadius.chip,
+              border: Border.all(
+                color: focused || active
+                    ? theme.accentBrass
+                    : theme.borderHairline,
+                width: focused ? 1.8 : 1,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (active) ...[
-                      StreamingPulseDot(
-                        color: theme.accentBrass,
-                        size: 6,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    InkText(
-                      count.toString(),
-                      role: InkTextRole.labelStrong,
-                      color: active ? theme.accentBrass : theme.inkPrimary,
-                    ),
-                  ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (active) ...[
+                  StreamingPulseDot(
+                    color: theme.accentBrass,
+                    size: 6,
+                    reduceMotionOverride: reduceMotionOverride,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                InkText(
+                  count.toString(),
+                  role: InkTextRole.labelStrong,
+                  color: active ? theme.accentBrass : theme.inkPrimary,
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -117,6 +113,7 @@ class HeaderPressable extends StatelessWidget {
     required this.child,
     required this.semanticsLabel,
     required this.onPressed,
+    this.expanded,
     this.focusNode,
     this.cursor = SystemMouseCursors.click,
   });
@@ -124,6 +121,7 @@ class HeaderPressable extends StatelessWidget {
   final Widget child;
   final String semanticsLabel;
   final VoidCallback? onPressed;
+  final bool? expanded;
   final FocusNode? focusNode;
   final MouseCursor cursor;
 
@@ -134,6 +132,7 @@ class HeaderPressable extends StatelessWidget {
       child: BistreInteractive(
         focusNode: focusNode,
         semanticsLabel: semanticsLabel,
+        expanded: expanded,
         enabled: onPressed != null,
         cursor: onPressed != null ? cursor : MouseCursor.defer,
         focusBorderRadius: BistreRadius.r6,
@@ -169,21 +168,19 @@ class UpdateTopBanner extends StatelessWidget {
     UpdateDownloadProgress p,
   ) {
     if (p.isVerifying) {
-      return l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
-        'version': p.version,
-      });
+      return l10n.t(L10nKey.settingsOtaVerifying, {'version': p.version});
     }
     final dl = UpdateDownloadProgress.formatBytes(p.downloadedBytes);
     if (p.totalBytes > 0) {
       final pct = ((p.downloadedBytes * 100) ~/ p.totalBytes).clamp(0, 100);
-      return l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
+      return l10n.t(L10nKey.settingsOtaDownloadingProgress, {
         'version': p.version,
         'percent': '$pct',
         'downloaded': dl,
         'total': UpdateDownloadProgress.formatBytes(p.totalBytes),
       });
     }
-    return l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
+    return l10n.t(L10nKey.settingsOtaDownloadingBytes, {
       'version': p.version,
       'downloaded': dl,
     });

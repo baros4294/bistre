@@ -54,14 +54,12 @@ mixin FolioChatMixin on FolioControllerBase {
       updateSettings(prefs.settings.copyWith(persistentMode: enabled));
 
   Future<void> _syncAndroidPower(AndroidPowerState state, String tag) async {
-    await runNonFatal<void>(
-      tag,
-      () async => session.powerStatus = await gateway.setAndroidPowerState(
+    await runNonFatal<void>(tag, () async {
+      session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
-      ),
-      null,
-    );
+      );
+    }, null);
     notify(StoreMask.session);
   }
 
@@ -211,7 +209,7 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<bool> editReplyAsNewVersion(String nodeId, String content) async {
     final active = threadStore.activeThread;
     if (active == null || content.trim().isEmpty) return false;
-    return guardBool(() async {
+    return guardControllerBool(this, () async {
       final node = await gateway.editReply(
         threadId: active.id,
         nodeId: nodeId,
@@ -226,6 +224,7 @@ mixin FolioChatMixin on FolioControllerBase {
       }
       showToast(L10nKey.toastVersionSaved);
       notify(StoreMask.thread);
+      return true;
     });
   }
 
@@ -317,10 +316,7 @@ mixin FolioChatMixin on FolioControllerBase {
   /// Appends one secret-redacted UI diagnostic line to the in-memory ring buffer.
   void recordUiLog(String level, String category, String message) {
     final now = clock().toUtc();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final ss = now.second.toString().padLeft(2, '0');
-    final ms = now.millisecond.toString().padLeft(3, '0');
+    String p(int v, [int w = 2]) => v.toString().padLeft(w, '0');
     final clean = CrashRecorder.redactSecrets(message)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -330,7 +326,10 @@ mixin FolioChatMixin on FolioControllerBase {
     if (entries.length >= FolioChatActionState.maxUiLogEntries) {
       entries.removeAt(0);
     }
-    entries.add('$hh:$mm:$ss.$ms [ui] [$level] $category: $capped');
+    entries.add(
+      '${p(now.hour)}:${p(now.minute)}:${p(now.second)}.${p(now.millisecond, 3)} '
+      '[ui] [$level] $category: $capped',
+    );
   }
 
   /// Builds a redacted, copyable plain-text debug report combining environment info, core

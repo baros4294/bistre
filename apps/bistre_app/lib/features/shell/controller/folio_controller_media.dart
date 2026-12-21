@@ -52,10 +52,10 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   int _ttsEpoch = 0;
 
-  // Fail closed: never overwrite existing keys when the OS vault cannot be read.
   Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
-      guardOr<List<String>?>(
-        null,
+      // Fail closed: never overwrite existing keys when the OS vault cannot be read.
+      guardControllerOrNull(
+        this,
         () async =>
             List<String>.of(await gateway.getProviderApiKeys(providerId)),
       );
@@ -434,12 +434,14 @@ mixin FolioMediaMixin on FolioControllerBase {
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() => guardOr(0, () async {
-    final freed = await gateway.cleanUnusedStorageFiles();
-    await refreshStorageFiles();
-    showToast(L10nKey.toastStorageCleaned);
-    return freed;
-  });
+  Future<int> cleanUnusedStorageFiles() async =>
+      await guardControllerOrNull<int>(this, () async {
+        final freed = await gateway.cleanUnusedStorageFiles();
+        await refreshStorageFiles();
+        showToast(L10nKey.toastStorageCleaned);
+        return freed;
+      }) ??
+      0;
 
   // --- OS Dictation Mic ---
 
@@ -596,16 +598,13 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> stopDictation() async {
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(true);
+      return;
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
 
@@ -705,25 +704,26 @@ mixin FolioMediaMixin on FolioControllerBase {
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
     if (!supportsRealtime) {
       session.chatState.liveVoiceHandsFree = true;
-      media.liveVoiceSessionId = 'hands_free';
-      media.liveVoiceError = null;
-      media.liveVoiceTranscript = '';
-      media.liveVoiceState = 'listening';
+      media
+        ..liveVoiceSessionId = 'hands_free'
+        ..liveVoiceError = null
+        ..liveVoiceTranscript = ''
+        ..liveVoiceState = 'listening';
       _notifyVoice();
       await runHandsFreeVoiceTurn();
       return;
     }
     session.chatState.liveVoiceHandsFree = false;
-    media.liveVoiceConnecting = true;
-    media.liveVoiceError = null;
-    media.liveVoiceTranscript = '';
-    media.liveVoiceState = 'connecting';
+    media
+      ..liveVoiceConnecting = true
+      ..liveVoiceError = null
+      ..liveVoiceTranscript = ''
+      ..liveVoiceState = 'connecting';
     _notifyVoice();
     try {
-      final assistant = activeAssistant;
       final sysPrompt =
           threadStore.activeThread?.systemPromptOverride ??
-          assistant?.systemPrompt ??
+          activeAssistant?.systemPrompt ??
           '';
       final sid = await gateway.startLiveVoiceSession(
         providerId: provider.id,
@@ -738,8 +738,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       }
       media.liveVoiceSessionId = sid;
       BistreDesktopHost.attachMicPcmListener((pcmBase64) {
-        final activeSid = media.liveVoiceSessionId;
-        if (activeSid != null) {
+        if (media.liveVoiceSessionId case final activeSid?) {
           unawaited(
             gateway.sendLiveVoicePcmChunk(
               sessionId: activeSid,
@@ -750,17 +749,18 @@ mixin FolioMediaMixin on FolioControllerBase {
       });
       if (!await BistreDesktopHost.startMicCapture()) {
         await stopLiveVoice();
-        media.liveVoiceState = 'error';
-        media.liveVoiceError = 'diag.voice.mic_unavailable';
+        media
+          ..liveVoiceState = 'error'
+          ..liveVoiceError = 'diag.voice.mic_unavailable';
       }
-      _notifyVoice();
     } catch (e) {
-      media.liveVoiceSessionId = null;
-      media.liveVoiceState = 'error';
-      media.liveVoiceError = FolioControllerBase.extractDiagKey(e);
-      _notifyVoice();
+      media
+        ..liveVoiceSessionId = null
+        ..liveVoiceState = 'error'
+        ..liveVoiceError = FolioControllerBase.extractDiagKey(e);
     } finally {
       media.liveVoiceConnecting = false;
+      _notifyVoice();
     }
   }
 

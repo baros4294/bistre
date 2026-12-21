@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/power_guard_host.dart';
-import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -243,23 +242,23 @@ const Set<String> kVolatilePortableMetaKeys = <String>{
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
-  final Object? decoded;
+  final decoded = _tryDecodeJson(raw);
+  final scrubbed = decoded == null ? null : _scrubPortableMetaValue(decoded);
+  return scrubbed == null ? null : jsonEncode(scrubbed);
+}
+
+Object? _tryDecodeJson(String raw) {
   try {
-    decoded = jsonDecode(raw);
+    return jsonDecode(raw);
   } on FormatException {
     return null;
   }
-  final scrubbed = _scrubPortableMetaValue(decoded);
-  if (scrubbed == null) return null;
-  return jsonEncode(scrubbed);
 }
 
 Object? _scrubPortableMetaValue(Object? value) {
   if (value is! Map<String, dynamic>) return value;
-  final copy = Map<String, Object?>.of(value);
-  for (final key in kVolatilePortableMetaKeys) {
-    copy.remove(key);
-  }
+  final copy = Map<String, Object?>.of(value)
+    ..removeWhere((k, _) => kVolatilePortableMetaKeys.contains(k));
   final calls = copy['tool_calls'];
   if (calls is List<dynamic>) {
     copy['tool_calls'] = <Object?>[
@@ -277,15 +276,9 @@ Object? _scrubPortableMetaValue(Object? value) {
 /// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(content);
-  } on FormatException {
-    return content;
-  }
+  final decoded = _tryDecodeJson(content);
   if (decoded is! Map<String, dynamic>) return content;
-  final copy = Map<String, Object?>.of(decoded);
-  _scrubNodeListInMap(copy);
+  final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
   final threads = copy['threads'];
   if (threads is List<dynamic>) {
     copy['threads'] = <Object?>[
@@ -311,7 +304,6 @@ Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
-  if (!copy.containsKey('provider_meta_json')) return copy;
   final rawMeta = copy['provider_meta_json'];
   if (rawMeta is String) {
     copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
@@ -329,26 +321,4 @@ String defaultExportFileName(String? title, String format) {
       .trim()
       .replaceAll(' ', '-');
   return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
-}
-
-/// Shared async error-handling helpers for `FolioController` mixins.
-extension FolioControllerGuardExt on FolioControllerBase {
-  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
-      guardOr<bool>(false, () async {
-        await action();
-        return true;
-      }, threadId: threadId);
-
-  Future<T> guardOr<T>(
-    T fallback,
-    Future<T> Function() action, {
-    String? threadId,
-  }) async {
-    try {
-      return await action();
-    } catch (e) {
-      fail(e, threadId: threadId);
-      return fallback;
-    }
-  }
 }

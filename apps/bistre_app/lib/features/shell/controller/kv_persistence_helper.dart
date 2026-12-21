@@ -134,6 +134,26 @@ Future<bool> guardControllerBoolToast(
   return true;
 });
 
+Future<T?> guardControllerOrNull<T>(
+  FolioControllerBase ctrl,
+  Future<T?> Function() run, {
+  String? threadId,
+}) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.fail(e, threadId: threadId);
+    return null;
+  }
+}
+
+Future<bool> guardControllerBool(
+  FolioControllerBase ctrl,
+  Future<bool> Function() run, {
+  String? threadId,
+}) async =>
+    await guardControllerOrNull<bool>(ctrl, run, threadId: threadId) ?? false;
+
 void showExtendableUndoToast(
   FolioControllerBase ctrl,
   L10nKey key, {

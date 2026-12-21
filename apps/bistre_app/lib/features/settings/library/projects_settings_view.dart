@@ -130,15 +130,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   bool _handleMobileBack() {
-    if (!mounted) return false;
-    if (!_lastWide &&
-        _mobileShowingDetail &&
-        widget.controller.projects.isNotEmpty) {
-      _flushDirtyExisting();
-      setState(() => _mobileShowingDetail = false);
-      return true;
+    if (!mounted ||
+        _lastWide ||
+        !_mobileShowingDetail ||
+        widget.controller.projects.isEmpty) {
+      return false;
     }
-    return false;
+    _flushDirtyExisting();
+    setState(() => _mobileShowingDetail = false);
+    return true;
   }
 
   void _onControllerChanged() {
@@ -210,7 +210,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     }
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
+    disposeNotifiers([
       _nameCtrl,
       _instructionsCtrl,
       _nameFocus,

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/scheduler.dart';
 
@@ -33,12 +32,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
   ) => gateway.resolveProviderEndpoint(dialect, baseUrl);
 
   /// Core's descriptor for an API format id; `null` for an unknown id.
-  EngineDialectDescriptor? dialectDescriptor(String dialect) {
-    return gateway
-        .dialectDescriptors()
-        .where((d) => d.id == dialect)
-        .firstOrNull;
-  }
+  EngineDialectDescriptor? dialectDescriptor(String dialect) =>
+      gateway.dialectDescriptors().where((d) => d.id == dialect).firstOrNull;
 
   /// Web sources of the open chat's replies, oldest first.
   List<EngineGroundingSource> get threadGrounding =>
@@ -482,13 +477,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
       notify(StoreMask.thread);
     });
   }
-
-  /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => runNonFatal(
-    'checkpoint_blob',
-    () => gateway.getCheckpointBlob(checkpointId),
-    null,
-  );
 
   Future<void> toggleContextStartPin(String nodeId) async {
     final active = threadStore.activeThread;

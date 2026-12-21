@@ -51,8 +51,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> _persistDraftNow(String threadId, String text) =>
       guardVoid(() async {
         await gateway.saveDraft(threadId, text);
-        if (session.disposed) return;
-        if (threadStore.activeThread?.id == threadId) {
+        if (!session.disposed && threadStore.activeThread?.id == threadId) {
           draftSavedState.value = text.isNotEmpty;
         }
       });
@@ -331,10 +330,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
     Future<void> Function() action, {
     required L10nKey toast,
     bool refreshStorage = false,
-  }) async {
+  }) {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    await guardVoid(() async {
+    return guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();

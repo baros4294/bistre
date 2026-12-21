@@ -388,7 +388,7 @@ class FolioController extends FolioControllerBase
   );
 
   Future<EngineProject?> saveProject(EngineProject project) =>
-      guardOr<EngineProject?>(null, () async {
+      guardControllerOrNull<EngineProject>(this, () async {
         final saved = await gateway.saveProject(project);
         catalog.projects = await gateway.listProjects();
         if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;

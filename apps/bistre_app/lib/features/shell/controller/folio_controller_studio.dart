@@ -141,7 +141,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) async {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardOr(null, () async {
+    return guardControllerOrNull<String>(this, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
       final copied = await runNonFatal(

@@ -45,20 +45,17 @@ class McpServerRow extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineMcpServerConfig server,
     EngineMcpDiscoveryReport? report,
-  ) {
-    final target = server.transport == 'http' ? server.url : server.command;
-    if (report == null) {
-      return l10n.joinMeta(<String>[server.transport.toUpperCase(), target]);
-    }
-    final tools = l10n.t(L10nKey.settingsAgentMcpToolsCount, <String, Object?>{
-      'count': report.toolNames.length,
-    });
-    return l10n.joinMeta(<String>[
-      server.transport.toUpperCase(),
+  ) => l10n.joinMeta(<String>[
+    server.transport.toUpperCase(),
+    if (report == null)
+      server.transport == 'http' ? server.url : server.command
+    else ...<String>[
       'MCP ${report.negotiatedProtocol}',
-      tools,
-    ]);
-  }
+      l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+        'count': report.toolNames.length,
+      }),
+    ],
+  ]);
 
   Future<void> _copyFailureDetails(McpDiscoveryFailure err) =>
       controller.copyText(

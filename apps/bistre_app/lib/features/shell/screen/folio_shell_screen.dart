@@ -673,19 +673,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               // search, and the palette live in the composer, Ctrl+K, and shortcuts.
               final leading = <Widget>[
                 // The one sidebar toggle, always first in the header, open or closed.
-                ListenableBuilder(
-                  listenable: Listenable.merge(<Listenable>[
-                    ctrl.sidebarOpenNotifier,
-                    _mobileSidebarCtrl.openNotifier,
-                  ]),
-                  builder: (_, _) => BistreIconButton(
+                ValueListenableBuilder<bool>(
+                  valueListenable: isWide
+                      ? ctrl.sidebarOpenNotifier
+                      : _mobileSidebarCtrl.openNotifier,
+                  builder: (_, sidebarOpen, _) => BistreIconButton(
                     icon: BistreUiIcon.sidebar,
-                    color:
-                        (isWide
-                            ? ctrl.sidebarOpenNotifier.value
-                            : _mobileSidebarCtrl.openNotifier.value)
-                        ? theme.inkPrimary
-                        : theme.inkSecondary,
+                    color: sidebarOpen ? theme.inkPrimary : theme.inkSecondary,
+                    expanded: sidebarOpen,
                     semanticsLabel: l10n.t(L10nKey.sidebarToggle),
                     onPressed: _toggleSidebarAdaptive,
                   ),
@@ -699,40 +694,39 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       HeaderTitleRow(active: active, controller: ctrl),
                       // The one model picker: `model on Provider ▾` under the title.
                       if (modelSubtitle != null)
-                        FolioOverlay(
+                        anchoredPopoverTrigger(
+                          targetKey: _providerPillKey,
                           controller: _providerPopoverCtrl,
+                          link: _providerPillLink,
                           overlayBuilder: (_) => ModelPickerPopover(
                             controller: ctrl,
                             link: _providerPillLink,
                             anchorKey: _providerPillKey,
                             onDismiss: _providerPopoverCtrl.hide,
                           ),
-                          child: CompositedTransformTarget(
-                            key: _providerPillKey,
-                            link: _providerPillLink,
-                            child: HeaderPressable(
-                              semanticsLabel: modelSubtitle,
-                              onPressed: _providerPopoverCtrl.toggle,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: InkText(
-                                      modelSubtitle,
-                                      role: InkTextRole.captionMeta,
-                                      color: theme.inkSecondary,
-                                      maxLines: stackActions || !isWide ? 2 : 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                          builder: (_, open) => HeaderPressable(
+                            semanticsLabel: modelSubtitle,
+                            expanded: open,
+                            onPressed: _providerPopoverCtrl.toggle,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: InkText(
+                                    modelSubtitle,
+                                    role: InkTextRole.captionMeta,
+                                    color: theme.inkSecondary,
+                                    maxLines: stackActions || !isWide ? 2 : 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  const SizedBox(width: 4),
-                                  BistreIcon(
-                                    BistreUiIcon.chevronDown,
-                                    size: 11,
-                                    color: theme.inkMuted,
-                                  ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 4),
+                                BistreIcon(
+                                  BistreUiIcon.chevronDown,
+                                  size: 11,
+                                  color: theme.inkMuted,
+                                ),
+                              ],
                             ),
                           ),
                         ),

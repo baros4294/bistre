@@ -166,7 +166,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardOr<String?>(null, () async {
+    return guardControllerOrNull<String>(this, () async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
@@ -221,9 +221,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
   Future<bool> setMcpToken(String serverId, String token) =>
-      guardBool(() async {
+      guardControllerBool(this, () async {
         await gateway.setMcpToken(serverId: serverId, token: token.trim());
         showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
+        return true;
       });
 
   /// The opening message of [assistantId]'s new chats ('' for none).
@@ -300,13 +301,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
       ];
       notify(StoreMask.catalog);
     }
-  }
-
-  Future<void> setMcpServerEnabled(String serverId, bool enabled) {
-    catalog.mcpServers = catalog.mcpServers
-        .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
-        .toList(growable: false);
-    return persistMcpServers();
   }
 
   Future<void> removeMcpServer(String serverId) async =>

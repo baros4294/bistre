@@ -570,4 +570,127 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'ComposerNotice maps all 10 previously unmapped actionable diagnostic keys and routes diag.mcp.request_failed without Switch model',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Diag Fixes');
+      gw.seedNode(threadId: thread.id, role: 'user', content: 'Hi');
+      gw.seedNode(threadId: thread.id, role: 'assistant', content: 'Partial');
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(thread.id);
+      final l10n = await pumpFresh(
+        t,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ComposerNotice(controller: ctrl),
+        ),
+      );
+      final notice = find.byType(ComposerNotice);
+      for (final (diagKey, labelKey, expectedTab, expectedAnchor)
+          in _kUnmappedDiagCases) {
+        ctrl.session.setDiagnosticFor(null, diagKey);
+        ctrl.notify();
+        await t.pump();
+        final btn = find.descendant(
+          of: notice,
+          matching: _btn(l10n.t(labelKey)),
+        );
+        expect(btn, findsOneWidget, reason: 'missing fix for $diagKey');
+        if (diagKey == 'diag.mcp.request_failed') {
+          expect(
+            find.descendant(
+              of: notice,
+              matching: _btn(l10n.t(L10nKey.chatFixSwitchModel)),
+            ),
+            findsNothing,
+          );
+        }
+        await t.tap(btn);
+        expect(
+          '${ctrl.settingsOpen}:${ctrl.settingsTab.name}:${ctrl.prefs.pendingSettingsAnchorKey}',
+          'true:${expectedTab.name}:$expectedAnchor',
+          reason: 'wrong settings target for $diagKey',
+        );
+        ctrl.closeSettings();
+      }
+      ctrl.session.setDiagnosticFor(null, 'diag.run.step_limit_reached');
+      ctrl.notify();
+      await t.pump();
+      final continueBtn = find.descendant(
+        of: notice,
+        matching: _btn(l10n.t(L10nKey.chatActionContinue)),
+      );
+      expect(continueBtn, findsOneWidget);
+      await t.tap(continueBtn);
+      await t.pump();
+      expect(ctrl.lastDiagnosticKey, isNull);
+    },
+  );
 }
+
+const _kUnmappedDiagCases = <(String, L10nKey, SettingsTab, String)>[
+  (
+    'diag.storage.disk_full',
+    L10nKey.chatFixStorage,
+    SettingsTab.updates,
+    'updates.db_size',
+  ),
+  (
+    'diag.storage.search_index_corrupt',
+    L10nKey.chatFixStorage,
+    SettingsTab.updates,
+    'updates.db_size',
+  ),
+  (
+    'diag.crypto.vault_unavailable',
+    L10nKey.settingsTabProviders,
+    SettingsTab.providers,
+    'providers.enabled',
+  ),
+  (
+    'diag.network.destination_blocked',
+    L10nKey.settingsTabProviders,
+    SettingsTab.providers,
+    'providers.base_url',
+  ),
+  (
+    'diag.tool.path_denied',
+    L10nKey.chatFixWorkspaceFolders,
+    SettingsTab.agent,
+    'agent.workspace_dir',
+  ),
+  (
+    'diag.tool.tier_blocked',
+    L10nKey.chatFixToolPermissions,
+    SettingsTab.agent,
+    'agent.permissions',
+  ),
+  (
+    'diag.tool.approval_required',
+    L10nKey.chatFixToolPermissions,
+    SettingsTab.agent,
+    'agent.permissions',
+  ),
+  (
+    'diag.sync.conflict',
+    L10nKey.chatFixSyncSettings,
+    SettingsTab.updates,
+    'updates.sync',
+  ),
+  (
+    'diag.sync.failed',
+    L10nKey.chatFixSyncSettings,
+    SettingsTab.updates,
+    'updates.sync',
+  ),
+  (
+    'diag.mcp.request_failed',
+    L10nKey.chatFixMcpServers,
+    SettingsTab.agent,
+    'agent.mcp',
+  ),
+];

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -44,7 +45,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     'diag.provider.model_required',
   };
 
-  final OverlayPortalController _modelPickerCtrl = OverlayPortalController();
+  final FolioOverlayController _modelPickerCtrl = FolioOverlayController();
   final LayerLink _modelPickerLink = LayerLink();
   final GlobalKey _modelPickerKey = GlobalKey();
 
@@ -91,8 +92,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     BistreThemeData theme,
     BistreLocalizationController l10n, {
     required bool interrupted,
-  }) => FolioOverlay(
+  }) => anchoredPopoverTrigger(
+    targetKey: _modelPickerKey,
     controller: _modelPickerCtrl,
+    link: _modelPickerLink,
     overlayBuilder: (_) => ModelPickerPopover(
       controller: ctrl,
       link: _modelPickerLink,
@@ -107,20 +110,17 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         ),
       ),
     ),
-    child: CompositedTransformTarget(
-      key: _modelPickerKey,
-      link: _modelPickerLink,
-      child: EngravedButton(
-        label: l10n.t(L10nKey.chatFixSwitchModel),
-        semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
-        compact: true,
-        trailing: BistreIcon(
-          BistreUiIcon.chevronDown,
-          size: 11,
-          color: theme.inkMuted,
-        ),
-        onPressed: _modelPickerCtrl.toggle,
+    builder: (_, open) => EngravedButton(
+      label: l10n.t(L10nKey.chatFixSwitchModel),
+      semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
+      expanded: open,
+      compact: true,
+      trailing: BistreIcon(
+        BistreUiIcon.chevronDown,
+        size: 11,
+        color: theme.inkMuted,
       ),
+      onPressed: _modelPickerCtrl.toggle,
     ),
   );
 
@@ -183,144 +183,132 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.12),
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: DecoratedBox(
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          BistreSpacing.s12,
+          8,
+          8,
+          8,
+        ),
         decoration: BoxDecoration(
           color: theme.bgElevated,
           borderRadius: BistreRadius.surface,
           border: Border.all(color: theme.borderHairline),
           boxShadow: theme.cardShadow,
         ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12,
-            8,
-            8,
-            8,
-          ),
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    // A cut-off reply or surgical request heal is a notice, not a failure.
-                    color: needsContinue || isHealNotice || interrupted != null
-                        ? theme.statusWarn
-                        : theme.statusErr,
-                    shape: BoxShape.circle,
-                  ),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  // A cut-off reply or surgical request heal is a notice, not a failure.
+                  color: needsContinue || isHealNotice || interrupted != null
+                      ? theme.statusWarn
+                      : theme.statusErr,
+                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: LabelControlLayout(
-                  gap: BistreSpacing.s8,
-                  label: Semantics(
-                    liveRegion: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkText(displayText, role: InkTextRole.bodyCompact),
-                        // The provider's own reason, localized when structured and isolated per UAX #9.
-                        if (providerReason != null)
-                          InkText(
-                            _formatReason(providerReason, l10n),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                          ),
-                      ],
-                    ),
-                  ),
-                  control: _buildActions(
-                    diag,
-                    interrupted != null,
-                    isHealNotice,
-                    isChatCapBlock,
-                    ctrl,
-                    theme,
-                    l10n,
+            ),
+            const SizedBox(width: BistreSpacing.s8),
+            Expanded(
+              child: LabelControlLayout(
+                gap: BistreSpacing.s8,
+                label: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkText(displayText, role: InkTextRole.bodyCompact),
+                      // The provider's own reason, localized when structured and isolated per UAX #9.
+                      if (providerReason != null)
+                        InkText(
+                          _formatReason(providerReason, l10n),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkSecondary,
+                        ),
+                    ],
                   ),
                 ),
+                control: _buildActions(
+                  diag,
+                  interrupted != null,
+                  isHealNotice,
+                  isChatCapBlock,
+                  ctrl,
+                  theme,
+                  l10n,
+                ),
               ),
-              const SizedBox(width: 4),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 13,
-                dimension: 26,
-                semanticsLabel: l10n.t(L10nKey.shellDismiss),
-                onPressed: interrupted != null
-                    ? ctrl.dismissInterruptedRun
-                    : ctrl.clearDiagnostic,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 4),
+            BistreIconButton(
+              icon: BistreUiIcon.close,
+              size: 13,
+              dimension: 26,
+              semanticsLabel: l10n.t(L10nKey.shellDismiss),
+              onPressed: interrupted != null
+                  ? ctrl.dismissInterruptedRun
+                  : ctrl.clearDiagnostic,
+            ),
+          ],
         ),
       ),
     );
   }
 
-  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) {
-    (L10nKey, SettingsTab, String?) to(L10nKey k, SettingsTab t, [String? a]) =>
-        (k, t, a);
-    return switch (diag) {
-      'diag.provider.not_configured' ||
-      'diag.provider.pinned_unavailable' ||
-      'diag.provider.model_required' ||
-      'diag.provider.auth_failed' ||
-      'diag.provider.quota_exhausted' ||
-      'diag.provider.reply_refused' ||
-      'diag.provider.body_invalid' ||
-      'diag.provider.headers_invalid' => to(
-        L10nKey.settingsTabProviders,
-        SettingsTab.providers,
-      ),
-      'diag.crypto.vault_unavailable' => to(
-        L10nKey.settingsTabProviders,
-        SettingsTab.providers,
-        'providers.enabled',
-      ),
-      'diag.network.destination_blocked' => to(
-        L10nKey.settingsTabProviders,
-        SettingsTab.providers,
-        'providers.base_url',
-      ),
-      'diag.hooks.approval_required' => to(
-        L10nKey.chatFixReviewHooks,
-        SettingsTab.agent,
-      ),
-      'diag.mcp.request_failed' => to(
-        L10nKey.chatFixMcpServers,
-        SettingsTab.agent,
-        'agent.mcp',
-      ),
-      'diag.tool.path_denied' => to(
-        L10nKey.chatFixWorkspaceFolders,
-        SettingsTab.agent,
-        'agent.workspace_dir',
-      ),
-      'diag.tool.tier_blocked' || 'diag.tool.approval_required' => to(
-        L10nKey.chatFixToolPermissions,
-        SettingsTab.agent,
-        'agent.permissions',
-      ),
-      'diag.storage.disk_full' || 'diag.storage.search_index_corrupt' => to(
-        L10nKey.chatFixStorage,
-        SettingsTab.updates,
-        'updates.db_size',
-      ),
-      'diag.sync.conflict' || 'diag.sync.failed' => to(
-        L10nKey.chatFixSyncSettings,
-        SettingsTab.updates,
-        'updates.sync',
-      ),
-      'diag.wallet.check_unavailable' => to(
-        L10nKey.chatFixSpendingLimit,
-        SettingsTab.trust,
-      ),
-      _ => null,
-    };
-  }
+  static const _p = SettingsTab.providers;
+  static const _a = SettingsTab.agent;
+  static const _u = SettingsTab.updates;
+
+  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(
+    String diag,
+  ) => switch (diag) {
+    'diag.provider.not_configured' ||
+    'diag.provider.pinned_unavailable' ||
+    'diag.provider.model_required' ||
+    'diag.provider.auth_failed' ||
+    'diag.provider.quota_exhausted' ||
+    'diag.provider.reply_refused' ||
+    'diag.provider.body_invalid' ||
+    'diag.provider.headers_invalid' => (L10nKey.settingsTabProviders, _p, null),
+    'diag.crypto.vault_unavailable' => (
+      L10nKey.settingsTabProviders,
+      _p,
+      'providers.enabled',
+    ),
+    'diag.network.destination_blocked' => (
+      L10nKey.settingsTabProviders,
+      _p,
+      'providers.base_url',
+    ),
+    'diag.hooks.approval_required' => (L10nKey.chatFixReviewHooks, _a, null),
+    'diag.mcp.request_failed' => (L10nKey.chatFixMcpServers, _a, 'agent.mcp'),
+    'diag.tool.path_denied' => (
+      L10nKey.chatFixWorkspaceFolders,
+      _a,
+      'agent.workspace_dir',
+    ),
+    'diag.tool.tier_blocked' || 'diag.tool.approval_required' => (
+      L10nKey.chatFixToolPermissions,
+      _a,
+      'agent.permissions',
+    ),
+    'diag.storage.disk_full' || 'diag.storage.search_index_corrupt' => (
+      L10nKey.chatFixStorage,
+      _u,
+      'updates.db_size',
+    ),
+    'diag.sync.conflict' ||
+    'diag.sync.failed' => (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
+    'diag.wallet.check_unavailable' => (
+      L10nKey.chatFixSpendingLimit,
+      SettingsTab.trust,
+      null,
+    ),
+    _ => null,
+  };
 
   /// Fixable notices jump straight to the fix via a declarative action table.
   static Widget? _fixFor(
