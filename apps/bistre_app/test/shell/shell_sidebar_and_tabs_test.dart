@@ -27,6 +27,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
+import 'sidebar_row_overflow_cases.dart';
 
 Finder _txt(String s) => find.text(s);
 Finder _sem(String s) => find.bySemanticsLabel(s);
@@ -697,4 +698,6 @@ void main() {
       });
     },
   );
+
+  registerSidebarRowOverflowTests();
 }
