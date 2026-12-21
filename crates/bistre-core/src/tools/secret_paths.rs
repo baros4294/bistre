@@ -12,7 +12,7 @@ use bistre_crypto::fs_confinement::{
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use cap_std::fs::Dir;
 
-const FORBIDDEN_SECRET_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker"];
+const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];
 
 const FORBIDDEN_SECRET_FILES: &[&str] = &[
     ".env",
@@ -150,22 +150,7 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     if clean_segments.is_empty() {
         return false;
     }
-    if has_forbidden_git_subpath(&clean_segments) {
-        return true;
-    }
     clean_segments.iter().any(|s| is_forbidden_filename(s))
-}
-
-fn has_forbidden_git_subpath(segments: &[String]) -> bool {
-    for (idx, seg) in segments.iter().enumerate() {
-        if seg == ".git"
-            && let Some(next) = segments.get(idx + 1)
-            && matches!(next.as_str(), "hooks" | "config")
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn is_forbidden_filename(win_clean_lower: &str) -> bool {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../motion/scroll_edge_fade.dart';
 import '../theme/bistre_theme.dart';
 
 final class _HScrollIntent extends Intent {
@@ -22,6 +23,7 @@ class FocusableHorizontalScroller extends StatefulWidget {
     this.padding,
     this.borderRadius,
     this.semanticsLabel,
+    this.fadeColor,
   });
 
   final Widget child;
@@ -29,6 +31,7 @@ class FocusableHorizontalScroller extends StatefulWidget {
   final EdgeInsetsGeometry? padding;
   final BorderRadius? borderRadius;
   final String? semanticsLabel;
+  final Color? fadeColor;
 
   @override
   State<FocusableHorizontalScroller> createState() =>
@@ -145,6 +148,32 @@ class _FocusableHorizontalScrollerState
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    Widget scrollView = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
+        child: SingleChildScrollView(
+          controller: _ctrl,
+          scrollDirection: Axis.horizontal,
+          padding: widget.padding,
+          child: widget.child,
+        ),
+      ),
+    );
+    if (widget.fadeColor != null) {
+      scrollView = ScrollEdgeFade(
+        axis: Axis.horizontal,
+        fadeColor: widget.fadeColor,
+        child: RawScrollbar(
+          controller: _ctrl,
+          thumbColor: theme.inkMuted.withValues(alpha: 0.28),
+          radius: const Radius.circular(999),
+          thickness: 4,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: scrollView,
+        ),
+      );
+    }
     return Semantics(
       label: widget.semanticsLabel,
       focusable: _canScroll,
@@ -171,18 +200,7 @@ class _FocusableHorizontalScrollerState
                   border: Border.all(color: theme.accentBrass, width: 2),
                 )
               : const BoxDecoration(),
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
-              child: SingleChildScrollView(
-                controller: _ctrl,
-                scrollDirection: Axis.horizontal,
-                padding: widget.padding,
-                child: widget.child,
-              ),
-            ),
-          ),
+          child: scrollView,
         ),
       ),
     );

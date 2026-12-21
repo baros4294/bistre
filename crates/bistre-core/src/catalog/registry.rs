@@ -839,12 +839,6 @@ struct PriceCache {
     namespaces: BTreeSet<String>,
 }
 
-fn unix_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
 impl Default for PricingRegistry {
     fn default() -> Self {
         Self::new()
@@ -876,7 +870,10 @@ impl PricingRegistry {
         if let Ok(cache) = cache
             && cache.format == PRICE_CACHE_FORMAT
         {
-            let age = u64::try_from(unix_now_ms().saturating_sub(cache.fetched_at_ms)).unwrap_or(0);
+            let age = u64::try_from(
+                crate::turn_context::utc_now_unix_ms().saturating_sub(cache.fetched_at_ms),
+            )
+            .unwrap_or(0);
             let (rates, extras, namespaces) = (cache.rates, cache.extras, cache.namespaces);
             registry.table_tx.send_replace(Arc::new(RateTable {
                 rates,
@@ -895,7 +892,7 @@ impl PricingRegistry {
         let table = self.snapshot();
         let cache = PriceCache {
             format: PRICE_CACHE_FORMAT,
-            fetched_at_ms: unix_now_ms(),
+            fetched_at_ms: crate::turn_context::utc_now_unix_ms(),
             rates: table.rates.clone(),
             extras: table.extras.clone(),
             namespaces: table.namespaces.clone(),

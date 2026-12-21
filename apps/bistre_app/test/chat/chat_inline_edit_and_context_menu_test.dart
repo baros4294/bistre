@@ -1,10 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/settings/agent/app_skills_section.dart';
+import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
@@ -13,6 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart' show seedProjectGateway;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -245,6 +255,404 @@ void main() {
         });
       } finally {
         sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'BistreTwoPressConfirmButton arms in statusErr, confirms on 2nd press, and disarms on Escape, timeout, focus loss, and outside tap',
+    (t) async {
+      var confirmedA = 0;
+      var confirmedB = 0;
+      final otherFocus = FocusNode();
+      addTearDown(otherFocus.dispose);
+
+      await pumpFresh(
+        t,
+        FocusScope(
+          child: SingleChildScrollView(
+            child: Column(
+              children: <Widget>[
+                Focus(
+                  focusNode: otherFocus,
+                  child: const SizedBox(
+                    key: Key('outside_target'),
+                    width: 80,
+                    height: 36,
+                  ),
+                ),
+                BistreTwoPressConfirmButton.icon(
+                  key: const Key('btn_a'),
+                  icon: BistreUiIcon.trash,
+                  semanticsLabel: 'Remove alpha',
+                  confirmLabel: 'Confirm alpha',
+                  armTimeout: const Duration(milliseconds: 250),
+                  onConfirmed: () => confirmedA++,
+                ),
+                BistreTwoPressConfirmButton.labeled(
+                  key: const Key('btn_b'),
+                  label: 'Rewind',
+                  confirmLabel: 'Confirm rewind',
+                  icon: BistreUiIcon.rewind,
+                  armTimeout: const Duration(milliseconds: 250),
+                  onConfirmed: () => confirmedB++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        BistreTwoPressConfirmButton.defaultArmTimeout,
+        const Duration(seconds: 5),
+      );
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      expect(confirmedA, 0);
+      expect(find.text('Confirm alpha'), findsOneWidget);
+      final armedBtn = t.widget<EngravedButton>(
+        find.descendant(
+          of: find.byKey(const Key('btn_a')),
+          matching: find.byType(EngravedButton),
+        ),
+      );
+      expect(armedBtn.destructive, isTrue);
+
+      await t.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsNothing);
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Confirm alpha'), findsNothing);
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      otherFocus.requestFocus();
+      await t.pump();
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsNothing);
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      await t.tap(find.byKey(const Key('btn_b')));
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsNothing);
+      expect(find.text('Confirm rewind'), findsOneWidget);
+      await t.tap(find.text('Confirm rewind'));
+      await t.pump();
+      expect(confirmedB, 1);
+      expect(find.text('Confirm rewind'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'AppSkillsSection and StorageFileManagerRow require two presses and disarm on Escape',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<void>('removeAppSkill', (_) {});
+      gw.on<bool>('deleteStorageFile', (_) => true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/bistre-test');
+      addTearDown(c.dispose);
+
+      c.catalog.library.appSkills = const <EngineSkillIndex>[
+        EngineSkillIndex(
+          name: 'Trip plan',
+          description: 'Plans trips',
+          path: '/skills/trip-plan/SKILL.md',
+        ),
+      ];
+      c.catalog.storageFiles = const <EngineStorageFileEntry>[
+        EngineStorageFileEntry(
+          relPath: 'cache/model.bin',
+          category: 'cache',
+          sizeBytes: 2048,
+          modifiedMs: 1000,
+          deletable: true,
+        ),
+      ];
+
+      final l10n = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              AppSkillsSection(controller: c),
+              StorageFileManagerRow(controller: c),
+            ],
+          ),
+        ),
+      );
+
+      final skillTrigger = find.byKey(
+        const ValueKey<String>('skill_remove_/skills/trip-plan/SKILL.md'),
+      );
+      await t.tap(skillTrigger);
+      await t.pump();
+      expect(gw.callsTo('removeAppSkill'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.skillsRemoveConfirm)), findsOneWidget);
+
+      await t.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(find.text(l10n.t(L10nKey.skillsRemoveConfirm)), findsNothing);
+
+      await t.tap(skillTrigger);
+      await t.pump();
+      await t.tap(find.text(l10n.t(L10nKey.skillsRemoveConfirm)));
+      await t.pump();
+      expect(gw.callsTo('removeAppSkill'), hasLength(1));
+
+      final fileTrigger = find.byKey(
+        const ValueKey<String>('storage_delete_cache/model.bin'),
+      );
+      await t.tap(fileTrigger);
+      await t.pump();
+      expect(gw.callsTo('deleteStorageFile'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.threadConfirmDelete)), findsOneWidget);
+
+      await t.tap(find.text(l10n.t(L10nKey.threadConfirmDelete)));
+      await t.pump();
+      expect(gw.callsTo('deleteStorageFile'), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab rewindCheckpoint requires two presses without shifting sibling Add comment button',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<String>('rewindCheckpoint', (_) => 'lib/app.dart');
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/bistre-test');
+      addTearDown(c.dispose);
+
+      await c.setWorkspaceRootPath('/tmp/workspace');
+      c.threadStore.checkpoints = <EngineCheckpoint>[
+        EngineCheckpoint(
+          id: 'cp_1',
+          threadId: c.activeThread!.id,
+          filePath: 'lib/app.dart',
+          preHashBlake3: 'aaaa1111bbbb2222',
+          postHashBlake3: 'cccc3333dddd4444',
+          createdAtMs: 1000,
+        ),
+      ];
+
+      final l10n = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ChatFilesTab(controller: c, embedded: true),
+        ),
+      );
+
+      final addCommentFinder = find.text(l10n.t(L10nKey.studioCommentAdd));
+      final beforeRect = t.getRect(addCommentFinder);
+
+      await t.tap(find.text(l10n.t(L10nKey.toolRewind)));
+      await t.pump();
+      expect(gw.callsTo('rewindCheckpoint'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.toolRewindConfirm)), findsOneWidget);
+      expect(t.getRect(addCommentFinder), beforeRect);
+
+      await t.tap(find.text(l10n.t(L10nKey.toolRewindConfirm)));
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.toolRewindConfirm)), findsNothing);
+      expect(c.workspaceRootPath, '/tmp/workspace');
+      expect(gw.callsTo('rewindCheckpoint'), hasLength(1));
+      expect(t.getRect(addCommentFinder), beforeRect);
+    },
+  );
+
+  testWidgets(
+    'sidebar active and hovered row keeps title legible beside single overflow trigger',
+    (tester) async {
+      const title = 'Refactor SQLite WAL actor';
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final active = gw.seedThread(title: title, updatedAtMs: 2000);
+      gw.seedThread(title: 'Q4 product roadmap notes', updatedAtMs: 1000);
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(active.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byType(BistreOverflowMenuButton),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byType(BistreIconButton)),
+          findsOneWidget,
+        );
+
+        final titleFinder = find.descendant(
+          of: row,
+          matching: find.text(title),
+        );
+        expect(tester.getSize(titleFinder).width, greaterThanOrEqualTo(180));
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(row));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(titleFinder).width, greaterThanOrEqualTo(180));
+      });
+    },
+  );
+
+  testWidgets(
+    'sidebar row overflow popover lists all 6 actions, supports arrow keys, Escape focus restore, and delete confirm',
+    (tester) async {
+      final (gw, _) = seedProjectGateway();
+      final target = gw.seedThread(
+        title: 'WAL Actor Design',
+        updatedAtMs: 5000,
+      );
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.saveUiPrefs(
+          const UiDisplayPrefs(confirmBeforeDeletingChat: true),
+          quiet: true,
+        );
+        await s.controller.selectThread(target.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(target.title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        final trigger = find.descendant(
+          of: row,
+          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+        );
+        final triggerFocus = Focus.of(
+          tester.element(
+            find.descendant(of: trigger, matching: find.byType(Center)),
+          ),
+        );
+        triggerFocus.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BistreAnchoredPopover), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BistreAnchoredPopover),
+            matching: find.byType(ContextMenuRow),
+          ),
+          findsNWidgets(6),
+        );
+
+        final firstFocus = FocusManager.instance.primaryFocus;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, isNot(equals(firstFocus)));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, equals(firstFocus));
+
+        await tester.tap(find.text(s.t(L10nKey.threadDelete)));
+        await tester.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.threadConfirmDelete)), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreAnchoredPopover), findsNothing);
+        expect(triggerFocus.hasFocus, isTrue);
+        expect(s.controller.threads.any((t) => t.id == target.id), isTrue);
+
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.t(L10nKey.threadDelete)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.t(L10nKey.threadConfirmDelete)));
+        await tester.pumpAndSettle();
+        expect(s.controller.threads.any((t) => t.id == target.id), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    '200% Arabic RTL sidebar wraps segmented tabs and keeps filter box inside sidebar bounds',
+    (tester) async {
+      for (final layout in const <ShellLayout>[
+        ShellLayout.desktop,
+        ShellLayout.phone,
+      ]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        gw.seedThread(title: 'Refactor SQLite WAL actor', updatedAtMs: 2000);
+
+        await withShell(
+          tester,
+          gw: gw,
+          layout: layout,
+          scale: 2.0,
+          locale: 'ar',
+          (s) async {
+            if (layout == ShellLayout.phone) {
+              await tester.tap(
+                find.bySemanticsLabel(s.t(L10nKey.sidebarToggle)),
+              );
+              await tester.pumpAndSettle();
+            }
+
+            final sidebar = find.byType(FolioSidebar);
+            final sbRect = tester.getRect(sidebar);
+            final tabs = find.descendant(
+              of: sidebar,
+              matching: find.byType(BistreSegmentedControl<SidebarTab>),
+            );
+            final tabsRect = tester.getRect(tabs);
+            expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
+            expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+
+            for (final key in const <L10nKey>[
+              L10nKey.sidebarTabAssistant,
+              L10nKey.sidebarTabChat,
+              L10nKey.sidebarTabPinned,
+            ]) {
+              final tabRect = tester.getRect(
+                find.descendant(of: tabs, matching: find.text(s.t(key))),
+              );
+              expect(tabRect.left, greaterThanOrEqualTo(tabsRect.left));
+              expect(tabRect.right, lessThanOrEqualTo(tabsRect.right));
+            }
+
+            final filterBox = find
+                .ancestor(
+                  of: find.descendant(
+                    of: sidebar,
+                    matching: find.byType(QuillInput),
+                  ),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first;
+            final filterRect = tester.getRect(filterBox);
+            expect(filterRect.left, closeTo(sbRect.left + 12, 1.0));
+            expect(filterRect.right, closeTo(sbRect.right - 12, 1.0));
+            expect(tester.takeException(), isNull);
+          },
+        );
       }
     },
   );
