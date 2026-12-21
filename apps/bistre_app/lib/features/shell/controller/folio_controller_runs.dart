@@ -7,6 +7,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -386,7 +387,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    try {
+    return guardControllerBool(this, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,
@@ -400,10 +401,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       }
       notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
-    } catch (e) {
-      fail(e, threadId: tid);
-      return false;
-    }
+    }, threadId: tid);
   }
 
   Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
@@ -448,14 +446,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
+    await runControllerNonFatal<void>(this, 'android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify(StoreMask.session);
-    } catch (e) {
-      noteNonFatal('android_fgs_sync', e);
-    }
+    }, null);
   }
 }

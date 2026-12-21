@@ -236,11 +236,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<T?> guardNullable<T>(Future<T?> Function() run) async {
+  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) async {
     try {
       return await run();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: tid);
       return null;
     }
   }

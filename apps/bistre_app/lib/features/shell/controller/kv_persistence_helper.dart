@@ -134,6 +134,39 @@ Future<bool> guardControllerBoolToast(
   }
 }
 
+Future<T?> guardControllerOrNull<T>(
+  FolioControllerBase ctrl,
+  Future<T?> Function() run, {
+  String? threadId,
+}) => ctrl.guardNullable<T>(run, threadId);
+
+Future<bool> guardControllerBool(
+  FolioControllerBase ctrl,
+  Future<bool> Function() run, {
+  String? threadId,
+}) async {
+  try {
+    final ok = await run();
+    if (ok &&
+        !ctrl.session.disposed &&
+        ctrl.prefs.settingsOpen &&
+        (threadId == null || threadId.isEmpty)) {
+      ctrl.clearSettingsDiagnostic();
+    }
+    return ok;
+  } catch (e) {
+    ctrl.fail(e, threadId: threadId);
+    return false;
+  }
+}
+
+Future<T> runControllerNonFatal<T>(
+  FolioControllerBase ctrl,
+  String tag,
+  Future<T> Function() run,
+  T fallback,
+) => ctrl.runNonFatal<T>(tag, run, fallback);
+
 void showExtendableUndoToast(
   FolioControllerBase ctrl,
   L10nKey key, {

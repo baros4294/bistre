@@ -146,7 +146,12 @@ void main() {
 
           final richTexts = tester
               .widgetList<Text>(find.byType(Text))
-              .map((t) => t.textSpan?.toPlainText() ?? t.data ?? '')
+              .map(
+                (t) =>
+                    t.textSpan?.toPlainText(includeSemanticsLabels: false) ??
+                    t.data ??
+                    '',
+              )
               .join('\n');
           expect(richTexts, contains(r'Plan costs $10 to $20 per month'));
           expect(richTexts, contains('α + β'));

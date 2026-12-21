@@ -164,7 +164,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardNullable(() async {
+    return guardControllerOrNull<String>(this, () async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
@@ -302,13 +302,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
       ];
       notify(StoreMask.catalog);
     }
-  }
-
-  Future<void> setMcpServerEnabled(String serverId, bool enabled) {
-    catalog.mcpServers = catalog.mcpServers
-        .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
-        .toList(growable: false);
-    return persistMcpServers();
   }
 
   Future<void> removeMcpServer(String serverId) async =>

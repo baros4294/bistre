@@ -1,20 +1,27 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/font_manager.dart';
 import 'package:bistre_app/platform/pasted_file_staging.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/recording_stub_gateway.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
 
@@ -560,6 +567,8 @@ void main() {
   });
 
   test('Library, MCP, data wipe, greeting, and sync failures route to settingsDiagnostic', () async {
+    const io = 'diag.storage.io_error';
+    const unavail = 'diag.storage.unavailable';
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
     final ctrl = FolioController(
       gateway: gw,
@@ -577,14 +586,11 @@ void main() {
     ctrl.openSettings(SettingsTab.agent);
     Never fail(String diag) => throw StateError(diag);
     gw
-      ..on<EngineSkillIndex>(
-        'installSkill',
-        (_) => fail('diag.storage.io_error'),
-      )
-      ..on<void>('removeAppSkill', (_) => fail('diag.storage.io_error'))
-      ..on<void>('requestDataWipe', (_) => fail('diag.storage.unavailable'))
-      ..on<bool>('cancelDataWipe', (_) => fail('diag.storage.unavailable'))
-      ..on<void>('setMcpToken', (_) => fail('diag.storage.io_error'))
+      ..on<EngineSkillIndex>('installSkill', (_) => fail(io))
+      ..on<void>('removeAppSkill', (_) => fail(io))
+      ..on<void>('requestDataWipe', (_) => fail(unavail))
+      ..on<bool>('cancelDataWipe', (_) => fail(unavail))
+      ..on<void>('setMcpToken', (_) => fail(io))
       ..on<void>('setKvMeta', (_) => fail('diag.storage.disk_full'))
       ..on<EngineSyncTestResult>(
         'testSyncConnection',
@@ -597,17 +603,11 @@ void main() {
       path: '/tmp/demo/SKILL.md',
     );
     for (final (run, key) in <(Future<void> Function(), String)>[
-      (
-        () => ctrl.installSkill('https://example.test/skill.zip'),
-        'diag.storage.io_error',
-      ),
-      (() => ctrl.removeAppSkill(skill), 'diag.storage.io_error'),
-      (ctrl.requestDataWipe, 'diag.storage.unavailable'),
-      (ctrl.cancelDataWipe, 'diag.storage.unavailable'),
-      (
-        () => ctrl.setMcpToken('srv-1', 'tok-secret-123456'),
-        'diag.storage.io_error',
-      ),
+      (() => ctrl.installSkill('https://example.test/skill.zip'), io),
+      (() => ctrl.removeAppSkill(skill), io),
+      (ctrl.requestDataWipe, unavail),
+      (ctrl.cancelDataWipe, unavail),
+      (() => ctrl.setMcpToken('srv-1', 'tok-secret-123456'), io),
       (
         () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
         'diag.storage.disk_full',
@@ -626,4 +626,111 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'FolioShellScreen and ChatHeaderActions expose sidebar, model picker, panel toggle, and overflow semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          final l10n = shell.l10n;
+          final sidebarBtn = iconButtonByLabel(l10n.t(L10nKey.sidebarToggle));
+          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isTrue);
+          await tester.tap(sidebarBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isFalse);
+
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.sidebarNewFolio)),
+            ).isToggled,
+            Tristate.none,
+          );
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.sidebarSettings)),
+            ).isToggled,
+            Tristate.none,
+          );
+
+          final inspectorBtn = iconButtonByLabel(
+            l10n.t(L10nKey.chatInspectorTitle),
+          );
+          expect(
+            _buttonFlags(tester, inspectorBtn).isToggled,
+            Tristate.isFalse,
+          );
+          await tester.tap(inspectorBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, inspectorBtn).isToggled, Tristate.isTrue);
+          await tester.tap(inspectorBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, inspectorBtn).isToggled,
+            Tristate.isFalse,
+          );
+
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.studioTitle)),
+            ).isToggled,
+            Tristate.isFalse,
+          );
+
+          final overflowBtn = find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is BistreInteractive &&
+                  w.semanticsLabel == l10n.t(L10nKey.shellHeaderChatActions),
+            ),
+          );
+          expect(
+            _buttonFlags(tester, overflowBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(overflowBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, overflowBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, overflowBtn).isExpanded,
+            Tristate.isFalse,
+          );
+
+          final modelPicker = find.byType(HeaderPressable).last;
+          expect(
+            _buttonFlags(tester, modelPicker).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(modelPicker);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, modelPicker).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, modelPicker).isExpanded,
+            Tristate.isFalse,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+}
+
+SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }

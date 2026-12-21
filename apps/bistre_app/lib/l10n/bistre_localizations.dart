@@ -536,4 +536,8 @@ class BistreLocalizations
     assert(scope != null, 'BistreLocalizations scope missing above context.');
     return scope!.notifier!;
   }
+
+  static BistreLocalizationController? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
+      ?.notifier;
 }

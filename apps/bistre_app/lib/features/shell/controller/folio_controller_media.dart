@@ -612,16 +612,13 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> stopDictation() async {
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(true);
+      return;
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
 

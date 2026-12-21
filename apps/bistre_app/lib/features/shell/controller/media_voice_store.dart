@@ -91,11 +91,6 @@ class MediaVoiceStore extends ChangeNotifier {
 
   bool _disposed = false;
 
-  void notifyVoice() {
-    if (_disposed) return;
-    voiceState.value++;
-  }
-
   void notify() {
     if (!_disposed) notifyListeners();
   }
