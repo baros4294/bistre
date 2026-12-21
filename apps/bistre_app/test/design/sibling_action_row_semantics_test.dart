@@ -17,6 +17,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -194,6 +195,58 @@ void main() {
         );
       });
     },
+  );
+
+  testWidgets(
+    'ProjectHeaderRow has zero nested buttons, exposes actions in semantics at rest, and reveals on focus-within',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        const project = EngineProject(id: 'p1', name: 'Novel');
+        final l10n = await pumpFresh(
+          tester,
+          SizedBox(
+            width: 280,
+            child: ProjectHeaderRow(
+              project: project,
+              isCollapsed: false,
+              onToggle: () {},
+              onNewChat: () {},
+              onEdit: () {},
+            ),
+          ),
+        );
+
+        final projectNode = tester.getSemantics(find.byType(ProjectHeaderRow));
+        _assertNoNestedButtons(projectNode);
+
+        final newChatLabel = l10n.t(L10nKey.sidebarProjectNewChatIn, {
+          'name': 'Novel',
+        });
+        final settingsLabel = l10n.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        final labels = _collectSemanticsLabels(projectNode);
+        expect(labels, contains(newChatLabel));
+        expect(labels, contains(settingsLabel));
+
+        final actions = find.descendant(
+          of: find.byType(ProjectHeaderRow),
+          matching: find.byType(RestAccessibleActions),
+        );
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isFalse);
+
+        _focusButton(
+          tester,
+          find.descendant(
+            of: find.byType(ProjectHeaderRow),
+            matching: iconButtonByLabel(newChatLabel),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isTrue);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   testWidgets('ChatTabStrip and TabSwitcherModal have zero nested buttons', (

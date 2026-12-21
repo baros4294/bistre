@@ -10,7 +10,11 @@ import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -563,6 +567,96 @@ void main() {
         expect(find.text(s.t(L10nKey.threadUnpin)), findsOneWidget);
         await tapSettled(t, find.text(s.t(L10nKey.chatInspectorTitle)));
         expect(c.inspectorOpen, isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'InlineTitleEditor and FolioSidebar restore focus after rename commit and cancel without stealing blur focus',
+    (t) async {
+      await withShell(t, (s) async {
+        final headerBtn = find.descendant(
+          of: find.byType(InlineTitleEditor),
+          matching: find.byType(HeaderPressable),
+        );
+        await tapSettled(t, headerBtn);
+        final titleInput = find.descendant(
+          of: find.byType(InlineTitleEditor),
+          matching: find.byType(EditableText),
+        );
+        await t.enterText(titleInput, 'Renamed Header');
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pumpAndSettle();
+        expect(s.controller.activeThread?.title, 'Renamed Header');
+        expect(
+          t.widget<HeaderPressable>(headerBtn).focusNode?.hasFocus,
+          isTrue,
+        );
+
+        await tapSettled(t, headerBtn);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(
+          t.widget<HeaderPressable>(headerBtn).focusNode?.hasFocus,
+          isTrue,
+        );
+
+        await tapSettled(t, headerBtn);
+        final composerInput = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        await tapSettled(t, composerInput);
+        expect(
+          t.widget<EditableText>(composerInput).focusNode.hasFocus,
+          isTrue,
+        );
+        expect(
+          t.widget<HeaderPressable>(headerBtn).focusNode?.hasFocus,
+          isFalse,
+        );
+
+        final sidebarTile = find.descendant(
+          of: find.byType(FolioSidebar),
+          matching: find.byType(ThreadListTile),
+        );
+        t.widget<ThreadListTile>(sidebarTile.first).focusNode?.requestFocus();
+        await t.pumpAndSettle();
+        final renameBtn = find.descendant(
+          of: sidebarTile.first,
+          matching: iconButtonByLabel(s.t(L10nKey.threadRename)),
+        );
+        await tapSettled(t, renameBtn);
+        final sidebarInput = find.descendant(
+          of: find.byType(FolioSidebar),
+          matching: find.byType(EditableText),
+        );
+        await t.enterText(sidebarInput.last, 'Sidebar Renamed');
+        await tapSettled(
+          t,
+          find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: iconButtonByLabel(s.t(L10nKey.threadSave)),
+          ),
+        );
+        expect(s.controller.activeThread?.title, 'Sidebar Renamed');
+        expect(
+          t.widget<ThreadListTile>(sidebarTile.first).focusNode?.hasFocus,
+          isTrue,
+        );
+
+        await tapSettled(t, renameBtn);
+        await tapSettled(
+          t,
+          find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: iconButtonByLabel(s.t(L10nKey.threadCancel)),
+          ),
+        );
+        expect(
+          t.widget<ThreadListTile>(sidebarTile.first).focusNode?.hasFocus,
+          isTrue,
+        );
       });
     },
   );
