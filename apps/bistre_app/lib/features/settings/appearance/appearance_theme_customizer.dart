@@ -146,13 +146,11 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     key: const ValueKey<String>('appearance_reset_all_colors'),
                     label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
                     compact: true,
-                    onPressed: () {
-                      _updateOverrides(
-                        BistreCustomThemeOverrides(
-                          autoContrast: overrides.autoContrast,
-                        ),
-                      );
-                    },
+                    onPressed: () => _updateOverrides(
+                      BistreCustomThemeOverrides(
+                        autoContrast: overrides.autoContrast,
+                      ),
+                    ),
                   ),
                 ),
               ],

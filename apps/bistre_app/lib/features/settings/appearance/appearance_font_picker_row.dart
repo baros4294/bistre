@@ -77,21 +77,18 @@ class AppearanceFontPickerRow extends StatelessWidget {
               selectedFamily: selectedFamily,
               onFilterChanged: onFilterChanged,
               onReset: () => unawaited(
-                isMono
-                    ? controller.resetMonoFont()
-                    : controller.resetProseFont(),
+                (isMono
+                    ? controller.resetMonoFont
+                    : controller.resetProseFont)(),
               ),
               onBrowse: onBrowse,
               onPickFont: (f) => unawaited(
-                isMono
-                    ? controller.applyLocalMonoFont(
-                        familyLabel: f.familyName,
-                        filePath: f.filePath,
-                      )
-                    : controller.applyLocalProseFont(
-                        familyLabel: f.familyName,
-                        filePath: f.filePath,
-                      ),
+                (isMono
+                    ? controller.applyLocalMonoFont
+                    : controller.applyLocalProseFont)(
+                  familyLabel: f.familyName,
+                  filePath: f.filePath,
+                ),
               ),
             )
           : null,
