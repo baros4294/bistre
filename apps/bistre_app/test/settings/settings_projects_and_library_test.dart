@@ -1,8 +1,11 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -120,7 +123,17 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(
         t,
-        _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
+        _in(
+          find.byType(ChatInspectorDrawer),
+          find.text(s.t(L10nKey.chatInspectorNoProject)),
+        ),
+      );
+      await tapSettled(
+        t,
+        _in(
+          find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          find.text('Novel'),
+        ),
       );
       expect(
         (
@@ -430,7 +443,7 @@ void main() {
       Finder pf() => _in(
         find.byType(ChatInspectorDrawer),
         find.byType(EditableText),
-      ).at(1);
+      ).first;
       pGw.gate('updateThread');
       await t.enterText(pf(), 'Answer in French');
       await t.pump();
@@ -452,4 +465,126 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'ChatInspectorDrawer scopes controls to active chat, spend limit, and disclosures',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final plain = gw.seedThread(title: 'Plain chat', updatedAtMs: 2000);
+      final tuned = gw.seedThread(title: 'Tuned chat', updatedAtMs: 1000);
+      await gw.updateThread(
+        threadId: tuned.id,
+        temperatureMilli: 400,
+        maxOutputTokens: 2048,
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.toggleInspector();
+        await t.pumpAndSettle();
+
+        final drawer = find.byType(ChatInspectorDrawer);
+        expect(_in(drawer, find.byType(ThinkingEffortPicker)), findsNothing);
+        expect(_in(drawer, find.byType(ModelPickerField)), findsNothing);
+        expect(
+          _in(
+            drawer,
+            find.text(s.t(L10nKey.settingsDefaultModelsGlobalHeading)),
+          ),
+          findsNothing,
+        );
+        // Disclosures start collapsed when the active thread has no numeric override.
+        expect(_in(drawer, find.byType(BistreSlider)), findsNothing);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsNothing,
+        );
+
+        // Per-chat spend limit validates invalid input, applies valid USD, and syncs per thread.
+        final limitField = _in(drawer, find.byType(EditableText)).at(1);
+        final applyBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(limitField, 'abc');
+        await tapSettled(t, applyBtn);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.settingsBudgetInvalidAmount))),
+          findsOneWidget,
+        );
+        expect(c.activeChatSpendLimitMicros, isNull);
+
+        await t.enterText(limitField, '2.50');
+        await tapSettled(t, applyBtn);
+        expect(c.activeChatSpendLimitMicros, 2500000);
+        final removeBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsProfileAvatarClear)),
+        );
+        expect(removeBtn, findsOneWidget);
+
+        // Switching to a thread with numeric overrides opens Generation parameters and syncs spend cap.
+        await c.selectThread(tuned.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, isEmpty);
+        expect(_in(drawer, find.byType(BistreSlider)), findsNWidgets(3));
+        expect(
+          _in(
+            drawer,
+            find.text(
+              s.t(L10nKey.chatInspectorGenerationCustomCount, <String, Object?>{
+                'count': 2,
+              }),
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // Expanding Conversation actions reveals maintenance and export actions.
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
+        );
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsOneWidget,
+        );
+
+        // Switching back restores the saved spend cap and Remove clears it.
+        await c.selectThread(plain.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, '2.50');
+        await tapSettled(t, removeBtn);
+        expect(c.activeChatSpendLimitMicros, isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer renders without overflow at 200% text scale and RTL',
+    (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final (gw, _) = seedProjectGateway();
+      await withShell(t, gw: gw, locale: 'ar', (s) async {
+        final c = s.controller;
+        await c.setActiveChatSpendLimitMicros(5000000);
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorGenerationParams))),
+        );
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
+        );
+        expect(t.takeException(), isNull);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.settingsProfileAvatarClear))),
+          findsOneWidget,
+        );
+      });
+    },
+  );
 }
