@@ -17,10 +17,10 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
-use tool_compaction::read_header_path;
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
+use tool_compaction::{append_provenance_footer, extract_provenance_refs};
 #[cfg(test)]
 pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
 pub(crate) use tool_compaction::{
@@ -85,15 +85,8 @@ pub(crate) const AUTO_COMPACT_MAX_PERCENT: u8 = 95;
 
 /// The share of the context window kept free when a run shortens the chat once a request
 /// would fill `at_percent` of it (Settings), clamped to the allowed range.
-pub(crate) const fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
-    let at = if at_percent < AUTO_COMPACT_MIN_PERCENT {
-        AUTO_COMPACT_MIN_PERCENT
-    } else if at_percent > AUTO_COMPACT_MAX_PERCENT {
-        AUTO_COMPACT_MAX_PERCENT
-    } else {
-        at_percent
-    };
-    100 - at
+pub(crate) fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
+    100 - at_percent.clamp(AUTO_COMPACT_MIN_PERCENT, AUTO_COMPACT_MAX_PERCENT)
 }
 
 /// Returns `true` when estimated tokens cross the configurable compaction reserve threshold
@@ -403,73 +396,6 @@ pub(crate) fn create_hierarchical_compaction(
         policy,
         custom_summary_text,
     )
-}
-
-fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) {
-    let mut files = Vec::new();
-    let mut blobs = Vec::new();
-    for node in nodes {
-        if node.role == NodeRole::Tool {
-            if let Some(path) = read_header_path(&node.content)
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
-            {
-                files.push(path.to_owned());
-            }
-            for token in node
-                .content
-                .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
-            {
-                if let Some(blob) = token.strip_prefix("blob:")
-                    && !blob.is_empty()
-                    && !blobs.iter().any(|b| b == blob)
-                    && blobs.len() < 16
-                {
-                    blobs.push(blob.to_owned());
-                }
-            }
-        }
-        let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-        for call in meta.tool_calls {
-            if let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
-                && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
-                && !path.is_empty()
-                && !path.starts_with("blob:")
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
-            {
-                files.push(path.to_owned());
-            }
-        }
-    }
-    (files, blobs)
-}
-
-fn append_provenance_footer(
-    mut body: String,
-    count: usize,
-    span: (&str, &str),
-    touched_files: &[String],
-    blob_refs: &[String],
-    include_recall_hint: bool,
-) -> String {
-    if body.contains("[provenance:") {
-        return body;
-    }
-    let mut parts = vec![format!("covered={count} msgs ({}..{})", span.0, span.1)];
-    if !touched_files.is_empty() {
-        parts.push(format!("files={}", touched_files.join(", ")));
-    }
-    if !blob_refs.is_empty() {
-        parts.push(format!("blobs={}", blob_refs.join(", ")));
-    }
-    if include_recall_hint {
-        parts.push("recall via history_search/history_open".to_owned());
-    }
-    body.push_str("\n\n[provenance: ");
-    body.push_str(&parts.join(" | "));
-    body.push(']');
-    body
 }
 
 /// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior

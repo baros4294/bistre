@@ -1,14 +1,13 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
-import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -18,7 +17,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -127,7 +125,17 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(
         t,
-        _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
+        _in(
+          find.byType(ChatInspectorDrawer),
+          find.text(s.t(L10nKey.chatInspectorNoProject)),
+        ),
+      );
+      await tapSettled(
+        t,
+        _in(
+          find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          find.text('Novel'),
+        ),
       );
       expect(
         (
@@ -437,7 +445,7 @@ void main() {
       Finder pf() => _in(
         find.byType(ChatInspectorDrawer),
         find.byType(EditableText),
-      ).at(1);
+      ).first;
       pGw.gate('updateThread');
       await t.enterText(pf(), 'Answer in French');
       await t.pump();
@@ -460,179 +468,116 @@ void main() {
     });
   });
 
-  Future<void> verifyEscapeAndConfirm(
-    WidgetTester t,
-    Finder initial,
-    Finder armed,
-    VoidCallback expectUnchanged,
-  ) async {
-    await tapSettled(t, initial);
-    expectUnchanged();
-    expect(armed, findsOneWidget);
-    await t.sendKeyEvent(LogicalKeyboardKey.escape);
-    await t.pumpAndSettle();
-    expect(armed, findsNothing);
-    await tapSettled(t, initial);
-    await tapSettled(t, armed);
-  }
-
   testWidgets(
-    'Inline delete confirmation protects storage files, assistants, and MCP servers',
+    'ChatInspectorDrawer scopes controls to active chat, spend limit, and disclosures',
     (t) async {
-      final files = <EngineStorageFileEntry>[
-        const EngineStorageFileEntry(
-          relPath: 'attachments/notes.txt',
-          category: 'attachment',
-          sizeBytes: 1024,
-          modifiedMs: 1700000000000,
-          deletable: true,
-        ),
-      ];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..assistants.add(
-          const EngineAssistant(
-            id: 'helper',
-            name: 'Helper',
-            roleSubtitle: '',
-            systemPrompt: '',
-            defaultMode: 'chat',
-            badgeCode: 'HP',
-            isBuiltin: false,
-            createdAtMs: 2,
-          ),
-        )
-        ..on<List<EngineStorageFileEntry>>(
-          'listStorageFiles',
-          (_) => [...files],
-        )
-        ..on<bool>('deleteStorageFile', (c) {
-          files.removeWhere((f) => f.relPath == c.arg(0));
-          return true;
-        });
-      gw.on<void>(
-        'deleteAssistant',
-        (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final plain = gw.seedThread(title: 'Plain chat', updatedAtMs: 2000);
+      final tuned = gw.seedThread(title: 'Tuned chat', updatedAtMs: 1000);
+      await gw.updateThread(
+        threadId: tuned.id,
+        temperatureMilli: 400,
+        maxOutputTokens: 2048,
       );
-
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        await c.addMcpServer(kStdioLocalFilesMcp);
-
-        await openSettingsTab(t, c, SettingsTab.updates);
-        final fileRow = find.byType(StorageFileManagerRow);
-        await scrollSettingsTo(t, fileRow);
-        await verifyEscapeAndConfirm(
-          t,
-          _in(
-            fileRow,
-            iconButtonByLabel(s.t(L10nKey.settingsStorageDeleteFile)),
-          ),
-          _in(fileRow, _btn(s.t(L10nKey.threadConfirmDelete))),
-          () => expect(files.length, 1),
-        );
-        expect(files, isEmpty);
-
-        await openSettingsTab(t, c, SettingsTab.assistants);
-        final asstCount = c.assistants.length;
-        final asstView = find.byType(AssistantsSettingsView);
-        final asstDel = _in(
-          asstView,
-          _btn(s.t(L10nKey.settingsAssistantsDeleteAction)),
-        );
-        await t.ensureVisible(asstDel);
+        c.toggleInspector();
         await t.pumpAndSettle();
-        await verifyEscapeAndConfirm(
+        final drawer = find.byType(ChatInspectorDrawer);
+        expect(_in(drawer, find.byType(ThinkingEffortPicker)), findsNothing);
+        expect(_in(drawer, find.byType(ModelPickerField)), findsNothing);
+        expect(
+          _in(
+            drawer,
+            find.text(s.t(L10nKey.settingsDefaultModelsGlobalHeading)),
+          ),
+          findsNothing,
+        );
+        expect(_in(drawer, find.byType(BistreSlider)), findsNothing);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsNothing,
+        );
+        final limitQuill = _in(drawer, find.byType(QuillInput)).at(1);
+        final limitField = _in(limitQuill, find.byType(EditableText));
+        final applyBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(limitField, 'abc');
+        await tapSettled(t, applyBtn);
+        expect(
+          t.widget<QuillInput>(limitQuill).errorText,
+          s.t(L10nKey.settingsBudgetInvalidAmount),
+        );
+        expect(c.activeChatSpendLimitMicros, isNull);
+        await t.enterText(limitField, '2.50');
+        await t.pump();
+        expect(t.widget<QuillInput>(limitQuill).errorText, isNull);
+        await tapSettled(t, applyBtn);
+        expect(c.activeChatSpendLimitMicros, 2500000);
+        final removeBtn = _in(
+          drawer,
+          _btn(s.t(L10nKey.settingsProfileAvatarClear)),
+        );
+        expect(removeBtn, findsOneWidget);
+        await c.selectThread(tuned.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, isEmpty);
+        expect(_in(drawer, find.byType(BistreSlider)), findsNWidgets(3));
+        expect(
+          _in(
+            drawer,
+            find.text(
+              s.t(L10nKey.chatInspectorGenerationCustomCount, <String, Object?>{
+                'count': 2,
+              }),
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tapVisible(
           t,
-          asstDel,
-          _in(asstView, _btn(s.t(L10nKey.settingsAssistantsDeleteConfirm))),
-          () => expect(c.assistants.length, asstCount),
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
         );
-        expect(c.assistants.length, asstCount - 1);
-
-        await openSettingsTab(t, c, SettingsTab.agent);
-        final agentView = find.byType(AgentToolsSettingsView);
-        final mcpDel = _in(
-          agentView,
-          iconButtonByLabel(s.t(L10nKey.settingsAgentMcpRemove)),
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
+          findsOneWidget,
         );
-        await scrollSettingsTo(t, mcpDel);
-        await verifyEscapeAndConfirm(
-          t,
-          mcpDel,
-          _in(agentView, _btn(s.t(L10nKey.settingsAgentMcpRemoveConfirm))),
-          () => expect(c.mcpServers.length, 1),
-        );
-        expect(c.mcpServers, isEmpty);
+        await c.selectThread(plain.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(limitField).controller.text, '2.50');
+        await tapSettled(t, removeBtn);
+        expect(c.activeChatSpendLimitMicros, isNull);
       });
     },
   );
 
   testWidgets(
-    'Inline delete confirmation protects memory entries and scheduled tasks',
+    'ChatInspectorDrawer renders without overflow at 200% text scale and RTL',
     (t) async {
-      final memories = <EngineMemoryEntry>[
-        const EngineMemoryEntry(
-          id: 'mem-1',
-          scope: 'global',
-          scopeId: 'default',
-          key: 'style',
-          content: 'Prefer concise answers.',
-        ),
-      ];
-      final jobs = <EngineCronJob>[
-        const EngineCronJob(
-          id: 'cron-1',
-          name: 'Morning digest',
-          scheduleExpr: '0 9 * * *',
-          prompt: 'Summarize open tasks.',
-        ),
-      ];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => [...memories])
-        ..on<void>(
-          'deleteMemoryEntry',
-          (c) => memories.removeWhere((m) => m.id == c.arg(0)),
-        )
-        ..on<List<EngineCronJob>>('listCronJobs', (_) => [...jobs])
-        ..on<void>(
-          'deleteCronJob',
-          (c) => jobs.removeWhere((j) => j.id == c.arg(0)),
-        );
-
-      await withShell(t, gw: gw, (s) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final (gw, _) = seedProjectGateway();
+      await withShell(t, gw: gw, locale: 'ar', (s) async {
         final c = s.controller;
-        await openSettingsTab(t, c, SettingsTab.agent);
-        final memView = find.byType(MemorySkillsSettingsView);
-        final memDel = _in(
-          memView,
-          iconButtonByLabel(s.t(L10nKey.memoryDelete)),
-        );
-        await scrollSettingsTo(t, memDel);
-        await verifyEscapeAndConfirm(
+        await c.setActiveChatSpendLimitMicros(5000000);
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        await tapVisible(
           t,
-          memDel,
-          _in(memView, _btn(s.t(L10nKey.memoryDeleteConfirm))),
-          () => expect(c.memoryEntries.length, 1),
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorGenerationParams))),
         );
-        expect(c.memoryEntries, isEmpty);
-
-        final cronDel = _in(
-          memView,
-          iconButtonByLabel(s.t(L10nKey.automationsDelete)),
+        await tapVisible(
+          t,
+          _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
         );
-        await scrollSettingsTo(t, cronDel);
-        await tapSettled(t, cronDel);
-        expect(c.cronJobs.length, 1);
-        final cronConfirm = _in(
-          memView,
-          _btn(s.t(L10nKey.automationsDeleteConfirm)),
+        expect(t.takeException(), isNull);
+        expect(
+          _in(drawer, find.text(s.t(L10nKey.settingsProfileAvatarClear))),
+          findsOneWidget,
         );
-        expect(cronConfirm, findsOneWidget);
-        await tapSettled(t, find.text('Morning digest'));
-        expect(cronConfirm, findsNothing);
-        await tapSettled(t, cronDel);
-        await tapSettled(t, cronConfirm);
-        expect(c.cronJobs, isEmpty);
       });
     },
   );
@@ -649,7 +594,6 @@ void main() {
       });
       await ctrl.bootstrap('/tmp/bistre_web_budget_err');
       await ctrl.selectThread(thread.id);
-
       final l = await pumpFresh(
         t,
         SingleChildScrollView(child: WebSearchSettingsCard(controller: ctrl)),
@@ -674,7 +618,6 @@ void main() {
       );
       await t.pump();
       expect(t.widget<QuillInput>(urlIn).errorText, isNull);
-
       final l2 = await pumpFresh(
         t,
         BudgetSafetySettingsView(controller: ctrl),
@@ -682,25 +625,12 @@ void main() {
         settle: true,
       );
       final dailyIn = find.byType(QuillInput).first;
-      final chatIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.settingsBudgetChatLimit),
-      );
-      final applyBtns = _btn(l2.t(L10nKey.settingsBudgetApplyAmount));
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '-2');
-      await tapSettled(t, applyBtns.first);
+      await tapSettled(t, _btn(l2.t(L10nKey.settingsBudgetApplyAmount)).first);
       expect(t.widget<QuillInput>(dailyIn).errorText, isNotNull);
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
       await t.pump();
       expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
-
-      await t.enterText(_in(chatIn, find.byType(EditableText)), '0');
-      await tapSettled(t, applyBtns.last);
-      expect(t.widget<QuillInput>(chatIn).errorText, isNotNull);
-      await t.enterText(_in(chatIn, find.byType(EditableText)), '2');
-      await t.pump();
-      expect(t.widget<QuillInput>(chatIn).errorText, isNull);
     },
   );
 }

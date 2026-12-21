@@ -1320,6 +1320,25 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.effort.adaptive_hint": {
+      "message": "Let the model choose how much to think",
+      "context": "Hover hint for the Adaptive thinking effort chip",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "chat.effort.fixed_hint": {
+      "message": "Always use {level} thinking depth for replies",
+      "context": "Hover hint for a single fixed thinking effort chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "level": {
+          "type": "string",
+          "example": "High"
+        }
+      }
+    },
     "chat.effort_extra": {
       "message": "Extra",
       "context": "Thinking effort above High",
@@ -1507,6 +1526,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "chat.inspector.conversation_actions": {
+      "message": "Conversation actions",
+      "context": "Collapsible section header in Chat parameters for maintenance and export actions",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "chat.inspector.export_json": {
       "message": "Export JSON",
       "context": "Export thread as JSON button",
@@ -1524,6 +1550,25 @@
     "chat.inspector.export_section": {
       "message": "Export conversation",
       "context": "Section header for Markdown and JSON chat export",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.generation_custom_count": {
+      "message": "{count} custom",
+      "context": "Compact badge on the Generation parameters disclosure showing how many numeric overrides are active",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.inspector.generation_params": {
+      "message": "Generation parameters",
+      "context": "Collapsible section header in Chat parameters for temperature, max output tokens, and top P",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
@@ -1577,6 +1622,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.inspector.usage_spend_limit": {
+      "message": "Usage & spend limit",
+      "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "chat.jump_to_latest": {
       "message": "Jump to latest",
       "context": "Jump to newest message button",
@@ -1619,6 +1671,22 @@
       "max_chars": 24,
       "context": "Toggle static camera lock for video models"
     },
+    "chat.media.choice_hint": {
+      "message": "Set {option} to {value}",
+      "context": "Hover hint for a media option chip such as aspect ratio, size, or quality",
+      "tone": "concise_action",
+      "max_chars": 72,
+      "placeholders": {
+        "option": {
+          "type": "string",
+          "example": "Quality"
+        },
+        "value": {
+          "type": "string",
+          "example": "High"
+        }
+      }
+    },
     "chat.media.count": {
       "placeholders": {},
       "message": "Count",
@@ -1646,6 +1714,18 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "context": "Placeholder for custom image or video size input"
+    },
+    "chat.media.default_hint": {
+      "message": "Let the model pick {option} automatically",
+      "context": "Hover hint for the Default chip in a media options group",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {
+        "option": {
+          "type": "string",
+          "example": "Shape"
+        }
+      }
     },
     "chat.media.fps": {
       "placeholders": {},
@@ -2016,6 +2096,13 @@
       "max_chars": 19,
       "placeholders": {}
     },
+    "chat.nav.prompts_only_hint": {
+      "message": "Show only your messages in the jump list",
+      "context": "Hover hint for the Prompts filter chip in the message jump list",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.nav.top": {
       "message": "Jump to top",
       "context": "Jump to top of conversation tooltip",
@@ -2183,11 +2270,25 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.search_all_scope_hint": {
+      "message": "Match messages across every saved conversation",
+      "context": "Hover hint for the All chats search scope chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.search_thread_scope": {
       "message": "This chat",
       "context": "Search only inside the active chat",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.search_thread_scope_hint": {
+      "message": "Match messages only in the open conversation",
+      "context": "Hover hint for the This chat search scope chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "chat.show_earlier_messages": {
@@ -2320,11 +2421,25 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "chat.svg.preview_hint": {
+      "message": "Render this SVG diagram offline inside the card",
+      "context": "Hover hint for switching an SVG code card to rendered preview",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.svg.source": {
       "message": "Source",
       "context": "Button on an SVG card to toggle back to source code",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.svg.source_hint": {
+      "message": "Switch back to the raw SVG markup",
+      "context": "Hover hint for switching an SVG preview card back to source markup",
+      "tone": "concise_action",
+      "max_chars": 72,
       "placeholders": {}
     },
     "chat.table.copy_csv": {
@@ -4221,6 +4336,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "provider.setup.local_option_hint": {
+      "message": "Connect a local or custom OpenAI-compatible server",
+      "context": "Hover hint for the Local or custom server starter chip",
+      "tone": "concise_action",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "provider.setup.optional_api_key": {
       "message": "API key (optional)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
@@ -4234,6 +4356,18 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
+    },
+    "provider.setup.starter_hint": {
+      "message": "Configure {provider} with your API key",
+      "context": "Hover hint for a starter provider chip on the quick setup card",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
+        }
+      }
     },
     "provider.setup.title": {
       "message": "Connect an AI provider",
@@ -4380,6 +4514,20 @@
       "context": "Inline validation error for MCP HTTP server URL or custom web search URL",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.auth_bearer_hint": {
+      "message": "Send a static API token in the Authorization header",
+      "context": "Hover hint for the Bearer token MCP authentication mode chip",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.auth_oauth_hint": {
+      "message": "Sign in with an OAuth 2.1 access token and refresh flow",
+      "context": "Hover hint for the OAuth 2.1 MCP authentication mode chip",
+      "tone": "calm_editorial",
+      "max_chars": 84,
       "placeholders": {}
     },
     "settings.agent.mcp_add": {
@@ -5818,6 +5966,18 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.budget.breakdown_group_hint": {
+      "message": "Group spend rows by {group}",
+      "context": "Hover hint for a spend breakdown grouping chip",
+      "tone": "concise_action",
+      "max_chars": 72,
+      "placeholders": {
+        "group": {
+          "type": "string",
+          "example": "Model"
+        }
+      }
+    },
     "settings.budget.breakdown_group_model": {
       "message": "Model",
       "context": "Spend breakdown grouping chip: group settled spend by model",
@@ -5867,6 +6027,18 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.budget.breakdown_range_hint": {
+      "message": "Filter settled spend totals to {range}",
+      "context": "Hover hint for a spend breakdown time range chip",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "range": {
+          "type": "string",
+          "example": "30 days"
+        }
+      }
+    },
     "settings.budget.breakdown_range_today": {
       "message": "Today",
       "context": "Spend breakdown time range chip: today (since UTC midnight)",
@@ -5892,16 +6064,9 @@
     },
     "settings.budget.chat_limit": {
       "message": "Current chat spending limit (USD)",
-      "context": "Optional per-chat spending cap label in Safety & Budget settings",
+      "context": "Optional per-chat spending cap label in Chat parameters",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.budget.chat_limit_hint": {
-      "message": "Optional cap for this chat. Leave blank to use only the daily limit.",
-      "context": "Helper caption under per-chat spending limit input",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "settings.budget.custom_amount": {
@@ -5917,6 +6082,18 @@
       "tone": "diagnostic",
       "max_chars": 96,
       "placeholders": {}
+    },
+    "settings.budget.quick_cap_hint": {
+      "message": "Set the daily spending limit to {amount}",
+      "context": "Hover hint for a daily spending limit preset chip",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "amount": {
+          "type": "string",
+          "example": "$10"
+        }
+      }
     },
     "settings.budget.today_spend": {
       "message": "Today's spend",
@@ -10506,6 +10683,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "usage.scope.last_request_hint": {
+      "message": "Show tokens and cost for only the final API call",
+      "context": "Hover hint for the Last request chip in the usage details popover",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "usage.scope.whole_turn": {
       "message": "Whole turn ({count})",
       "context": "Scope pill option showing summed metrics across all requests in a turn",
@@ -10517,6 +10701,13 @@
           "example": "3"
         }
       }
+    },
+    "usage.scope.whole_turn_hint": {
+      "message": "Sum tokens and cost across every call in this reply",
+      "context": "Hover hint for the Whole turn chip in the usage details popover",
+      "tone": "calm_editorial",
+      "max_chars": 88,
+      "placeholders": {}
     },
     "usage.unit.days": {
       "message": "{value}d",
