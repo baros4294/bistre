@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
@@ -612,6 +613,72 @@ void main() {
         expect((beta.border! as Border).top.color, theme.accentBrass);
         expect((beta.border! as Border).top.width, 2.0);
         expect(beta.color, theme.hoverTint);
+      },
+    );
+
+    testWidgets(
+      'PopoverPlacement helpers return safe defaults for unmounted anchor contexts',
+      (tester) async {
+        BuildContext? anchorCtx;
+        BuildContext? hostCtx;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return Builder(
+                    builder: (inner) {
+                      anchorCtx = inner;
+                      return const SizedBox.square(dimension: 40);
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        final unmounted = anchorCtx!;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(unmounted.mounted, isFalse);
+
+        final shift = PopoverPlacement.popoverShiftFor(
+          unmounted,
+          width: 200,
+          alignStart: true,
+        );
+        final vert = PopoverPlacement.verticalPlacementFor(
+          unmounted,
+          preferredMaxHeight: 120,
+        );
+        final side = PopoverPlacement.sidePlacementFor(
+          hostCtx!,
+          anchorContext: unmounted,
+          dir: TextDirection.ltr,
+          preferredWidth: 200,
+          minBesideWidth: 160,
+          preferredMaxHeight: 200,
+          gap: 8,
+        );
+        expect(shift, 0);
+        expect(vert.openBelow, isFalse);
+        expect(vert.maxHeight, 120);
+        expect(side.width, lessThanOrEqualTo(200));
       },
     );
   });

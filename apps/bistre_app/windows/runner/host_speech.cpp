@@ -222,6 +222,8 @@ std::wstring DictateOnce(HANDLE cancel) {
             }
           } else if (wait_res == WAIT_OBJECT_0 + 1) {
             cancelled = true;
+            grammar->SetDictationState(SPRS_INACTIVE);
+            dictation_active = false;
             DrainRecoEvents(context, &heard, &hypothesis, &stream_ended,
                             nullptr);
             break;

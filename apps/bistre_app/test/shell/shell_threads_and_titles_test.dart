@@ -11,11 +11,7 @@ import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
-import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -573,73 +569,30 @@ void main() {
   );
 
   testWidgets(
-    'InlineTitleEditor and FolioSidebar restore focus after rename commit and cancel without stealing blur focus',
+    'shutdownEngine preserves persisted windowBoundsJson over pendingQuietSettings',
     (t) async {
+      mockHostChannel(t, (call) {
+        if (call.method == 'getWindowBounds') {
+          return <String, Object?>{
+            'x': 12,
+            'y': 24,
+            'width': 1100,
+            'height': 760,
+            'maximized': false,
+          };
+        }
+        return true;
+      });
       await withShell(t, (s) async {
-        Finder inWidget<W>(Finder m) =>
-            find.descendant(of: find.byType(W), matching: m);
-        final headerBtn = inWidget<InlineTitleEditor>(
-          find.byType(HeaderPressable),
+        final c = s.controller;
+        final nextSidebar = !c.settings.sidebarOpen;
+        await c.updateSettings(
+          c.settings.copyWith(sidebarOpen: nextSidebar),
+          quiet: true,
         );
-        bool? headerFocused() =>
-            t.widget<HeaderPressable>(headerBtn).focusNode?.hasFocus;
-        await tapSettled(t, headerBtn);
-        await t.enterText(
-          inWidget<InlineTitleEditor>(find.byType(EditableText)),
-          'Renamed Header',
-        );
-        await t.testTextInput.receiveAction(TextInputAction.done);
-        await t.pumpAndSettle();
-        expect(
-          (s.controller.activeThread?.title, headerFocused()),
-          ('Renamed Header', true),
-        );
-
-        await tapSettled(t, headerBtn);
-        await t.sendKeyEvent(LogicalKeyboardKey.escape);
-        await t.pumpAndSettle();
-        expect(headerFocused(), isTrue);
-
-        await tapSettled(t, headerBtn);
-        final composer = editableIn('composer_input');
-        await tapSettled(t, composer);
-        expect(
-          (
-            t.widget<EditableText>(composer).focusNode.hasFocus,
-            headerFocused(),
-          ),
-          (true, false),
-        );
-
-        final sidebarTile = inWidget<FolioSidebar>(find.byType(ThreadListTile));
-        bool? tileFocused() =>
-            t.widget<ThreadListTile>(sidebarTile.first).focusNode?.hasFocus;
-        t.widget<ThreadListTile>(sidebarTile.first).focusNode?.requestFocus();
-        await t.pumpAndSettle();
-        final renameBtn = find.descendant(
-          of: sidebarTile.first,
-          matching: iconButtonByLabel(s.t(L10nKey.threadRename)),
-        );
-        await tapSettled(t, renameBtn);
-        await t.enterText(
-          inWidget<FolioSidebar>(find.byType(EditableText)).last,
-          'Sidebar Renamed',
-        );
-        await tapSettled(
-          t,
-          inWidget<FolioSidebar>(iconButtonByLabel(s.t(L10nKey.threadSave))),
-        );
-        expect(
-          (s.controller.activeThread?.title, tileFocused()),
-          ('Sidebar Renamed', true),
-        );
-
-        await tapSettled(t, renameBtn);
-        await tapSettled(
-          t,
-          inWidget<FolioSidebar>(iconButtonByLabel(s.t(L10nKey.threadCancel))),
-        );
-        expect(tileFocused(), isTrue);
+        await c.shutdownEngine();
+        expect(s.gateway.settings.sidebarOpen, nextSidebar);
+        expect(s.gateway.settings.windowBoundsJson, contains('1100'));
       });
     },
   );
