@@ -447,7 +447,9 @@ class _TabCard extends StatelessWidget {
                   icon: BistreUiIcon.close,
                   size: 12,
                   dimension: 26,
-                  semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                  semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                    'title': thread.title,
+                  }),
                   onPressed: onClose,
                 ),
               ),

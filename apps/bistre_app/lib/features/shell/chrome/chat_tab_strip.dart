@@ -184,43 +184,51 @@ class _ChatTab extends StatelessWidget {
                       showDefaultFocusRing: false,
                       semanticsLabel: thread.title,
                       onTap: onSelect,
-                      builder: (_, _, _) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (streaming) ...[
-                            StreamingPulseDot(
-                              color: theme.accentBrass,
-                              reduceMotionOverride: reduceMotionOverride,
-                              semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 200),
-                            child: ExcludeSemantics(
-                              child: OwnDirection(
-                                text: thread.title,
-                                child: InkText(
-                                  thread.title,
-                                  role: InkTextRole.captionMeta,
-                                  color: selected
-                                      ? theme.inkPrimary
-                                      : theme.inkSecondary,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
+                      builder: (_, _, _) => ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 24),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (streaming) ...[
+                              StreamingPulseDot(
+                                color: theme.accentBrass,
+                                reduceMotionOverride: reduceMotionOverride,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.sidebarRunRunning,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 200),
+                              child: ExcludeSemantics(
+                                child: OwnDirection(
+                                  text: thread.title,
+                                  child: InkText(
+                                    thread.title,
+                                    role: InkTextRole.captionMeta,
+                                    color: selected
+                                        ? theme.inkPrimary
+                                        : theme.inkSecondary,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 4),
                     BistreIconButton(
                       icon: BistreUiIcon.close,
                       size: 11,
                       dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                      semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                        'title': thread.title,
+                      }),
                       onPressed: onClose,
                     ),
                   ],
