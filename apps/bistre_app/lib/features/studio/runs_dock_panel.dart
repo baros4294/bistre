@@ -7,6 +7,7 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -433,11 +434,7 @@ class _NextRequestSectionBody extends StatelessWidget {
     final req = controller.inspectedRequest;
     final err = controller.inspectedRequestError;
     if (err != null) {
-      return InkText(
-        l10n.tRawKey(err),
-        role: InkTextRole.captionMeta,
-        color: theme.statusErr,
-      );
+      return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
     }
     if (req == null) {
       return Align(

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -249,20 +250,11 @@ class SettingsInlineError extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: Semantics(
-        liveRegion: true,
-        child: InkText(
-          message,
-          role: InkTextRole.captionMeta,
-          color: theme.statusErr,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BistreLiveStatus.text(
+    message,
+    color: BistreTheme.of(context).statusErr,
+    padding: const EdgeInsetsDirectional.only(top: 6),
+  );
 }
 
 /// Highlighted warning or error callout box shared by Settings views.
@@ -272,34 +264,34 @@ class SettingsNoticeBox extends StatelessWidget {
     this.message,
     this.child,
     this.isError = false,
-    this.liveRegion = true,
   }) : assert(message != null || child != null);
 
   final String? message;
   final Widget? child;
   final bool isError;
-  final bool liveRegion;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = isError ? theme.statusErr : theme.statusWarn;
-    final box = DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.card,
-        border: Border.all(
-          color: accent.withValues(alpha: isError ? 0.45 : 0.55),
+    return Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgSurface,
+          borderRadius: BistreRadius.card,
+          border: Border.all(
+            color: accent.withValues(alpha: isError ? 0.45 : 0.55),
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
+          child:
+              child ??
+              InkText(message!, role: InkTextRole.captionMeta, color: accent),
         ),
       ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-        child:
-            child ??
-            InkText(message!, role: InkTextRole.captionMeta, color: accent),
-      ),
     );
-    return liveRegion ? Semantics(liveRegion: true, child: box) : box;
   }
 }
 

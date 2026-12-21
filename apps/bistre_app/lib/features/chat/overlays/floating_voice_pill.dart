@@ -6,6 +6,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -51,41 +52,26 @@ class FloatingVoicePill extends StatelessWidget {
         mediaWidth >= 480 &&
         scaledBody <= 20;
 
-    final String statusText;
-    if (hasError) {
-      statusText = l10n.tRawKey(ctrl.liveVoiceError!);
-    } else if (isLive) {
-      if (ctrl.liveVoiceTranscript.isNotEmpty) {
-        statusText = l10n.t(L10nKey.composerLiveVoiceLine, <String, Object?>{
-          'speaker': ctrl.liveVoiceTranscriptIsUser
-              ? l10n.t(L10nKey.shellRoleUser)
-              : l10n.t(L10nKey.shellRoleAssistant),
-          'text': l10n.isolate(ctrl.liveVoiceTranscript),
-        });
-      } else {
-        statusText = l10n.t(
-          ctrl.liveVoiceState == 'connecting'
-              ? L10nKey.composerLiveVoiceConnecting
-              : L10nKey.voicePillListening,
-        );
-      }
-    } else {
-      statusText = l10n.t(
-        ctrl.dictationPaused
-            ? L10nKey.voicePillPaused
-            : L10nKey.voicePillListening,
-      );
-    }
-
-    final pauseResumeLabel = l10n.t(
-      ctrl.dictationPaused
-          ? L10nKey.voicePillResumeMic
-          : L10nKey.voicePillPauseMic,
-    );
-    final startLiveLabel = l10n.t(L10nKey.voicePillStartLive);
-    final stopLabel = l10n.t(L10nKey.voicePillStop);
-    final continueLiveLabel = l10n.t(L10nKey.voicePillContinue);
-    final endLiveLabel = l10n.t(L10nKey.voicePillEndLive);
+    final statusText = hasError
+        ? l10n.tRawKey(ctrl.liveVoiceError!)
+        : isLive && ctrl.liveVoiceTranscript.isNotEmpty
+        ? l10n.t(L10nKey.composerLiveVoiceLine, <String, Object?>{
+            'speaker': l10n.t(
+              ctrl.liveVoiceTranscriptIsUser
+                  ? L10nKey.shellRoleUser
+                  : L10nKey.shellRoleAssistant,
+            ),
+            'text': l10n.isolate(ctrl.liveVoiceTranscript),
+          })
+        : l10n.t(
+            isLive
+                ? (ctrl.liveVoiceState == 'connecting'
+                      ? L10nKey.composerLiveVoiceConnecting
+                      : L10nKey.voicePillListening)
+                : (ctrl.dictationPaused
+                      ? L10nKey.voicePillPaused
+                      : L10nKey.voicePillListening),
+          );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -118,12 +104,13 @@ class FloatingVoicePill extends StatelessWidget {
             const SizedBox(width: BistreSpacing.s8),
             Flexible(
               flex: 2,
-              child: InkText(
+              child: BistreLiveStatus.text(
                 statusText,
-                role: InkTextRole.captionMeta,
                 color: hasError ? theme.statusErr : theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
+                debounce: hasError
+                    ? Duration.zero
+                    : BistreLiveStatus.defaultDebounce,
               ),
             ),
             if (showHandsFreeSeal) ...[
@@ -143,7 +130,11 @@ class FloatingVoicePill extends StatelessWidget {
               Flexible(
                 flex: 3,
                 child: _PillTextAction(
-                  label: pauseResumeLabel,
+                  label: l10n.t(
+                    ctrl.dictationPaused
+                        ? L10nKey.voicePillResumeMic
+                        : L10nKey.voicePillPauseMic,
+                  ),
                   onPressed: () => unawaited(
                     ctrl.dictationPaused
                         ? ctrl.resumeDictation()
@@ -152,75 +143,79 @@ class FloatingVoicePill extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 2),
-              HoverHint(
-                message: startLiveLabel,
-                child: BistreIconButton(
-                  icon: BistreUiIcon.audioLines,
-                  size: 15,
-                  dimension: 34,
-                  color: theme.accentWax,
-                  semanticsLabel: startLiveLabel,
-                  onPressed: () =>
-                      unawaited(ctrl.escalateDictationToLiveVoice()),
-                ),
+              _pillIconBtn(
+                theme,
+                BistreUiIcon.audioLines,
+                15,
+                theme.accentWax,
+                l10n.t(L10nKey.voicePillStartLive),
+                () => unawaited(ctrl.escalateDictationToLiveVoice()),
               ),
               const SizedBox(width: 2),
-              HoverHint(
-                message: stopLabel,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    shape: BoxShape.circle,
-                  ),
-                  child: BistreIconButton(
-                    icon: ctrl.dictationPaused
-                        ? BistreUiIcon.close
-                        : BistreUiIcon.stop,
-                    size: 14,
-                    dimension: 34,
-                    color: theme.inkPrimary,
-                    semanticsLabel: stopLabel,
-                    onPressed: () => unawaited(ctrl.stopDictation()),
-                  ),
-                ),
+              _pillIconBtn(
+                theme,
+                ctrl.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
+                14,
+                theme.inkPrimary,
+                l10n.t(L10nKey.voicePillStop),
+                () => unawaited(ctrl.stopDictation()),
+                circled: true,
               ),
             ] else ...[
               if (ctrl.liveVoiceHandsFree && !hasError) ...[
-                HoverHint(
-                  message: continueLiveLabel,
-                  child: BistreIconButton(
-                    icon: BistreUiIcon.mic,
-                    size: 15,
-                    dimension: 34,
-                    color: theme.accentWax,
-                    semanticsLabel: continueLiveLabel,
-                    onPressed: () => unawaited(ctrl.runHandsFreeVoiceTurn()),
-                  ),
+                _pillIconBtn(
+                  theme,
+                  BistreUiIcon.mic,
+                  15,
+                  theme.accentWax,
+                  l10n.t(L10nKey.voicePillContinue),
+                  () => unawaited(ctrl.runHandsFreeVoiceTurn()),
                 ),
                 const SizedBox(width: 2),
               ],
-              HoverHint(
-                message: endLiveLabel,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    shape: BoxShape.circle,
-                  ),
-                  child: BistreIconButton(
-                    icon: BistreUiIcon.stop,
-                    size: 14,
-                    dimension: 34,
-                    color: theme.statusErr,
-                    semanticsLabel: endLiveLabel,
-                    onPressed: () => unawaited(ctrl.stopLiveVoice()),
-                  ),
-                ),
+              _pillIconBtn(
+                theme,
+                BistreUiIcon.stop,
+                14,
+                theme.statusErr,
+                l10n.t(L10nKey.voicePillEndLive),
+                () => unawaited(ctrl.stopLiveVoice()),
+                circled: true,
               ),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Widget _pillIconBtn(
+    BistreThemeData theme,
+    BistreUiIcon icon,
+    double size,
+    Color color,
+    String label,
+    VoidCallback onPressed, {
+    bool circled = false,
+  }) {
+    Widget btn = BistreIconButton(
+      icon: icon,
+      size: size,
+      dimension: 34,
+      color: color,
+      semanticsLabel: label,
+      onPressed: onPressed,
+    );
+    if (circled) {
+      btn = DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgSurface,
+          shape: BoxShape.circle,
+        ),
+        child: btn,
+      );
+    }
+    return HoverHint(message: label, child: btn);
   }
 }
 

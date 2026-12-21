@@ -8,6 +8,7 @@ import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -749,5 +750,100 @@ void main() {
       );
       expect(explicitSpan.style?.color, expectedExplicit.base);
     });
+  });
+
+  group('BistreLiveStatus', () {
+    testWidgets(
+      'coalesces debounced updates, deduplicates, and cancels bounce',
+      (tester) async {
+        final sem = tester.ensureSemantics();
+        try {
+          Future<void> pumpStatus(String msg, {Duration? debounce}) =>
+              pumpThemed(
+                tester,
+                BistreLiveStatus.text(
+                  msg,
+                  debounce: debounce ?? BistreLiveStatus.defaultDebounce,
+                ),
+                withOverlay: false,
+              );
+          final finder = find.byType(BistreLiveStatus);
+          await pumpStatus('1 match');
+          expect(
+            tester
+                .getSemantics(finder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+          expect(tester.getSemantics(finder).label, '1 match');
+
+          // Rapid updates coalesce; only final value commits after 300ms.
+          await pumpStatus('2 matches');
+          await tester.pump(const Duration(milliseconds: 150));
+          expect(tester.getSemantics(finder).label, '1 match');
+          await pumpStatus('3 matches');
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(tester.getSemantics(finder).label, '1 match');
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(tester.getSemantics(finder).label, '3 matches');
+
+          // Identical announcement is a no-op; bounce-back cancels pending timer.
+          await pumpStatus('3 matches');
+          await pumpStatus('4 matches');
+          await tester.pump(const Duration(milliseconds: 100));
+          await pumpStatus('3 matches');
+          await tester.pump(BistreLiveStatus.defaultDebounce);
+          expect(tester.getSemantics(finder).label, '3 matches');
+        } finally {
+          sem.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'emits zero-debounce immediately and disposes pending timer cleanly',
+      (tester) async {
+        final sem = tester.ensureSemantics();
+        try {
+          Future<void> pumpStatus(String msg, Duration debounce) => pumpThemed(
+            tester,
+            BistreLiveStatus.text(msg, debounce: debounce),
+            withOverlay: false,
+          );
+          final finder = find.byType(BistreLiveStatus);
+          await pumpStatus('', Duration.zero);
+          expect(
+            tester
+                .getSemantics(finder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+          expect(tester.getSemantics(finder).label, isEmpty);
+
+          // Zero-debounce updates commit immediately on the same frame.
+          await pumpStatus('Copied', Duration.zero);
+          expect(tester.getSemantics(finder).label, 'Copied');
+
+          // Transitioning from debounced to immediate preempts pending timer.
+          await pumpStatus('Listening', BistreLiveStatus.defaultDebounce);
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.getSemantics(finder).label, 'Copied');
+          await pumpStatus('Mic unavailable', Duration.zero);
+          expect(tester.getSemantics(finder).label, 'Mic unavailable');
+
+          // Unmounting with an active debounce timer leaves no pending timers.
+          await pumpStatus('Reconnecting', BistreLiveStatus.defaultDebounce);
+          await pumpThemed(tester, const SizedBox.shrink(), withOverlay: false);
+          await tester.pump(BistreLiveStatus.defaultDebounce);
+          expect(tester.takeException(), isNull);
+        } finally {
+          sem.dispose();
+        }
+      },
+    );
   });
 }

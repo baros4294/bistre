@@ -3,6 +3,7 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
+import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
@@ -490,4 +491,25 @@ void main() {
       });
     },
   );
+
+  testWidgets('OTA failure SettingsNoticeBox exposes live-region semantics', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      final gw = wireOtaCheckGateway(
+        error: 'diag.ota.integrity_failed:asset_mismatch',
+      );
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.checkForUpdates();
+        await t.pump();
+        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        final node = t.getSemantics(find.byType(SettingsNoticeBox));
+        expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+        expect(node.label, contains(s.t(L10nKey.settingsOtaCheckErrorTitle)));
+      });
+    } finally {
+      sem.dispose();
+    }
+  });
 }

@@ -466,7 +466,6 @@ class _UpdatesStorageSettingsViewState
                   ),
                   child: SettingsNoticeBox(
                     isError: true,
-                    liveRegion: false,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

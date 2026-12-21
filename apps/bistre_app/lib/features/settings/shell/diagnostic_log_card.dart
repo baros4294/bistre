@@ -7,6 +7,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -94,72 +95,86 @@ class MobileSettingsCard extends StatelessWidget {
           label: label,
           borderRadius: BistreRadius.surface,
           onPressed: onTap,
-          child: ExcludeSemantics(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgElevated,
-                borderRadius: BistreRadius.surface,
-                border: Border.all(color: theme.borderHairline),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgElevated,
+              borderRadius: BistreRadius.surface,
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 14,
+                vertical: 13,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 14,
-                  vertical: 13,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 36,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.accentBrass.withValues(alpha: 0.14),
-                          borderRadius: BistreRadius.control,
-                          border: Border.all(
-                            color: theme.accentBrass.withValues(alpha: 0.45),
-                          ),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 36,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.accentBrass.withValues(alpha: 0.14),
+                        borderRadius: BistreRadius.control,
+                        border: Border.all(
+                          color: theme.accentBrass.withValues(alpha: 0.45),
                         ),
-                        child: Center(
-                          child: BistreIcon(
-                            icon,
-                            size: 18,
-                            color: theme.accentBrass,
-                          ),
+                      ),
+                      child: Center(
+                        child: BistreIcon(
+                          icon,
+                          size: 18,
+                          color: theme.accentBrass,
                         ),
                       ),
                     ),
-                    const SizedBox(width: BistreSpacing.s12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(label, role: InkTextRole.labelStrong),
-                          const SizedBox(height: 2),
-                          InkText(
-                            summary,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(width: BistreSpacing.s12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ExcludeSemantics(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkText(label, role: InkTextRole.labelStrong),
+                              const SizedBox(height: 2),
+                              InkText(
+                                summary,
+                                role: InkTextRole.captionMeta,
+                                color: theme.inkSecondary,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                          for (final m in matches)
-                            InkText(
-                              m,
-                              role: InkTextRole.captionMeta,
-                              color: theme.accentBrass,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
+                        ),
+                        BistreLiveStatus(
+                          announcement: matches.join(', '),
+                          debounce: BistreLiveStatus.defaultDebounce,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final m in matches)
+                                InkText(
+                                  m,
+                                  role: InkTextRole.captionMeta,
+                                  color: theme.accentBrass,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    BistreIcon(
-                      BistreUiIcon.chevronEnd,
-                      size: 16,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 10),
+                  BistreIcon(
+                    BistreUiIcon.chevronEnd,
+                    size: 16,
+                    color: theme.inkMuted,
+                  ),
+                ],
               ),
             ),
           ),
@@ -288,16 +303,16 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                      compact: true,
-                      onPressed: _loading ? null : () => unawaited(_refresh()),
-                    ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageAppLogClear),
-                      compact: true,
-                      onPressed: _loading ? null : () => unawaited(_clear()),
-                    ),
+                    for (final (key, fn)
+                        in <(L10nKey, Future<void> Function())>[
+                          (L10nKey.settingsStorageRefreshFiles, _refresh),
+                          (L10nKey.settingsStorageAppLogClear, _clear),
+                        ])
+                      EngravedButton(
+                        label: l10n.t(key),
+                        compact: true,
+                        onPressed: _loading ? null : () => unawaited(fn()),
+                      ),
                   ],
                 ),
               ],

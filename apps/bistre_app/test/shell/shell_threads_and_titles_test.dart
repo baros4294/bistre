@@ -6,6 +6,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -15,6 +17,8 @@ import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
+import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -1320,6 +1324,148 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'header search counter, CommandPalette, and TabSwitcherModal expose live regions',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = t.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = seedTripGateway();
+        for (var i = 0; i < 4; i++) {
+          gw.seedThread(title: 'Topic $i', updatedAtMs: 500 + i);
+        }
+        await withShell(t, gw: gw, (s) async {
+          final c = s.controller;
+          c.toggleSearchPanel();
+          await pumpFrames(t, 4);
+          final searchInput = find.descendant(
+            of: find.byWidgetPredicate(
+              (w) =>
+                  w is QuillInput &&
+                  w.placeholder == s.t(L10nKey.shellSearchPlaceholder),
+            ),
+            matching: find.byType(EditableText),
+          );
+          await t.enterText(searchInput, 'Porto');
+          await t.pump(const Duration(milliseconds: 300));
+          await pumpFrames(t, 4);
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          await pumpFrames(t, 2);
+          final countText = s.t(L10nKey.shellSearchResults, {
+            'count': c.searchHits.length,
+          });
+          expect(
+            liveState(
+              find.ancestor(
+                of: find.text(countText),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            ),
+            (true, countText),
+          );
+
+          c.toggleCommandPalette();
+          await pumpFrames(t, 4);
+          await t.enterText(
+            find.descendant(
+              of: find.byType(CommandPalette),
+              matching: find.byType(EditableText),
+            ),
+            'zzzz_no_match',
+          );
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          expect(
+            liveState(
+              find.descendant(
+                of: find.byType(CommandPalette),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            ),
+            (true, s.t(L10nKey.paletteEmpty)),
+          );
+          c.toggleCommandPalette();
+          await pumpFrames(t, 2);
+
+          for (var i = 0; i < 3; i++) {
+            await c.createNewFolio(title: 'Tab $i');
+          }
+          c.openTabSwitcher();
+          await pumpFrames(t, 4);
+          await t.enterText(
+            find.descendant(
+              of: find.byType(TabSwitcherModal),
+              matching: find.byType(EditableText),
+            ),
+            'zzzz_no_match',
+          );
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          expect(
+            liveState(
+              find.descendant(
+                of: find.byType(TabSwitcherModal),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            ),
+            (true, s.t(L10nKey.shellTabsNoMatches)),
+          );
+          c.closeTabSwitcher();
+          await pumpFrames(t, 2);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets('MessageNavRail empty search exposes live-region semantics', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await pumpThemed(
+        t,
+        buildNavRail(const [
+          EngineNode(
+            id: 'n1',
+            threadId: 't1',
+            role: 'user',
+            content: 'Hello world',
+            createdAtMs: 1000,
+          ),
+          EngineNode(
+            id: 'n2',
+            threadId: 't1',
+            parentId: 'n1',
+            role: 'assistant',
+            content: 'Hi there',
+            createdAtMs: 1001,
+          ),
+        ], (_) {}),
+      );
+      final l10n = loadShellCatalogs();
+      await tapVisible(t, iconButtonByLabel(l10n.t(L10nKey.chatNavMap)));
+      await t.enterText(find.byType(EditableText).last, 'zzzz_no_match');
+      await t.pump(BistreLiveStatus.defaultDebounce);
+      final navEmpty = l10n.t(L10nKey.sidebarEmptyFiltered);
+      final node = t.getSemantics(
+        find.ancestor(
+          of: find.text(navEmpty),
+          matching: find.byType(BistreLiveStatus),
+        ),
+      );
+      expect(
+        (node.getSemanticsData().flagsCollection.isLiveRegion, node.label),
+        (true, navEmpty),
+      );
+    } finally {
+      sem.dispose();
+    }
+  });
 }
 
 Finder _sidebarText(String s) =>
