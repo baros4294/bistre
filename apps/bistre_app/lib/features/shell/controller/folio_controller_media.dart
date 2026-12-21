@@ -41,6 +41,8 @@ mixin FolioMediaMixin on FolioControllerBase {
   // --- Multi-key Vault Reveal & Management ---
 
   Future<List<String>> loadProviderApiKeys(String providerId) async {
+    final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
+    if (pending != null) return pending;
     try {
       return await gateway.getProviderApiKeys(providerId);
     } catch (e) {
@@ -64,6 +66,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
     if (clean.isEmpty) return false;
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null) return false;
     final merged = <String>[
@@ -76,18 +79,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     return saveProviderApiKey(providerId, merged.join('\n'));
   }
 
-  Future<bool> removeProviderApiKeyAt(String providerId, int index) async {
-    final existing = await _readProviderKeysOrFail(providerId);
-    if (existing == null || index < 0 || index >= existing.length) return false;
-    existing.removeAt(index);
-    if (existing.isEmpty) {
-      await clearProviderApiKey(providerId);
-      return true;
-    }
-    return saveProviderApiKey(providerId, existing.join('\n'));
-  }
+  Future<bool> removeProviderApiKeyAt(String providerId, int index) => catalog
+      .pendingDeletes
+      .stageApiKeyDelete(this, providerId, removeIndex: index);
 
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null || index <= 0 || index >= existing.length) {
       return false;
@@ -145,20 +142,16 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) async {
-    try {
-      final payload = jsonEncode(<String, Object?>{
-        'v': _kCachedModelsFormatVersion,
-        'models': <Map<String, String>>[
-          for (final m in models)
-            <String, String>{'id': m.id, 'displayName': m.displayName},
-        ],
-      });
-      await gateway.setKvMeta('provider.cached_models:$providerId', payload);
-    } catch (e) {
-      noteNonFatal('cached_models_save', e);
-    }
-  }
+  ) => runControllerNonFatal<void>(this, 'cached_models_save', () async {
+    final payload = jsonEncode(<String, Object?>{
+      'v': _kCachedModelsFormatVersion,
+      'models': <Map<String, String>>[
+        for (final m in models)
+          <String, String>{'id': m.id, 'displayName': m.displayName},
+      ],
+    });
+    await gateway.setKvMeta('provider.cached_models:$providerId', payload);
+  }, null);
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(
@@ -174,19 +167,14 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) async {
-    try {
-      var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-      if (info == null) {
-        await gateway.refreshPrices();
-        info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-      }
-      return info;
-    } catch (e) {
-      noteNonFatal('lookup_model_catalog_info', e);
-      return null;
+  ) => runControllerNonFatal(this, 'lookup_model_catalog_info', () async {
+    var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+    if (info == null) {
+      await gateway.refreshPrices();
+      info = await gateway.lookupModelCatalogInfo(providerId, modelId);
     }
-  }
+    return info;
+  }, null);
 
   // --- Export / Import & Storage File Manager ---
 

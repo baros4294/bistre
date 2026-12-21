@@ -10,7 +10,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart';
 
 /// Persists an updated MCP server record via `agent.mcp_servers`, letting core seal any
 /// submitted `env` values into `LocalSecretVault` while stripping plaintext values from heap.
@@ -90,9 +89,12 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     return keys;
   }
 
-  void _clearError() {
-    if (!_keyInvalid && !_valInvalid) return;
-    setState(() => _keyInvalid = _valInvalid = false);
+  void _clearError({bool key = true, bool val = true}) {
+    if (!(key && _keyInvalid) && !(val && _valInvalid)) return;
+    setState(() {
+      if (key) _keyInvalid = false;
+      if (val) _valInvalid = false;
+    });
   }
 
   Future<void> _addVariable() async {
@@ -225,6 +227,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         ],
         const SizedBox(height: 6),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: QuillInput(
@@ -232,9 +235,11 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                 focusNode: _keyFocus,
                 placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
-                hasError: _keyInvalid,
+                errorText: _keyInvalid
+                    ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
+                    : null,
                 maxLines: 1,
-                onChanged: (_) => _clearError(),
+                onChanged: (_) => _clearError(val: false),
                 onSubmitted: _valFocus.requestFocus,
               ),
             ),
@@ -245,19 +250,17 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                 focusNode: _valFocus,
                 placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
-                hasError: _valInvalid,
+                errorText: _valInvalid
+                    ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
+                    : null,
                 maxLines: 1,
                 obscureText: true,
-                onChanged: (_) => _clearError(),
+                onChanged: (_) => _clearError(key: false),
                 onSubmitted: () => unawaited(_addVariable()),
               ),
             ),
           ],
         ),
-        if (_keyInvalid || _valInvalid)
-          SettingsInlineError(
-            message: l10n.t(L10nKey.settingsAgentMcpEnvRequired),
-          ),
         const SizedBox(height: 8),
         _buildEditorActions(l10n),
       ],

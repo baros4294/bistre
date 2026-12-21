@@ -86,12 +86,10 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     if (items.isEmpty) return const SizedBox.shrink();
 
     final safeIdx = widget.selectedIndex.clamp(0, items.length - 1);
-    final mq = MediaQuery.of(context);
-    final avail = math.max(
-      0.0,
-      mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
-    );
-    final maxH = math.min(272.0, avail * 0.38);
+    final height = MediaQuery.sizeOf(context).height;
+    final insetB = MediaQuery.viewInsetsOf(context).bottom;
+    final padV = MediaQuery.paddingOf(context).vertical;
+    final maxH = math.min(272.0, math.max(0.0, height - insetB - padV) * 0.38);
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
