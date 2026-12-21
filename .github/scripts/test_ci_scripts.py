@@ -6,7 +6,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -501,6 +503,96 @@ class RenderReleaseNotesTests(unittest.TestCase):
         self.assertNotIn("Prior release entry.", rendered)
 
 
+class WithDownloadRetryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+        self.bin_dir = self.tmp / "bin"
+        self.bin_dir.mkdir()
+        self.sleep_log = self.tmp / "sleep.log"
+        sleep_stub = self.bin_dir / "sleep"
+        sleep_stub.write_text(
+            f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{self.sleep_log}"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        sleep_stub.chmod(0o755)
+        self.retry_script = SCRIPTS_DIR / "with-download-retry.sh"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _run_retry(self, messages: list[str], exit_code: int = 1, succeed_after: int | None = None) -> tuple[subprocess.CompletedProcess[str], int, list[str]]:
+        attempts_file = self.tmp / "attempts.txt"
+        attempts_file.write_text("0\n", encoding="utf-8", newline="\n")
+        payload_file = self.tmp / "messages.json"
+        payload_file.write_text(json.dumps(messages), encoding="utf-8", newline="\n")
+        cmd = [
+            "bash",
+            str(self.retry_script),
+            sys.executable,
+            "-c",
+            (
+                "import json, pathlib, sys; "
+                "af, pf = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]); "
+                "n = int(af.read_text(encoding='utf-8').strip()) + 1; "
+                "af.write_text(f'{n}\\n', encoding='utf-8'); "
+                "msgs = json.loads(pf.read_text(encoding='utf-8')); "
+                "sa = int(sys.argv[4]) if sys.argv[4] else None; "
+                "sys.exit(0) if (sa is not None and n > sa) else None; "
+                "print(msgs[min(n - 1, len(msgs) - 1)], file=sys.stderr); "
+                "sys.exit(int(sys.argv[3]))"
+            ),
+            str(attempts_file),
+            str(payload_file),
+            str(exit_code),
+            "" if succeed_after is None else str(succeed_after),
+        ]
+        env = dict(os.environ)
+        env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+        attempts = int(attempts_file.read_text(encoding="utf-8").strip())
+        sleeps = (
+            self.sleep_log.read_text(encoding="utf-8").splitlines()
+            if self.sleep_log.exists()
+            else []
+        )
+        return proc, attempts, sleeps
+
+    def test_retries_transient_gh_errors_and_succeeds(self) -> None:
+        transient_errors = [
+            "gh: HTTP 429: API rate limit exceeded",
+            'Post "https://uploads.github.com/repos/o/r/releases/1/assets": dial tcp 140.82.114.13:443: i/o timeout',
+            'Post "https://uploads.github.com/repos/o/r/releases/1/assets": read tcp 10.0.0.1:443: connection reset by peer',
+        ]
+        proc, attempts, sleeps = self._run_retry(transient_errors, exit_code=1, succeed_after=3)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(attempts, 4)
+        self.assertEqual(sleeps, ["10", "20", "30"])
+
+    def test_fails_fast_on_http_422_and_403_errors(self) -> None:
+        for err_msg in (
+            "gh: HTTP 422: Validation Failed (already_exists)",
+            "gh: HTTP 403: Resource not accessible by integration",
+        ):
+            with self.subTest(err_msg=err_msg):
+                self.sleep_log.unlink(missing_ok=True)
+                proc, attempts, sleeps = self._run_retry([err_msg], exit_code=1)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(attempts, 1)
+                self.assertEqual(sleeps, [])
+
+    def test_fails_fast_on_fatal_error_even_with_transient_text(self) -> None:
+        proc, attempts, sleeps = self._run_retry(
+            ["HTTP 502 Bad Gateway\nsha256sum: WARNING: 1 computed checksum did NOT match"],
+            exit_code=1,
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(attempts, 1)
+        self.assertEqual(sleeps, [])
+        self.assertIn("non-transient failure", proc.stderr)
+
+
 class ScriptHygieneTests(unittest.TestCase):
     def test_scripts_contain_no_emoji_runes_or_crlf(self) -> None:
         for script_name in ("ci_summary.py", "render_release_notes.py", "test_ci_scripts.py"):
@@ -511,6 +603,25 @@ class ScriptHygieneTests(unittest.TestCase):
                 cp = ord(ch)
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
+
+
+class PolicyGateWorkflowContractTests(unittest.TestCase):
+    def test_policy_gate_publishes_sha_bound_status_and_automerge_enforces_it(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        policy_wf = (workflows_dir / "policy-gate.yml").read_text(encoding="utf-8")
+        automerge_wf = (workflows_dir / "dependabot-automerge.yml").read_text(encoding="utf-8")
+
+        self.assertNotIn("actions/checkout", policy_wf)
+        self.assertNotIn("actions/checkout", automerge_wf)
+        self.assertIn("statuses: write", policy_wf)
+        self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", policy_wf)
+        self.assertIn('gh api "repos/${REPO}/statuses/${HEAD_SHA}"', policy_wf)
+        self.assertIn('context="bistre/policy-gate"', policy_wf)
+
+        self.assertIn('select(.context == "bistre/dependabot-metadata")', automerge_wf)
+        self.assertIn('select(.context == "bistre/policy-gate")', automerge_wf)
+        self.assertNotIn("pubspec.lock", automerge_wf)
+        self.assertNotIn(".github/workflows/*", automerge_wf)
 
 
 if __name__ == "__main__":

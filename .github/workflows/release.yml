@@ -827,7 +827,7 @@ jobs:
           jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
           chmod 0755 tool/ota_manifest
           ./tool/ota_manifest verify dist "$pubkey"
-      - name: Create draft GitHub Release, upload assets, and verify uploaded sizes
+      - name: Create or update draft GitHub Release, upload assets, and verify uploaded sizes
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -835,17 +835,43 @@ jobs:
         run: |
           set -euo pipefail
           prerelease_args=()
+          prerelease_flag="false"
           if [[ "$RELEASE_TAG" == *-* ]]; then
             prerelease_args=(--prerelease)
+            prerelease_flag="true"
           fi
-          gh release create "$RELEASE_TAG" \
-            --repo "$REPO" \
-            --verify-tag \
-            --draft \
-            "${prerelease_args[@]}" \
-            --title "Bistre ${RELEASE_TAG}" \
-            --notes-file unsigned-manifest/release-notes.md
-          gh release upload "$RELEASE_TAG" --repo "$REPO" --clobber dist/*
+          existing_releases="$(
+            gh api --paginate "repos/${REPO}/releases" \
+              | jq -sc --arg tag "$RELEASE_TAG" '[add[]? | select(.tag_name == $tag) | {id, draft}]'
+          )"
+          published_ids="$(jq -r '[.[] | select(.draft | not) | .id] | map(tostring) | join(", ")' <<< "$existing_releases")"
+          if [ -n "$published_ids" ]; then
+            echo "ERROR: published release(s) already exist for ${RELEASE_TAG} (release IDs: ${published_ids}); refusing to overwrite." >&2
+            exit 1
+          fi
+          draft_ids="$(jq -r '[.[] | select(.draft == true) | .id] | map(tostring) | join(", ")' <<< "$existing_releases")"
+          draft_count="$(jq -r '[.[] | select(.draft == true)] | length' <<< "$existing_releases")"
+          if [ "$draft_count" -gt 1 ]; then
+            echo "ERROR: found ${draft_count} duplicate draft releases for ${RELEASE_TAG} (release IDs: ${draft_ids}); remove stale drafts before retrying." >&2
+            exit 1
+          elif [ "$draft_count" -eq 1 ]; then
+            echo "Reusing existing draft release for ${RELEASE_TAG} (release ID: ${draft_ids})."
+            gh release edit "$RELEASE_TAG" \
+              --repo "$REPO" \
+              --draft=true \
+              --prerelease="$prerelease_flag" \
+              --title "Bistre ${RELEASE_TAG}" \
+              --notes-file unsigned-manifest/release-notes.md
+          else
+            gh release create "$RELEASE_TAG" \
+              --repo "$REPO" \
+              --verify-tag \
+              --draft \
+              "${prerelease_args[@]}" \
+              --title "Bistre ${RELEASE_TAG}" \
+              --notes-file unsigned-manifest/release-notes.md
+          fi
+          bash .github/scripts/with-download-retry.sh gh release upload "$RELEASE_TAG" --repo "$REPO" --clobber dist/*
           remote_json="$(gh release view "$RELEASE_TAG" --repo "$REPO" --json assets)"
           export REMOTE_ASSETS_JSON="$remote_json"
           python3 - <<'PY'
@@ -873,4 +899,4 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false
+          bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false
