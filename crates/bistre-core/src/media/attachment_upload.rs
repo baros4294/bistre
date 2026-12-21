@@ -11,19 +11,51 @@ use crate::media::attachment_multipart::{
     build_gemini_multipart_upload, build_provider_files_multipart_upload,
 };
 pub(crate) use crate::remote_cleanup::DurablePreuploadCtx;
-use bistre_protocol::{BistreResult, ProviderDialect, StoredAttachment};
+use crate::remote_cleanup::track_ephemeral_upload;
+use bistre_protocol::{BistreResult, NodeRole, ProviderDialect, StoredAttachment};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
+
+const MAX_CONCURRENT_UPLOADS: usize = 4;
+
+/// Polls all futures concurrently in-place (supporting borrowed lifetimes) and returns outputs
+/// in original input order. Dropping the returned future immediately cancels all pending work.
+pub(super) async fn join_all_ordered<F: Future>(futs: Vec<F>) -> Vec<F::Output> {
+    let mut pending: Vec<Option<Pin<Box<F>>>> =
+        futs.into_iter().map(|f| Some(Box::pin(f))).collect();
+    let mut results: Vec<Option<F::Output>> = (0..pending.len()).map(|_| None).collect();
+    let mut remaining = pending.len();
+    std::future::poll_fn(|cx| {
+        for (slot, out) in pending.iter_mut().zip(results.iter_mut()) {
+            if let Some(fut) = slot
+                && let Poll::Ready(val) = fut.as_mut().poll(cx)
+            {
+                *slot = None;
+                *out = Some(val);
+                remaining -= 1;
+            }
+        }
+        if remaining == 0 {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    results.into_iter().flatten().collect()
+}
 
 /// Resolved delivery strategy for an Anthropic image attachment after enforcing Anthropic's
 /// `5 MiB` inline base64 ceiling (`ANTHROPIC_MAX_INLINE_IMAGE_BYTES`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnthropicImageDelivery {
-    /// Image fits within Anthropic's `5 MiB` base64 cap and may be sent inline.
     InlineBase64(String),
-    /// Image exceeded Anthropic's inline cap and was uploaded via the Anthropic Files API.
     RemoteFileId(String),
 }
 
@@ -35,9 +67,38 @@ pub struct UploadedAttachmentRefs {
     pub ephemeral_ids: Vec<(ProviderDialect, String)>,
 }
 
-/// Uploads a file via the Google Gemini Files API (`POST {base}/upload/v1beta/files`), polls
-/// `GET {base}/v1beta/{file.name}` while `state == "PROCESSING"` until `ACTIVE`, and caches
-/// the returned `file.uri` isolated by `(dialect, base, key_hash, blake3_hex)` for 40 hours.
+async fn post_multipart_json(
+    client: &reqwest::Client,
+    url: &str,
+    headers: reqwest::header::HeaderMap,
+    body: Vec<u8>,
+    label: &str,
+) -> Option<Value> {
+    let resp = match client.post(url).headers(headers).body(body).send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            tracing::warn!(
+                status = r.status().as_u16(),
+                label,
+                "files api upload failed"
+            );
+            return None;
+        }
+        Err(err) => {
+            tracing::warn!(%err, label, "files api upload not sent");
+            return None;
+        }
+    };
+    match resp.json().await {
+        Ok(v) => Some(v),
+        Err(err) => {
+            tracing::warn!(%err, label, "files api reply unreadable");
+            None
+        }
+    }
+}
+
+/// Uploads a file via the Google Gemini Files API, polls until `ACTIVE`, and caches `file.uri`.
 pub async fn gemini_upload_file(
     client: &reqwest::Client,
     base: &str,
@@ -58,72 +119,57 @@ pub async fn gemini_upload_file(
         .map(|(uri, _)| uri)
 }
 
-/// Uploads a Gemini attachment via the Files API. When `ctx.store_server_state` is `false`, skips
-/// the 40-hour remote URI cache, persists the returned `file.name` in `pending_remote_deletions`
-/// BEFORE polling `PROCESSING -> ACTIVE`, and spawns bounded-retry deletion on poll failure.
-///
-/// Narrow cancellation window: if cancelled before the upload HTTP response returns a `file.name`,
-/// no remote identifier exists client-side yet; once returned, every failure/cancel is tracked.
-pub(crate) async fn gemini_upload_file_durable(
+fn check_upload_cache(
     ctx: &DurablePreuploadCtx<'_>,
+    dialect: ProviderDialect,
     data_dir: &Path,
     att: &StoredAttachment,
 ) -> Option<(String, Option<String>)> {
     if let Err(err) =
         crate::privacy_policy::require_secure_provider_url(ctx.base, ctx.allow_insecure_http)
     {
-        tracing::warn!(key = err.key.as_key(), "gemini upload blocked by HTTPS");
-        return None;
-    }
-    let (client, base, api_key, store_server_state) =
-        (ctx.client, ctx.base, ctx.api_key, ctx.store_server_state);
-    let cache_key = remote_file_cache_key(
-        ProviderDialect::GoogleGemini,
-        base,
-        api_key,
-        &att.blake3_hex,
-    );
-    if store_server_state && let Some(uri) = lookup_remote_cache(data_dir, &cache_key) {
-        return Some((uri, None));
-    }
-
-    let (headers, body) = build_gemini_multipart_upload(data_dir, att, api_key)?;
-    let clean_base = ProviderDialect::GoogleGemini.api_root(base);
-    let upload_url = format!("{clean_base}/upload/v1beta/files?uploadType=multipart");
-
-    let resp = match client
-        .post(&upload_url)
-        .headers(headers)
-        .body(body)
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(err) => {
-            tracing::warn!(%err, "gemini files api upload not sent; falling back");
-            return None;
-        }
-    };
-    if !resp.status().is_success() {
         tracing::warn!(
-            status = resp.status().as_u16(),
-            name = %att.name,
-            "gemini files api upload failed; falling back to inline/text"
+            key = err.key.as_key(),
+            dialect = dialect.as_str(),
+            "upload blocked by HTTPS"
         );
         return None;
     }
-    let parsed: Value = match resp.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "gemini files api reply unreadable; falling back");
-            return None;
-        }
-    };
+    let cache_key = remote_file_cache_key(dialect, ctx.base, ctx.api_key, &att.blake3_hex);
+    let cached = ctx
+        .store_server_state
+        .then(|| lookup_remote_cache(data_dir, &cache_key))
+        .flatten();
+    Some((cache_key, cached))
+}
+
+/// Uploads a Gemini attachment via the Files API with durable ephemeral deletion tracking.
+pub(crate) async fn gemini_upload_file_durable(
+    ctx: &DurablePreuploadCtx<'_>,
+    data_dir: &Path,
+    att: &StoredAttachment,
+) -> Option<(String, Option<String>)> {
+    let (cache_key, cached) =
+        check_upload_cache(ctx, ProviderDialect::GoogleGemini, data_dir, att)?;
+    if let Some(uri) = cached {
+        return Some((uri, None));
+    }
+    let (headers, body) = build_gemini_multipart_upload(data_dir, att, ctx.api_key)?;
+    let clean_base = ProviderDialect::GoogleGemini.api_root(ctx.base);
+    let url = format!("{clean_base}/upload/v1beta/files?uploadType=multipart");
+    let parsed = post_multipart_json(ctx.client, &url, headers, body, "gemini").await?;
     let (uri, file_name) = finalize_gemini_upload(ctx, clean_base, &parsed).await?;
-    if store_server_state {
+    if ctx.store_server_state {
         store_remote_cache(data_dir, cache_key, uri.clone(), GEMINI_URI_TTL_MS);
     }
     Some((uri, file_name))
+}
+
+fn gemini_field<'a>(parsed: &'a Value, key: &str) -> Option<&'a str> {
+    parsed
+        .pointer(&format!("/file/{key}"))
+        .or_else(|| parsed.get(key))
+        .and_then(Value::as_str)
 }
 
 async fn finalize_gemini_upload(
@@ -131,25 +177,13 @@ async fn finalize_gemini_upload(
     clean_base: &str,
     parsed: &Value,
 ) -> Option<(String, Option<String>)> {
-    let uri = parsed
-        .pointer("/file/uri")
-        .or_else(|| parsed.get("uri"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)?;
-    let state = parsed
-        .pointer("/file/state")
-        .or_else(|| parsed.get("state"))
-        .and_then(Value::as_str)
-        .unwrap_or("ACTIVE");
-    let file_name = parsed
-        .pointer("/file/name")
-        .or_else(|| parsed.get("name"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let uri = gemini_field(parsed, "uri")?.to_owned();
+    let state = gemini_field(parsed, "state").unwrap_or("ACTIVE");
+    let file_name = gemini_field(parsed, "name").map(str::to_owned);
     if !ctx.store_server_state
         && let Some(ref name) = file_name
     {
-        crate::remote_cleanup::track_ephemeral_upload(
+        track_ephemeral_upload(
             ctx.storage,
             ctx.ephemeral_tracker,
             ctx.provider_id,
@@ -157,14 +191,14 @@ async fn finalize_gemini_upload(
             name,
         );
     }
-    let mut failed_poll = state.eq_ignore_ascii_case("FAILED");
-    if !failed_poll
+    let mut failed = state.eq_ignore_ascii_case("FAILED");
+    if !failed
         && state.eq_ignore_ascii_case("PROCESSING")
         && let Some(ref name) = file_name
     {
-        failed_poll = !poll_gemini_file_active(ctx.client, clean_base, ctx.api_key, name).await;
+        failed = !poll_gemini_file_active(ctx.client, clean_base, ctx.api_key, name).await;
     }
-    if failed_poll {
+    if failed {
         if !ctx.store_server_state
             && let Some(name) = file_name
         {
@@ -181,15 +215,13 @@ pub(crate) async fn poll_gemini_file_active(
     api_key: &str,
     file_name: &str,
 ) -> bool {
-    let clean_name = file_name.trim_start_matches('/');
-    let poll_url = format!("{clean_base}/v1beta/{clean_name}");
+    let poll_url = format!("{clean_base}/v1beta/{}", file_name.trim_start_matches('/'));
     let deadline = Instant::now() + GEMINI_POLL_MAX_WAIT;
     let mut delay = Duration::from_millis(250);
     while Instant::now() < deadline {
         tokio::time::sleep(delay).await;
         let mut headers = reqwest::header::HeaderMap::new();
-        if let Err(err) = apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers) {
-            tracing::warn!(key = err.key.as_key(), "gemini poll auth header invalid");
+        if apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers).is_err() {
             return false;
         }
         let Ok(resp) = client.get(&poll_url).headers(headers).send().await else {
@@ -201,11 +233,7 @@ pub(crate) async fn poll_gemini_file_active(
         let Ok(val) = resp.json::<Value>().await else {
             return false;
         };
-        let state = val
-            .pointer("/file/state")
-            .or_else(|| val.get("state"))
-            .and_then(Value::as_str)
-            .unwrap_or("ACTIVE");
+        let state = gemini_field(&val, "state").unwrap_or("ACTIVE");
         if state.eq_ignore_ascii_case("ACTIVE") {
             return true;
         }
@@ -217,9 +245,7 @@ pub(crate) async fn poll_gemini_file_active(
     false
 }
 
-/// Uploads an oversized attachment (`> 16 MiB`, or `> 3.75 MiB` raw / `5 MiB` base64 for
-/// Anthropic images) to `OpenAI` (`/v1/files`, `purpose="user_data"`) or Anthropic (`/v1/files`,
-/// `anthropic-beta: files-api-2025-04-14`), returning its `file_id`.
+/// Uploads an oversized attachment to `OpenAI` or Anthropic `/v1/files`, returning its `file_id`.
 #[expect(
     clippy::too_many_arguments,
     reason = "Public upload entrypoint preserving explicit transport, key, path, and cache inputs."
@@ -243,67 +269,31 @@ async fn upload_provider_file_api_with_policy(
     data_dir: &Path,
     att: &StoredAttachment,
 ) -> Option<String> {
-    let (client, dialect, base, api_key, use_cache) = (
-        ctx.client,
-        ctx.dialect,
-        ctx.base,
-        ctx.api_key,
-        ctx.store_server_state,
-    );
     if !matches!(
-        dialect,
+        ctx.dialect,
         ProviderDialect::OpenAi | ProviderDialect::Anthropic
     ) {
         return None;
     }
-    if let Err(err) =
-        crate::privacy_policy::require_secure_provider_url(base, ctx.allow_insecure_http)
-    {
-        tracing::warn!(key = err.key.as_key(), "files api upload blocked by HTTPS");
-        return None;
-    }
-    let cache_key = remote_file_cache_key(dialect, base, api_key, &att.blake3_hex);
-    if use_cache && let Some(id) = lookup_remote_cache(data_dir, &cache_key) {
+    let (cache_key, cached) = check_upload_cache(ctx, ctx.dialect, data_dir, att)?;
+    if let Some(id) = cached {
         return Some(id);
     }
-
-    let (headers, body) = build_provider_files_multipart_upload(dialect, data_dir, att, api_key)?;
-    let url = format!("{}/files", base.trim_end_matches('/'));
-    let resp = match client.post(&url).headers(headers).body(body).send().await {
-        Ok(r) => r,
-        Err(err) => {
-            tracing::warn!(%err, "provider files api upload not sent");
-            return None;
-        }
-    };
-    if !resp.status().is_success() {
-        tracing::warn!(
-            status = resp.status().as_u16(),
-            dialect = dialect.as_str(),
-            name = %att.name,
-            "provider files api upload failed"
-        );
-        return None;
-    }
-    let parsed: Value = match resp.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "provider files api reply unreadable");
-            return None;
-        }
-    };
+    let (headers, body) =
+        build_provider_files_multipart_upload(ctx.dialect, data_dir, att, ctx.api_key)?;
+    let url = format!("{}/files", ctx.base.trim_end_matches('/'));
+    let parsed = post_multipart_json(ctx.client, &url, headers, body, ctx.dialect.as_str()).await?;
     let id = parsed
         .get("id")
         .and_then(Value::as_str)
         .map(str::to_owned)?;
-    if use_cache {
+    if ctx.store_server_state {
         store_remote_cache(data_dir, cache_key, id.clone(), REMOTE_FILE_TTL_MS);
     }
     Some(id)
 }
 
-/// Best-effort deletion of an ephemeral `OpenAI`, Anthropic, or Google Gemini remote file
-/// uploaded under `store: false` (enforcing HTTPS-by-default for non-loopback endpoints).
+/// Best-effort deletion of an ephemeral remote file uploaded under `store: false`.
 pub async fn delete_remote_file(
     client: &reqwest::Client,
     dialect: ProviderDialect,
@@ -321,12 +311,7 @@ pub async fn delete_remote_file(
     let _outcome = crate::remote_cleanup::attempt_delete_remote_file(client, &target).await;
 }
 
-/// Resolves an Anthropic image attachment under Anthropic's `5 MiB` base64 inline ceiling:
-/// - Within cap: returns `AnthropicImageDelivery::InlineBase64`.
-/// - Over cap with `files_api_cache == Some(use_cache)`: uploads via Anthropic Files API and
-///   returns `AnthropicImageDelivery::RemoteFileId`.
-/// - Over cap with `files_api_cache == None` (inline-only / ZDR) or failed upload: fails closed
-///   with `DiagnosticKey::AttachmentNotSent` (`anthropic_inline_image_exceeds_5mb`).
+/// Resolves an Anthropic image attachment under Anthropic's `5 MiB` base64 inline ceiling.
 pub async fn prepare_anthropic_image_delivery(
     client: &reqwest::Client,
     base: &str,
@@ -340,7 +325,7 @@ pub async fn prepare_anthropic_image_delivery(
         Err(err) if err.detail_code.as_deref() == Some("anthropic_inline_image_exceeds_5mb") => {
             if let Some(use_cache) = files_api_cache
                 && !api_key.trim().is_empty()
-                && let Some(file_id) = upload_provider_file_api(
+                && let Some(id) = upload_provider_file_api(
                     client,
                     ProviderDialect::Anthropic,
                     base,
@@ -351,7 +336,7 @@ pub async fn prepare_anthropic_image_delivery(
                 )
                 .await
             {
-                Ok(AnthropicImageDelivery::RemoteFileId(file_id))
+                Ok(AnthropicImageDelivery::RemoteFileId(id))
             } else {
                 Err(err)
             }
@@ -360,11 +345,7 @@ pub async fn prepare_anthropic_image_delivery(
     }
 }
 
-/// Pre-uploads attachments for the active dialect:
-/// - Gemini: PDF, audio, video, and `> 4 MiB` images via Gemini Files API (polling until `ACTIVE`).
-/// - `OpenAI`: attachments exceeding `MAX_INLINE_BYTES` (`16 MiB`) via `OpenAI` Files API.
-/// - Anthropic: images exceeding `ANTHROPIC_MAX_INLINE_IMAGE_BYTES` (`3.75 MiB` raw / `5 MiB`
-///   base64) and other attachments exceeding `MAX_INLINE_BYTES` via Anthropic Files API.
+/// Pre-uploads attachments for the active dialect concurrently under a bounded semaphore.
 #[expect(
     clippy::too_many_arguments,
     reason = "Public pre-upload entrypoint preserving explicit transport, history, and storage inputs."
@@ -405,6 +386,43 @@ async fn effective_attachment_size(dir: &Path, att: &StoredAttachment) -> u64 {
     }
 }
 
+async fn upload_candidate(
+    ctx: &DurablePreuploadCtx<'_>,
+    dir: &Path,
+    att: StoredAttachment,
+) -> Option<(String, String, Option<(ProviderDialect, String)>)> {
+    match ctx.dialect {
+        ProviderDialect::GoogleGemini => {
+            let (uri, name) = gemini_upload_file_durable(ctx, dir, &att).await?;
+            let ephem = (!ctx.store_server_state)
+                .then_some(name)
+                .flatten()
+                .map(|n| (ctx.dialect, n));
+            Some((att.blake3_hex, uri, ephem))
+        }
+        ProviderDialect::OpenAi | ProviderDialect::Anthropic => {
+            let limit = u64::try_from(inline_byte_limit_for_attachment(&att, ctx.dialect))
+                .unwrap_or(u64::MAX);
+            if effective_attachment_size(dir, &att).await <= limit {
+                return None;
+            }
+            let id = upload_provider_file_api_with_policy(ctx, dir, &att).await?;
+            let ephem = (!ctx.store_server_state).then(|| {
+                track_ephemeral_upload(
+                    ctx.storage,
+                    ctx.ephemeral_tracker,
+                    ctx.provider_id,
+                    ctx.dialect,
+                    &id,
+                );
+                (ctx.dialect, id.clone())
+            });
+            Some((att.blake3_hex, id, ephem))
+        }
+        ProviderDialect::CustomOpenAi => None,
+    }
+}
+
 /// Durable pre-upload variant that persists ephemeral remote `file_id`s in
 /// `pending_remote_deletions` immediately upon upload response (before polling or inference).
 pub(crate) async fn preupload_attachments_durable(
@@ -415,59 +433,48 @@ pub(crate) async fn preupload_attachments_durable(
     let Some(dir) = ctx.data_dir else {
         return out;
     };
-    if ctx.api_key.trim().is_empty()
+    if ctx.dialect == ProviderDialect::CustomOpenAi
+        || ctx.api_key.trim().is_empty()
         || crate::privacy_policy::require_secure_provider_url(ctx.base, ctx.allow_insecure_http)
             .is_err()
     {
         return out;
     }
-    for node in history {
-        if node.role != bistre_protocol::NodeRole::User {
-            continue;
-        }
+    let (mut seen, mut candidates) = (HashSet::new(), Vec::new());
+    for node in history.iter().filter(|n| n.role == NodeRole::User) {
         for att in parse_node_attachments(node.provider_meta_json.as_deref()) {
-            if out.refs.contains_key(&att.blake3_hex) {
-                continue;
-            }
-            match ctx.dialect {
-                ProviderDialect::GoogleGemini => {
-                    if gemini_needs_files_api(&att)
-                        && let Some((uri, file_name)) =
-                            gemini_upload_file_durable(ctx, dir, &att).await
-                    {
-                        out.refs.insert(att.blake3_hex.clone(), uri);
-                        if !ctx.store_server_state
-                            && let Some(name) = file_name
-                        {
-                            out.ephemeral_ids.push((ctx.dialect, name));
-                        }
-                    }
-                }
+            let ok = match ctx.dialect {
+                ProviderDialect::GoogleGemini => gemini_needs_files_api(&att),
                 ProviderDialect::OpenAi | ProviderDialect::Anthropic => {
-                    let is_av =
-                        att.mime_type.starts_with("audio/") || att.mime_type.starts_with("video/");
-                    let limit = u64::try_from(inline_byte_limit_for_attachment(&att, ctx.dialect))
-                        .unwrap_or(u64::MAX);
-                    if !is_av
-                        && effective_attachment_size(dir, &att).await > limit
-                        && let Some(file_id) =
-                            upload_provider_file_api_with_policy(ctx, dir, &att).await
-                    {
-                        if !ctx.store_server_state {
-                            crate::remote_cleanup::track_ephemeral_upload(
-                                ctx.storage,
-                                ctx.ephemeral_tracker,
-                                ctx.provider_id,
-                                ctx.dialect,
-                                &file_id,
-                            );
-                            out.ephemeral_ids.push((ctx.dialect, file_id.clone()));
-                        }
-                        out.refs.insert(att.blake3_hex.clone(), file_id);
-                    }
+                    !att.mime_type.starts_with("audio/") && !att.mime_type.starts_with("video/")
                 }
-                ProviderDialect::CustomOpenAi => {}
+                ProviderDialect::CustomOpenAi => false,
+            };
+            if ok && seen.insert(att.blake3_hex.clone()) {
+                candidates.push(att);
             }
+        }
+    }
+    if candidates.is_empty() {
+        return out;
+    }
+    let sem = Semaphore::new(MAX_CONCURRENT_UPLOADS);
+    let futs: Vec<_> = candidates
+        .into_iter()
+        .map(|att| {
+            let sem = &sem;
+            async move {
+                let Ok(_permit) = sem.acquire().await else {
+                    return None;
+                };
+                upload_candidate(ctx, dir, att).await
+            }
+        })
+        .collect();
+    for (hash, reference, ephem) in join_all_ordered(futs).await.into_iter().flatten() {
+        out.refs.insert(hash, reference);
+        if let Some(e) = ephem {
+            out.ephemeral_ids.push(e);
         }
     }
     out
