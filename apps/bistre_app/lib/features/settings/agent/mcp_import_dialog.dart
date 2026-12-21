@@ -10,7 +10,6 @@ import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/settings_helpers.dart';
-import '../shell/settings_rows.dart';
 
 /// Opens the MCP JSON import dialog supporting both pasted `mcpServers` JSON and local file picking.
 Future<void> showMcpImportDialog(
@@ -110,13 +109,13 @@ class _McpImportDialogState extends State<_McpImportDialog> {
           focusNode: _jsonFocus,
           placeholder: l10n.t(L10nKey.settingsAgentMcpImportPlaceholder),
           semanticsLabel: l10n.t(L10nKey.settingsAgentImportMcpJson),
+          errorText: _error == null ? null : l10n.t(_error!),
           minLines: 6,
           maxLines: 12,
           submitOnEnter: false,
           onChanged: _clearError,
           onSubmitted: () => unawaited(_importPasted()),
         ),
-        if (_error case final err?) SettingsInlineError(message: l10n.t(err)),
       ],
       actions: [
         EngravedButton(

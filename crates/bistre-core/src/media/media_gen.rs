@@ -25,7 +25,9 @@ use bistre_storage::StorageHandle;
 use serde_json::json;
 use tokio::sync::broadcast;
 
-use super::media_gen_http::{download_all, is_official_openai_base, send_json, send_multipart};
+use super::media_gen_http::{
+    download_all, fail, is_official_openai_base, send_json, send_multipart,
+};
 use crate::credentials::{KeyRing, resolve_base_url};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, emit_logged, note_write};
@@ -195,10 +197,6 @@ fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>)
     }
 }
 
-fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(key, detail.into())
-}
-
 async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
     let request = build_request(turn).map_err(|e| (e, MoneyMicros::ZERO))?;
     let estimate = match route {
@@ -267,7 +265,7 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
         Some(Ok((media, reported))) => {
             let reported = reported.filter(|_| resumed.is_none());
             let cost = reported.unwrap_or(booked);
-            let committed = store_media(turn, media).and_then(|stored| {
+            let committed = store_generated(&turn.services.data_dir, media).and_then(|stored| {
                 commit_reply(
                     turn,
                     &stored,
@@ -698,13 +696,6 @@ pub(crate) fn store_generated(
             crate::attachments::store_attachment_bytes(data_dir, name, m.mime_type, &m.bytes)
         })
         .collect()
-}
-
-fn store_media(
-    turn: &MediaTurn<'_>,
-    media: Vec<GeneratedMedia>,
-) -> BistreResult<Vec<StoredAttachment>> {
-    store_generated(&turn.services.data_dir, media)
 }
 
 fn commit_reply(
