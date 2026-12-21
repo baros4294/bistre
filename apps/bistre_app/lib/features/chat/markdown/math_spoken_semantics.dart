@@ -1,3 +1,6 @@
+import 'package:flutter/widgets.dart';
+
+import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'math_fraction_layout.dart';
@@ -385,3 +388,16 @@ String _normalizeSpoken(String input) => input
     .replaceAll(_kMultiSpacePattern, ' ')
     .replaceAllMapped(_kSpaceBeforePunctPattern, (m) => m.group(1)!)
     .trim();
+
+/// Builds an inline math `TextSpan` with Unicode glyphs and localized spoken semantics.
+TextSpan buildInlineMathSpan({
+  required String rendered,
+  required String? spoken,
+  required TextStyle baseStyle,
+  required Color color,
+  required bool isRtl,
+}) => TextSpan(
+  text: isRtl ? '\u2066$rendered\u2069' : rendered,
+  semanticsLabel: spoken,
+  style: baseStyle.copyWith(fontFamily: MathFontGate.family, color: color),
+);

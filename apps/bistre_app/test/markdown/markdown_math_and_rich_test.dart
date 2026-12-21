@@ -1,6 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
+import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -17,7 +18,7 @@ import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -495,148 +496,148 @@ flowchart LR
         expect(tester.takeException(), isNull);
       },
     );
-  });
 
-  group('MathFolioView and MdInlineMath spoken semantics', () {
-    List<String> collectLabels(SemanticsNode root) {
-      final labels = <String>[];
-      void walk(SemanticsNode node) {
-        final text = node.label.trim();
-        if (text.isNotEmpty) labels.add(text);
-        node.visitChildren((child) {
-          walk(child);
-          return true;
-        });
-      }
-
-      walk(root);
-      return labels;
-    }
-
-    testWidgets(
-      'display mode exposes spoken label with excludeSemantics and keeps Copy LaTeX separate',
-      (tester) async {
-        await _ensureMathFont(tester);
-        final handle = tester.ensureSemantics();
-        try {
-          String? copied;
-          final l10n = await pumpThemed(
-            tester,
-            MathFolioView(
-              latex: r'x^2 + \sqrt{\frac{a}{b}}',
-              onCopyLatex: (v) => copied = v,
-            ),
-            withOverlay: false,
-          );
-
-          final labels = collectLabels(
-            tester.getSemantics(find.byType(MathFolioView)),
-          );
-          expect(labels, contains('x squared plus square root of a over b'));
-          expect(labels, isNot(contains('√')));
-          expect(labels, isNot(contains('a')));
-
-          final copyFinder = find.byType(BistreIconButton);
-          final copyLabel = l10n.t(L10nKey.chatMathCopyLatex);
-          final copyNode = tester.getSemantics(
-            find.descendant(
-              of: copyFinder,
-              matching: find.bySemanticsLabel(copyLabel),
-            ),
-          );
-          expect(copyNode.label, copyLabel);
-          expect(copyNode.getSemanticsData().flagsCollection.isButton, isTrue);
-
-          await tester.tap(copyFinder);
-          await tester.pump();
-          expect(copied, r'x^2 + \sqrt{\frac{a}{b}}');
-          await tester.pump(const Duration(milliseconds: 1500));
-        } finally {
-          handle.dispose();
-        }
-      },
+    Finder tableFadeGradients() => find.descendant(
+      of: find.descendant(
+        of: find.byType(GfmTableCard),
+        matching: find.byType(ScrollEdgeFade),
+      ),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).gradient != null,
+      ),
     );
 
+    testWidgets('narrow GfmTableCard fills card width without edge fades', (
+      tester,
+    ) async {
+      await pumpThemed(
+        tester,
+        SingleChildScrollView(
+          child: MarkdownFolioView(
+            markdown: '| Key | Val |\n| - | - |\n| A | 1 |',
+            onCopyCode: (_) {},
+          ),
+        ),
+        size: const Size(560, 400),
+        withOverlay: false,
+        settle: true,
+      );
+
+      final cardW = tester.getSize(find.byType(GfmTableCard)).width;
+      final tableW = tester.getSize(find.byType(Table)).width;
+      expect(tableW, closeTo(cardW, 2.0));
+      expect(tableFadeGradients(), findsNothing);
+
+      final scroller = tester.widget<SingleChildScrollView>(
+        find.descendant(
+          of: find.byType(GfmTableCard),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(
+        scroller.controller!.position.maxScrollExtent,
+        lessThanOrEqualTo(0.5),
+      );
+    });
+
     testWidgets(
-      'inline MathFolioView and MdInlineMath expose localized spoken labels in en, vi, and ar',
+      'wide GfmTableCard shows edge fades, syncs scrollbar with keyboard scroll, and mirrors in RTL',
       (tester) async {
-        await _ensureMathFont(tester);
-        final handle = tester.ensureSemantics();
-        try {
-          for (final (locale, fracLabel, inlineLabel)
-              in const <(String, String, String)>[
-                ('en', 'a over b', 'x squared plus a subscript i'),
-                ('vi', 'a trên b', 'x bình phương plus a chỉ số dưới i'),
-                ('ar', 'a على b', 'x تربيع plus a مؤشر سفلي i'),
-              ]) {
-            await pumpThemed(
-              tester,
-              Column(
-                children: <Widget>[
-                  MathFolioView(
-                    latex: r'\frac{a}{b}',
-                    displayMode: false,
-                    onCopyLatex: (_) {},
-                  ),
-                  MarkdownFolioView(
-                    markdown: r'Formula $x^2 + a_i$ inside prose.',
+        const wideLtrMd = '''
+| ColA | ColB | ColC | ColD | ColE |
+| - | - | - | - | - |
+| LongValueAlpha12345 | LongValueBeta12345 | LongValueGamma12345 | LongValueDelta12345 | LongValueEpsilon12345 |
+''';
+        await pumpThemed(
+          tester,
+          Shortcuts(
+            shortcuts: WidgetsApp.defaultShortcuts,
+            child: Actions(
+              actions: WidgetsApp.defaultActions,
+              child: FocusScope(
+                autofocus: true,
+                child: SingleChildScrollView(
+                  child: MarkdownFolioView(
+                    markdown: wideLtrMd,
                     onCopyCode: (_) {},
                   ),
-                ],
+                ),
               ),
-              locale: locale,
-              withOverlay: false,
-            );
+            ),
+          ),
+          size: const Size(320, 400),
+          withOverlay: false,
+          settle: true,
+        );
 
-            final inlineMathNode = tester.getSemantics(
-              find.byType(MathFolioView),
-            );
-            expect(inlineMathNode.label, fracLabel);
-            expect(inlineMathNode.childrenCount, 0);
+        final cardRect = tester.getRect(find.byType(GfmTableCard));
+        final scrollbar = tester.widget<RawScrollbar>(
+          find.descendant(
+            of: find.byType(GfmTableCard),
+            matching: find.byType(RawScrollbar),
+          ),
+        );
+        final scroller = tester.widget<SingleChildScrollView>(
+          find.descendant(
+            of: find.byType(GfmTableCard),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        expect(scrollbar.controller, same(scroller.controller));
+        expect(scrollbar.scrollbarOrientation, ScrollbarOrientation.bottom);
+        expect(tableFadeGradients(), findsOneWidget);
+        expect(
+          tester.getRect(tableFadeGradients()).right,
+          closeTo(cardRect.right, 2.0),
+        );
 
-            final richText = tester.widget<Text>(
+        final focusNode = tester
+            .widget<FocusableActionDetector>(
               find.descendant(
-                of: find.byType(InlineRichText),
-                matching: find.byType(Text),
+                of: find.byType(FocusableHorizontalScroller),
+                matching: find.byType(FocusableActionDetector),
               ),
-            );
-            final mathSpan = (richText.textSpan! as TextSpan).children!
-                .whereType<TextSpan>()
-                .firstWhere((s) => s.semanticsLabel != null);
-            expect(mathSpan.semanticsLabel, inlineLabel);
+            )
+            .focusNode!;
+        focusNode.requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(scroller.controller!.offset, greaterThan(0));
+        expect(tableFadeGradients(), findsNWidgets(2));
 
-            final proseLabels = collectLabels(
-              tester.getSemantics(find.byType(InlineRichText)),
-            ).join(' ');
-            expect(proseLabels, contains(inlineLabel));
-          }
-        } finally {
-          handle.dispose();
-        }
-      },
-    );
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await tester.pumpAndSettle();
+        expect(tableFadeGradients(), findsOneWidget);
+        expect(
+          tester.getRect(tableFadeGradients()).left,
+          closeTo(cardRect.left, 2.0),
+        );
 
-    testWidgets(
-      'MathFolioView exposes bounded non-empty semantics for pathological nested LaTeX',
-      (tester) async {
-        await _ensureMathFont(tester);
-        final handle = tester.ensureSemantics();
-        try {
-          final deepFrac =
-              '${List<String>.filled(40, r'\frac{1}{').join()}x${List<String>.filled(40, '}').join()}';
-          await pumpThemed(
-            tester,
-            MathFolioView(latex: deepFrac, onCopyLatex: (_) {}),
-            withOverlay: false,
-          );
-          final labels = collectLabels(
-            tester.getSemantics(find.byType(MathFolioView)),
-          );
-          expect(labels.any((l) => l.contains('over')), isTrue);
-          expect(tester.takeException(), isNull);
-        } finally {
-          handle.dispose();
-        }
+        const wideRtlMd = '''
+| العمود الأول | العمود الثاني | العمود الثالث | العمود الرابع |
+| - | - | - | - |
+| قيمة طويلة جدا للاختبار الأول | قيمة طويلة جدا للاختبار الثاني | قيمة طويلة جدا للاختبار الثالث | قيمة طويلة جدا للاختبار الرابع |
+''';
+        await pumpThemed(
+          tester,
+          SingleChildScrollView(
+            child: MarkdownFolioView(markdown: wideRtlMd, onCopyCode: (_) {}),
+          ),
+          locale: 'ar',
+          size: const Size(320, 400),
+          withOverlay: false,
+          settle: true,
+        );
+        final rtlCardRect = tester.getRect(find.byType(GfmTableCard));
+        expect(tableFadeGradients(), findsOneWidget);
+        expect(
+          tester.getRect(tableFadeGradients()).left,
+          closeTo(rtlCardRect.left, 2.0),
+        );
       },
     );
   });

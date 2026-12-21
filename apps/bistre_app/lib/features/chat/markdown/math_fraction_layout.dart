@@ -367,3 +367,27 @@ const Map<String, String> kMathSymbols = <String, String>{
   r'\quad': '  ',
   r'\,': ' ',
 };
+
+final RegExp _kTexCommandPattern = RegExp(
+  r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
+);
+final RegExp _kTextMacroPattern = RegExp(
+  r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',
+);
+final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
+
+/// Substitutes TeX text macros and symbol commands using `kMathSymbols`.
+String substituteMathSymbols(String input) {
+  var out = input.replaceAllMapped(
+    _kTextMacroPattern,
+    (m) => ' ${m.group(1) ?? ''}',
+  );
+  // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
+  // corrupt longer commands (`\leftarrow`, `\subseteq`, `\left`).
+  out = out.replaceAllMapped(_kTexCommandPattern, (m) {
+    final cmd = m.group(0)!;
+    if (cmd == r'\left' || cmd == r'\right') return '';
+    return kMathSymbols[cmd] ?? cmd;
+  });
+  return out.replaceAll(_kWhitespaceRunPattern, ' ').trim();
+}

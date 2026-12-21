@@ -41,21 +41,9 @@ class MathFolioView extends StatefulWidget {
     BistreLocalizationController l10n,
   ) => serializeMathAstToSpoken(_parseMathNodes(tex.trim()), l10n);
 
-  /// Builds an inline math `TextSpan` with Unicode glyphs and localized spoken semantics.
-  static TextSpan buildInlineSpan({
-    required String latex,
-    required TextStyle baseStyle,
-    required Color color,
-    required bool isRtl,
-    BistreLocalizationController? l10n,
-  }) {
-    final rendered = _renderInlineMath(latex);
-    return TextSpan(
-      text: isRtl ? '\u2066$rendered\u2069' : rendered,
-      semanticsLabel: l10n == null ? null : renderInlineSpoken(latex, l10n),
-      style: baseStyle.copyWith(fontFamily: MathFontGate.family, color: color),
-    );
-  }
+  /// Returns localized spoken inline TeX when [l10n] is available.
+  static String? inlineSpoken(String tex, BistreLocalizationController? l10n) =>
+      l10n == null ? null : renderInlineSpoken(tex, l10n);
 
   @visibleForTesting
   static int debugCountAstNodes(String latex) =>
@@ -113,10 +101,9 @@ class _MathFolioViewState extends State<MathFolioView> {
     );
 
     final nodes = _parseMathNodes(widget.latex.trim());
-    final spokenText = serializeMathAstToSpoken(nodes, l10n);
     final rendered = Semantics(
       container: true,
-      label: spokenText,
+      label: serializeMathAstToSpoken(nodes, l10n),
       excludeSemantics: true,
       child: Directionality(
         textDirection: TextDirection.ltr,
@@ -326,7 +313,7 @@ List<MathNode> _parseMathNodes(
   if (cap.remainingNodes <= 0) return const <MathNode>[];
   if (depth >= _kMaxMathDepth) {
     if (!cap.takeNode()) return const <MathNode>[];
-    return <MathNode>[MathTextNode(_substituteSymbols(input))];
+    return <MathNode>[MathTextNode(substituteMathSymbols(input))];
   }
   final nodes = <MathNode>[];
   var i = 0;
@@ -335,7 +322,7 @@ List<MathNode> _parseMathNodes(
   void flushText() {
     if (buf.isNotEmpty) {
       if (cap.takeNode()) {
-        nodes.add(MathTextNode(_substituteSymbols(buf.toString())));
+        nodes.add(MathTextNode(substituteMathSymbols(buf.toString())));
       }
       buf.clear();
     }
@@ -438,15 +425,15 @@ List<MathNode> _parseMathNodes(
           if (cap.takeNode()) {
             nodes.add(
               MathTextNode(
-                _substituteSymbols(raw.substring(0, raw.length - 1)),
+                substituteMathSymbols(raw.substring(0, raw.length - 1)),
               ),
             );
           }
           if (!cap.takeNode()) break;
-          base = MathTextNode(_substituteSymbols(raw[raw.length - 1]));
+          base = MathTextNode(substituteMathSymbols(raw[raw.length - 1]));
         } else {
           if (!cap.takeNode()) break;
-          base = MathTextNode(_substituteSymbols(raw));
+          base = MathTextNode(substituteMathSymbols(raw));
         }
       } else if (nodes.isNotEmpty) {
         base = nodes.removeLast();
@@ -506,9 +493,6 @@ List<MathNode> _parseMathNodes(
   return nodes;
 }
 
-final RegExp _kTexCommandPattern = RegExp(
-  r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
-);
 final RegExp _kTexFracPattern = RegExp(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}');
 final RegExp _kTexSqrtPattern = RegExp(r'\\sqrt\s*\{([^{}]*)\}');
 final RegExp _kTexSupPattern = RegExp(r'\^\{([^{}]+)\}|\^([A-Za-z0-9+\-=()])');
@@ -533,7 +517,7 @@ String _renderInlineMath(String tex) {
     final inner = m.group(1)!.trim();
     return inner.length <= 2 ? '√$inner' : '√($inner)';
   });
-  out = _substituteSymbols(out);
+  out = substituteMathSymbols(out);
   // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
   out = out.replaceAllMapped(_kTexSupPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
@@ -568,23 +552,3 @@ const String _kSupFrom = '0123456789+-=()niabcdefghjklmoprstuvwxyz';
 const String _kSupTo = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ';
 const String _kSubFrom = '0123456789+-=()aehijklmnoprstuvx';
 const String _kSubTo = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ';
-
-final RegExp _kTextMacroPattern = RegExp(
-  r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',
-);
-final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
-
-String _substituteSymbols(String input) {
-  var out = input.replaceAllMapped(
-    _kTextMacroPattern,
-    (m) => ' ${m.group(1) ?? ''}',
-  );
-  // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
-  // corrupt longer commands (`\leftarrow`, `\subseteq`, `\left`).
-  out = out.replaceAllMapped(_kTexCommandPattern, (m) {
-    final cmd = m.group(0)!;
-    if (cmd == r'\left' || cmd == r'\right') return '';
-    return kMathSymbols[cmd] ?? cmd;
-  });
-  return out.replaceAll(_kWhitespaceRunPattern, ' ').trim();
-}

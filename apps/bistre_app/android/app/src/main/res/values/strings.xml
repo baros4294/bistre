@@ -3,6 +3,8 @@
     <string name="accessibility_service_summary">Optional on-device screen assistance</string>
     <string name="accessibility_service_description">Allows Bistre to read visible screen text and perform approved taps only when you explicitly invoke the phone-use tool.</string>
     <string name="agent_channel_name">Background assistant</string>
+    <string name="agent_completion_channel_name">Reply notifications</string>
+    <string name="agent_completion_channel_desc">Alerts when a reply finishes in the background</string>
     <string name="agent_notif_title">Bistre assistant</string>
     <string name="agent_notif_running_single">Working on a reply…</string>
     <plurals name="agent_notif_running_multi">

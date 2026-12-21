@@ -54,43 +54,11 @@ pub(crate) fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
     }
 }
 
-/// Estimates TTS synthesis cost in micro-USD using audio-character rates (`per_mchar_micros`)
-/// or audio-output duration rates (`audio_output_per_mtok`), never plain text-input tokens alone.
-pub(crate) fn estimate_tts_cost_micros(
+fn compute_tts_cost(
     dialect: ProviderDialect,
     rates: &ModelRates,
     text: &str,
-) -> Option<MoneyMicros> {
-    let chars =
-        u64::try_from(text.trim().chars().take(MAX_TTS_TEXT_CHARS).count()).unwrap_or(u64::MAX);
-    if chars == 0 {
-        return Some(MoneyMicros::ZERO);
-    }
-    if rates.per_mchar_micros.is_some_and(|r| r > 0) {
-        return rates.speech_cost(chars);
-    }
-    if rates.audio_output_per_mtok.is_some_and(|r| r > 0) || rates.output_per_mtok > 0 {
-        let est_secs = chars.div_ceil(TTS_CHARS_PER_SECOND).max(1);
-        let audio_tokens = est_secs.saturating_mul(AUDIO_TOKENS_PER_SECOND);
-        let input_tokens = chars.div_ceil(4).max(1);
-        let usage = UsageMetrics {
-            input_tokens,
-            output_tokens: audio_tokens,
-            output_audio_tokens: audio_tokens,
-            ..UsageMetrics::default()
-        };
-        return rates.cost_for_dialect(dialect, &usage);
-    }
-    rates.speech_cost(chars)
-}
-
-/// Computes settled TTS cost `(cost, input_units, output_audio_tokens)` after synthesis using
-/// `per_mchar_micros` when character-billed or parsed audio duration when audio-token-billed.
-pub(crate) fn settle_tts_cost_micros(
-    dialect: ProviderDialect,
-    rates: &ModelRates,
-    text: &str,
-    audio_bytes: &[u8],
+    audio_bytes: Option<&[u8]>,
 ) -> Option<(MoneyMicros, u64, u64)> {
     let chars =
         u64::try_from(text.trim().chars().take(MAX_TTS_TEXT_CHARS).count()).unwrap_or(u64::MAX);
@@ -101,8 +69,13 @@ pub(crate) fn settle_tts_cost_micros(
         return rates.speech_cost(chars).map(|cost| (cost, chars, 0));
     }
     if rates.audio_output_per_mtok.is_some_and(|r| r > 0) || rates.output_per_mtok > 0 {
-        let dur_ms = estimate_audio_duration_ms("audio/wav", audio_bytes);
-        let audio_tokens = audio_duration_to_tokens(dur_ms);
+        let audio_tokens = match audio_bytes {
+            Some(bytes) => audio_duration_to_tokens(estimate_audio_duration_ms("audio/wav", bytes)),
+            None => chars
+                .div_ceil(TTS_CHARS_PER_SECOND)
+                .max(1)
+                .saturating_mul(AUDIO_TOKENS_PER_SECOND),
+        };
         let input_tokens = chars.div_ceil(4).max(1);
         let usage = UsageMetrics {
             input_tokens,
@@ -117,11 +90,33 @@ pub(crate) fn settle_tts_cost_micros(
     rates.speech_cost(chars).map(|cost| (cost, chars, 0))
 }
 
+/// Estimates TTS synthesis cost in micro-USD using audio-character rates (`per_mchar_micros`)
+/// or audio-output duration rates (`audio_output_per_mtok`), never plain text-input tokens alone.
+pub(crate) fn estimate_tts_cost_micros(
+    dialect: ProviderDialect,
+    rates: &ModelRates,
+    text: &str,
+) -> Option<MoneyMicros> {
+    compute_tts_cost(dialect, rates, text, None).map(|(cost, _, _)| cost)
+}
+
+/// Computes settled TTS cost `(cost, input_units, output_audio_tokens)` after synthesis using
+/// `per_mchar_micros` when character-billed or parsed audio duration when audio-token-billed.
+pub(crate) fn settle_tts_cost_micros(
+    dialect: ProviderDialect,
+    rates: &ModelRates,
+    text: &str,
+    audio_bytes: &[u8],
+) -> Option<(MoneyMicros, u64, u64)> {
+    compute_tts_cost(dialect, rates, text, Some(audio_bytes))
+}
+
 /// Explicit options for TTS synthesis including privacy, auth mode, headers, and HTTPS policy.
 #[derive(Debug, Clone)]
 pub(crate) struct SpeechOptions<'a> {
     pub voice: Option<&'a str>,
     pub audio: Option<&'a crate::media_pick::AudioPick>,
+    pub require_pcm_wav: bool,
     pub private_requests: bool,
     pub allow_insecure_http: bool,
     pub auth_mode: AuthMode,
@@ -133,6 +128,7 @@ impl Default for SpeechOptions<'_> {
         Self {
             voice: None,
             audio: None,
+            require_pcm_wav: false,
             private_requests: true,
             allow_insecure_http: false,
             auth_mode: AuthMode::Native,
@@ -153,6 +149,7 @@ impl<'a> SpeechOptions<'a> {
         Ok(Self {
             voice,
             audio: None,
+            require_pcm_wav: false,
             private_requests: crate::privacy_policy::load_private_requests_fail_closed(storage),
             allow_insecure_http: adv.allow_insecure_http,
             auth_mode: adv.auth_mode,
@@ -350,6 +347,12 @@ async fn synthesize_gemini_tts(
     let raw = base64::engine::general_purpose::STANDARD
         .decode(b64)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_b64"))?;
+    if raw.is_empty() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "tts_empty_audio",
+        ));
+    }
     if raw.len() > MAX_TTS_AUDIO_BYTES {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -383,6 +386,8 @@ async fn synthesize_openai_tts(
     let openrouter = bistre_protocol::dialect::is_openrouter_base(base);
     let wire_fmt = if openrouter {
         "pcm"
+    } else if speech_opts.require_pcm_wav {
+        "wav"
     } else {
         options
             .and_then(|o| o.output_format.as_deref())
@@ -428,6 +433,7 @@ async fn synthesize_openai_tts(
         MAX_TTS_AUDIO_BYTES,
     )
     .await?;
+    validate_tts_payload(&bytes, wire_fmt, speech_opts.require_pcm_wav)?;
     if wire_fmt == "pcm" {
         return Ok(wrap_pcm16_as_wav(
             &bytes,
@@ -435,6 +441,32 @@ async fn synthesize_openai_tts(
         ));
     }
     Ok(bytes)
+}
+
+fn validate_tts_payload(bytes: &[u8], wire_fmt: &str, require_pcm_wav: bool) -> BistreResult<()> {
+    if bytes.is_empty() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "tts_empty_audio",
+        ));
+    }
+    let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
+    if matches!(trimmed, Some(b'{' | b'[' | b'<')) && std::str::from_utf8(bytes).is_ok() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "tts_non_audio_payload",
+        ));
+    }
+    if require_pcm_wav && wire_fmt == "wav" {
+        let valid_wav = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE".as_slice());
+        if !valid_wav {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "tts_invalid_wav",
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

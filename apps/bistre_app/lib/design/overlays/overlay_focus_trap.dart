@@ -16,6 +16,32 @@ Widget excludeInertSubtree({required bool excluding, required Widget child}) =>
       child: ExcludeSemantics(excluding: excluding, child: child),
     );
 
+/// Manages per-item [FocusNode] instances keyed by string ID with post-frame pruning.
+final class KeyedFocusNodes {
+  KeyedFocusNodes(this.debugPrefix);
+
+  final String debugPrefix;
+  final Map<String, FocusNode> _nodes = <String, FocusNode>{};
+
+  FocusNode nodeFor(String id) =>
+      _nodes.putIfAbsent(id, () => FocusNode(debugLabel: '${debugPrefix}_$id'));
+
+  void prune(Set<String> liveIds) {
+    _nodes.removeWhere((id, node) {
+      if (liveIds.contains(id)) return false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
+      return true;
+    });
+  }
+
+  void dispose() {
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
+    _nodes.clear();
+  }
+}
+
 /// Shared pure-Widgets overlay focus trap that keeps Tab / Shift+Tab cycling
 /// inside its [FocusScope], dismisses on Escape when IME composition is
 /// inactive, and optionally restores focus to the saved node when closed.

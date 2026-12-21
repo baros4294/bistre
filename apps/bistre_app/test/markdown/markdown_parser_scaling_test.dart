@@ -1,6 +1,13 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
@@ -8,9 +15,28 @@ import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/math_spoken_semantics.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+
+bool _mathFontLoaded = false;
+
+Future<void> _ensureMathFont(WidgetTester tester) async {
+  if (_mathFontLoaded) return;
+  await tester.runAsync(() async {
+    final file = File('assets/fonts/noto-sans-math-regular.ttf').existsSync()
+        ? File('assets/fonts/noto-sans-math-regular.ttf')
+        : File('apps/bistre_app/assets/fonts/noto-sans-math-regular.ttf');
+    await MathFontGate.ensureLoaded(
+      source: Future<ByteData>.value(
+        ByteData.sublistView(file.readAsBytesSync()),
+      ),
+    );
+  });
+  _mathFontLoaded = true;
+}
 
 const double _kMaxLinearRatio = 6.0;
 
@@ -462,5 +488,149 @@ void main() {
       expect(matrixSpoken, contains('10 by 10 matrix'));
       expect(matrixSpoken, isNot(contains('m15_0')));
     });
+  });
+
+  group('MathFolioView and MdInlineMath spoken semantics', () {
+    List<String> collectLabels(SemanticsNode root) {
+      final labels = <String>[];
+      void walk(SemanticsNode node) {
+        final text = node.label.trim();
+        if (text.isNotEmpty) labels.add(text);
+        node.visitChildren((child) {
+          walk(child);
+          return true;
+        });
+      }
+
+      walk(root);
+      return labels;
+    }
+
+    testWidgets(
+      'display mode exposes spoken label with excludeSemantics and keeps Copy LaTeX separate',
+      (tester) async {
+        await _ensureMathFont(tester);
+        final handle = tester.ensureSemantics();
+        try {
+          String? copied;
+          final l10n = await pumpThemed(
+            tester,
+            MathFolioView(
+              latex: r'x^2 + \sqrt{\frac{a}{b}}',
+              onCopyLatex: (v) => copied = v,
+            ),
+            withOverlay: false,
+          );
+
+          final labels = collectLabels(
+            tester.getSemantics(find.byType(MathFolioView)),
+          );
+          expect(labels, contains('x squared plus square root of a over b'));
+          expect(labels, isNot(contains('√')));
+          expect(labels, isNot(contains('a')));
+
+          final copyFinder = find.byType(BistreIconButton);
+          final copyLabel = l10n.t(L10nKey.chatMathCopyLatex);
+          final copyNode = tester.getSemantics(
+            find.descendant(
+              of: copyFinder,
+              matching: find.bySemanticsLabel(copyLabel),
+            ),
+          );
+          expect(copyNode.label, copyLabel);
+          expect(copyNode.getSemanticsData().flagsCollection.isButton, isTrue);
+
+          await tester.tap(copyFinder);
+          await tester.pump();
+          expect(copied, r'x^2 + \sqrt{\frac{a}{b}}');
+          await tester.pump(const Duration(milliseconds: 1500));
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'inline MathFolioView and MdInlineMath expose localized spoken labels in en, vi, and ar',
+      (tester) async {
+        await _ensureMathFont(tester);
+        final handle = tester.ensureSemantics();
+        try {
+          for (final (locale, fracLabel, inlineLabel)
+              in const <(String, String, String)>[
+                ('en', 'a over b', 'x squared plus a subscript i'),
+                ('vi', 'a trên b', 'x bình phương plus a chỉ số dưới i'),
+                ('ar', 'a على b', 'x تربيع plus a مؤشر سفلي i'),
+              ]) {
+            await pumpThemed(
+              tester,
+              Column(
+                children: <Widget>[
+                  MathFolioView(
+                    latex: r'\frac{a}{b}',
+                    displayMode: false,
+                    onCopyLatex: (_) {},
+                  ),
+                  MarkdownFolioView(
+                    markdown: r'Formula $x^2 + a_i$ inside prose.',
+                    onCopyCode: (_) {},
+                  ),
+                ],
+              ),
+              locale: locale,
+              withOverlay: false,
+            );
+
+            final inlineMathNode = tester.getSemantics(
+              find.byType(MathFolioView),
+            );
+            expect(inlineMathNode.label, fracLabel);
+            expect(inlineMathNode.childrenCount, 0);
+
+            final richText = tester.widget<Text>(
+              find.descendant(
+                of: find.byType(InlineRichText),
+                matching: find.byType(Text),
+              ),
+            );
+            final mathSpan = (richText.textSpan! as TextSpan).children!
+                .whereType<TextSpan>()
+                .firstWhere((s) => s.semanticsLabel != null);
+            expect(mathSpan.semanticsLabel, inlineLabel);
+
+            final proseLabels = collectLabels(
+              tester.getSemantics(find.byType(InlineRichText)),
+            ).join(' ');
+            expect(proseLabels, contains(inlineLabel));
+          }
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'MathFolioView exposes bounded non-empty semantics for pathological nested LaTeX',
+      (tester) async {
+        await _ensureMathFont(tester);
+        final handle = tester.ensureSemantics();
+        try {
+          final deepFrac =
+              '${List<String>.filled(40, r'\frac{1}{').join()}x${List<String>.filled(40, '}').join()}';
+          await pumpThemed(
+            tester,
+            MathFolioView(latex: deepFrac, onCopyLatex: (_) {}),
+            withOverlay: false,
+          );
+          final labels = collectLabels(
+            tester.getSemantics(find.byType(MathFolioView)),
+          );
+          expect(labels.any((l) => l.contains('over')), isTrue);
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }
