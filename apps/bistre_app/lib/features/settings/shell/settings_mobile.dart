@@ -19,6 +19,8 @@ import '../library/projects_settings_view.dart';
 import '../providers/budget_safety_settings_view.dart';
 import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
+import 'settings_error_banner.dart';
+import 'settings_helpers.dart' show disposeNotifiers;
 import 'settings_rows.dart' show SettingsSearchField;
 import 'settings_search_registry.dart';
 import 'settings_workspace.dart';
@@ -66,15 +68,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   /// Set by the workspace on every layout; back steps only apply to the phone layout.
   bool wideLayout = true;
 
-  void disposeMobile() {
-    _mobileQuery.dispose();
-    _mobileQueryFocus.dispose();
-    _mobileRootHeaderFocus.dispose();
-    _mobilePageHeaderFocus.dispose();
-    for (final node in _mobileCardFocusNodes.values) {
-      node.dispose();
-    }
-  }
+  void disposeMobile() => disposeNotifiers(<ChangeNotifier>[
+    _mobileQuery,
+    _mobileQueryFocus,
+    _mobileRootHeaderFocus,
+    _mobilePageHeaderFocus,
+    ..._mobileCardFocusNodes.values,
+  ]);
 
   void _closeMobilePage() {
     final returnTab = _lastOpenedMobileTab ?? _mobilePage;
@@ -100,9 +100,15 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     return false;
   }
 
-  void _openMobilePage(SettingsTab tab) {
+  void _openMobilePage(SettingsTab tab, [SettingsSearchMatch? match]) {
     _lastOpenedMobileTab = tab;
-    widget.controller.openSettingsAt(tab);
+    widget.controller.openSettingsAt(
+      tab,
+      sectionKey: match?.entry.sectionKey,
+      settingKey: match?.entry.anchorKey,
+      anchorKey: match?.entry.anchorKey,
+      disclosureId: match?.entry.disclosureId,
+    );
     setState(() {
       _mobilePage = tab;
       _mobileQuery.clear();
@@ -111,22 +117,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     restoreFocusNextFrame(_mobilePageHeaderFocus);
   }
 
-  void _openMobileMatch(SettingsSearchMatch match) {
-    _lastOpenedMobileTab = match.entry.tab;
-    widget.controller.openSettingsAt(
-      match.entry.tab,
-      sectionKey: match.entry.sectionKey,
-      settingKey: match.entry.anchorKey,
-      anchorKey: match.entry.anchorKey,
-      disclosureId: match.entry.disclosureId,
-    );
-    setState(() {
-      _mobilePage = match.entry.tab;
-      _mobileQuery.clear();
-      _expandedMobileSearchTabs.clear();
-    });
-    restoreFocusNextFrame(_mobilePageHeaderFocus);
-  }
+  void _openMobileMatch(SettingsSearchMatch match) =>
+      _openMobilePage(match.entry.tab, match);
 
   String _summary(BistreLocalizationController l10n, SettingsTab tab) {
     final ctrl = widget.controller;
@@ -255,21 +247,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       body = BistreSafeArea(
         top: false,
         includeKeyboard: true,
-        child: SettingsAnchorScope(
-          pendingAnchorKey: ctrl.prefs.pendingSettingsAnchorKey,
-          navigationSeq: ctrl.prefs.settingsNavigationSeq,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
-          onHighlightCleared: ctrl.clearHighlightedSetting,
-          announcementForAnchor: (anchorKey) {
-            final entry = settingsSearchEntryByAnchor(anchorKey);
-            if (entry == null) return null;
-            return l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
-              'label': l10n.t(entry.labelKey),
-            });
-          },
-          child: buildActivePage(ctrl, page),
-        ),
+        child: buildAnchorScope(l10n, ctrl, child: buildActivePage(ctrl, page)),
       );
     } else {
       final safeBody = bistreDirectionalSafePadding(
@@ -329,6 +307,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       children: [
         header,
         const FolioDivider(),
+        SettingsErrorBanner.padded(
+          ctrl,
+          horizontal: BistreSpacing.s12,
+          safeArea: true,
+        ),
         Expanded(
           // A 72 dp swipe starting within the 32 dp start-edge bezel steps back
           // without stealing horizontal drags from sliders inside Settings pages.
@@ -388,6 +371,27 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         ),
       ),
     ],
+  );
+
+  Widget buildAnchorScope(
+    BistreLocalizationController l10n,
+    FolioController ctrl, {
+    required Widget child,
+  }) => SettingsAnchorScope(
+    pendingAnchorKey: ctrl.prefs.pendingSettingsAnchorKey,
+    navigationSeq: ctrl.prefs.settingsNavigationSeq,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
+    onHighlightCleared: ctrl.clearHighlightedSetting,
+    announcementForAnchor: (anchorKey) {
+      final entry = settingsSearchEntryByAnchor(anchorKey);
+      return entry == null
+          ? null
+          : l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
+              'label': l10n.t(entry.labelKey),
+            });
+    },
+    child: child,
   );
 
   Widget buildActivePage(FolioController ctrl, SettingsTab tab) {

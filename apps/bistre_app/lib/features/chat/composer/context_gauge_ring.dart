@@ -133,7 +133,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
           size: Size.square(widget.size),
           painter: _GaugePainter(
             fraction: value,
-            track: theme.borderHairline,
+            track: theme.borderControl,
             fill: ringColor,
           ),
         ),

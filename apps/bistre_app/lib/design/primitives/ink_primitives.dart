@@ -43,26 +43,23 @@ class BistreScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return ColoredBox(
       color: BistreTheme.of(context).bgCanvas,
-      child: Padding(
-        padding: BistreSpacing.steb(
-          isRtl ? pad.right : pad.left,
-          pad.top,
-          isRtl ? pad.left : pad.right,
-          insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            const FolioDivider(),
-            Expanded(child: body),
-            footer,
-          ],
-        ),
-      ),
+      child: pad
+          .copyWith(
+            bottom: insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
+          )
+          .pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const FolioDivider(),
+                Expanded(child: body),
+                footer,
+              ],
+            ),
+          ),
     );
   }
 }
@@ -116,6 +113,7 @@ class InkText extends StatelessWidget {
     super.key,
     this.role = InkTextRole.bodyProse,
     this.color,
+    this.fontWeight,
     this.maxLines,
     this.overflow,
     this.softWrap,
@@ -127,6 +125,7 @@ class InkText extends StatelessWidget {
     this.data, {
     super.key,
     this.color,
+    this.fontWeight,
     this.maxLines,
     this.overflow,
     this.softWrap,
@@ -143,6 +142,7 @@ class InkText extends StatelessWidget {
     this.softWrap,
     this.singleLine = false,
   }) : role = InkTextRole.labelStrong,
+       fontWeight = null,
        textAlign = null;
 
   const InkText.compact(
@@ -153,6 +153,7 @@ class InkText extends StatelessWidget {
     this.overflow,
     this.singleLine = false,
   }) : role = InkTextRole.bodyCompact,
+       fontWeight = null,
        softWrap = null,
        textAlign = null;
 
@@ -162,6 +163,7 @@ class InkText extends StatelessWidget {
     this.color,
     this.singleLine = false,
   }) : role = InkTextRole.titleMedium,
+       fontWeight = null,
        maxLines = null,
        overflow = null,
        softWrap = null,
@@ -170,6 +172,7 @@ class InkText extends StatelessWidget {
   final String data;
   final InkTextRole role;
   final Color? color;
+  final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
   final bool? softWrap;
@@ -184,6 +187,7 @@ class InkText extends StatelessWidget {
       BistreTheme.of(context),
       color: color,
       boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+      fontWeight: fontWeight,
     ),
     maxLines: singleLine ? 1 : maxLines,
     overflow: singleLine ? TextOverflow.ellipsis : overflow,
@@ -328,39 +332,39 @@ class _EngravedButtonState extends State<EngravedButton> {
                           )
                         : theme.cardShadow,
                   ),
-                  child: Padding(
-                    padding: BistreSpacing.sym(
-                      widget.compact ? 12 : 14,
-                      widget.compact ? 6 : 8,
-                    ),
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (leadingWidget != null) ...[
-                            tint(leadingWidget),
-                            if (widget.label.isNotEmpty)
-                              const SizedBox(width: 7),
-                          ],
-                          if (widget.label.isNotEmpty)
-                            Flexible(
-                              child: InkText.label(
-                                widget.label,
-                                color: fg,
-                                singleLine: true,
-                                softWrap: false,
-                              ),
-                            ),
-                          if (widget.trailing != null) ...[
-                            const SizedBox(width: 6),
-                            tint(widget.trailing!),
-                          ],
-                        ],
+                  child:
+                      BistreSpacing.sym(
+                        widget.compact ? 12 : 14,
+                        widget.compact ? 6 : 8,
+                      ).pad(
+                        Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (leadingWidget != null) ...[
+                                tint(leadingWidget),
+                                if (widget.label.isNotEmpty)
+                                  const SizedBox(width: 7),
+                              ],
+                              if (widget.label.isNotEmpty)
+                                Flexible(
+                                  child: InkText.label(
+                                    widget.label,
+                                    color: fg,
+                                    singleLine: true,
+                                    softWrap: false,
+                                  ),
+                                ),
+                              if (widget.trailing != null) ...[
+                                const SizedBox(width: 6),
+                                tint(widget.trailing!),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
                 ),
               ),
             );
@@ -400,9 +404,8 @@ class WaxSealBadge extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: accent),
         ),
-        child: Padding(
-          padding: BistreSpacing.sym(BistreSpacing.s12, 6),
-          child: Row(
+        child: BistreSpacing.sym(BistreSpacing.s12, 6).pad(
+          Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               CustomPaint(
@@ -672,15 +675,12 @@ class _QuillInputState extends State<QuillInput>
             width: _focused ? 1.8 : 1,
           ),
         ),
-        child: Padding(
-          padding: BistreSpacing.steb(
-            BistreSpacing.s12,
-            vPad,
-            trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
-            vPad,
-          ),
-          child: surface,
-        ),
+        child: BistreSpacing.steb(
+          BistreSpacing.s12,
+          vPad,
+          trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
+          vPad,
+        ).pad(surface),
       );
     } else if (_focused) {
       surface = DecoratedBox(
@@ -773,9 +773,8 @@ class InkChip extends StatelessWidget {
                   color: selected ? theme.accentBrass : theme.borderControl,
                 ),
               ),
-              child: Padding(
-                padding: BistreSpacing.sym(BistreSpacing.s12, 6),
-                child: Center(
+              child: BistreSpacing.sym(BistreSpacing.s12, 6).pad(
+                Center(
                   widthFactor: 1,
                   heightFactor: 1,
                   child: Row(
