@@ -1,6 +1,7 @@
 //! Spec/ADR index verification in `AGENTS.md`, concrete backticked repo paths,
 //! skill YAML frontmatter, README boilerplate, and `bistre_lints` registration sync.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -14,6 +15,14 @@ lazy_re!(
 );
 lazy_re!(RE_SKILL_FM, r"(?s)^---\n(.*?)\n---");
 lazy_re!(RE_LINT_RULE_NAME, r"'(bistre_[a-z0-9_]+)'");
+lazy_re!(
+    RE_JUST_RECIPE_HDR,
+    r"(?m)^([a-z_][a-z0-9_-]*)(?:\s+[^:\n]*)?:(?:[^=]|$)"
+);
+lazy_re!(
+    RE_JUST_CMD_REF,
+    r#"(?:^|[\s`'"(\t])just\s+([a-z][a-z0-9_-]*)\b"#
+);
 
 pub(crate) fn check_doc_paths_and_indexes(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Some(agents_text) = read_string_opt(&repo_root.join("AGENTS.md")) else {
@@ -53,6 +62,7 @@ pub(crate) fn check_doc_paths_and_indexes(repo_root: &Path, findings: &mut Vec<F
     check_backtick_paths(repo_root, &skill_docs, findings);
     check_readme_boilerplate(repo_root, findings);
     check_bistre_lints_registration(repo_root, findings);
+    check_just_recipe_parity(repo_root, findings);
 }
 
 fn check_specs_indexed(repo_root: &Path, agents_text: &str, findings: &mut Vec<Finding>) {
@@ -288,6 +298,55 @@ fn check_bistre_lints_registration(repo_root: &Path, findings: &mut Vec<Finding>
                     format!("bistre_lints_test.dart does not import and test `{name}` (`{rule}`)."),
                     "Add positive and negative unit tests for the new lint rule.",
                 ));
+            }
+        }
+    }
+}
+
+pub(crate) fn check_just_recipe_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let Some(just_text) = read_string_opt(&repo_root.join("justfile")) else {
+        return;
+    };
+    let Some(hdr_re) = RE_JUST_RECIPE_HDR.as_ref() else {
+        return;
+    };
+    let Some(cmd_re) = RE_JUST_CMD_REF.as_ref() else {
+        return;
+    };
+    let valid_recipes: BTreeSet<&str> = hdr_re
+        .captures_iter(&just_text)
+        .filter_map(|c| c.get(1).map(|m| m.as_str()))
+        .collect();
+    if valid_recipes.is_empty() {
+        return;
+    }
+    const TARGETS: &[&str] = &[
+        "AGENTS.md",
+        ".github/workflows/ci.yml",
+        ".github/scripts/ci_summary.py",
+    ];
+    for &rel in TARGETS {
+        let Some(text) = read_string_opt(&repo_root.join(rel)) else {
+            continue;
+        };
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with('#') && rel != "AGENTS.md" {
+                continue;
+            }
+            for caps in cmd_re.captures_iter(line) {
+                let Some(recipe) = caps.get(1).map(|m| m.as_str()) else {
+                    continue;
+                };
+                if !valid_recipes.contains(recipe) {
+                    findings.push(Finding::error(
+                        rel,
+                        idx + 1,
+                        "just-parity",
+                        format!("references nonexistent justfile recipe `just {recipe}`."),
+                        "Fix the recipe name or define the recipe in `justfile`.",
+                    ));
+                }
             }
         }
     }

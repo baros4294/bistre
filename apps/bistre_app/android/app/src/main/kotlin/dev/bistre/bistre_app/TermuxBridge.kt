@@ -184,7 +184,7 @@ object TermuxBridge {
             return false
         }
         val appCtx = context.applicationContext
-        val (effectiveDir, _, err) = prepareWorkDirForTermux(appCtx, workDir)
+        val (effectiveDir, stageSession, err) = prepareWorkDirForTermux(appCtx, workDir)
         if (err != null) return false
         val intent = Intent().apply {
             setClassName(TERMUX_PKG, TERMUX_SERVICE)
@@ -197,7 +197,39 @@ object TermuxBridge {
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
         }
-        return startTermuxService(appCtx, intent).first
+        var reqId: Int? = null
+        var timeoutRunnable: Runnable? = null
+        if (stageSession != null) {
+            val id = nextRequestId.getAndIncrement()
+            val nonceBytes = ByteArray(16).also { secureRandom.nextBytes(it) }
+            val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
+            val finished = AtomicBoolean(false)
+            lateinit var cleanupTask: Runnable
+            cleanupTask = Runnable {
+                val entry = pendingRequests.remove(id) ?: return@Runnable
+                if (!entry.finished.compareAndSet(false, true)) return@Runnable
+                finishWithStageSync(appCtx, entry.stageSession, ok = true, outputText = "", callback = {})
+            }
+            pendingRequests[id] = PendingShellRequest(
+                reqId = id,
+                nonce = nonce,
+                finished = finished,
+                timeoutRunnable = cleanupTask,
+                stageSession = stageSession,
+                callback = {},
+            )
+            intent.putExtra(EXTRA_PENDING_INTENT, buildResultPendingIntent(appCtx, id, nonce))
+            mainHandler.postDelayed(cleanupTask, 120_000L)
+            reqId = id
+            timeoutRunnable = cleanupTask
+        }
+        val started = startTermuxService(appCtx, intent).first
+        if (!started && stageSession != null) {
+            if (reqId != null) pendingRequests.remove(reqId)
+            if (timeoutRunnable != null) mainHandler.removeCallbacks(timeoutRunnable)
+            runCatching { stageSession.stagedDir.deleteRecursively() }
+        }
+        return started
     }
 
     /**

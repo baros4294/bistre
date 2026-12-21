@@ -5,6 +5,7 @@ import 'dart:io';
 import '../../../../bridge/bistre_engine.dart';
 import '../../../../l10n/l10n_keys.g.dart';
 import '../../../../platform/desktop_host.dart';
+import '../../../chat/timeline/tool_timeline_view.dart';
 import '../folio_controller_base.dart';
 import '../folio_controller_models.dart';
 import '../kv_persistence_helper.dart';
@@ -86,6 +87,7 @@ Future<bool> runThreadCompactionMutation(
     if (!ctrl.isStillOn(active.id, gen)) return false;
     await action(active.id);
     await ctrl.reloadActiveNodes(active.id);
+    ctrl.invalidateContextUsage();
     if (clearDiagnostic) ctrl.session.lastDiagnosticKey = null;
     if (toast != null) ctrl.showToast(toast);
     ctrl.notify(
@@ -132,5 +134,123 @@ Future<void> persistWebSearchEndpoint(
     savedToastKey: L10nKey.toastSettingsSaved,
   )) {
     ctrl.notify(StoreMask.catalog);
+  }
+}
+
+const Duration _kApprovalTimeout = Duration(seconds: 15);
+
+/// Refreshes `catalog.skillsState` for the active thread on `ContextStateInvalidatedEvent`.
+void runRefreshSkillsState(FolioControllerBase ctrl) {
+  unawaited(
+    ctrl.gateway
+        .listSkillsState(threadId: ctrl.threadStore.activeThread?.id)
+        .then((list) {
+          if (ctrl.session.disposed) return;
+          ctrl.catalog.skillsState = list;
+          ctrl.notify(StoreMask.catalog);
+        }, onError: (Object e) => ctrl.noteNonFatal('skills_state', e)),
+  );
+}
+
+/// Refreshes memory entries, cron jobs, skill states, and workspace skills.
+Future<void> runRefreshMemorySkillsAndCron(
+  FolioControllerBase ctrl, {
+  String? workspaceRootPath,
+}) async {
+  try {
+    final root = workspaceRootPath ?? ctrl.threadStore.workspaceRootPath;
+    ctrl.catalog.memoryEntries = await ctrl.gateway.listMemoryEntries();
+    ctrl.catalog.cronJobs = await ctrl.gateway.listCronJobs();
+    ctrl.catalog.skillsState = await ctrl.gateway.listSkillsState(
+      threadId: ctrl.threadStore.activeThread?.id,
+    );
+    ctrl.catalog.discoveredSkills = root.isNotEmpty
+        ? await ctrl.gateway.discoverWorkspaceSkills(root)
+        : const <EngineSkillIndex>[];
+    ctrl.notify(StoreMask.catalog);
+  } catch (e) {
+    ctrl.noteNonFatal('memory_cron_skills_refresh', e);
+  }
+}
+
+/// Toggles a skill's enabled state and invalidates cached context usage.
+Future<void> runSetSkillEnabled(
+  FolioControllerBase ctrl, {
+  required String slug,
+  required bool enabled,
+  String? threadId,
+}) => ctrl.guardVoid(() async {
+  await ctrl.gateway.setSkillEnabled(
+    slug: slug,
+    enabled: enabled,
+    threadId: threadId,
+  );
+  ctrl.catalog.skillsState = await ctrl.gateway.listSkillsState(
+    threadId: threadId ?? ctrl.threadStore.activeThread?.id,
+  );
+  ctrl.invalidateContextUsage();
+  ctrl.notify(StoreMask.catalog | StoreMask.threadCtx);
+});
+
+ToolActivityEntry? _findToolActivity(
+  FolioControllerBase ctrl,
+  String callId, {
+  String? threadId,
+  String? runId,
+}) {
+  final tid = threadId ?? ctrl.threadStore.activeThread?.id;
+  if (tid == null) return null;
+  final rows =
+      ctrl.session.toolActivitiesByThread[tid] ?? const <ToolActivityEntry>[];
+  for (final e in rows) {
+    if (e.id == callId && (runId == null || e.runId == runId)) return e;
+  }
+  return null;
+}
+
+/// Dispatches a tool approval decision addressed to the exact `(threadId, runId, callId)`.
+Future<void> runRespondToolApproval(
+  FolioControllerBase ctrl, {
+  required String callId,
+  required String decision,
+  required void Function(ToolActivityEntry entry) recordActivity,
+  String? threadId,
+  String? runId,
+  bool scoped = false,
+}) async {
+  final entry = _findToolActivity(
+    ctrl,
+    callId,
+    threadId: threadId,
+    runId: runId,
+  );
+  final tid = (threadId != null && threadId.isNotEmpty)
+      ? threadId
+      : (entry?.threadId ?? '');
+  final rid = (runId != null && runId.isNotEmpty)
+      ? runId
+      : (entry?.runId ?? '');
+  if (tid.isEmpty || rid.isEmpty) return;
+  final useScoped = scoped || ctrl.session.isSubagentRun(rid);
+  try {
+    final rpc = useScoped
+        ? ctrl.gateway.respondToolApprovalScoped
+        : ctrl.gateway.respondToolApproval;
+    await rpc(
+      threadId: tid,
+      runId: rid,
+      callId: callId,
+      decision: decision,
+    ).timeout(_kApprovalTimeout);
+    if (ctrl.session.disposed) return;
+    ctrl.session.markApprovalResolved(rid, callId);
+    if (entry != null) {
+      final refused = decision == 'deny' || decision == 'stop';
+      recordActivity(entry.withStatus(refused ? 'failed' : 'running'));
+    }
+  } on TimeoutException {
+    ctrl.fail(StateError('diag.daemon.unavailable'), threadId: tid);
+  } catch (e) {
+    ctrl.fail(e, threadId: tid);
   }
 }

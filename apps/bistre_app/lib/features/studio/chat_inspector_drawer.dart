@@ -53,6 +53,16 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     widget.controller.addListener(_syncFromThread);
   }
 
+  void _commitPreview(
+    Future<void> op,
+    bool Function() matches,
+    VoidCallback clear,
+  ) => unawaited(
+    op.whenComplete(() {
+      if (mounted && matches()) setState(clear);
+    }),
+  );
+
   @override
   void dispose() {
     _flushPendingPrompt();
@@ -356,11 +366,14 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           () => _previewTempMilli = (v * 1000).round(),
                         ),
                         onChangeEnd: (v) {
-                          _previewTempMilli = null;
-                          unawaited(
+                          final next = (v * 1000).round();
+                          setState(() => _previewTempMilli = next);
+                          _commitPreview(
                             ctrl.updateActiveThreadOverrides(
-                              temperatureMilli: (v * 1000).round(),
+                              temperatureMilli: next,
                             ),
+                            () => _previewTempMilli == next,
+                            () => _previewTempMilli = null,
                           );
                         },
                       ),
@@ -381,11 +394,14 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         onChanged: (v) =>
                             setState(() => _previewMaxTok = v.round()),
                         onChangeEnd: (v) {
-                          _previewMaxTok = null;
-                          unawaited(
+                          final next = v.round();
+                          setState(() => _previewMaxTok = next);
+                          _commitPreview(
                             ctrl.updateActiveThreadOverrides(
-                              maxOutputTokens: v.round(),
+                              maxOutputTokens: next,
                             ),
+                            () => _previewMaxTok == next,
+                            () => _previewMaxTok = null,
                           );
                         },
                       ),
@@ -407,11 +423,12 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           () => _previewTopPMilli = (v * 1000).round(),
                         ),
                         onChangeEnd: (v) {
-                          _previewTopPMilli = null;
-                          unawaited(
-                            ctrl.updateActiveThreadOverrides(
-                              topPMilli: (v * 1000).round(),
-                            ),
+                          final next = (v * 1000).round();
+                          setState(() => _previewTopPMilli = next);
+                          _commitPreview(
+                            ctrl.updateActiveThreadOverrides(topPMilli: next),
+                            () => _previewTopPMilli == next,
+                            () => _previewTopPMilli = null,
                           );
                         },
                       ),

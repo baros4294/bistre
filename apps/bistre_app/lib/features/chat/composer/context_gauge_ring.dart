@@ -33,6 +33,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.onOpenPrices,
     this.showLabel = true,
     this.overLimit = false,
+    this.skillsState = const <EngineSkillStateEntry>[],
   });
 
   /// The provider said this chat is over its limit: the ring is full and red whatever the
@@ -55,6 +56,7 @@ class ContextGaugeRing extends StatefulWidget {
   final Future<EngineContextBreakdown> Function()? loadWithDraft;
   final VoidCallback? onShorten;
   final VoidCallback? onOpenPrices;
+  final List<EngineSkillStateEntry> skillsState;
 
   @override
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
@@ -212,6 +214,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         onClose: _hidePopover,
         onShorten: widget.onShorten,
         onOpenPrices: widget.onOpenPrices,
+        skillsState: widget.skillsState,
       ),
     );
   }

@@ -366,7 +366,7 @@ void main() {
           gw.callsTo('listAgentRuns').length,
           gw.callsTo('pendingToolApprovals').length,
         ),
-        (1, 1, 1),
+        (1, 2, 1),
       );
       gw
         ..release('notifyPowerEvent')
@@ -387,7 +387,7 @@ void main() {
           gw.callsTo('listAgentRuns').length,
           gw.callsTo('pendingToolApprovals').length,
         ),
-        (1, 1),
+        (2, 1),
       );
       expect(c.session.liveRuns, isEmpty);
 

@@ -205,6 +205,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
     'shell-tabs-runs-dock-wide',
     size: GallerySize.wide,
     theme: 'night_blue',
+    fixtures: seedSubagentRuns,
     prepare: (s) async {
       await s.ctrl.selectThread('t-2');
       await s.ctrl.selectThread('t-rich');
@@ -251,7 +252,10 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     'popover-thinking-context-deep-sepia-200',
     theme: 'deep_sepia',
     textScale: 2.0,
-    prepare: (s) => s.tap(find.byType(ContextGaugeRing)),
+    fixtures: seedContextAndSkills,
+    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
+      (_) => s.tap(find.byType(ContextGaugeRing)),
+    ),
   );
   await g.shoot(
     'overlay-command-palette-desktop',
@@ -306,8 +310,12 @@ Future<void> _shootSettings(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-agent',
+    fixtures: seedContextAndSkills,
     prepare: (s) async {
-      await s.ctrl.setWorkspaceRootPath('/workspace/bistre');
+      await (
+        s.ctrl.setWorkspaceRootPath('/workspace/bistre'),
+        s.ctrl.ensureLibraryLoaded(),
+      ).wait;
       await s.ctrl.refreshMemorySkillsAndCron();
       await _openTab(s, SettingsTab.agent);
     },

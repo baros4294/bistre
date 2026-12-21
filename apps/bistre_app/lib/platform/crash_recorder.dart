@@ -210,11 +210,16 @@ class CrashRecorder {
     return <int>[...raw.sublist(0, end), ...suffix];
   }
 
+  static bool _isEphemeralDir(String dataDir) {
+    final trimmed = dataDir.trim();
+    return trimmed.isEmpty || trimmed == 'memory';
+  }
+
   /// Persists a redacted crash report bounded to [maxReportBytes] UTF-8 bytes atomically
   /// via sibling temp file + rename with private owner-only permissions (`0600` on POSIX,
   /// protected owner-only DACL on Windows; refuses symlinks).
   static void recordSync(String dataDir, Object error, StackTrace? stack) {
-    if (dataDir.trim().isEmpty) return;
+    if (_isEphemeralDir(dataDir)) return;
     final raw = StringBuffer()
       ..writeln('Bistre local crash report')
       ..writeln(error.toString());
@@ -231,7 +236,7 @@ class CrashRecorder {
   /// Reads any pending crash report without deleting it so callers can defer cleanup
   /// until after the UI has presented it via [acknowledgeCrashReport].
   static String? peekCrashReport(String dataDir) {
-    if (dataDir.trim().isEmpty) return null;
+    if (_isEphemeralDir(dataDir)) return null;
     try {
       final file = _reportFile(dataDir);
       if (FileSystemEntity.isLinkSync(dataDir) ||
@@ -255,7 +260,7 @@ class CrashRecorder {
 
   /// Deletes the persisted crash report after the UI has presented or dismissed it.
   static bool acknowledgeCrashReport(String dataDir) {
-    if (dataDir.trim().isEmpty) return true;
+    if (_isEphemeralDir(dataDir)) return true;
     try {
       final file = _reportFile(dataDir);
       if (FileSystemEntity.isLinkSync(dataDir) ||

@@ -54,7 +54,11 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.refreshMemorySkillsAndCron());
+    unawaited(
+      widget.controller.refreshMemorySkillsAndCron(
+        workspaceRootPath: widget.controller.workspaceRootPath,
+      ),
+    );
   }
 
   @override
@@ -367,7 +371,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         );
                         if (picked != null && picked.isNotEmpty) {
                           await ctrl.setWorkspaceRootPath(picked);
-                          await ctrl.refreshMemorySkillsAndCron();
+                          await ctrl.refreshMemorySkillsAndCron(
+                            workspaceRootPath: picked,
+                          );
                         }
                       },
                     ),
@@ -412,6 +418,25 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                   ],
                                 ),
                               ),
+                              BistreSwitch(
+                                value: ctrl.catalog.isSkillEnabled(sk.name),
+                                semanticsLabel: l10n.t(
+                                  L10nKey.skillsToggleSemantics,
+                                  <String, Object?>{'name': sk.name},
+                                ),
+                                reduceMotionOverride: ctrl.reduceMotionOverride,
+                                onChanged: (enabled) => unawaited(
+                                  ctrl.setSkillEnabled(
+                                    slug:
+                                        ctrl.catalog
+                                            .skillStateFor(sk.name)
+                                            ?.slug ??
+                                        sk.name,
+                                    enabled: enabled,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               BistreIcon(
                                 _expandedSkillPath == sk.path
                                     ? BistreUiIcon.chevronUp

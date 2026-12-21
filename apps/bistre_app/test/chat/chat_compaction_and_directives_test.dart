@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'context_breakdown_skills_suite.dart' as context_skills_suite;
 
 void main() {
   testWidgets('/goal, /btw, /summarize, goal-check note, and Turn details', (
@@ -236,4 +237,5 @@ void main() {
       });
     },
   );
+  context_skills_suite.main();
 }

@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
+import 'stores/session_run_helpers.dart';
 
 /// Mutable O(T) background-thread delta accumulator (avoids O(T^2) string concatenation
 /// while streaming runs execute in non-active threads).
@@ -211,6 +212,8 @@ class SessionStore extends ChangeNotifier {
       <String, List<EngineSteeringMessage>>{};
 
   final Map<String, String> liveRuns = <String, String>{};
+  final Map<String, LiveRunRecord> liveRunsByRunId = <String, LiveRunRecord>{};
+  final Map<String, String> parentRunIdByRunId = <String, String>{};
   final Set<String> startingRuns = <String>{};
   final Map<String, BackgroundTurnBuffer> backgroundTurns =
       <String, BackgroundTurnBuffer>{};
@@ -302,9 +305,21 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
+  static List<EngineAgentRun> mergeActiveAndRecentRuns(
+    List<EngineAgentRun> active,
+    List<EngineAgentRun> recent,
+  ) => mergeActiveAndRecentAgentRuns(active, recent);
+
+  void syncLiveRunsFromAgentRuns(List<EngineAgentRun> runs) =>
+      syncLiveRunMapsFromAgentRuns(runs, liveRunsByRunId, parentRunIdByRunId);
+
+  bool isSubagentRun(String runId) =>
+      isSubagentRunId(runId, parentRunIdByRunId, agentRuns);
+
   void endLiveRun(String threadId) {
     startingRuns.remove(threadId);
     liveRuns.remove(threadId);
+    liveRunsByRunId.removeWhere((_, rec) => rec.threadId == threadId);
     backgroundTurns.remove(threadId);
     clearBackoffFor(threadId);
     markThreadApprovalsResolved(threadId);

@@ -23,12 +23,14 @@ export 'disclosure_activity_rows.dart'
         GroupedActionRow,
         GroupedActionRowState;
 export 'inline_sources_drawer.dart' show ActivityRowTap;
+export 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 
 /// One borderless tool row along the guide rail.
 class ToolTimelineRow extends StatefulWidget {
   const ToolTimelineRow({
     super.key,
     required this.entry,
+    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -38,6 +40,7 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
+  final ScopedToolApprovalCallback? onApproveScoped;
   final FutureOr<void> Function(String)? onApproveOnce;
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
@@ -292,25 +295,42 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final (key, cb, primary, destructive, boundary) in [
-                (
-                  L10nKey.toolApproveOnce,
-                  widget.onApproveOnce,
-                  true,
-                  false,
-                  false,
-                ),
-                (
-                  L10nKey.toolApproveChat,
-                  widget.onApproveChat,
-                  false,
-                  false,
-                  false,
-                ),
-                (L10nKey.toolDeny, widget.onDeny, false, false, true),
-                (L10nKey.toolStop, widget.onStop, false, true, true),
-              ])
-                if (cb != null)
+              for (final (key, decision, cb, primary, destructive, boundary)
+                  in [
+                    (
+                      L10nKey.toolApproveOnce,
+                      'approve_once',
+                      widget.onApproveOnce,
+                      true,
+                      false,
+                      false,
+                    ),
+                    (
+                      L10nKey.toolApproveChat,
+                      'approve_for_thread',
+                      widget.onApproveChat,
+                      false,
+                      false,
+                      false,
+                    ),
+                    (
+                      L10nKey.toolDeny,
+                      'deny',
+                      widget.onDeny,
+                      false,
+                      false,
+                      true,
+                    ),
+                    (
+                      L10nKey.toolStop,
+                      'stop',
+                      widget.onStop,
+                      false,
+                      true,
+                      true,
+                    ),
+                  ])
+                if (widget.onApproveScoped != null || cb != null)
                   EngravedButton(
                     label: l10n.t(key),
                     primary: primary,
@@ -319,7 +339,18 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     onPressed: _submittingDecision
                         ? null
                         : () => unawaited(
-                            _submitDecision(cb, e.id, boundary: boundary),
+                            _submitDecision(
+                              (id) =>
+                                  widget.onApproveScoped?.call(
+                                    e.threadId,
+                                    e.runId,
+                                    id,
+                                    decision,
+                                  ) ??
+                                  cb!(id),
+                              e.id,
+                              boundary: boundary,
+                            ),
                           ),
                   ),
             ],

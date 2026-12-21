@@ -51,7 +51,21 @@ class CatalogStore extends ChangeNotifier {
   List<EngineMcpServerConfig> mcpServers = const <EngineMcpServerConfig>[];
   List<EngineMemoryEntry> memoryEntries = const <EngineMemoryEntry>[];
   List<EngineSkillIndex> discoveredSkills = const <EngineSkillIndex>[];
+  List<EngineSkillStateEntry> skillsState = const <EngineSkillStateEntry>[];
   List<EngineCronJob> cronJobs = const <EngineCronJob>[];
+
+  EngineSkillStateEntry? skillStateFor(String nameOrSlug) {
+    final needle = nameOrSlug.trim().toLowerCase();
+    for (final s in skillsState) {
+      if (s.slug.toLowerCase() == needle || s.name.toLowerCase() == needle) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  bool isSkillEnabled(String nameOrSlug) =>
+      skillStateFor(nameOrSlug)?.effectiveEnabled ?? true;
 
   bool _disposed = false;
 

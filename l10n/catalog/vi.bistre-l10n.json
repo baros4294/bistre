@@ -1001,6 +1001,17 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "chat.context.cat.loaded_skills": {
+      "message": "{count, plural, other{Kỹ năng đã nạp ({count})}}",
+      "context": "Breakdown row: full skill instructions loaded into this chat; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
     "chat.context.cat.mcp_tools": {
       "message": "{count, plural, other{Công cụ MCP ({count})}}",
       "context": "Breakdown row: tools from connected MCP servers that are sent; {count} is how many; opens a list",
@@ -1044,6 +1055,28 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "chat.context.cat.saved_memory": {
+      "message": "{count, plural, other{Bộ nhớ đã lưu ({count})}}",
+      "context": "Breakdown row: saved memory notes included in the request; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
+    "chat.context.cat.skills_index": {
+      "message": "{count, plural, other{Danh mục kỹ năng ({count})}}",
+      "context": "Breakdown row: compact list of enabled skills sent with the request; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
     "chat.context.cat.system_prompt": {
       "message": "Hướng dẫn",
       "context": "Breakdown row: the assistant's or chat's instructions",
@@ -1054,6 +1087,13 @@
     "chat.context.cat.workspace_instructions": {
       "message": "Hướng dẫn thư mục làm việc",
       "context": "Breakdown row: the workspace folder's instructions file (AGENTS.md or similar) added in Build and Plan",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.context.cat.workspace_rules": {
+      "message": "Quy tắc thư mục làm việc",
+      "context": "Breakdown row: workspace rule files included in the request",
       "tone": "calm_editorial",
       "max_chars": 32,
       "placeholders": {}
@@ -1098,6 +1138,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.context.not_sent_skills": {
+      "message": "Kỹ năng chưa gửi ({count})",
+      "context": "Section caption in context breakdown listing skills not sent in the request",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.context.percent": {
       "message": "{percent}%",
       "context": "Percent cell of a breakdown row; {percent} has one decimal",
@@ -1117,6 +1169,18 @@
       "placeholders": {
         "percent": {
           "type": "string"
+        }
+      }
+    },
+    "chat.context.prompt_cache_hit": {
+      "message": "Trúng bộ đệm lời nhắc {percent}%",
+      "context": "Meta label showing prompt cache reuse percentage in context breakdown",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {
+        "percent": {
+          "type": "int",
+          "example": "72"
         }
       }
     },
@@ -6191,6 +6255,27 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.desktop.sound_bell": {
+      "message": "Tiếng chuông êm",
+      "context": "Platform-neutral notification sound option: soft bell",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.desktop.sound_chime": {
+      "message": "Chuông nhẹ",
+      "context": "Platform-neutral notification sound option: gentle chime",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.desktop.sound_none": {
+      "message": "Im lặng",
+      "context": "Platform-neutral notification sound option: silent",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.desktop.system_tray": {
       "message": "Hiển thị ở khay hệ thống",
       "context": "System tray icon toggle",
@@ -9259,12 +9344,52 @@
         }
       }
     },
+    "skills.state.disabled": {
+      "message": "Đã tắt",
+      "context": "Badge for a skill that is turned off",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.loaded": {
+      "message": "Đã nạp",
+      "context": "Badge for a skill currently loaded in this chat",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.not_sent": {
+      "message": "Chưa gửi",
+      "context": "Badge for a skill not sent in the next request",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.read_only": {
+      "message": "Chỉ đọc",
+      "context": "Badge for a read-only skill",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "skills.title": {
       "message": "Kỹ năng không gian làm việc",
       "context": "Heading for discovered SKILL.md progressive-disclosure skills",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "skills.toggle_semantics": {
+      "message": "Bật {name}",
+      "context": "Screen reader label for toggling a skill on or off",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Review"
+        }
+      }
     },
     "studio.bg_tasks.daemon_badge": {
       "message": "Dịch vụ nền",
@@ -9621,7 +9746,7 @@
     },
     "studio.tab.prompt": {
       "message": "Ngữ cảnh",
-      "context": "Studio pane tab showing exact compiled prompt and lorebook trace",
+      "context": "Studio pane tab showing exact compiled prompt and context trace",
       "tone": "concise_action",
       "max_chars": 22,
       "placeholders": {}
@@ -9645,6 +9770,331 @@
       "context": "Toggle button and header for right-side Studio pane",
       "tone": "concise_action",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.continue": {
+      "message": "Tiếp tục",
+      "context": "Button to continue a stopped or interrupted subagent",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.inspect": {
+      "message": "Kiểm tra",
+      "context": "Button to open the live transcript drawer for a subagent",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.interrupt_continue": {
+      "message": "Ngắt & tiếp tục",
+      "context": "Button to interrupt a running subagent and continue with new guidance",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.action.redirect": {
+      "message": "Gửi & tiếp tục",
+      "context": "Button to send guidance and resume a stopped subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.action.steer": {
+      "message": "Gửi ở bước tiếp",
+      "context": "Button to queue steering guidance for a running subagent at its next step",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.action.stop": {
+      "message": "Dừng",
+      "context": "Button to stop a running subagent",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "subagent.actor.you": {
+      "message": "Bạn",
+      "context": "Attribution badge showing a message or control action came from the user",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "subagent.approval.banner": {
+      "message": "Tác vụ con {name} yêu cầu phê duyệt {tool}",
+      "context": "Live announcement when a subagent awaits approval for a tool call",
+      "tone": "calm_editorial",
+      "max_chars": 90,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Worker"
+        },
+        "tool": {
+          "type": "string",
+          "example": "edit_file"
+        }
+      }
+    },
+    "subagent.composer.placeholder_running": {
+      "message": "Điều hướng tác vụ con này...",
+      "context": "Input placeholder when steering a running subagent",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.composer.placeholder_stopped": {
+      "message": "Chuyển hướng và tiếp tục...",
+      "context": "Input placeholder when redirecting a stopped or finished subagent",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.conflict.apply": {
+      "message": "Áp dụng thay đổi",
+      "context": "Button to apply a subagent worktree patch",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.continue_resolve": {
+      "message": "Tiếp tục xử lý",
+      "context": "Button to continue the subagent so it resolves the merge conflict",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.conflict.discard": {
+      "message": "Hủy & dọn dẹp",
+      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
+      "tone": "concise_action",
+      "max_chars": 26,
+      "placeholders": {}
+    },
+    "subagent.conflict.files_changed": {
+      "message": "Tệp đã thay đổi ({count})",
+      "context": "Header showing number of files changed in a subagent worktree",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "subagent.conflict.no_diff": {
+      "message": "Không có bản diff nào.",
+      "context": "Fallback message when a worktree conflict has no unified diff text",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.conflict.open": {
+      "message": "Xem xung đột",
+      "context": "Button to open the 3-way diff and conflict preview sheet",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.test_status": {
+      "message": "Kiểm tra: {status}",
+      "context": "Label showing verification check status for a subagent worktree",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "status": {
+          "type": "string",
+          "example": "passed"
+        }
+      }
+    },
+    "subagent.conflict.title": {
+      "message": "Xem trước xung đột nhánh làm việc",
+      "context": "Title of the 3-way diff and worktree conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "subagent.conflict.worktree_path": {
+      "message": "Đường dẫn nhánh làm việc",
+      "context": "Label for the isolated worktree path in the conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.cost_of_ceiling": {
+      "message": "{cost} trên hạn mức {limit}",
+      "context": "Subagent spend rolled up against the daily spend ceiling",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "cost": {
+          "type": "string",
+          "example": "$0.12"
+        },
+        "limit": {
+          "type": "string",
+          "example": "$5.00"
+        }
+      }
+    },
+    "subagent.depth_badge": {
+      "message": "Độ sâu {depth}",
+      "context": "Badge showing subagent nesting depth",
+      "tone": "diagnostic",
+      "max_chars": 18,
+      "placeholders": {
+        "depth": {
+          "type": "int",
+          "example": "1"
+        }
+      }
+    },
+    "subagent.drawer.close": {
+      "message": "Đóng ngăn tác vụ con",
+      "context": "Accessible label for button closing the live subagent drawer",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.drawer.empty_steps": {
+      "message": "Đang chờ các bước của tác vụ con...",
+      "context": "Empty state inside the live subagent transcript drawer",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "subagent.drawer.expand_step": {
+      "message": "Tải chi tiết bước",
+      "context": "Accessible action label to load full details for one subagent step",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.drawer.step_label": {
+      "message": "Bước {step}",
+      "context": "Label for one step row in the subagent transcript index",
+      "tone": "diagnostic",
+      "max_chars": 20,
+      "placeholders": {
+        "step": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "subagent.drawer.title": {
+      "message": "Nhật ký tác vụ con",
+      "context": "Header title of the live subagent transcript drawer",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.drawer.truncated": {
+      "message": "Nội dung đã được rút gọn để hiển thị.",
+      "context": "Indicator shown when a subagent transcript slice was trimmed to stay bounded",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.empty": {
+      "message": "Chưa có tác vụ con nào chạy trong cuộc trò chuyện này.",
+      "context": "Empty state in Subagent Inspector when no child runs exist",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "subagent.held_by.orchestrator": {
+      "message": "Điều phối viên",
+      "context": "Attribution badge showing the main assistant paused or owns the subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.held_by.user": {
+      "message": "Bạn đã dừng",
+      "context": "Attribution badge showing the user stopped the subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.profile.explore": {
+      "message": "Khám phá (chỉ đọc)",
+      "context": "Subagent profile badge for read-only exploration",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.profile.verifier": {
+      "message": "Kiểm chứng (chỉ đọc)",
+      "context": "Subagent profile badge for blind read-only verification",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.profile.worker": {
+      "message": "Thực thi (cô lập)",
+      "context": "Subagent profile badge for worktree-isolated editing",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.status.awaiting_approval": {
+      "message": "Chờ phê duyệt",
+      "context": "Subagent lifecycle status: waiting for user tool approval",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.status.completed": {
+      "message": "Hoàn tất",
+      "context": "Subagent lifecycle status: finished cleanly",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.conflict_preserved": {
+      "message": "Giữ lại xung đột",
+      "context": "Subagent lifecycle status: worktree preserved due to merge conflict",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.status.failed": {
+      "message": "Thất bại",
+      "context": "Subagent lifecycle status: ended with an error",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.interrupted": {
+      "message": "Bị gián đoạn",
+      "context": "Subagent lifecycle status: interrupted mid-run",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.running": {
+      "message": "Đang chạy",
+      "context": "Subagent lifecycle status: currently active",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.stopped": {
+      "message": "Đã dừng",
+      "context": "Subagent lifecycle status: paused or stopped",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.title": {
+      "message": "Tác vụ con",
+      "context": "Header title for the Subagent Inspector section",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "thread.cancel": {

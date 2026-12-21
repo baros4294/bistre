@@ -17,6 +17,8 @@ import 'activity_timeline_rows.dart';
 import 'tool_timeline_view.dart';
 import 'turn_timeline.dart';
 
+export 'activity_timeline_rows.dart' show ScopedToolApprovalCallback;
+
 /// Borderless Thinking + Tool activity timeline (ADR-0022).
 ///
 /// - Thoughts-only turns render directly as one collapsible `Thought Xs` row (zero `#N`).
@@ -41,6 +43,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
     this.peekFadeColor,
     required this.onCopyCode,
     this.onQuoteThinking,
+    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -64,6 +67,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuoteThinking;
+  final ScopedToolApprovalCallback? onApproveScoped;
   final FutureOr<void> Function(String)? onApproveOnce;
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
@@ -606,6 +610,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ToolTimelineRow(
           key: ValueKey<String>(toolStep.entry.id),
           entry: toolStep.entry,
+          onApproveScoped: widget.onApproveScoped,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,
           onDeny: widget.onDeny,

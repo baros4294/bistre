@@ -13,6 +13,7 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/thread_workspace_helpers.dart';
 
 mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
@@ -307,24 +308,23 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineSkillIndex> get discoveredSkills => catalog.discoveredSkills;
 
+  List<EngineSkillStateEntry> get skillsState => catalog.skillsState;
+
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() async {
-    try {
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      catalog.cronJobs = await gateway.listCronJobs();
-      if (threadStore.workspaceRootPath.isNotEmpty) {
-        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
-          threadStore.workspaceRootPath,
-        );
-      } else {
-        catalog.discoveredSkills = const <EngineSkillIndex>[];
-      }
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('memory_cron_skills_refresh', e);
-    }
-  }
+  Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
+      runRefreshMemorySkillsAndCron(this, workspaceRootPath: workspaceRootPath);
+
+  Future<void> setSkillEnabled({
+    required String slug,
+    required bool enabled,
+    String? threadId,
+  }) => runSetSkillEnabled(
+    this,
+    slug: slug,
+    enabled: enabled,
+    threadId: threadId,
+  );
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
@@ -333,6 +333,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     await action();
     catalog.memoryEntries = await gateway.listMemoryEntries();
     if (toast != null) showToast(toast);
+    invalidateContextUsage();
     notify(StoreMask.catalog);
   });
 
@@ -438,35 +439,23 @@ mixin FolioStudioMixin on FolioControllerBase {
   void recordToolActivity(ToolActivityEntry entry) =>
       recordToolActivityFor(entry);
 
-  static const Duration _kApprovalTimeout = Duration(seconds: 15);
-
   /// Answers the paused call [callId] with `approve_once`, `approve_for_thread`, `deny`, or
   /// `stop`, addressed to the exact chat and run that asked (never the active chat).
-  Future<void> respondToolApproval(String callId, String decision) async {
-    final rows = toolActivities;
-    final idx = rows.indexWhere((e) => e.id == callId);
-    if (idx < 0) return;
-    final entry = rows[idx];
-    if (entry.threadId.isEmpty || entry.runId.isEmpty) return;
-    try {
-      await gateway
-          .respondToolApproval(
-            threadId: entry.threadId,
-            runId: entry.runId,
-            callId: callId,
-            decision: decision,
-          )
-          .timeout(_kApprovalTimeout);
-      if (session.disposed) return;
-      session.markApprovalResolved(entry.runId, callId);
-      final refused = decision == 'deny' || decision == 'stop';
-      recordToolActivity(entry.withStatus(refused ? 'failed' : 'running'));
-    } on TimeoutException {
-      fail(StateError('diag.daemon.unavailable'), threadId: entry.threadId);
-    } catch (e) {
-      fail(e, threadId: entry.threadId);
-    }
-  }
+  Future<void> respondToolApproval(
+    String callId,
+    String decision, {
+    String? threadId,
+    String? runId,
+    bool scoped = false,
+  }) => runRespondToolApproval(
+    this,
+    callId: callId,
+    decision: decision,
+    recordActivity: recordToolActivity,
+    threadId: threadId,
+    runId: runId,
+    scoped: scoped,
+  );
 
   // --- Next Request Inspector & Draft Reply ---
 

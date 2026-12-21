@@ -7,6 +7,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'session_store.dart';
+import 'stores/thread_workspace_helpers.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
 /// [FolioController].
@@ -196,6 +197,8 @@ mixin FolioSessionMixin on FolioControllerBase {
       case ContextStateInvalidatedEvent():
         if (event.threadId == null ||
             event.threadId == threadStore.activeThread?.id) {
+          invalidateContextUsage();
+          if (event.domain == 'skills') runRefreshSkillsState(this);
           notify(StoreMask.threadCtx);
         }
       case UnknownEngineEvent():
@@ -235,7 +238,8 @@ mixin FolioSessionMixin on FolioControllerBase {
         dailySpend,
         health,
         stats,
-        runs,
+        activeRuns,
+        recentRuns,
         power,
         steering,
         _,
@@ -244,6 +248,7 @@ mixin FolioSessionMixin on FolioControllerBase {
         gateway.getWalletDailySpendMicros(),
         gateway.getHealth(),
         gateway.getStorageStats(),
+        gateway.listAgentRuns(onlyActive: true),
         gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
         gateway.powerGuardStatus(),
         active
@@ -257,7 +262,11 @@ mixin FolioSessionMixin on FolioControllerBase {
       catalog.walletDailySpendMicros = dailySpend;
       session.health = health;
       catalog.storageStats = stats;
-      session.agentRuns = runs;
+      session.agentRuns = SessionStore.mergeActiveAndRecentRuns(
+        activeRuns,
+        recentRuns,
+      );
+      session.syncLiveRunsFromAgentRuns(session.agentRuns);
       session.powerStatus = power;
       if (steering != null) {
         session.setPendingSteeringFor(threadId, steering);
@@ -273,12 +282,17 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> refreshRunsAndPower() async {
     try {
-      final (runs, power) = await (
+      final (activeRuns, recentRuns, power) = await (
+        gateway.listAgentRuns(onlyActive: true),
         gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
         gateway.powerGuardStatus(),
       ).wait;
       if (session.disposed) return;
-      session.agentRuns = runs;
+      session.agentRuns = SessionStore.mergeActiveAndRecentRuns(
+        activeRuns,
+        recentRuns,
+      );
+      session.syncLiveRunsFromAgentRuns(session.agentRuns);
       session.fullAgentRunsLoaded = true;
       session.powerStatus = power;
       notify(StoreMask.session);

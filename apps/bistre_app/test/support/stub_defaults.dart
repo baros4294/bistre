@@ -28,6 +28,7 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
   'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
   'listCronJobs': _empty<EngineCronJob>,
@@ -55,6 +56,8 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'killBackgroundTask': (g, m) => _val(g, m, false),
   'cancelDataWipe': (g, m) => _val(g, m, false),
   'respondToolApproval': (g, m) => _val(g, m, true),
+  'respondToolApprovalScoped': (g, m) => _val(g, m, true),
+  'gcSubagentWorktrees': (g, m) => _val(g, m, 0),
   'respondHostAction': (g, m) => _val(g, m, true),
   'deleteStorageFile': (g, m) => _val(g, m, true),
   'exportSettingsJson': (g, m) => _val(g, m, '{}'),
@@ -162,6 +165,59 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'exportThread' => g(() => '# Export (${c.named['format']})'),
     'stageUpdate' ||
     'reinstallUpdate' => g(() => '.bistre-dev/updates/bistre-${c.arg(0)}.zip'),
+    'setSkillEnabled' => g(() {
+      final slug = c.named['slug']! as String;
+      final enabled = c.named['enabled']! as bool;
+      final threadId = c.named['threadId'] as String?;
+      return EngineSkillStateEntry(
+        slug: slug,
+        name: slug,
+        description: '',
+        source: 'app',
+        enabledGlobal: threadId == null ? enabled : true,
+        enabledThread: threadId == null ? null : enabled,
+        effectiveEnabled: enabled,
+        loaded: false,
+        notSent: false,
+        readOnly: false,
+        disableModelInvocation: false,
+      );
+    }),
+    'listSubagentTranscript' => g(
+      () => EngineSubagentTranscriptSlice(
+        subRunId: c.named['subRunId']! as String,
+        mode: c.named['mode'] as String? ?? 'index',
+        totalEntries: 0,
+      ),
+    ),
+    'controlSubagent' => g(() {
+      final req = c.arg(0)! as EngineSubagentControlRequest;
+      return EngineSubagentControlResult(
+        subRunId: req.subRunId,
+        action: req.action,
+        ok: true,
+        status: req.action == 'stop' ? 'stopped' : 'running',
+        message: 'ok',
+      );
+    }),
+    'applySubagentWorktree' => g(
+      () => EngineWorktreeConflictResult(
+        subRunId: s(0),
+        status: 'applied',
+        applied: true,
+        discarded: false,
+        message: 'ok',
+      ),
+    ),
+    'discardSubagentWorktree' => g(
+      () => EngineWorktreeConflictResult(
+        subRunId: s(0),
+        status: 'discarded',
+        applied: false,
+        discarded: true,
+        message: 'ok',
+      ),
+    ),
     'shutdown' => g<void>(gw.closeEvents),
     _ => g<Null>(() => null),
   };

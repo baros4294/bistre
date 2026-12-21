@@ -201,6 +201,13 @@ jobs:
             echo "PR #${number} policy gate status is '${policy_state}' (requires 'success'); skipping."
             exit 0
           fi
+          policy_wf="$(gh api "repos/${REPO}/actions/workflows/policy-gate.yml/runs?event=pull_request_target&per_page=20" \
+            --jq --argjson pr "$number" '[.workflow_runs[] | select((.pull_requests // []) | any(.number == $pr))] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
+          echo "Workflow policy-gate.yml on PR #${number}: ${policy_wf}"
+          if [ "$policy_wf" != "success" ]; then
+            echo "Waiting for policy-gate.yml to succeed on PR #${number}; skipping for now."
+            exit 0
+          fi
 
           for wf in ci.yml codeql.yml; do
             conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${TESTED_SHA}&event=pull_request&per_page=10" \

@@ -306,13 +306,22 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (dy.abs() < 0.1) return;
     _bumpNavRailScrollCooldown();
     widget.controller.liveTurn.setUserScrolling(true);
+    bool nearBottom() =>
+        _scrollController.hasClients &&
+        _scrollController.position.maxScrollExtent -
+                _scrollController.position.pixels <
+            28;
     _wheelIdleTimer?.cancel();
     _wheelIdleTimer = Timer(const Duration(milliseconds: 180), () {
       _wheelIdleTimer = null;
-      if (mounted) widget.controller.liveTurn.setUserScrolling(false);
+      if (!mounted) return;
+      widget.controller.liveTurn.setUserScrolling(false);
+      if (dy > 0.5 && nearBottom()) _autoFollow = true;
     });
     if (dy < -0.5 || _jumpingToLatest) {
       _interruptAutoFollow();
+    } else if (dy > 0.5 && nearBottom()) {
+      _autoFollow = true;
     }
   }
 
@@ -732,6 +741,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     onCopyCode: ctrl.copyCode,
                     onOpenLink: ctrl.openLink,
                     onQuoteThinking: widget.onReplyToPassage,
+                    onApproveScoped: (t, r, c, d) =>
+                        ctrl.respondToolApproval(c, d, threadId: t, runId: r),
                     onApproveToolOnce: (id) =>
                         ctrl.respondToolApproval(id, 'approve_once'),
                     onApproveToolChat: (id) =>

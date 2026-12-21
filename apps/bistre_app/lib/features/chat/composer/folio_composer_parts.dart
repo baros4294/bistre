@@ -411,13 +411,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
             ],
           ],
           for (final skill in ctrl.discoveredSkills)
-            ComposerTriggerItem(
-              token: '/${skill.name}',
-              label: '/${skill.name}',
-              description: skill.description,
-              icon: BistreUiIcon.think,
-              badge: l10n.t(L10nKey.settingsTabMemory),
-            ),
+            if (ctrl.catalog.isSkillEnabled(skill.name))
+              ComposerTriggerItem(
+                token: '/${skill.name}',
+                label: '/${skill.name}',
+                description: skill.description,
+                icon: BistreUiIcon.think,
+                badge: l10n.t(L10nKey.settingsTabMemory),
+              ),
         ]
       : <ComposerTriggerItem>[
           entry(

@@ -40,12 +40,13 @@ repositories {
 }
 
 configurations.configureEach {
+    val isTestConfig = name.startsWith("test")
     resolutionStrategy.eachDependency {
         if (requested.group == "org.rustls" && requested.name == "rustls-platform-verifier") {
             useVersion(rustlsPlatformVerifierVersion.get())
             because("Android TLS verifier AAR must match rustls-platform-verifier-android in Cargo.lock")
         }
-        if (requested.group == "org.ow2.asm") {
+        if (isTestConfig && requested.group == "org.ow2.asm") {
             useVersion("9.9")
             because("Support JDK 25 bytecode in Robolectric JVM unit tests")
         }

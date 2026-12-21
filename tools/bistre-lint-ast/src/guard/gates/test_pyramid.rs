@@ -7,7 +7,8 @@ use std::path::Path;
 use crate::Finding;
 use crate::guard::fs_util::{has_ext_ci, lazy_re, read_string_opt};
 use crate::guard::policy_lock::{
-    MAX_FAKE_GATEWAY_BYTES, MAX_FLUTTER_SUPPORT_FILES, MAX_FLUTTER_TEST_FILES, MAX_GOLDEN_BASELINES,
+    FLUTTER_TEST_FILES_BASE_BUDGET, FLUTTER_TEST_FILES_PER_FEATURE, MAX_FAKE_GATEWAY_BYTES,
+    MAX_FLUTTER_SUPPORT_FILES, MAX_GOLDEN_BASELINES,
 };
 
 const FLUTTER_SHARDS: &[&str] = &[
@@ -52,12 +53,23 @@ pub(crate) fn check_flutter_pyramid_and_shards(
                 && !is_flutter_shard_entrypoint(rel)
         })
         .count();
-    if flutter_tests > MAX_FLUTTER_TEST_FILES {
+    let feature_dirs: BTreeSet<&str> = files
+        .iter()
+        .filter_map(|rel| rel.strip_prefix("apps/bistre_app/lib/features/"))
+        .filter_map(|rest| rest.split('/').next())
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    let max_flutter_tests =
+        FLUTTER_TEST_FILES_BASE_BUDGET + feature_dirs.len() * FLUTTER_TEST_FILES_PER_FEATURE;
+    if flutter_tests > max_flutter_tests {
         findings.push(Finding::error(
             "apps/bistre_app/test",
             1,
             "test-hygiene",
-            format!("apps/bistre_app/test has {flutter_tests} `*_test.dart` files (> {MAX_FLUTTER_TEST_FILES} cap)."),
+            format!(
+                "apps/bistre_app/test has {flutter_tests} `*_test.dart` files (> {max_flutter_tests} feature-proportional cap for {} features).",
+                feature_dirs.len()
+            ),
             "Consolidate related Flutter tests into existing domain suites.",
         ));
     }

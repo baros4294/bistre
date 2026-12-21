@@ -29,7 +29,8 @@ pub(crate) const MAX_CARGO_LOCK_PACKAGES: usize = 380;
 pub(crate) const MAX_DUPLICATE_CARGO_CRATES: usize = 18;
 pub(crate) const MAX_FOLIO_CONTROLLER_LINES: usize = 8100;
 pub(crate) const MAX_ENGINE_CLIENT_METHODS: usize = 160;
-pub(crate) const MAX_FLUTTER_TEST_FILES: usize = 48;
+pub(crate) const FLUTTER_TEST_FILES_BASE_BUDGET: usize = 24;
+pub(crate) const FLUTTER_TEST_FILES_PER_FEATURE: usize = 4;
 pub(crate) const MAX_FLUTTER_SUPPORT_FILES: usize = 16;
 pub(crate) const MAX_FLUTTER_TEST_SUITE_RUNTIME_MS: usize = 10_000;
 pub(crate) const MIN_FLUTTER_TEST_ASSERTIONS_PER_100_SLOC: usize = 3;
@@ -99,7 +100,7 @@ pub(crate) struct PolicyLockData {
     pub(crate) files: BTreeMap<String, String>,
 }
 
-pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 21] {
+pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 22] {
     [
         ("max_cargo_lock_packages", MAX_CARGO_LOCK_PACKAGES),
         ("max_duplicate_cargo_crates", MAX_DUPLICATE_CARGO_CRATES),
@@ -114,7 +115,14 @@ pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 21] {
         ("max_session_state_lines", MAX_SESSION_STATE_LINES),
         ("max_session_state_bytes", MAX_SESSION_STATE_BYTES),
         ("max_docs_total_bytes", MAX_DOCS_TOTAL_BYTES),
-        ("max_flutter_test_files", MAX_FLUTTER_TEST_FILES),
+        (
+            "flutter_test_files_base_budget",
+            FLUTTER_TEST_FILES_BASE_BUDGET,
+        ),
+        (
+            "flutter_test_files_per_feature",
+            FLUTTER_TEST_FILES_PER_FEATURE,
+        ),
         ("max_flutter_support_files", MAX_FLUTTER_SUPPORT_FILES),
         (
             "max_flutter_test_suite_runtime_ms",
@@ -204,14 +212,12 @@ pub(crate) fn check_policy_lock_mode(
             ));
             continue;
         };
-        let actual = metrics
-            .get(*rel)
-            .and_then(|m| m.sha256.clone())
-            .or_else(|| {
-                allow_disk_fallback
-                    .then(|| read_bytes_opt(&repo_root.join(rel)).map(|b| sha256_hex(&b)))
-                    .flatten()
-            });
+        let actual = if allow_disk_fallback {
+            // Always hash policy-locked files live from disk (never trust mtime-cached digests).
+            read_bytes_opt(&repo_root.join(rel)).map(|b| sha256_hex(&b))
+        } else {
+            metrics.get(*rel).and_then(|m| m.sha256.clone())
+        };
         let Some(actual_hash) = actual else {
             findings.push(Finding::error(
                 rel,

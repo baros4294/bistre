@@ -14,6 +14,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
 import '../shell/controller/folio_controller.dart';
+import '../subagents/subagent_inspector_section.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
@@ -158,7 +159,9 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           ),
         ),
       if (subagents.isNotEmpty)
-        padded(StudioSubagentsSection(subagents: subagents)),
+        padded(
+          SubagentInspectorSection(controller: ctrl, subagents: subagents),
+        ),
       if (bgTasks.isNotEmpty)
         padded(
           StudioBackgroundTasksSection(

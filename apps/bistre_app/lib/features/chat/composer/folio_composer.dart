@@ -322,8 +322,6 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final needsShorten =
-        ctrl.lastDiagnosticKey == 'diag.provider.context_overflow';
     final scale = textScaleOf(context);
     Widget gaugeFor(bool compact) =>
         ValueListenableBuilder<EngineContextBreakdown>(
@@ -334,11 +332,13 @@ class _FolioComposerState extends State<FolioComposer> {
             sessionSpendMicros: ctrl.activeThreadSpendMicros,
             uploadedFilesCount: ctrl.attachments.length,
             showLabel: !compact,
-            overLimit: needsShorten,
+            overLimit:
+                ctrl.lastDiagnosticKey == 'diag.provider.context_overflow',
             loadWithDraft: () =>
                 ctrl.contextBreakdownWithDraft(_textController.text),
             onShorten: () => unawaited(ctrl.compactActiveThread()),
             onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
+            skillsState: ctrl.skillsState,
           ),
         );
 

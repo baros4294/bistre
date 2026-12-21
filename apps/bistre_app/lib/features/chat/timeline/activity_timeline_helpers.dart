@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/plain_preview.dart';
+import 'tool_args_cache.dart';
 import 'tool_timeline_view.dart';
 import 'turn_timeline.dart';
 
@@ -20,15 +21,8 @@ class ParsedWebSearchHit {
 }
 
 /// Decodes tool call `argumentsJson` into a map, returning empty on invalid JSON.
-Map<String, Object?> decodeToolArgsMap(String raw) {
-  if (raw.trim().isEmpty) return const <String, Object?>{};
-  try {
-    final v = jsonDecode(raw);
-    return v is Map<String, Object?> ? v : const <String, Object?>{};
-  } on FormatException {
-    return const <String, Object?>{};
-  }
-}
+Map<String, Object?> decodeToolArgsMap(String raw) =>
+    decodeToolArgsMapCached(raw);
 
 /// Short basename of a workspace path (for compact summaries).
 String shortBasename(String path) {

@@ -350,25 +350,26 @@ pub(crate) async fn cleanup_subagent_worktree(
     }
     for attempt in 0..3_u8 {
         let target = worktree_path.to_path_buf();
-        let removed = crate::off_worker::blocking(move || {
-            if std::fs::symlink_metadata(&target).is_err() {
-                return Ok(true);
-            }
-            match std::fs::remove_dir_all(&target) {
-                Ok(()) => Ok(true),
-                Err(err) => {
-                    tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
-                    Ok(false)
-                }
-            }
-        })
-        .await?;
+        let removed = crate::off_worker::blocking(move || try_remove_worktree_dir(&target)).await?;
         if removed || attempt >= 2 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     Ok(())
+}
+
+fn try_remove_worktree_dir(target: &Path) -> BistreResult<bool> {
+    if std::fs::symlink_metadata(target).is_err() {
+        return Ok(true);
+    }
+    match std::fs::remove_dir_all(target) {
+        Ok(()) => Ok(true),
+        Err(err) => {
+            tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
+            Ok(false)
+        }
+    }
 }
 
 /// Discards a preserved conflict worktree cleanly and removes its directory.

@@ -24,6 +24,8 @@ import java.util.UUID
  * Termux-accessible external staging (`3C-P0-1`, `A-016`).
  */
 object SafWorkspaceMirror {
+    private val mirrorWriteLock = Any()
+
     const val MIRROR_ROOT_DIR = "saf_workspaces"
     const val MIRROR_META_DIR = "saf_workspace_meta"
     const val TERMUX_STAGING_DIR = "termux_staging"
@@ -485,6 +487,14 @@ object SafWorkspaceMirror {
         context: Context,
         mirrorPath: String,
         access: SafTreeAccess = AndroidSafTreeAccess(context.contentResolver),
+    ): SyncReport = synchronized(mirrorWriteLock) {
+        syncMirrorToSafLocked(context, mirrorPath, access)
+    }
+
+    private fun syncMirrorToSafLocked(
+        context: Context,
+        mirrorPath: String,
+        access: SafTreeAccess,
     ): SyncReport {
         val state = findMirrorStateByPath(context, mirrorPath)
             ?: return SyncReport(mirrorPath = mirrorPath, error = "mirror_not_found")
@@ -606,9 +616,9 @@ object SafWorkspaceMirror {
     fun syncAllMirrors(
         context: Context,
         access: SafTreeAccess = AndroidSafTreeAccess(context.contentResolver),
-    ): List<SyncReport> {
-        return loadAllMirrorStates(context).map { state ->
-            syncMirrorToSaf(context, state.mirrorPath, access)
+    ): List<SyncReport> = synchronized(mirrorWriteLock) {
+        loadAllMirrorStates(context).map { state ->
+            syncMirrorToSafLocked(context, state.mirrorPath, access)
         }
     }
 
@@ -687,6 +697,14 @@ object SafWorkspaceMirror {
         context: Context,
         session: TermuxStageSession,
         access: SafTreeAccess? = null,
+    ): SyncReport = synchronized(mirrorWriteLock) {
+        syncBackFromTermuxLocked(context, session, access)
+    }
+
+    private fun syncBackFromTermuxLocked(
+        context: Context,
+        session: TermuxStageSession,
+        access: SafTreeAccess?,
     ): SyncReport {
         val conflicts = mutableListOf<SyncConflict>()
         var created = 0
@@ -751,7 +769,7 @@ object SafWorkspaceMirror {
                 }
             }
             if (findMirrorStateByPath(context, session.sourceDir.absolutePath) != null) {
-                val safSync = syncMirrorToSaf(
+                val safSync = syncMirrorToSafLocked(
                     context,
                     session.sourceDir.absolutePath,
                     access ?: AndroidSafTreeAccess(context.contentResolver),

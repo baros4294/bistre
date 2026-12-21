@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../subagents/subagent_inspector_suite.dart' as subagent_suite;
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -248,4 +249,5 @@ void main() {
       }
     },
   );
+  subagent_suite.main();
 }

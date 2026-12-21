@@ -1001,6 +1001,17 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "chat.context.cat.loaded_skills": {
+      "message": "{count, plural, zero{المهارات المحمّلة (0)} one{المهارات المحمّلة (1)} two{المهارات المحمّلة (2)} few{المهارات المحمّلة ({count})} many{المهارات المحمّلة ({count})} other{المهارات المحمّلة ({count})}}",
+      "context": "Breakdown row: full skill instructions loaded into this chat; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
     "chat.context.cat.mcp_tools": {
       "message": "{count, plural, zero{0 أدوات MCP} one{أداة MCP واحدة} two{أداتان MCP} few{{count} أدوات MCP} many{{count} أداة MCP} other{{count} أداة MCP}}",
       "context": "Breakdown row: tools from connected MCP servers that are sent; {count} is how many; opens a list",
@@ -1044,6 +1055,28 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "chat.context.cat.saved_memory": {
+      "message": "{count, plural, zero{الذاكرة المحفوظة (0)} one{الذاكرة المحفوظة (1)} two{الذاكرة المحفوظة (2)} few{الذاكرة المحفوظة ({count})} many{الذاكرة المحفوظة ({count})} other{الذاكرة المحفوظة ({count})}}",
+      "context": "Breakdown row: saved memory notes included in the request; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
+    "chat.context.cat.skills_index": {
+      "message": "{count, plural, zero{فهرس المهارات (0)} one{فهرس المهارات (1)} two{فهرس المهارات (2)} few{فهرس المهارات ({count})} many{فهرس المهارات ({count})} other{فهرس المهارات ({count})}}",
+      "context": "Breakdown row: compact list of enabled skills sent with the request; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
     "chat.context.cat.system_prompt": {
       "message": "التعليمات",
       "context": "Breakdown row: the assistant's or chat's instructions",
@@ -1056,6 +1089,13 @@
       "context": "Breakdown row: the workspace folder's instructions file (AGENTS.md or similar) added in Build and Plan",
       "tone": "calm_editorial",
       "max_chars": 22,
+      "placeholders": {}
+    },
+    "chat.context.cat.workspace_rules": {
+      "message": "قواعد مساحة العمل",
+      "context": "Breakdown row: workspace rule files included in the request",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     },
     "chat.context.files": {
@@ -1098,6 +1138,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.context.not_sent_skills": {
+      "message": "مهارات غير مرسلة ({count})",
+      "context": "Section caption in context breakdown listing skills not sent in the request",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.context.percent": {
       "message": "{percent}%",
       "context": "Percent cell of a breakdown row; {percent} has one decimal",
@@ -1117,6 +1169,18 @@
       "placeholders": {
         "percent": {
           "type": "string"
+        }
+      }
+    },
+    "chat.context.prompt_cache_hit": {
+      "message": "إصابة ذاكرة الموجّه {percent}%",
+      "context": "Meta label showing prompt cache reuse percentage in context breakdown",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {
+        "percent": {
+          "type": "int",
+          "example": "72"
         }
       }
     },
@@ -6191,6 +6255,27 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.desktop.sound_bell": {
+      "message": "جرس ناعم",
+      "context": "Platform-neutral notification sound option: soft bell",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.desktop.sound_chime": {
+      "message": "نغمة هادئة",
+      "context": "Platform-neutral notification sound option: gentle chime",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.desktop.sound_none": {
+      "message": "صامت",
+      "context": "Platform-neutral notification sound option: silent",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.desktop.system_tray": {
       "message": "إبقاء الأيقونة في شريط النظام",
       "context": "System tray icon toggle",
@@ -9259,12 +9344,52 @@
         }
       }
     },
+    "skills.state.disabled": {
+      "message": "معطّلة",
+      "context": "Badge for a skill that is turned off",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.loaded": {
+      "message": "محمّلة",
+      "context": "Badge for a skill currently loaded in this chat",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.not_sent": {
+      "message": "غير مرسلة",
+      "context": "Badge for a skill not sent in the next request",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.read_only": {
+      "message": "للقراءة فقط",
+      "context": "Badge for a read-only skill",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "skills.title": {
       "message": "مهارات مساحة العمل",
       "context": "Heading for discovered SKILL.md progressive-disclosure skills",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "skills.toggle_semantics": {
+      "message": "تفعيل {name}",
+      "context": "Screen reader label for toggling a skill on or off",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Review"
+        }
+      }
     },
     "studio.bg_tasks.daemon_badge": {
       "message": "خدمة خلفية",
@@ -9621,7 +9746,7 @@
     },
     "studio.tab.prompt": {
       "message": "الموجّه",
-      "context": "Studio pane tab showing exact compiled prompt and lorebook trace",
+      "context": "Studio pane tab showing exact compiled prompt and context trace",
       "tone": "concise_action",
       "max_chars": 22,
       "placeholders": {}
@@ -9645,6 +9770,331 @@
       "context": "Toggle button and header for right-side Studio pane",
       "tone": "concise_action",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.continue": {
+      "message": "متابعة",
+      "context": "Button to continue a stopped or interrupted subagent",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.inspect": {
+      "message": "فحص",
+      "context": "Button to open the live transcript drawer for a subagent",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.interrupt_continue": {
+      "message": "مقاطعة ومتابعة",
+      "context": "Button to interrupt a running subagent and continue with new guidance",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.action.redirect": {
+      "message": "إرسال ومتابعة",
+      "context": "Button to send guidance and resume a stopped subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.action.steer": {
+      "message": "إرسال في الخطوة التالية",
+      "context": "Button to queue steering guidance for a running subagent at its next step",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.action.stop": {
+      "message": "إيقاف",
+      "context": "Button to stop a running subagent",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "subagent.actor.you": {
+      "message": "أنت",
+      "context": "Attribution badge showing a message or control action came from the user",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "subagent.approval.banner": {
+      "message": "يطلب الوكيل الفرعي {name} موافقة على {tool}",
+      "context": "Live announcement when a subagent awaits approval for a tool call",
+      "tone": "calm_editorial",
+      "max_chars": 90,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Worker"
+        },
+        "tool": {
+          "type": "string",
+          "example": "edit_file"
+        }
+      }
+    },
+    "subagent.composer.placeholder_running": {
+      "message": "وجّه هذا الوكيل الفرعي...",
+      "context": "Input placeholder when steering a running subagent",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.composer.placeholder_stopped": {
+      "message": "أعد التوجيه وتابع...",
+      "context": "Input placeholder when redirecting a stopped or finished subagent",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.conflict.apply": {
+      "message": "تطبيق التغييرات",
+      "context": "Button to apply a subagent worktree patch",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.continue_resolve": {
+      "message": "متابعة لحل التعارض",
+      "context": "Button to continue the subagent so it resolves the merge conflict",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.conflict.discard": {
+      "message": "تجاهل وتنظيف",
+      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
+      "tone": "concise_action",
+      "max_chars": 26,
+      "placeholders": {}
+    },
+    "subagent.conflict.files_changed": {
+      "message": "الملفات المتغيرة ({count})",
+      "context": "Header showing number of files changed in a subagent worktree",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "subagent.conflict.no_diff": {
+      "message": "لا يوجد فرق موحد متاح.",
+      "context": "Fallback message when a worktree conflict has no unified diff text",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.conflict.open": {
+      "message": "مراجعة التعارض",
+      "context": "Button to open the 3-way diff and conflict preview sheet",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.test_status": {
+      "message": "الفحوصات: {status}",
+      "context": "Label showing verification check status for a subagent worktree",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "status": {
+          "type": "string",
+          "example": "passed"
+        }
+      }
+    },
+    "subagent.conflict.title": {
+      "message": "معاينة تعارض شجرة العمل",
+      "context": "Title of the 3-way diff and worktree conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "subagent.conflict.worktree_path": {
+      "message": "مسار شجرة العمل",
+      "context": "Label for the isolated worktree path in the conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.cost_of_ceiling": {
+      "message": "{cost} من حد {limit}",
+      "context": "Subagent spend rolled up against the daily spend ceiling",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "cost": {
+          "type": "string",
+          "example": "$0.12"
+        },
+        "limit": {
+          "type": "string",
+          "example": "$5.00"
+        }
+      }
+    },
+    "subagent.depth_badge": {
+      "message": "العمق {depth}",
+      "context": "Badge showing subagent nesting depth",
+      "tone": "diagnostic",
+      "max_chars": 18,
+      "placeholders": {
+        "depth": {
+          "type": "int",
+          "example": "1"
+        }
+      }
+    },
+    "subagent.drawer.close": {
+      "message": "إغلاق درج الوكيل الفرعي",
+      "context": "Accessible label for button closing the live subagent drawer",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.drawer.empty_steps": {
+      "message": "بانتظار خطوات الوكيل الفرعي...",
+      "context": "Empty state inside the live subagent transcript drawer",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "subagent.drawer.expand_step": {
+      "message": "تحميل تفاصيل الخطوة",
+      "context": "Accessible action label to load full details for one subagent step",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.drawer.step_label": {
+      "message": "الخطوة {step}",
+      "context": "Label for one step row in the subagent transcript index",
+      "tone": "diagnostic",
+      "max_chars": 20,
+      "placeholders": {
+        "step": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "subagent.drawer.title": {
+      "message": "سجل الوكيل الفرعي",
+      "context": "Header title of the live subagent transcript drawer",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.drawer.truncated": {
+      "message": "تم اختصار المخرجات للعرض.",
+      "context": "Indicator shown when a subagent transcript slice was trimmed to stay bounded",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.empty": {
+      "message": "لم يعمل أي وكيل فرعي في هذه المحادثة بعد.",
+      "context": "Empty state in Subagent Inspector when no child runs exist",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "subagent.held_by.orchestrator": {
+      "message": "المنسّق",
+      "context": "Attribution badge showing the main assistant paused or owns the subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.held_by.user": {
+      "message": "أوقفته أنت",
+      "context": "Attribution badge showing the user stopped the subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.profile.explore": {
+      "message": "استكشاف (للقراءة فقط)",
+      "context": "Subagent profile badge for read-only exploration",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.profile.verifier": {
+      "message": "مدقّق (للقراءة فقط)",
+      "context": "Subagent profile badge for blind read-only verification",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.profile.worker": {
+      "message": "منفّذ (معزول)",
+      "context": "Subagent profile badge for worktree-isolated editing",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.status.awaiting_approval": {
+      "message": "بانتظار الموافقة",
+      "context": "Subagent lifecycle status: waiting for user tool approval",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.status.completed": {
+      "message": "مكتمل",
+      "context": "Subagent lifecycle status: finished cleanly",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.conflict_preserved": {
+      "message": "تم حفظ التعارض",
+      "context": "Subagent lifecycle status: worktree preserved due to merge conflict",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.status.failed": {
+      "message": "فشل",
+      "context": "Subagent lifecycle status: ended with an error",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.interrupted": {
+      "message": "متقطع",
+      "context": "Subagent lifecycle status: interrupted mid-run",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.running": {
+      "message": "قيد التشغيل",
+      "context": "Subagent lifecycle status: currently active",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.stopped": {
+      "message": "متوقف",
+      "context": "Subagent lifecycle status: paused or stopped",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.title": {
+      "message": "الوكلاء الفرعيون",
+      "context": "Header title for the Subagent Inspector section",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "thread.cancel": {
