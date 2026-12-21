@@ -36,11 +36,7 @@ class ManageProvidersRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              BistreIcon(
-                BistreUiIcon.settings,
-                size: 14,
-                color: theme.accentBrass,
-              ),
+              const BistreIcon.accent(BistreUiIcon.settings, size: 14),
               const SizedBox(width: 8),
               Expanded(
                 child: InkText(
