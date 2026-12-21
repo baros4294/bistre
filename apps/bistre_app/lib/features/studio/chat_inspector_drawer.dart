@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/bistre_dropdown.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -174,53 +173,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
         ? ctrl.pinnedNodes.length
         : (match ? summary.pinnedCount : 0);
     return (totalIn, totalOut, totalMicros, pinnedCount);
-  }
-
-  Widget _buildProjectDropdown(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    EngineThread thread,
-  ) {
-    final selectedId = ctrl.projectOf(thread)?.id ?? '';
-    final options = <BistreDropdownOption<String>>[
-      BistreDropdownOption<String>(
-        value: '',
-        label: l10n.t(L10nKey.chatInspectorNoProject),
-      ),
-      for (final p in ctrl.projects)
-        BistreDropdownOption<String>(
-          value: p.id,
-          label: p.name,
-          leading: BistreIcon(
-            BistreUiIcon.folder,
-            size: 13,
-            color: selectedId == p.id ? theme.accentBrass : theme.inkMuted,
-          ),
-        ),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText(
-          l10n.t(L10nKey.chatInspectorProject),
-          role: InkTextRole.captionMeta,
-          isHeader: true,
-        ),
-        const SizedBox(height: 6),
-        BistreDropdown<String>(
-          options: options,
-          selected: selectedId,
-          semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
-          alignStart: true,
-          expand: true,
-          minMenuWidth: 240,
-          onSelected: (id) => unawaited(
-            ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _buildGenerationSliders(
@@ -405,7 +357,12 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         const SizedBox(height: 14),
                       ],
                       if (thread != null && ctrl.projects.isNotEmpty) ...[
-                        _buildProjectDropdown(theme, l10n, ctrl, thread),
+                        buildInspectorProjectDropdown(
+                          theme,
+                          l10n,
+                          ctrl,
+                          thread,
+                        ),
                         const SizedBox(height: 16),
                       ],
                       InkText(
