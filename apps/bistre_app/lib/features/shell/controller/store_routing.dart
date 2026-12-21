@@ -52,7 +52,12 @@ final class ShellStoreBindings {
         (StoreMask.media, media.notify),
         (StoreMask.prefs, () => prefs.notify(syncAppearance: false)),
       ],
-      feed = Listenable.merge([thread, session.feedRevision, prefs]),
+      feed = Listenable.merge([
+        thread,
+        session.feedRevision,
+        catalog.composerRevision,
+        prefs,
+      ]),
       feedUpdates = Listenable.merge([thread, session.feedRevision]),
       composer = Listenable.merge([
         thread,
@@ -69,6 +74,7 @@ final class ShellStoreBindings {
         thread,
         session.feedRevision,
         thread.search,
+        catalog.composerRevision,
         prefs,
       ]),
       modal = Listenable.merge([prefs, media]),

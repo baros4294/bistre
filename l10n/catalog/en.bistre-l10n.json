@@ -4081,17 +4081,77 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "Add an AI provider API key or local server to start chatting. Keys stay encrypted on this device.",
-      "context": "Onboarding card body explaining where to add API keys",
+      "message": "Choose a provider and paste an API key to start chatting. Keys stay encrypted on this device.",
+      "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Add API Key",
-      "context": "Primary onboarding CTA button opening Providers & Keys settings",
+      "message": "Connect and start chatting",
+      "context": "Primary onboarding CTA button saving the first provider inline",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.error_key": {
+      "message": "Paste an API key to continue.",
+      "context": "Inline validation error when saving a starter provider without an API key",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "provider.setup.error_save": {
+      "message": "Could not save provider settings. Check your details and try again.",
+      "context": "Inline error shown when saving the first provider fails",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.setup.error_url": {
+      "message": "Enter a valid server URL starting with http:// or https://.",
+      "context": "Inline validation error when saving a local or custom server with an invalid URL",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
+    "provider.setup.full_settings": {
+      "message": "Open full provider settings",
+      "context": "Footer link on inline provider setup card opening Settings > Providers & Keys",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "provider.setup.key_placeholder": {
+      "message": "Paste your {provider} API key",
+      "context": "Placeholder inside the inline API key input for the chosen starter provider",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        }
+      }
+    },
+    "provider.setup.local_option": {
+      "message": "Local or custom server",
+      "context": "Chip label on the inline setup card for connecting a local or custom OpenAI-compatible server",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "provider.setup.optional_api_key": {
+      "message": "API key (optional)",
+      "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.server_url_placeholder": {
+      "message": "http://127.0.0.1:11434/v1",
+      "context": "Example server URL placeholder for local or custom server inline setup",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "provider.setup.title": {

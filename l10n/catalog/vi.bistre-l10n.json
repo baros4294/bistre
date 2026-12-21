@@ -4081,17 +4081,77 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "Thêm khóa API của nhà cung cấp AI hoặc máy chủ cục bộ để bắt đầu trò chuyện. Khóa luôn được mã hóa trên thiết bị này.",
-      "context": "Onboarding card body explaining where to add API keys",
+      "message": "Chọn nhà cung cấp và dán khóa API để bắt đầu trò chuyện. Khóa luôn được mã hóa trên thiết bị này.",
+      "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Thêm khóa API",
-      "context": "Primary onboarding CTA button opening Providers & Keys settings",
+      "message": "Kết nối và bắt đầu trò chuyện",
+      "context": "Primary onboarding CTA button saving the first provider inline",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.error_key": {
+      "message": "Dán khóa API để tiếp tục.",
+      "context": "Inline validation error when saving a starter provider without an API key",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "provider.setup.error_save": {
+      "message": "Không thể lưu cài đặt nhà cung cấp. Kiểm tra lại thông tin và thử lại.",
+      "context": "Inline error shown when saving the first provider fails",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.setup.error_url": {
+      "message": "Nhập địa chỉ máy chủ hợp lệ bắt đầu bằng http:// hoặc https://.",
+      "context": "Inline validation error when saving a local or custom server with an invalid URL",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
+    "provider.setup.full_settings": {
+      "message": "Mở cài đặt nhà cung cấp đầy đủ",
+      "context": "Footer link on inline provider setup card opening Settings > Providers & Keys",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "provider.setup.key_placeholder": {
+      "message": "Dán khóa API {provider} của bạn",
+      "context": "Placeholder inside the inline API key input for the chosen starter provider",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        }
+      }
+    },
+    "provider.setup.local_option": {
+      "message": "Máy chủ cục bộ hoặc tùy chỉnh",
+      "context": "Chip label on the inline setup card for connecting a local or custom OpenAI-compatible server",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "provider.setup.optional_api_key": {
+      "message": "Khóa API (tùy chọn)",
+      "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.server_url_placeholder": {
+      "message": "http://127.0.0.1:11434/v1",
+      "context": "Example server URL placeholder for local or custom server inline setup",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "provider.setup.title": {
