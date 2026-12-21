@@ -77,6 +77,7 @@ fn multi_branch_markdown_and_html_export_only_active_branch_in_order() -> TestRe
 
     let html = f.storage.export_thread(&f.tid, "html")?;
     assert!(html.contains("<!DOCTYPE html>") && html.contains("@media print"));
+    assert!(html.contains("<div class=\"doc-meta\">"));
     assert!(html.contains("Active branch B answer") && !html.contains("Sibling branch A answer"));
 
     let json = f.storage.export_thread(&f.tid, "json")?;
@@ -95,9 +96,10 @@ fn export_includes_timestamps_models_scrubs_volatile_meta_and_omits_empty_stubs(
         },
     )?;
     let u1 = f.add(None, NodeRole::User, "Ping", None)?;
-    // Pin a known leap-day UTC timestamp (2024-02-29T00:00:00Z = 1_709_164_800_000 ms).
-    rusqlite::Connection::open(&f.db_path)?.execute(
-        "UPDATE nodes SET created_at_ms = 1709164800000 WHERE id = ?1",
+    // Pin a known leap-day non-midnight UTC timestamp (2024-02-29T13:45:27Z = 1_709_214_327_000 ms).
+    let conn = rusqlite::Connection::open(&f.db_path)?;
+    conn.execute(
+        "UPDATE nodes SET created_at_ms = 1709214327000 WHERE id = ?1",
         [&u1.id],
     )?;
     let meta = r#"{"model_id":"test-chat-model","signature":"secret_sig","encrypted_content":"secret_blob"}"#;
@@ -113,16 +115,20 @@ fn export_includes_timestamps_models_scrubs_volatile_meta_and_omits_empty_stubs(
         "Fallback override reply",
         None,
     )?;
+    // Zero timestamp must be omitted rather than rendered as 1970-01-01T00:00:00Z.
+    conn.execute("UPDATE nodes SET created_at_ms = 0 WHERE id = ?1", [&a2.id])?;
     let _stub = f.add(Some(&a2.id), NodeRole::Assistant, " \n ", None)?;
 
     let md = f.storage.export_thread(&f.tid, "markdown")?;
-    assert!(md.contains("2024-02-29T00:00:00Z"));
-    assert!(md.contains("test-chat-model") && md.contains("test-local-model"));
+    assert!(md.contains("## You · 2024-02-29T13:45:27Z\n"));
+    assert!(md.contains("## Assistant · test-local-model\n"));
+    assert_eq!(md.matches("test-local-model").count(), 1);
+    assert!(md.contains("test-chat-model") && !md.contains("1970-01-01T00:00:00Z"));
     assert!(!md.contains("secret_sig") && !md.contains("secret_blob"));
     assert_eq!(md.matches("## Assistant").count(), 2);
 
     let html = f.storage.export_thread(&f.tid, "html")?;
-    assert!(html.contains("2024-02-29T00:00:00Z"));
+    assert!(html.contains("2024-02-29T13:45:27Z") && !html.contains("1970-01-01T00:00:00Z"));
     assert!(html.contains("test-chat-model") && html.contains("test-local-model"));
     assert!(!html.contains("secret_sig"));
     assert_eq!(
@@ -160,8 +166,23 @@ fn html_export_escapes_scripts_event_attributes_and_raw_html() -> TestResult {
 fn export_falls_back_cleanly_when_active_head_is_absent() -> TestResult {
     let f = Fixture::open("no_head.sqlite", "No head")?;
     f.add(None, NodeRole::User, "Still exported", None)?;
-    rusqlite::Connection::open(&f.db_path)?.execute(
+    let conn = rusqlite::Connection::open(&f.db_path)?;
+    conn.execute(
         "UPDATE threads SET active_head_node_id = NULL WHERE id = ?1",
+        [&f.tid],
+    )?;
+    assert!(
+        f.storage
+            .export_thread(&f.tid, "markdown")?
+            .contains("Still exported")
+    );
+    assert!(
+        f.storage
+            .export_thread(&f.tid, "html")?
+            .contains("Still exported")
+    );
+    conn.execute(
+        "UPDATE threads SET active_head_node_id = 'dangling-node-id' WHERE id = ?1",
         [&f.tid],
     )?;
     assert!(

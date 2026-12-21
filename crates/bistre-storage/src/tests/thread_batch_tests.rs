@@ -240,3 +240,34 @@ fn delete_threads_batch_scrubs_fts5_shadow_tables_and_skips_forensic_when_missin
     }
     Ok(())
 }
+
+#[test]
+fn move_thread_to_project_moves_and_rejects_unknown_project() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("single_move.db"))?;
+    let project = storage.save_project(ProjectRecord {
+        name: "Beta".to_owned(),
+        ..ProjectRecord::default()
+    })?;
+    let thread = storage.create_thread(None, "Single", ThreadMode::Act, None, None)?;
+
+    let Err(err) =
+        storage.move_thread_to_project(thread.id.clone(), Some("missing-project".to_owned()))
+    else {
+        return Err("expected StorageNotFound for unknown project".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+
+    storage.move_thread_to_project(thread.id.clone(), Some(project.id.clone()))?;
+    assert_eq!(
+        storage.get_thread(&thread.id)?.map(|t| t.workspace_id),
+        Some(project.id)
+    );
+
+    storage.move_thread_to_project(thread.id.clone(), None)?;
+    assert_eq!(
+        storage.get_thread(&thread.id)?.map(|t| t.workspace_id),
+        Some(DEFAULT_WORKSPACE_ID.to_owned())
+    );
+    Ok(())
+}
