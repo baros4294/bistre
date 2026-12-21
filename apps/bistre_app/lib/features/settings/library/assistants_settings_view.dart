@@ -59,19 +59,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   bool _maxTokensError = false;
   bool _confirmDiscard = false;
 
-  final _ctrls = List.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _AssistantField.values.length,
-    (_) => TextEditingController(),
-    growable: false,
   );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
-    _AssistantField.values.length,
-    (_) => FocusNode(),
-    growable: false,
-  );
-
-  TextEditingController _ctrl(_AssistantField f) => _ctrls[f.index];
-  FocusNode _node(_AssistantField f) => _focus[f.index];
+  TextEditingController _ctrl(_AssistantField f) => _fields.ctrl(f);
+  FocusNode _node(_AssistantField f) => _fields.node(f);
 
   String _iconSlug = '';
   String _defaultProviderId = '';
@@ -205,7 +197,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     if (widget.inlineModal) {
       widget.controller.prefs.assistantEditorCloseGuard = null;
     }
-    disposeNotifiers([..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -239,13 +231,25 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     _selectedId = null;
     _creating = true;
     _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
-    for (final c in _ctrls) {
+    for (final c in _fields.ctrls) {
       c.clear();
     }
     _iconSlug = _defaultProviderId = '';
     _temperatureMilli = _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
     restoreFocusNextFrame(_node(_AssistantField.name));
+  }
+
+  Future<void> _deleteSelectedAssistant(FolioController ctrl) async {
+    final id = _selectedId;
+    if (id == null) return;
+    final ok = await ctrl.deleteAssistant(id);
+    if (ok && mounted && ctrl.assistants.isNotEmpty) {
+      setState(() {
+        _loadAssistant(ctrl.assistants.first);
+        _mobileShowingDetail = false;
+      });
+    }
   }
 
   void _selectPresetIcon(String slug) => setState(() {
@@ -746,20 +750,14 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           !_creating &&
           _selectedId != null &&
           ctrl.assistants.length > 1)
-        EngravedButton(
+        BistreTwoPressConfirmButton.labeled(
+          key: ValueKey<String>('assistant_delete_$_selectedId'),
           label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
           icon: BistreUiIcon.trash,
           iconSize: 13,
-          iconColor: theme.statusErr,
-          onPressed: () async {
-            final ok = await ctrl.deleteAssistant(_selectedId!);
-            if (ok && mounted && ctrl.assistants.isNotEmpty) {
-              setState(() {
-                _loadAssistant(ctrl.assistants.first);
-                _mobileShowingDetail = false;
-              });
-            }
-          },
+          compact: false,
+          onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
         ),
     ],
   );

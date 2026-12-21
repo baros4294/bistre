@@ -75,20 +75,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   final ScrollController _detailScrollCtrl = ScrollController();
   final GlobalKey _defaultModelsKey = GlobalKey();
 
-  // Edit form controllers.
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(
-        _ProviderField.values.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _ProviderField.values.length,
-    (_) => FocusNode(),
-    growable: false,
   );
-  TextEditingController _ctrl(_ProviderField f) => _ctrls[f.index];
-  FocusNode _node(_ProviderField f) => _focus[f.index];
+  TextEditingController _ctrl(_ProviderField f) => _fields.ctrl(f);
+  FocusNode _node(_ProviderField f) => _fields.node(f);
   String _modelFilter = '';
 
   @override
@@ -213,12 +204,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   @override
   void dispose() {
-    disposeNotifiers([
-      _masterScrollCtrl,
-      _detailScrollCtrl,
-      ..._ctrls,
-      ..._focus,
-    ]);
+    disposeNotifiers(<ChangeNotifier>[_masterScrollCtrl, _detailScrollCtrl]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -805,7 +792,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               shareWithKey: _shareWithKey,
               onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
               onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeletePressed: () => unawaited(() async {
+              onDeleteConfirmed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
                 if (mounted) {
                   setState(() {

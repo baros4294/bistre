@@ -50,6 +50,9 @@ class StorageFileManagerRow extends StatelessWidget {
                 <String, Object?>{'name': f.relPath},
               ),
               confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
+              confirmSemanticsLabel: l10n.t(
+                L10nKey.settingsStorageDeleteFileConfirm,
+              ),
               onConfirmed: () =>
                   unawaited(controller.deleteStorageFile(f.relPath)),
             ),

@@ -10,18 +10,9 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'snapshot_sync_controller.dart';
-
-/// Encrypted WebDAV / S3-compatible snapshot sync section rendered inside Storage settings.
-class SnapshotSyncSection extends StatefulWidget {
-  const SnapshotSyncSection({super.key, required this.controller});
-
-  final FolioController controller;
-
-  @override
-  State<SnapshotSyncSection> createState() => _SnapshotSyncSectionState();
-}
 
 enum _SyncField {
   endpoint,
@@ -33,19 +24,26 @@ enum _SyncField {
   passphrase,
 }
 
+/// Encrypted WebDAV / S3-compatible snapshot sync section rendered inside Storage settings.
+class SnapshotSyncSection extends StatefulWidget {
+  const SnapshotSyncSection({super.key, required this.controller});
+
+  final FolioController controller;
+
+  @override
+  State<SnapshotSyncSection> createState() => _SnapshotSyncSectionState();
+}
+
 class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   late SnapshotSyncController _sync;
-  final Map<_SyncField, (TextEditingController, FocusNode)> _fields = {
-    for (final f in _SyncField.values)
-      f: (TextEditingController(), FocusNode()),
-  };
-  TextEditingController _ctrl(_SyncField f) => _fields[f]!.$1;
+  final SettingsTextFields _fields = SettingsTextFields(
+    _SyncField.values.length,
+  );
+  TextEditingController _ctrl(_SyncField f) => _fields.ctrl(f);
+  FocusNode _node(_SyncField f) => _fields.node(f);
 
   String _backend = 'disabled';
-  bool _includeProviders = false,
-      _rememberPassphrase = false,
-      _confirmingPull = false,
-      _dirty = false;
+  bool _includeProviders = false, _rememberPassphrase = false, _dirty = false;
 
   void _attachSync() {
     _sync = SnapshotSyncController(widget.controller)
@@ -76,10 +74,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _sync
       ..removeListener(_onSyncChanged)
       ..dispose();
-    for (final (c, f) in _fields.values) {
-      c.dispose();
-      f.dispose();
-    }
+    _fields.dispose();
     super.dispose();
   }
 
@@ -100,9 +95,9 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _syncField(_SyncField.region, cfg.region);
   }
 
-  void _syncField(_SyncField field, String desired) {
-    final (c, f) = _fields[field]!;
-    if (f.hasFocus || isImeComposing(c.value)) return;
+  void _syncField(_SyncField f, String desired) {
+    final c = _ctrl(f);
+    if (_node(f).hasFocus || isImeComposing(c.value)) return;
     if (c.text != desired) c.text = desired;
   }
 
@@ -154,7 +149,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
 
   Future<void> _pull() async {
     if (!await _ensureSaved()) return;
-    setState(() => _confirmingPull = false);
     await _sync.pullSnapshot(
       passphrase: _ctrl(_SyncField.passphrase).text.trim(),
     );
@@ -169,43 +163,28 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   }
 
   Widget _field(
-    BistreThemeData theme,
     String keyName,
     String label,
     _SyncField field, {
     String placeholder = '',
     bool obscure = false,
-  }) {
-    final (ctrl, focus) = _fields[field]!;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkText.caption(label, color: theme.inkMuted),
-          const SizedBox(height: 4),
-          QuillInput(
-            key: Key(keyName),
-            controller: ctrl,
-            focusNode: focus,
-            placeholder: placeholder,
-            semanticsLabel: label,
-            obscureText: obscure,
-            onChanged: (_) {
-              if (!_dirty) setState(() => _dirty = true);
-            },
-            onSubmitted: () => unawaited(_saveConfig()),
-          ),
-        ],
-      ),
-    );
-  }
+  }) => Padding(
+    padding: const EdgeInsetsDirectional.only(bottom: 10),
+    child: SettingsLabeledInput(
+      inputKey: Key(keyName),
+      label: label,
+      controller: _ctrl(field),
+      focusNode: _node(field),
+      placeholder: placeholder,
+      obscureText: obscure,
+      onChanged: (_) {
+        if (!_dirty) setState(() => _dirty = true);
+      },
+      onSubmitted: () => unawaited(_saveConfig()),
+    ),
+  );
 
-  Widget _buildFields(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    EngineSyncConfig cfg,
-  ) {
+  Widget _buildFields(BistreLocalizationController l10n, EngineSyncConfig cfg) {
     final isS3 = _backend == 's3';
     final savedHint = l10n.t(L10nKey.settingsSyncSecretSavedHint);
     final specs = <(String, L10nKey, _SyncField, String, bool)>[
@@ -270,7 +249,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
         children: [
           for (final (key, labelKey, field, placeholder, obscure) in specs)
             _field(
-              theme,
               key,
               l10n.t(labelKey),
               field,
@@ -358,19 +336,14 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           icon: BistreUiIcon.exportIcon,
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
-        EngravedButton(
+        BistreTwoPressConfirmButton.labeled(
           key: const Key('sync.pull'),
-          label: _confirmingPull
-              ? l10n.t(L10nKey.settingsSyncPullConfirm)
-              : l10n.t(L10nKey.settingsSyncPull),
-          compact: true,
+          label: l10n.t(L10nKey.settingsSyncPull),
+          confirmLabel: l10n.t(L10nKey.settingsSyncPullConfirm),
           icon: BistreUiIcon.download,
-          iconColor: _confirmingPull ? theme.statusErr : theme.inkSecondary,
-          onPressed: _sync.busy || ctrl.hasAnyActiveRun
-              ? null
-              : () => _confirmingPull
-                    ? unawaited(_pull())
-                    : setState(() => _confirmingPull = true),
+          iconSize: 13,
+          enabled: !(_sync.busy || ctrl.hasAnyActiveRun),
+          onConfirmed: () => unawaited(_pull()),
         ),
       ],
     ),
@@ -408,12 +381,11 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             onSelected: (next) => setState(() {
               _backend = next;
               _dirty = true;
-              _confirmingPull = false;
             }),
           ),
         ),
         if (_backend != 'disabled') ...[
-          _buildFields(theme, l10n, cfg),
+          _buildFields(l10n, cfg),
           SettingsToggleRow(
             label: l10n.t(L10nKey.settingsSyncRememberPassphrase),
             value: _rememberPassphrase,

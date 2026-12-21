@@ -153,6 +153,7 @@ class BistreIconButton extends StatefulWidget {
     this.toggled,
     this.expanded,
     this.selected,
+    this.focusNode,
   });
 
   final BistreUiIcon icon;
@@ -163,6 +164,7 @@ class BistreIconButton extends StatefulWidget {
   final Color? color;
   final bool active;
   final bool? toggled, expanded, selected;
+  final FocusNode? focusNode;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -192,6 +194,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
           message: widget.tooltip ?? widget.semanticsLabel,
           child: BistreInteractive(
             enabled: enabled,
+            focusNode: widget.focusNode,
             showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,
@@ -208,14 +211,13 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                       : hovered
                       ? theme.inkPrimary
                       : theme.inkSecondary);
-              final alphaFactor = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
-              final fg = alphaFactor == 1.0
-                  ? baseFg
-                  : baseFg.withValues(alpha: baseFg.a * alphaFactor);
-              final rawBg = widget.active || hovered ? theme.hoverTint : null;
-              final bg = rawBg == null || alphaFactor == 1.0
-                  ? rawBg
-                  : rawBg.withValues(alpha: rawBg.a * alphaFactor);
+              final alpha = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
+              Color scale(Color c) =>
+                  alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
+              final fg = scale(baseFg);
+              final bg = widget.active || hovered
+                  ? scale(theme.hoverTint)
+                  : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,
                 onPointerUp: (_) => _setPressed(false),

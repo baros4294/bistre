@@ -207,6 +207,7 @@ class EngravedButton extends StatefulWidget {
     this.compact = false,
     this.semanticsLabel,
     this.expanded,
+    this.focusNode,
   });
 
   final String label;
@@ -218,6 +219,7 @@ class EngravedButton extends StatefulWidget {
   final double? iconSize;
   final Color? iconColor;
   final bool? expanded;
+  final FocusNode? focusNode;
 
   @override
   State<EngravedButton> createState() => _EngravedButtonState();
@@ -243,6 +245,7 @@ class _EngravedButtonState extends State<EngravedButton> {
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(
           enabled: enabled,
+          focusNode: widget.focusNode,
           showDefaultFocusRing: false,
           onTap: widget.onPressed,
           semanticsLabel: widget.semanticsLabel ?? widget.label,
@@ -271,12 +274,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                 : widget.destructive
                 ? theme.statusErr
                 : theme.inkPrimary;
-            final fgScale = !enabled || widget.primary
-                ? 1.0
-                : (_pressed ? 0.84 : (hovered ? 0.93 : 1.0));
-            final fg = fgScale == 1.0
+            final fg = !enabled || widget.primary || (!_pressed && !hovered)
                 ? baseFg
-                : baseFg.withValues(alpha: baseFg.a * fgScale);
+                : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
             final outline = !enabled
                 ? theme.borderHairline
                 : widget.primary

@@ -41,6 +41,40 @@ void disposeNotifiers(Iterable<ChangeNotifier> items) {
   }
 }
 
+/// Paired [TextEditingController]s and [FocusNode]s allocated and disposed together.
+class SettingsTextFields {
+  SettingsTextFields(int count)
+    : ctrls = List<TextEditingController>.generate(
+        count,
+        (_) => TextEditingController(),
+        growable: false,
+      ),
+      focus = List<FocusNode>.generate(
+        count,
+        (_) => FocusNode(),
+        growable: false,
+      );
+
+  final List<TextEditingController> ctrls;
+  final List<FocusNode> focus;
+
+  TextEditingController ctrl(Enum field) => ctrls[field.index];
+  FocusNode node(Enum field) => focus[field.index];
+
+  void dispose() => disposeNotifiers(<ChangeNotifier>[...ctrls, ...focus]);
+}
+
+/// Rebinds [listener] when a widget's [Listenable] instance changes in `didUpdateWidget`.
+void rebindListenable(
+  Listenable oldListenable,
+  Listenable newListenable,
+  VoidCallback listener,
+) {
+  if (identical(oldListenable, newListenable)) return;
+  oldListenable.removeListener(listener);
+  newListenable.addListener(listener);
+}
+
 /// Manages [Listenable] controller subscriptions and optional mobile/subpage back-handler
 /// registration across `initState`, `didUpdateWidget`, and `dispose` for Settings views.
 mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {

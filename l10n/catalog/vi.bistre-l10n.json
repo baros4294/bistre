@@ -293,6 +293,13 @@
         }
       }
     },
+    "automations.delete_confirm": {
+      "message": "Nhấn lần nữa để xóa lịch chạy",
+      "context": "Accessible label for the armed delete confirmation state on a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "automations.empty": {
       "message": "Chưa có tác vụ định kỳ nào. Hãy tạo lịch tóm tắt, kiểm tra hoặc nhắc việc tự động.",
       "context": "Empty state for scheduled tasks",
@@ -404,6 +411,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "automations.prompt_required": {
+      "message": "Nhập việc tác vụ này cần làm.",
+      "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.schedule_label": {
       "message": "Lịch chạy",
       "context": "Field label above the interval or cron input in Scheduled tasks.",
@@ -416,6 +430,13 @@
       "context": "Placeholder for schedule expression input",
       "tone": "calm_editorial",
       "max_chars": 56,
+      "placeholders": {}
+    },
+    "automations.schedule_required": {
+      "message": "Nhập lịch chạy (vd: every 30m hoặc 0 9 * * *).",
+      "context": "Inline validation error when the scheduled task schedule field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "automations.title": {
@@ -3848,6 +3869,13 @@
         }
       }
     },
+    "memory.delete_confirm": {
+      "message": "Nhấn lần nữa để xóa ghi nhớ",
+      "context": "Accessible label for the armed delete confirmation state on a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "memory.empty": {
       "message": "Chưa có mục ghi nhớ nào. Hãy thêm thông tin bạn muốn trợ lý nhớ qua các cuộc trò chuyện.",
       "context": "Empty state for cross-chat memory",
@@ -5057,6 +5085,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.agent.mcp_name_required": {
+      "message": "Nhập tên cho máy chủ này.",
+      "context": "Inline validation error when the MCP server name field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_oauth_unset": {
       "message": "Chưa đặt mã OAuth 2.1",
       "context": "Settings > Agent > MCP HTTP server: status when OAuth 2.1 mode has no stored token yet",
@@ -5138,6 +5173,13 @@
           "example": "Docs"
         }
       }
+    },
+    "settings.agent.mcp_remove_confirm": {
+      "message": "Nhấn lần nữa để gỡ máy chủ MCP",
+      "context": "Accessible label for the armed remove confirmation state on an MCP server row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
       "message": "Máy chủ MCP",
@@ -6167,6 +6209,13 @@
       "context": "Action deleting an assistant",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_confirm": {
+      "message": "Nhấn lần nữa để xóa",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.assistants.delete_named": {
@@ -8388,6 +8437,13 @@
           "example": "notes.md"
         }
       }
+    },
+    "settings.storage.delete_file_confirm": {
+      "message": "Nhấn lần nữa để xóa tệp",
+      "context": "Accessible label for the armed delete confirmation state on a storage file row in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
     },
     "settings.storage.dev_badge": {
       "message": "Môi trường Dev",

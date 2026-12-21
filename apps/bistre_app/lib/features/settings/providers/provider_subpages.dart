@@ -425,14 +425,12 @@ class _ProviderModelConfigSubpageState
     L10nKey.settingsModelPriceReasoning,
   ];
 
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(8, (_) => TextEditingController());
-  final List<FocusNode> _focus = List<FocusNode>.generate(
-    8,
-    (_) => FocusNode(),
-  );
+  static const int _fieldCount = 8;
+  final SettingsTextFields _fields = SettingsTextFields(_fieldCount);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
   String _outputKind = '';
-  final List<L10nKey?> _errors = List<L10nKey?>.filled(8, null);
+  final List<L10nKey?> _errors = List<L10nKey?>.filled(_fieldCount, null);
 
   void _clearAllErrors() => _errors.fillRange(0, _errors.length, null);
 
@@ -458,7 +456,7 @@ class _ProviderModelConfigSubpageState
       c.cacheWriteLongPerMillion,
       c.reasoningPerMillion,
     ];
-    for (var i = 0; i < _ctrls.length; i++) {
+    for (var i = 0; i < _fieldCount; i++) {
       _ctrls[i].text = values[i];
     }
     _outputKind = c.outputKind;
@@ -483,7 +481,7 @@ class _ProviderModelConfigSubpageState
 
   @override
   void dispose() {
-    disposeNotifiers([..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -539,25 +537,25 @@ class _ProviderModelConfigSubpageState
     final ctxLimit = parsePositiveSettingsInt(_ctrls[0].text);
     final outLimit = parsePositiveSettingsInt(_ctrls[1].text);
     final errs = List<L10nKey?>.filled(_errors.length, null);
-    if (ctxLimit == null || outLimit == null) {
-      errs[0] = ctxLimit == null ? L10nKey.settingsModelInvalidLimit : null;
-      errs[1] = outLimit == null ? L10nKey.settingsModelInvalidLimit : null;
-      return setState(() => _errors.setAll(0, errs));
-    }
-    for (var i = 2; i < _ctrls.length; i++) {
+    if (ctxLimit == null) errs[0] = L10nKey.settingsModelInvalidLimit;
+    if (outLimit == null) errs[1] = L10nKey.settingsModelInvalidLimit;
+    for (var i = 2; i < _fieldCount; i++) {
       final raw = _ctrls[i].text.trim();
       if (raw.isNotEmpty && FolioController.parseUsdToMicros(raw) == null) {
         errs[i] = L10nKey.settingsModelInvalidPrice;
       }
     }
-    if (errs.any((e) => e != null)) {
-      return setState(() => _errors.setAll(0, errs));
+    final firstBad = errs.indexWhere((e) => e != null);
+    if (firstBad != -1) {
+      setState(() => _errors.setAll(0, errs));
+      _focus[firstBad].requestFocus();
+      return;
     }
     if (_errors.any((e) => e != null)) setState(_clearAllErrors);
     widget.onSaveOverride(
       ModelConfigOverride(
-        contextLimit: ctxLimit,
-        maxOutputTokens: outLimit,
+        contextLimit: ctxLimit!,
+        maxOutputTokens: outLimit!,
         inputPerMillion: _ctrls[2].text.trim(),
         outputPerMillion: _ctrls[3].text.trim(),
         cacheReadPerMillion: _ctrls[4].text.trim(),
