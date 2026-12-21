@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/press_feedback.dart';
-import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -17,6 +15,7 @@ import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
+import 'studio_section_header.dart';
 
 /// Single-column collapsible Studio workbench (`328 px` wide, docked at >= 960 dp or overlay
 /// below; ADR-0022). Surfaces Goal, Subagents, Background tasks, Queued messages, Files,
@@ -167,7 +166,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           ),
         ),
       if (steering.isNotEmpty)
-        _CollapsibleStudioSection(
+        CollapsibleStudioSection(
           title: l10n.t(L10nKey.composerSteerQueued, <String, Object?>{
             'count': steering.length,
           }),
@@ -205,14 +204,14 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
             ],
           ),
         ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabFiles),
         count: filesCount,
         open: filesOpen,
         onToggle: () => _toggle('files', current: filesOpen),
         child: ChatFilesTab(controller: ctrl, embedded: true),
       ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabSources),
         count: sources.length,
         open: sourcesOpen,
@@ -240,7 +239,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 ],
               ),
       ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabRuns),
         count: runs.length,
         open: runsOpen,
@@ -261,7 +260,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 ],
               ),
       ),
-      _CollapsibleStudioSection(
+      CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
         onToggle: _toggleNextRequest,
@@ -333,89 +332,6 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Borderless collapsible section header and smoothly revealed body.
-class _CollapsibleStudioSection extends StatelessWidget {
-  const _CollapsibleStudioSection({
-    required this.title,
-    this.count,
-    required this.open,
-    required this.onToggle,
-    required this.child,
-  });
-
-  final String title;
-  final int? count;
-  final bool open;
-  final VoidCallback onToggle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PressableArea(
-          expanded: open,
-          onPressed: onToggle,
-          borderRadius: BorderRadius.zero,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
-            child: Row(
-              children: [
-                BistreIcon(
-                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 13,
-                  color: theme.inkMuted,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: InkText(
-                    title,
-                    role: InkTextRole.labelStrong,
-                    color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    isHeader: true,
-                  ),
-                ),
-                if (count != null && count! > 0) ...[
-                  const SizedBox(width: 6),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgCanvas,
-                      borderRadius: BistreRadius.full,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 7,
-                        vertical: 1,
-                      ),
-                      child: InkText(
-                        '$count',
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        DisclosureReveal(
-          open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
-            child: child,
-          ),
-        ),
-      ],
     );
   }
 }

@@ -261,17 +261,31 @@ void main() {
         }
 
         final missing = <String>[];
+        (SettingsTab, String?)? mountedScope;
         for (final entry in kSettingsSearchRegistry) {
           if (!entry.platform.isVisibleOnCurrentPlatform) continue;
-          s.controller.openSettingsAt(
-            entry.tab,
-            sectionKey: entry.sectionKey,
-            anchorKey: entry.anchorKey,
-            disclosureId: entry.disclosureId,
-          );
-          await t.pumpAndSettle();
+          final scope = (entry.tab, entry.disclosureId);
+          if (mountedScope != scope) {
+            s.controller.openSettingsAt(
+              entry.tab,
+              sectionKey: entry.sectionKey,
+              anchorKey: entry.anchorKey,
+              disclosureId: entry.disclosureId,
+            );
+            await t.pumpAndSettle();
+            mountedScope = scope;
+          }
           if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
-            missing.add('${entry.tab.name}:${entry.anchorKey}');
+            s.controller.openSettingsAt(
+              entry.tab,
+              sectionKey: entry.sectionKey,
+              anchorKey: entry.anchorKey,
+              disclosureId: entry.disclosureId,
+            );
+            await t.pumpAndSettle();
+            if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
+              missing.add('${entry.tab.name}:${entry.anchorKey}');
+            }
           }
         }
         expect(missing, isEmpty, reason: 'Unmounted anchors: $missing');
