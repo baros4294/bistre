@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/overlays/popover_placement.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -15,8 +14,8 @@ import '../../shell/chrome/inline_editor_dialog.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/workspace_hooks_card.dart';
 import '../shell/settings_helpers.dart';
-import '../shell/settings_rows.dart'
-    show SettingsInputRow, buildSettingsEntityList;
+import '../shell/settings_rows.dart' show SettingsInputRow;
+import 'project_settings_sections.dart';
 
 /// Settings > Projects: each project's name, the folder its chats work in, and the
 /// instructions every reply in it reads. The project list sits beside the editor at 680 px
@@ -327,7 +326,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -343,61 +342,32 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         setState(() => _mobileShowingDetail = false);
       },
       masterChildrenBuilder: (_, wide) => [
-        _buildList(theme, l10n, ctrl, phone: !wide),
+        buildProjectsSettingsList(
+          theme: theme,
+          l10n: l10n,
+          projects: ctrl.projects,
+          selectedId: _selectedId,
+          phone: !wide,
+          onNew: () {
+            _flushDirtyExisting();
+            setState(() {
+              _startNew();
+              _mobileShowingDetail = true;
+            });
+          },
+          onSelect: (p, cardRow) {
+            if (!cardRow && p.id == _selectedId) return;
+            _flushDirtyExisting();
+            setState(() {
+              _load(p);
+              if (cardRow) _mobileShowingDetail = true;
+            });
+          },
+        ),
       ],
       detailChildrenBuilder: (_, _) => [_buildEditor(theme, l10n, ctrl)],
     );
   }
-
-  Widget _buildList(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl, {
-    bool phone = false,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      EngravedButton(
-        label: l10n.t(L10nKey.settingsProjectsNew),
-        icon: BistreUiIcon.plus,
-        iconColor: theme.accentBrass,
-        onPressed: () {
-          _flushDirtyExisting();
-          setState(() {
-            _startNew();
-            _mobileShowingDetail = true;
-          });
-        },
-      ),
-      if (ctrl.projects.isNotEmpty) ...[
-        const SizedBox(height: BistreSpacing.s12),
-        ...buildSettingsEntityList<EngineProject>(
-          ctrl.projects,
-          phone: phone,
-          itemBuilder: (p, cardRow) => SettingsEntityTile(
-            label: p.name,
-            selected: !cardRow && p.id == _selectedId,
-            cardRow: cardRow,
-            leading: BistreIcon(
-              BistreUiIcon.folder,
-              size: 15,
-              color: (!cardRow && p.id == _selectedId) || cardRow
-                  ? theme.accentBrass
-                  : theme.inkSecondary,
-            ),
-            onTap: () {
-              if (!cardRow && p.id == _selectedId) return;
-              _flushDirtyExisting();
-              setState(() {
-                _load(p);
-                if (cardRow) _mobileShowingDetail = true;
-              });
-            },
-          ),
-        ),
-      ],
-    ],
-  );
 
   Widget _buildEditor(
     BistreThemeData theme,
@@ -481,55 +451,27 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         ],
         if (!widget.inlineModal) ...[
           const SizedBox(height: BistreSpacing.s16),
-          _buildActionBar(theme, l10n, ctrl),
+          _buildActionBar(l10n, ctrl),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) {
-    final creating = _selectedId.isEmpty;
-    return BistreActionBar(
-      primary: EngravedButton(
-        label: creating
-            ? l10n.t(L10nKey.settingsProjectsCreate)
-            : l10n.t(L10nKey.settingsAssistantsSaveAction),
-        primary: true,
-        onPressed: () => unawaited(_save()),
-      ),
-      secondary: [
-        if (creating && widget.inlineModal)
-          EngravedButton(
-            label: l10n.t(L10nKey.threadCancel),
-            onPressed: ctrl.dismissProjectEditor,
-          ),
-        if (!creating) ...[
-          EngravedButton(
-            label: l10n.t(L10nKey.sidebarProjectNewChat),
-            icon: BistreUiIcon.newChat,
-            iconSize: 13,
-            onPressed: () {
-              widget.inlineModal
-                  ? ctrl.closeInlineEditor(project: true)
-                  : ctrl.closeSettings();
-              unawaited(ctrl.createChatInProject(_selectedId));
-            },
-          ),
-          BistreTwoPressConfirmButton.labeled(
-            key: ValueKey<String>('project_delete_$_selectedId'),
-            label: l10n.t(L10nKey.settingsProjectsDelete),
-            confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
-            icon: BistreUiIcon.trash,
-            iconSize: 13,
-            compact: false,
-            onConfirmed: () => unawaited(_delete()),
-          ),
-        ],
-      ],
-    );
-  }
+  ) => buildProjectEditorActionBar(
+    l10n: l10n,
+    selectedId: _selectedId,
+    inlineModal: widget.inlineModal,
+    onSave: () => unawaited(_save()),
+    onCancel: ctrl.dismissProjectEditor,
+    onNewChat: () {
+      widget.inlineModal
+          ? ctrl.closeInlineEditor(project: true)
+          : ctrl.closeSettings();
+      unawaited(ctrl.createChatInProject(_selectedId));
+    },
+    onDelete: () => unawaited(_delete()),
+  );
 }
