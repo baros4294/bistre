@@ -114,7 +114,8 @@ impl ActiveToolCatalog {
 
     /// Formats `canonical_schemas` into the exact wire shape expected by `dialect`.
     pub fn wire_tools_for_dialect(&self, dialect: ProviderDialect) -> Vec<Value> {
-        self.canonical_schemas
+        let mut out: Vec<Value> = self
+            .canonical_schemas
             .iter()
             .filter_map(|t| {
                 let name = t.get("name")?.as_str()?;
@@ -148,7 +149,13 @@ impl ActiveToolCatalog {
                     }),
                 })
             })
-            .collect()
+            .collect();
+        if dialect == ProviderDialect::Anthropic && !self.deferred_mcp_schemas.is_empty() {
+            out.extend(crate::context::mcp_defer::anthropic_deferred_mcp_tools(
+                &self.deferred_mcp_schemas,
+            ));
+        }
+        out
     }
 }
 
@@ -443,6 +450,17 @@ pub(crate) fn resolve_active_tool_catalog(
         &deferred_mcp_schemas,
     ));
 
+    if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
+        schemas.push(crate::tool_spill::blob_grep_schema());
+    }
+    if schemas
+        .iter()
+        .any(|s| s.get("name").and_then(Value::as_str) == Some("agent_delegate"))
+        && permissions.get("subagent_control") != Some(&ToolPermission::Off)
+    {
+        schemas.push(crate::agent::subagent::control::subagent_control_schema());
+    }
+
     schemas.sort_by(|a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");
         let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
@@ -495,6 +513,32 @@ pub(crate) async fn dispatch_with_progress(
             storage, services, events_tx, catalog, helper, thread_id, run_id, args,
         )
         .await;
+    }
+    if call.name == "subagent_control" {
+        let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_subagent_control")
+            })?;
+        let res = crate::agent::subagent::control::control_subagent(
+            storage,
+            events_tx,
+            &services.subagent_registry,
+            &services.bg_tasks,
+            crate::agent::subagent::control::ControlActor::Parent,
+            &req,
+        )?;
+        let out_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
+        return Ok(ToolExecutionOutput {
+            tool_name: "subagent_control".to_owned(),
+            risk_tier: ToolRiskTier::Tier1ReversibleEdit,
+            ok: res.ok,
+            summary: res.message,
+            output_text: out_text,
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        });
     }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
@@ -554,6 +598,9 @@ pub(super) async fn dispatch_single_tool(
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
+    if tool_name == "mcp_search" {
+        return crate::context::mcp_defer::dispatch_mcp_search(catalog, args);
+    }
     if tool_name == "mcp_schema" {
         return crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args);
     }
@@ -601,6 +648,54 @@ pub(super) async fn dispatch_single_tool(
             let args = args.clone();
             crate::off_worker::blocking(move || crate::agent_context::run_skill_load(&roots, &args))
                 .await
+        }
+        "skill_search" => {
+            let storage = Arc::clone(storage);
+            let data_dir = services.data_dir.clone();
+            let roots = catalog.workspace_roots.clone();
+            let tid = thread_id.to_owned();
+            let args = args.clone();
+            crate::off_worker::blocking(move || {
+                crate::context::skills::dispatch_skill_search(
+                    &storage, &data_dir, &roots, &tid, &args,
+                )
+            })
+            .await
+        }
+        "skill_unload" => crate::context::skills::dispatch_skill_unload(storage, thread_id, args),
+        "skill_resource" => {
+            let data_dir = services.data_dir.clone();
+            let roots = catalog.workspace_roots.clone();
+            let args = args.clone();
+            crate::off_worker::blocking(move || {
+                crate::context::skills::dispatch_skill_resource(&data_dir, &roots, &args)
+            })
+            .await
+        }
+        "blob_grep" => {
+            let blob_id = args
+                .get("blob_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
+                .to_owned();
+            let pattern = args
+                .get("pattern")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
+                .to_owned();
+            let max_matches = crate::agent_context::opt_usize(args, "max_matches");
+            let data_dir = services.data_dir.clone();
+            let tid = thread_id.to_owned();
+            crate::off_worker::blocking(move || {
+                crate::tool_spill::grep_thread_blob(
+                    &data_dir,
+                    &tid,
+                    &blob_id,
+                    &pattern,
+                    max_matches,
+                )
+            })
+            .await
         }
         "agent_memory" => crate::agent_context::run_agent_memory(storage, thread_id, args),
         "diff" => {

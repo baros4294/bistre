@@ -14,7 +14,7 @@ use serde_json::json;
 use tempfile::TempDir;
 
 use super::{execute_workspace_rewind, preview_workspace_rewind, rewind_single_checkpoint};
-use crate::engine::engine_impl_rewind::EngineRewindClient as _;
+use crate::tools::engine_ops::EngineRewindClient as _;
 use crate::tools::{ReadLedger, tool_edit_with_mode};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

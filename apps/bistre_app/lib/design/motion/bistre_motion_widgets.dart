@@ -3,15 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
-import '../layout/label_control_layout.dart';
 import '../overlays/popover_placement.dart';
-import '../primitives/bistre_icons.dart';
-import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
-import 'disclosure_reveal.dart';
 
 export '../overlays/bistre_modal_dialog.dart';
 export 'folio_toast_banner.dart';
+export 'folio_top_banner.dart';
 
 /// Smooth GPU-composited entrance animation (transform + optional opacity, zero layout passes).
 /// Set [fade] to `false` for large full-pane surfaces to avoid wide `OpacityLayer` allocations.
@@ -196,11 +193,13 @@ class StreamingPulseDot extends StatefulWidget {
     this.color,
     this.size = 7,
     this.reduceMotionOverride = false,
+    this.semanticsLabel,
   });
 
   final Color? color;
   final double size;
   final bool reduceMotionOverride;
+  final String? semanticsLabel;
 
   @override
   State<StreamingPulseDot> createState() => _StreamingPulseDotState();
@@ -266,7 +265,7 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
   @override
   Widget build(BuildContext context) {
     final color = widget.color ?? BistreTheme.of(context).accentBrass;
-    return RepaintBoundary(
+    final dot = RepaintBoundary(
       child: CustomPaint(
         size: Size.square(widget.size),
         painter: _AnimatedColorPainter(
@@ -283,6 +282,11 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
         ),
       ),
     );
+    final label = widget.semanticsLabel;
+    if (label != null && label.isNotEmpty) {
+      return Semantics(label: label, child: dot);
+    }
+    return ExcludeSemantics(child: dot);
   }
 }
 
@@ -503,108 +507,6 @@ class _FolioProgressBarState extends State<FolioProgressBar>
                     ),
                     child: SizedBox.expand(child: ColoredBox(color: fill)),
                   ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Slim top notification bar tucked directly under the workspace header
-/// (for OTA update notices and non-blocking workspace recovery banners).
-class FolioTopBanner extends StatelessWidget {
-  const FolioTopBanner({
-    super.key,
-    required this.visible,
-    required this.icon,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-    this.actionEnabled = true,
-    this.actionPrimary = false,
-    this.dismissLabel,
-    this.onDismiss,
-    this.accentColor,
-    this.progress,
-    this.reduceMotionOverride = false,
-  });
-
-  final bool visible, actionEnabled, actionPrimary, reduceMotionOverride;
-  final BistreUiIcon icon;
-  final String message;
-  final String? actionLabel, dismissLabel;
-  final VoidCallback? onAction, onDismiss;
-  final Color? accentColor;
-  final double? progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final accent = accentColor ?? theme.accentBrass;
-    final msg = InkText(
-      message,
-      role: InkTextRole.bodyCompact,
-      color: theme.inkPrimary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-    final hasAction =
-        actionLabel != null && (onAction != null || !actionEnabled);
-    return DisclosureReveal(
-      open: visible,
-      reduceMotionOverride: reduceMotionOverride,
-      child: Semantics(
-        liveRegion: true,
-        child: ColoredBox(
-          color: theme.bgSurface,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6),
-                child: Row(
-                  children: [
-                    BistreIcon(icon, size: 15, color: accent),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: hasAction
-                          ? LabelControlLayout(
-                              gap: 10,
-                              stackGap: 6,
-                              minLabelWidth: 140,
-                              label: msg,
-                              control: EngravedButton(
-                                label: actionLabel!,
-                                primary: actionPrimary,
-                                compact: true,
-                                onPressed: actionEnabled ? onAction : null,
-                              ),
-                            )
-                          : msg,
-                    ),
-                    if (onDismiss != null) ...[
-                      const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: dismissLabel ?? message,
-                        onPressed: onDismiss,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (progress != null)
-                FolioProgressBar(
-                  progress: progress,
-                  color: accent,
-                  reduceMotionOverride: reduceMotionOverride,
-                )
-              else
-                const FolioDivider(),
-            ],
           ),
         ),
       ),

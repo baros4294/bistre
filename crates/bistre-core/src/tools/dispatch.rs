@@ -167,15 +167,25 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 
     match tool_name {
         "read" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch" | "web_search"
-        | "skill_load" | "agent_delegate" | "ask_user" | "history_search" | "history_open"
-        | "goal_complete" | "context_prune" => ToolRiskTier::Tier0ReadOnly,
+        | "skill_load" | "skill_search" | "skill_unload" | "skill_resource" | "mcp_schema"
+        | "mcp_search" | "attachment_read" | "blob_grep" | "agent_delegate" | "ask_user"
+        | "history_search" | "history_open" | "goal_complete" | "context_prune" => {
+            ToolRiskTier::Tier0ReadOnly
+        }
+        "subagent_control" => match args.get("action").and_then(Value::as_str) {
+            Some("inspect") | None => ToolRiskTier::Tier0ReadOnly,
+            _ => ToolRiskTier::Tier1ReversibleEdit,
+        },
         "task_control" => match args.get("action").and_then(Value::as_str) {
             Some("list" | "status") | None => ToolRiskTier::Tier0ReadOnly,
             Some("send_input") => ToolRiskTier::Tier2ExternalSideEffect,
             _ => ToolRiskTier::Tier1ReversibleEdit,
         },
         "agent_memory" => {
-            if args.get("action").and_then(Value::as_str) == Some("list") {
+            if matches!(
+                args.get("action").and_then(Value::as_str),
+                Some("list" | "search")
+            ) {
                 ToolRiskTier::Tier0ReadOnly
             } else {
                 ToolRiskTier::Tier1ReversibleEdit

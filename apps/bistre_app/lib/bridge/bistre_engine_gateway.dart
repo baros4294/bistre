@@ -210,19 +210,6 @@ abstract interface class EngineThreadGateway {
     required String workspaceRoot,
     required String checkpointId,
   });
-  Future<EngineRewindPreview> previewRewind({
-    required String threadId,
-    required String workspaceRoot,
-    required EngineRewindTarget target,
-  });
-  Future<EngineRewindResult> executeRewind({
-    required String threadId,
-    required String workspaceRoot,
-    required EngineRewindTarget target,
-    required EngineRewindMode mode,
-    List<String> overwriteConflictPaths = const <String>[],
-    List<String> skipPaths = const <String>[],
-  });
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {
     int limit = 50,
@@ -382,6 +369,12 @@ abstract interface class EngineCatalogGateway {
   Future<String> installStagedUpdate();
   Future<List<EngineChatFile>> listChatFiles(String threadId);
   Future<List<EngineSkillIndex>> listAppSkills();
+  Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId});
+  Future<EngineSkillStateEntry> setSkillEnabled({
+    required String slug,
+    required bool enabled,
+    String? threadId,
+  });
   Future<EngineSkillIndex> installSkill(String source);
   Future<EngineSkillIndex> saveReplyAsSkill({
     required String threadId,
@@ -456,6 +449,8 @@ abstract interface class EnginePrefsGateway {
 abstract interface class BistreEngineGateway
     implements
         EngineSessionGateway,
+        EngineRewindGateway,
+        EngineSubagentGateway,
         EngineThreadGateway,
         EngineCatalogGateway,
         EngineMediaGateway,

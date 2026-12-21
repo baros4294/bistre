@@ -1,6 +1,7 @@
 pub(crate) mod assistant_tools;
 pub(crate) mod computer_use;
 mod dispatch;
+pub(crate) mod engine_ops;
 pub(crate) mod fs_tools;
 pub(crate) mod paid_tools;
 pub(crate) mod rewind;

@@ -44,15 +44,11 @@ final class EmptyComposerEscapeTracker {
   }
 }
 
-int _countFilesForTurn(
-  String turnNodeId,
-  List<EngineNode> allNodes,
-  List<EngineCheckpoint> checkpoints,
-) {
-  if (checkpoints.isEmpty) return 0;
+int _countFilesForTurn(String turnNodeId, FolioController ctrl) {
+  if (ctrl.checkpoints.isEmpty) return 0;
   final children = <String, List<String>>{};
   int? targetMs;
-  for (final n in allNodes) {
+  for (final n in ctrl.allThreadNodes) {
     if (n.id == turnNodeId) targetMs = n.createdAtMs;
     if (n.parentId case final p?) (children[p] ??= []).add(n.id);
   }
@@ -62,7 +58,7 @@ int _countFilesForTurn(
     if (desc.add(id)) stack.addAll(children[id] ?? const []);
   }
   return {
-    for (final cp in checkpoints)
+    for (final cp in ctrl.checkpoints)
       if ((cp.nodeId != null && desc.contains(cp.nodeId)) ||
           (cp.nodeId == null && targetMs != null && cp.createdAtMs >= targetMs))
         cp.filePath,
@@ -171,12 +167,14 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     if (mounted) setState(() => _submitting = false);
   }
 
-  Widget _padB(double b, Widget child) => Padding(
+  Widget _padB(double b, Widget c) => Padding(
     padding: EdgeInsetsDirectional.only(bottom: b),
-    child: child,
+    child: c,
   );
   Widget _body(String s, Color c) =>
       InkText(s, role: InkTextRole.bodyCompact, color: c);
+  Widget _meta(String s, Color c) =>
+      InkText(s, role: InkTextRole.captionMeta, color: c);
 
   Widget _buildBlockedBanner(
     BistreThemeData t,
@@ -274,11 +272,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final ctrl = widget.controller;
     final sel = _selectedTurnId == turn.id;
     final summary = plainPreview(turn.content);
-    final count = _countFilesForTurn(
-      turn.id,
-      ctrl.allThreadNodes,
-      ctrl.checkpoints,
-    );
+    final count = _countFilesForTurn(turn.id, ctrl);
     final accent = sel ? theme.accentBrass : theme.inkMuted;
     return _padB(
       4,
@@ -289,7 +283,11 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         },
         semanticsLabel: summary,
         selected: sel,
-        builder: (_, hovered, _) => DecoratedBox(
+        builder: (_, hovered, _) => Container(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 8,
+          ),
           decoration: BoxDecoration(
             color: sel
                 ? theme.accentBrass.withValues(alpha: 0.14)
@@ -301,41 +299,32 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
               color: sel ? theme.accentBrass : theme.borderHairline,
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
-            child: Row(
-              children: [
-                BistreIcon(BistreUiIcon.rewind, size: 13, color: accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: InkText(
-                    summary,
-                    role: InkTextRole.bodyCompact,
-                    color: sel ? theme.inkPrimary : theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          child: Row(
+            children: [
+              BistreIcon(BistreUiIcon.rewind, size: 13, color: accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkText(
+                  summary,
+                  role: InkTextRole.bodyCompact,
+                  color: sel ? theme.inkPrimary : theme.inkSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (count > 0) ...[
-                  const SizedBox(width: 8),
-                  _meta(
-                    l10n.t(L10nKey.rewindFilesCount, {'count': '$count'}),
-                    accent,
-                  ),
-                ],
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 8),
+                _meta(
+                  l10n.t(L10nKey.rewindFilesCount, {'count': '$count'}),
+                  accent,
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
     );
   }
-
-  Widget _meta(String s, Color c) =>
-      InkText(s, role: InkTextRole.captionMeta, color: c);
 
   Widget _buildFileCard(
     BistreThemeData theme,
@@ -379,35 +368,31 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 _meta(l10n.t(key), color),
               ],
             ),
-            if (file.hasExternalConflict)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 6),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _meta(
-                      l10n.t(L10nKey.rewindConflictWarning),
-                      theme.statusErr,
-                    ),
-                    for (final (lbl, prim, add) in [
-                      (L10nKey.rewindConflictSkip, !ow, false),
-                      (L10nKey.rewindConflictOverwrite, ow, true),
-                    ])
-                      EngravedButton(
-                        label: l10n.t(lbl),
-                        compact: true,
-                        primary: prim,
-                        onPressed: () => setState(
-                          () => add
-                              ? _overwriteConflicts.add(file.filePath)
-                              : _overwriteConflicts.remove(file.filePath),
-                        ),
+            if (file.hasExternalConflict) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _meta(l10n.t(L10nKey.rewindConflictWarning), theme.statusErr),
+                  for (final (lbl, prim, add) in [
+                    (L10nKey.rewindConflictSkip, !ow, false),
+                    (L10nKey.rewindConflictOverwrite, ow, true),
+                  ])
+                    EngravedButton(
+                      label: l10n.t(lbl),
+                      compact: true,
+                      primary: prim,
+                      onPressed: () => setState(
+                        () => add
+                            ? _overwriteConflicts.add(file.filePath)
+                            : _overwriteConflicts.remove(file.filePath),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
+            ],
             const SizedBox(height: 8),
             if (file.isBinary)
               _meta(l10n.t(L10nKey.rewindBinaryDiffNote), theme.inkMuted)
@@ -428,59 +413,64 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     bool blocked,
     List<EngineRewindFilePreview> files,
   ) {
-    final ok = !blocked && !_loading && !_submitting;
-    final canAct = ok && (_isCheckpointMode || _selectedTurnId != null);
-    EngravedButton b(
-      String k,
-      L10nKey l,
-      EngineRewindMode m, [
-      bool p = false,
-      bool on = true,
-    ]) => EngravedButton(
-      key: ValueKey<String>(k),
-      label: l10n.t(l),
-      primary: p,
-      compact: true,
-      onPressed: canAct && on ? () => unawaited(_confirm(m)) : null,
-    );
+    final canAct =
+        !blocked &&
+        !_loading &&
+        !_submitting &&
+        (_isCheckpointMode || _selectedTurnId != null);
+    final specs = _isCheckpointMode
+        ? [
+            (
+              'rewind_confirm_code_only',
+              L10nKey.rewindRestoreCode,
+              EngineRewindMode.codeOnly,
+              true,
+              true,
+            ),
+          ]
+        : [
+            (
+              'rewind_action_conversation_only',
+              L10nKey.rewindRestoreConversation,
+              EngineRewindMode.conversationOnly,
+              false,
+              true,
+            ),
+            (
+              'rewind_action_code_only',
+              L10nKey.rewindRestoreCode,
+              EngineRewindMode.codeOnly,
+              false,
+              files.isNotEmpty,
+            ),
+            (
+              'rewind_action_both',
+              L10nKey.rewindRestoreBoth,
+              EngineRewindMode.codeAndConversation,
+              true,
+              true,
+            ),
+          ];
     return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
+      spacing: 8,
+      runSpacing: 8,
       alignment: WrapAlignment.end,
-      children: _isCheckpointMode
-          ? [
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsClose),
-                compact: true,
-                onPressed: widget.onClose,
-              ),
-              b(
-                'rewind_confirm_code_only',
-                L10nKey.rewindRestoreCode,
-                EngineRewindMode.codeOnly,
-                true,
-              ),
-            ]
-          : [
-              b(
-                'rewind_action_conversation_only',
-                L10nKey.rewindRestoreConversation,
-                EngineRewindMode.conversationOnly,
-              ),
-              b(
-                'rewind_action_code_only',
-                L10nKey.rewindRestoreCode,
-                EngineRewindMode.codeOnly,
-                false,
-                files.isNotEmpty,
-              ),
-              b(
-                'rewind_action_both',
-                L10nKey.rewindRestoreBoth,
-                EngineRewindMode.codeAndConversation,
-                true,
-              ),
-            ],
+      children: [
+        if (_isCheckpointMode)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsClose),
+            compact: true,
+            onPressed: widget.onClose,
+          ),
+        for (final (k, lbl, mode, prim, on) in specs)
+          EngravedButton(
+            key: ValueKey<String>(k),
+            label: l10n.t(lbl),
+            primary: prim,
+            compact: true,
+            onPressed: canAct && on ? () => unawaited(_confirm(mode)) : null,
+          ),
+      ],
     );
   }
 }

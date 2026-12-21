@@ -45,6 +45,12 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
         catalog
             .canonical_schemas
             .iter()
+            .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_search"))
+    );
+    assert!(
+        catalog
+            .canonical_schemas
+            .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_schema"))
     );
     assert!(
@@ -53,8 +59,8 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_call"))
     );
-    // 6 direct MCP tools + `mcp_schema` + `mcp_call` = 8 schemas.
-    assert_eq!(catalog.canonical_schemas.len(), 8);
+    // 6 direct MCP tools + `mcp_search` + `mcp_schema` + `mcp_call` = 9 schemas.
+    assert_eq!(catalog.canonical_schemas.len(), 9);
     Ok(())
 }
 

@@ -13,8 +13,10 @@ use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
     IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RpcMutabilityKind, RpcWaitKind,
-    SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
-    ToolApprovalDecision, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
+    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
+    SubagentTranscriptSlice, SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult,
+    SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown, WorktreeConflictResult,
+    classify_rpc_method, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -251,7 +253,6 @@ macro_rules! with_engine_rpc_table {
                 output_text: String,
                 image_base64: Option<String>,
             ) -> bool;
-            Work Mutating fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
             Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
             Work Mutating fn compact_thread(
                 thread_id: String,
@@ -316,6 +317,24 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode>;
             Reply Idempotent fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
             Reply Idempotent fn thread_history_rev(thread_id: String) -> i64;
+            Reply Idempotent fn list_subagent_transcript(
+                sub_run_id: String,
+                cursor: Option<u32>,
+                mode: SubagentInspectMode,
+                step_range: Option<(u32, u32)>,
+                max_chars: Option<u32>,
+            ) -> SubagentTranscriptSlice;
+            Reply Mutating fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
+            Work Mutating fn manage_subagent_worktree(
+                action: String,
+                sub_run_id: Option<String>,
+            ) -> WorktreeConflictResult;
+            Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
+            Reply Mutating fn set_skill_enabled(
+                slug: String,
+                enabled: bool,
+                thread_id: Option<String>,
+            ) -> SkillStateEntry;
         }
     };
 }
@@ -345,12 +364,12 @@ macro_rules! rpc_method_names {
 }
 with_engine_rpc_table!(rpc_method_names);
 
-pub(super) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
+pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
     serde_json::from_value(params)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
-pub(super) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
+pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
     serde_json::to_value(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
 }
@@ -395,6 +414,42 @@ macro_rules! rpc_dispatch {
                     let wav_bytes = from_base64(&wav_b64)?;
                     to_payload(&engine.transcribe_dictation_audio(wav_bytes).await?)
                 }
+                "respond_tool_approval_scoped" => {
+                    let (thread_id, run_id, call_id, decision): (
+                        String,
+                        String,
+                        String,
+                        ToolApprovalDecision,
+                    ) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .respond_tool_approval(thread_id, run_id, call_id, decision)
+                            .await?,
+                    )
+                }
+                "apply_subagent_worktree" => {
+                    let (sub_run_id,): (String,) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .manage_subagent_worktree("apply".to_owned(), Some(sub_run_id))
+                            .await?,
+                    )
+                }
+                "discard_subagent_worktree" => {
+                    let (sub_run_id,): (String,) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .manage_subagent_worktree("discard".to_owned(), Some(sub_run_id))
+                            .await?,
+                    )
+                }
+                "gc_subagent_worktrees" => {
+                    let res = engine
+                        .manage_subagent_worktree("gc".to_owned(), None)
+                        .await?;
+                    let pruned: u32 = res.message.parse().unwrap_or(0);
+                    to_payload(&pruned)
+                }
                 _ => dispatch_sync_rpc(engine, method, params).await,
             }
         }
@@ -415,7 +470,7 @@ macro_rules! sync_rpc_dispatch {
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
                 _ => {
-                    super::engine_impl_rewind::dispatch_rewind_rpc(engine, method, params).await
+                    crate::tools::engine_ops::dispatch_rewind_rpc(engine, method, params).await
                 }
             }
         }
@@ -656,8 +711,8 @@ impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
     crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
 }
 
-impl crate::engine::engine_impl_rewind::EngineRewindClient for LocalIpcEngine {
-    crate::engine::engine_impl_rewind::with_rewind_rpc_table!(rpc_client_methods);
+impl crate::tools::engine_ops::EngineRewindClient for LocalIpcEngine {
+    crate::tools::engine_ops::with_rewind_rpc_table!(rpc_client_methods);
 }
 
 impl EngineClient for LocalIpcEngine {

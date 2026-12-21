@@ -17,6 +17,7 @@ import 'bistre_interactive.dart';
 
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
+export 'bistre_selection_frame.dart';
 export 'bistre_settings_section.dart';
 export 'bistre_status_mark.dart';
 export 'bistre_two_press_confirm.dart';

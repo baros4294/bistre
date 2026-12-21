@@ -13,6 +13,11 @@ use crate::{BoxFuture, InProcessEngine, tools};
 
 /// Workspace rewind preview and execution operations implemented by every `EngineClient`.
 pub trait EngineRewindClient: Send + Sync {
+    fn rewind_checkpoint(
+        &self,
+        workspace_root: String,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<String>>;
     fn preview_rewind(
         &self,
         thread_id: String,
@@ -38,6 +43,9 @@ pub trait EngineRewindClient: Send + Sync {
 macro_rules! with_rewind_rpc_table {
     ($cb:ident) => {
         $cb! {
+            Work Mutating fn rewind_checkpoint(
+                workspace_root: String, checkpoint_id: String,
+            ) -> String;
             Work Idempotent fn preview_rewind(
                 thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget,
             ) -> bistre_protocol::RewindPreview;
@@ -51,13 +59,17 @@ macro_rules! with_rewind_rpc_table {
 }
 pub(crate) use with_rewind_rpc_table;
 
-pub(super) async fn dispatch_rewind_rpc(
+pub(crate) async fn dispatch_rewind_rpc(
     engine: &dyn crate::EngineClient,
     method: &str,
     params: serde_json::Value,
 ) -> BistreResult<serde_json::Value> {
-    use super::engine_rpc::{parse_params, to_payload};
+    use crate::engine::engine_rpc::{parse_params, to_payload};
     match method {
+        "rewind_checkpoint" => {
+            let (ws, id) = parse_params(params)?;
+            to_payload(&engine.rewind_checkpoint(ws, id).await?)
+        }
         "preview_rewind" => {
             let (tid, ws, tgt) = parse_params(params)?;
             to_payload(&engine.preview_rewind(tid, ws, tgt).await?)
@@ -74,6 +86,32 @@ pub(super) async fn dispatch_rewind_rpc(
 }
 
 impl EngineRewindClient for InProcessEngine {
+    fn rewind_checkpoint(
+        &self,
+        workspace_root: String,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move {
+            let cp = self
+                .storage
+                .get_workspace_checkpoint(&checkpoint_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            if self.has_active_run_on_thread(&cp.thread_id) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::RuntimeAlreadyRunning,
+                    "rewind_active_run",
+                ));
+            }
+            let rel_path = tools::tool_rewind_checkpoint(
+                &self.storage,
+                Path::new(&workspace_root),
+                &checkpoint_id,
+            )?;
+            self.read_ledger.invalidate_path(&rel_path);
+            Ok(rel_path)
+        })
+    }
+
     fn preview_rewind(
         &self,
         thread_id: String,
@@ -148,31 +186,5 @@ impl EngineRewindClient for InProcessEngine {
 impl InProcessEngine {
     fn has_active_run_on_thread(&self, thread_id: &str) -> bool {
         lock_or_recover(&self.cancellations, "cancellations").contains_key(thread_id)
-    }
-
-    pub fn rewind_checkpoint(
-        &self,
-        workspace_root: String,
-        checkpoint_id: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let cp = self
-                .storage
-                .get_workspace_checkpoint(&checkpoint_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            if self.has_active_run_on_thread(&cp.thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
-            }
-            let rel_path = tools::tool_rewind_checkpoint(
-                &self.storage,
-                Path::new(&workspace_root),
-                &checkpoint_id,
-            )?;
-            self.read_ledger.invalidate_path(&rel_path);
-            Ok(rel_path)
-        })
     }
 }

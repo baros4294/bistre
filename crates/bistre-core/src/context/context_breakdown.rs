@@ -27,6 +27,10 @@ pub enum ContextCategoryKind {
     /// The chat's project instructions.
     ProjectInstructions,
     WorkspaceInstructions,
+    SkillsIndex,
+    LoadedSkills,
+    SavedMemory,
+    WorkspaceRules,
     Attachments,
     Draft,
     /// Deferred MCP schemas: loaded on demand, never part of the total.
@@ -42,6 +46,10 @@ impl ContextCategoryKind {
             Self::SystemPrompt => "system_prompt",
             Self::ProjectInstructions => "project_instructions",
             Self::WorkspaceInstructions => "workspace_instructions",
+            Self::SkillsIndex => "skills_index",
+            Self::LoadedSkills => "loaded_skills",
+            Self::SavedMemory => "saved_memory",
+            Self::WorkspaceRules => "workspace_rules",
             Self::Attachments => "attachments",
             Self::Draft => "draft",
             Self::DeferredMcpTools => "deferred_mcp_tools",
@@ -84,6 +92,9 @@ pub struct ContextBreakdown {
     pub mcp: Vec<McpServerUsage>,
     /// More servers or tools existed than the lists hold.
     pub mcp_truncated: bool,
+    /// Prompt cache hit percentage (`0..=100`) observed on the most recent assistant turn.
+    #[serde(default)]
+    pub prompt_cache_hit_pct: Option<u8>,
 }
 
 impl ContextBreakdown {
@@ -299,13 +310,43 @@ pub(crate) fn branch_context_breakdown(
         let reserve = compaction::auto_compact_reserve_percent(settings.auto_compact_at_percent);
         limit.saturating_mul(u64::from(reserve)) / 100
     });
+    let prompt_cache_hit_pct = latest_prompt_cache_hit_pct(&history);
     Ok(ContextBreakdown {
         categories,
         limit_tokens,
         reserve_tokens,
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
+        prompt_cache_hit_pct,
     })
+}
+
+fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
+    let last_asst = history
+        .iter()
+        .rev()
+        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
+    let Ok(meta) = serde_json::from_str::<Value>(last_asst.provider_meta_json.as_deref()?) else {
+        return None;
+    };
+    let usage = meta.get("usage")?;
+    let input = usage
+        .get("input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = usage
+        .get("cached_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total_in = input.saturating_add(cached);
+    if total_in == 0 {
+        return None;
+    }
+    let pct = cached.saturating_mul(100) / total_in;
+    match u8::try_from(pct.min(100)) {
+        Ok(v) => Some(v),
+        Err(_) => None,
+    }
 }
 
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.

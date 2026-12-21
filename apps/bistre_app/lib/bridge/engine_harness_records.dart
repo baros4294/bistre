@@ -2,6 +2,7 @@ import 'engine_settings_record.dart';
 
 export 'engine_context_records.dart';
 export 'engine_rewind_records.dart';
+export 'engine_subagent_records.dart';
 
 class EngineCheckpoint {
   const EngineCheckpoint({

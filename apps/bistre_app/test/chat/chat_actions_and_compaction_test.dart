@@ -1,7 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
@@ -9,7 +12,6 @@ import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -538,51 +540,6 @@ void main() {
   );
 
   testWidgets(
-    'ChatFilesTab Rewind button opens diff confirmation sheet instead of immediate rewind',
-    (t) async {
-      final gw = _seedRewindGateway();
-      gw.on<List<EngineCheckpoint>>(
-        'listCheckpoints',
-        (_) => const <EngineCheckpoint>[
-          EngineCheckpoint(
-            id: 'cp-42',
-            threadId: 'thread-1',
-            filePath: 'src/app.dart',
-            preHashBlake3: 'aaa',
-            postHashBlake3: 'bbb',
-            createdAtMs: 100,
-            preImageBytes: 12,
-          ),
-        ],
-      );
-      await _open(t, gw, (s) async {
-        await s.controller.refreshCheckpoints();
-        await pumpFrames(t, 4);
-        s.controller.toggleStudioPane();
-        await pumpFrames(t, 12);
-        expect(find.byType(ChatFilesTab), findsOneWidget);
-        final rewindBtn = _btn(s.t(L10nKey.toolRewind)).first;
-        await t.ensureVisible(rewindBtn);
-        await pumpFrames(t, 4);
-        await _tap(t, rewindBtn);
-        await _settle(t);
-
-        expect(gw.callsTo('rewindCheckpoint'), isEmpty);
-        expect(gw.callsTo('executeRewind'), isEmpty);
-        expect(find.byType(TurnRewindOverlay), findsOneWidget);
-        expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
-
-        await _tap(t, _key('rewind_confirm_code_only'));
-        await _settle(t);
-        final call = gw.callsTo('executeRewind').single;
-        final target = call.args['target']! as EngineRewindTarget;
-        expect(call.args['mode'], EngineRewindMode.codeOnly);
-        expect(target.checkpointId, 'cp-42');
-      });
-    },
-  );
-
-  testWidgets(
     'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
     (t) async {
       final sem = t.ensureSemantics();
@@ -669,29 +626,95 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
+    (tester) async {
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
+          ),
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
+          ),
+        ),
+        settle: true,
+      );
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
+      );
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
+      );
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
+    },
+  );
 }
 
-const EngineRewindPreview _kRewindPreview = EngineRewindPreview(
-  files: <EngineRewindFilePreview>[
-    EngineRewindFilePreview(
-      filePath: 'src/app.dart',
-      action: EngineRewindFileAction.restore,
-      diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
-      isBinary: false,
-      hasExternalConflict: true,
-    ),
-    EngineRewindFilePreview(
-      filePath: 'src/extra.dart',
-      action: EngineRewindFileAction.delete,
-      diffText: '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
-      isBinary: false,
-      hasExternalConflict: false,
-    ),
-  ],
-);
-
 RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)
-  ..on<EngineRewindPreview>('previewRewind', (_) => _kRewindPreview)
+  ..on<EngineRewindPreview>(
+    'previewRewind',
+    (_) => const EngineRewindPreview(
+      files: <EngineRewindFilePreview>[
+        EngineRewindFilePreview(
+          filePath: 'src/app.dart',
+          action: EngineRewindFileAction.restore,
+          diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
+          hasExternalConflict: true,
+        ),
+        EngineRewindFilePreview(
+          filePath: 'src/extra.dart',
+          action: EngineRewindFileAction.delete,
+          diffText:
+              '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
+        ),
+      ],
+    ),
+  )
   ..on<EngineRewindResult>(
     'executeRewind',
     (c) => EngineRewindResult(

@@ -210,18 +210,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(
-    Future<void> Function() action, {
-    String? threadId,
-  }) async {
-    try {
-      await action();
-      if (prefs.settingsOpen && (threadId == null || threadId.isEmpty))
-        clearSettingsDiagnostic();
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
-  }
+  Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
+      guardOr<void>(null, () async {
+        await action();
+        if (prefs.settingsOpen && (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+      }, threadId: threadId);
 
   Future<T> runNonFatal<T>(
     String where,
@@ -236,14 +231,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) async {
-    try {
-      return await run();
-    } catch (e) {
-      fail(e, threadId: tid);
-      return null;
-    }
-  }
+  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) =>
+      guardOr<T?>(null, run, threadId: tid);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();

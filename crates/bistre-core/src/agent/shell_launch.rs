@@ -304,6 +304,14 @@ pub(super) async fn dispatch_shell_tool(
     use bistre_protocol::{BistreError, DiagnosticKey};
     use serde_json::Value;
 
+    let _build_permit = if let Some(cmd) = args.get("command").and_then(Value::as_str)
+        && crate::agent::subagent::scheduler::AdaptiveScheduler::is_heavy_build_command(cmd)
+    {
+        Some(services.subagent_scheduler.acquire_build_permit().await)
+    } else {
+        None
+    };
+
     if !cfg!(target_os = "android") {
         let force_bg = args
             .get("background")

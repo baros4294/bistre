@@ -1,7 +1,9 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalDecision,
+    WalletSpendBreakdown, WorktreeConflictResult,
 };
 
 use crate::{
@@ -31,7 +33,7 @@ type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
 pub trait EngineClient:
     crate::sync::engine_ops::EngineSyncClient
-    + crate::engine::engine_impl_rewind::EngineRewindClient
+    + crate::tools::engine_ops::EngineRewindClient
     + Send
     + Sync
 {
@@ -392,11 +394,6 @@ pub trait EngineClient:
         output_text: String,
         image_base64: Option<String>,
     ) -> EngineFuture<'_, bool>;
-    fn rewind_checkpoint(
-        &self,
-        workspace_root: String,
-        checkpoint_id: String,
-    ) -> EngineFuture<'_, String>;
     fn list_checkpoints(
         &self,
         thread_id: String,
@@ -532,6 +529,33 @@ pub trait EngineClient:
         &self,
         task_id: String,
     ) -> EngineFuture<'_, Option<BackgroundTaskRecord>>;
+    fn list_subagent_transcript(
+        &self,
+        sub_run_id: String,
+        cursor: Option<u32>,
+        mode: SubagentInspectMode,
+        step_range: Option<(u32, u32)>,
+        max_chars: Option<u32>,
+    ) -> EngineFuture<'_, SubagentTranscriptSlice>;
+    fn control_subagent(
+        &self,
+        request: SubagentControlRequest,
+    ) -> EngineFuture<'_, SubagentControlResult>;
+    fn manage_subagent_worktree(
+        &self,
+        action: String,
+        sub_run_id: Option<String>,
+    ) -> EngineFuture<'_, WorktreeConflictResult>;
+    fn list_skills_state(
+        &self,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, Vec<SkillStateEntry>>;
+    fn set_skill_enabled(
+        &self,
+        slug: String,
+        enabled: bool,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, SkillStateEntry>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

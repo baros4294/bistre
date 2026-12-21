@@ -28,8 +28,7 @@ final class EngineRewindTarget {
   const EngineRewindTarget.turn(this.nodeId) : checkpointId = null;
   const EngineRewindTarget.checkpoint(this.checkpointId) : nodeId = null;
 
-  final String? nodeId;
-  final String? checkpointId;
+  final String? nodeId, checkpointId;
 
   Map<String, Object?> toJson() => nodeId != null
       ? {'kind': 'turn', 'node_id': nodeId}
@@ -41,15 +40,13 @@ class EngineRewindFilePreview {
     required this.filePath,
     required this.action,
     required this.diffText,
-    required this.isBinary,
-    required this.hasExternalConflict,
+    this.isBinary = false,
+    this.hasExternalConflict = false,
   });
 
-  final String filePath;
+  final String filePath, diffText;
   final EngineRewindFileAction action;
-  final String diffText;
-  final bool isBinary;
-  final bool hasExternalConflict;
+  final bool isBinary, hasExternalConflict;
 
   static EngineRewindFilePreview fromJson(Map<String, Object?> m) =>
       EngineRewindFilePreview(
@@ -96,6 +93,22 @@ class EngineRewindResult {
         restoredFiles: jsonStrList(m, 'restored_files'),
         conversationRewound: jsonBool(m, 'conversation_rewound'),
       );
+}
+
+abstract interface class EngineRewindGateway {
+  Future<EngineRewindPreview> previewRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+  });
+  Future<EngineRewindResult> executeRewind({
+    required String threadId,
+    required String workspaceRoot,
+    required EngineRewindTarget target,
+    required EngineRewindMode mode,
+    List<String> overwriteConflictPaths = const <String>[],
+    List<String> skipPaths = const <String>[],
+  });
 }
 
 mixin FrbRewindRpcMixin {
