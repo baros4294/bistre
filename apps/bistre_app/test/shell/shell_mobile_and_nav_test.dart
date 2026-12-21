@@ -6,15 +6,20 @@ import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/file_transfer_host.dart';
@@ -617,6 +622,76 @@ void main() {
         expect(_txt(s.t(L10nKey.shellCrashBanner)), findsOneWidget);
         expect(t.takeException(), isNull);
       });
+    },
+  );
+
+  testWidgets(
+    'Settings pickers render overflow-free at 320dp width, 200% text scale, and RTL',
+    (tester) async {
+      Finder checkIconsIn(Finder root) => find.descendant(
+        of: root,
+        matching: find.byWidgetPredicate(
+          (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
+        ),
+      );
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AccentSwatchPill(
+                        label: 'Warm Sepia Accent Label',
+                        swatch: BistreThemeData.warmSepia.accentWax,
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      AccentSwatchPill(
+                        label: 'Brass',
+                        swatch: BistreThemeData.warmSepia.accentBrass,
+                        selected: false,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  ThemePresetChoices(
+                    activePresetId: 'night',
+                    l10n: BistreLocalizations.of(context),
+                    onSelectPreset: (_) {},
+                  ),
+                  AssistantIconPickerRow(
+                    iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                    open: true,
+                    emojiController: emojiController,
+                    emojiFocusNode: emojiFocusNode,
+                    onToggleOpen: () {},
+                    onSelectPreset: (_) {},
+                    onEmojiChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        locale: 'ar',
+        textScale: 2.0,
+      );
+      expect(tester.takeException(), isNull);
+      expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
+      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
+      expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
     },
   );
 }

@@ -19,6 +19,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -613,47 +614,88 @@ void main() {
   );
 
   testWidgets(
-    'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
+    'BistreIconButton and HeaderPressable forward toggled and expanded flags without polluting action buttons',
     (tester) async {
       await _withSemantics(tester, () async {
         await pumpFresh(
           tester,
           Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Semantics(
-                container: true,
-                child: const StreamingPulseDot(
-                  key: ValueKey<String>('labeled-dot'),
-                  reduceMotionOverride: true,
-                  semanticsLabel: 'Replying',
-                ),
+              BistreIconButton(
+                key: const Key('plain_action'),
+                icon: BistreUiIcon.copy,
+                semanticsLabel: 'Copy',
+                active: true,
+                onPressed: () {},
               ),
-              Semantics(
-                container: true,
-                child: const StreamingPulseDot(
-                  key: ValueKey<String>('decorative-dot'),
-                  reduceMotionOverride: true,
-                ),
+              BistreIconButton(
+                key: const Key('toggle_off'),
+                icon: BistreUiIcon.search,
+                semanticsLabel: 'Search',
+                toggled: false,
+                onPressed: () {},
+              ),
+              BistreIconButton(
+                key: const Key('toggle_on'),
+                icon: BistreUiIcon.sliders,
+                semanticsLabel: 'Inspector',
+                active: true,
+                toggled: true,
+                onPressed: () {},
+              ),
+              HeaderPressable(
+                key: const Key('header_plain'),
+                semanticsLabel: 'Rename',
+                onPressed: () {},
+                child: const Text('Rename'),
+              ),
+              HeaderPressable(
+                key: const Key('header_expanded'),
+                semanticsLabel: 'Model picker',
+                expanded: true,
+                onPressed: () {},
+                child: const Text('Model picker'),
               ),
             ],
           ),
         );
-        final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
-        final decorative = find.byKey(const ValueKey<String>('decorative-dot'));
+
+        final plainFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('plain_action')),
+        ).flagsCollection;
+        expect(plainFlags.isToggled, Tristate.none);
+        expect(plainFlags.isExpanded, Tristate.none);
+        expect(plainFlags.isSelected, Tristate.none);
+
+        final offFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('toggle_off')),
+        ).flagsCollection;
+        expect(offFlags.isToggled, Tristate.isFalse);
+        expect(offFlags.isExpanded, Tristate.none);
+
         expect(
-          find.descendant(of: labeled, matching: find.byType(Semantics)),
-          findsOneWidget,
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('toggle_on')),
+          ).flagsCollection.isToggled,
+          Tristate.isTrue,
         );
-        expect(_dataOf(tester, labeled).label, 'Replying');
         expect(
-          find.descendant(
-            of: decorative,
-            matching: find.byType(ExcludeSemantics),
-          ),
-          findsOneWidget,
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_plain')),
+          ).flagsCollection.isExpanded,
+          Tristate.none,
         );
-        expect(_dataOf(tester, decorative).label, isEmpty);
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_expanded')),
+          ).flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
       });
     },
   );

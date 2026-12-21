@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_interactive.dart';
-import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
-import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -14,11 +13,12 @@ import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/font_manager.dart';
 import 'package:bistre_app/platform/pasted_file_staging.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/recording_stub_gateway.dart';
+import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
@@ -564,79 +564,110 @@ void main() {
     });
   });
 
-  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
-    tester,
-  ) async {
-    final sem = tester.ensureSemantics();
-    try {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
-      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('memory');
-      await ctrl.selectThread(t2.id);
-      await ctrl.selectThread(t1.id);
+  testWidgets(
+    'FolioShellScreen and ChatHeaderActions expose sidebar, model picker, panel toggle, and overflow semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          final l10n = shell.l10n;
+          final sidebarBtn = iconButtonByLabel(l10n.t(L10nKey.sidebarToggle));
+          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isTrue);
+          await tester.tap(sidebarBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isFalse);
 
-      final l10n = await pumpFresh(
-        tester,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
-              ChatHeaderActions(
-                controller: ctrl,
-                isWide: false,
-                canDockInspector: false,
-                sidebarOpen: false,
-                stacked: false,
-                onToggleSearch: () {},
-              ),
-            ],
-          ),
-        ),
-        settle: true,
-      );
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.sidebarNewFolio)),
+            ).isToggled,
+            Tristate.none,
+          );
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.sidebarSettings)),
+            ).isToggled,
+            Tristate.none,
+          );
 
-      final tabBtn = find.descendant(
-        of: find.byKey(ValueKey<String>(t2.id)),
-        matching: find.byType(BistreInteractive),
-      );
-      final badge = find.byType(CompactTabBadge);
-      final badgeBtn = find.descendant(
-        of: badge,
-        matching: find.byType(BistreInteractive),
-      );
-      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
-      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
-      expect(
-        tester.getSemantics(tabBtn.first).getSemanticsData().label,
-        'Beta Draft',
-      );
-      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
+          final inspectorBtn = iconButtonByLabel(
+            l10n.t(L10nKey.chatInspectorTitle),
+          );
+          expect(
+            _buttonFlags(tester, inspectorBtn).isToggled,
+            Tristate.isFalse,
+          );
+          await tester.tap(inspectorBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, inspectorBtn).isToggled, Tristate.isTrue);
+          await tester.tap(inspectorBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, inspectorBtn).isToggled,
+            Tristate.isFalse,
+          );
 
-      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
-      await tester.pump();
-      await tester.pump();
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.studioTitle)),
+            ).isToggled,
+            Tristate.isFalse,
+          );
 
-      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
-      expect(tabSem, contains('Beta Draft'));
-      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
+          final overflowBtn = find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is BistreInteractive &&
+                  w.semanticsLabel == l10n.t(L10nKey.shellHeaderChatActions),
+            ),
+          );
+          expect(
+            _buttonFlags(tester, overflowBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(overflowBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, overflowBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, overflowBtn).isExpanded,
+            Tristate.isFalse,
+          );
 
-      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
-      expect(badgeSem, contains(countText));
-      expect(badgeSem, contains(replyingBg));
-      final hint = tester.widget<HoverHint>(
-        find.descendant(of: badge, matching: find.byType(HoverHint)),
-      );
-      expect(hint.message, contains(replyingBg));
-    } finally {
-      sem.dispose();
-    }
-  });
+          final modelPicker = find.byType(HeaderPressable).last;
+          expect(
+            _buttonFlags(tester, modelPicker).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(modelPicker);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, modelPicker).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, modelPicker).isExpanded,
+            Tristate.isFalse,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+}
+
+SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }
