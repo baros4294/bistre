@@ -8,77 +8,6 @@ use serde_json::Value;
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::compaction::{self, TurnToolCompactionPolicy};
 
-/// Per-step token estimate shared across pre-compaction, continuation planning, and budget
-/// reservation so `prepare_step` avoids repeated full-branch and schema BPE passes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StepTokenEstimate {
-    pub(crate) branch_tokens: u64,
-    pub(crate) schema_tokens: u64,
-}
-
-impl StepTokenEstimate {
-    #[must_use]
-    pub(crate) const fn total(self) -> u64 {
-        self.branch_tokens.saturating_add(self.schema_tokens)
-    }
-
-    pub(crate) fn add_nodes(&mut self, nodes: &[NodeRecord], model: Option<&str>) {
-        self.branch_tokens = self
-            .branch_tokens
-            .saturating_add(compaction::estimate_history_tokens_for_model(nodes, model));
-    }
-
-    pub(crate) fn add_schemas(&mut self, schemas: &[Value], model: Option<&str>) {
-        for schema in schemas {
-            self.schema_tokens = self
-                .schema_tokens
-                .saturating_add(crate::context_breakdown::tool_schema_tokens(schema, model));
-        }
-    }
-
-    /// Injects the ephemeral `[Goal for this chat]` reminder into `history` and updates
-    /// `branch_tokens` incrementally for any appended or refreshed node.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Forwards goal reminder parameters plus model id for exact incremental token update."
-    )]
-    pub(crate) fn inject_goal_reminder(
-        &mut self,
-        storage: &StorageHandle,
-        thread_id: &str,
-        thread_mode: ThreadMode,
-        trust_preset: TrustPreset,
-        tools_wire: &[Value],
-        history: &mut Vec<NodeRecord>,
-        model: Option<&str>,
-    ) {
-        let len_before = history.len();
-        let replaced_tokens = history
-            .last()
-            .filter(|n| crate::goal::is_goal_reminder(n))
-            .map(|n| compaction::estimate_node_tokens_for_model(n, model));
-        if crate::goal::inject_goal_reminder(
-            storage,
-            thread_id,
-            thread_mode,
-            trust_preset,
-            tools_wire,
-            history,
-        ) {
-            if let Some(added) = history.get(len_before..)
-                && !added.is_empty()
-            {
-                self.add_nodes(added, model);
-            } else if let (Some(old_tokens), Some(new_last)) = (replaced_tokens, history.last()) {
-                self.branch_tokens = self
-                    .branch_tokens
-                    .saturating_sub(old_tokens)
-                    .saturating_add(compaction::estimate_node_tokens_for_model(new_last, model));
-            }
-        }
-    }
-}
-
 /// Whether `history_open` is permitted by `catalog` (independent of whether the current branch
 /// opens with a compaction summary).
 #[must_use]
@@ -164,12 +93,14 @@ pub(crate) fn is_human_user_turn(node: &NodeRecord) -> bool {
     if node.role != NodeRole::User {
         return false;
     }
-    let Some(raw) = node.provider_meta_json.as_deref().map(str::trim) else {
+    let Some(raw) = node
+        .provider_meta_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
         return true;
     };
-    if raw.is_empty() {
-        return true;
-    }
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
         return false;
     };
@@ -191,27 +122,14 @@ pub(crate) fn load_turn_context(
     parent_id: &str,
     system_prompt: &str,
 ) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    load_turn_context_with(storage, thread_id, parent_id, system_prompt, false)
-}
-
-/// [`load_turn_context`]; `resume_paused` keeps the trailing assistant turn.
-pub(crate) fn load_turn_context_with(
-    storage: &StorageHandle,
-    thread_id: &str,
-    parent_id: &str,
-    system_prompt: &str,
-    resume_paused: bool,
-) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    load_turn_context_with_options(
-        storage,
-        thread_id,
-        parent_id,
-        system_prompt,
-        TurnHistoryOptions {
-            keep_assistant_tail: resume_paused,
-            ..TurnHistoryOptions::default()
-        },
-    )
+    let mode = load_thread_mode(storage, thread_id)?;
+    let prompt = build_frozen_system_prompt(storage, thread_id, mode, system_prompt)?;
+    let opts = TurnHistoryOptions {
+        base_tokens: compaction::estimate_tokens_for_text(&prompt),
+        ..TurnHistoryOptions::default()
+    };
+    let history = project_turn_history_with_mode(storage, thread_id, parent_id, mode, opts)?;
+    Ok((history, mode, prompt))
 }
 
 /// Reads the live [`ThreadMode`] for `thread_id` from storage (defaulting to `Act` when absent).
@@ -242,62 +160,36 @@ pub(crate) fn build_frozen_system_prompt(
     Ok(prompt)
 }
 
-/// Loads turn context with explicit continuation/context-budget options (`PM-P1-11`, `D4-2`, `D4-4`).
-/// Active goals are intentionally NOT appended to the returned frozen system prompt; callers inject
-/// `[Goal for this chat]` via [`crate::goal::inject_goal_reminder`] after resolving `tools_wire`.
-pub(crate) fn load_turn_context_with_options(
-    storage: &StorageHandle,
-    thread_id: &str,
-    parent_id: &str,
-    system_prompt: &str,
-    mut opts: TurnHistoryOptions,
-) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    let mode = load_thread_mode(storage, thread_id)?;
-    let prompt = build_frozen_system_prompt(storage, thread_id, mode, system_prompt)?;
-    if opts.base_tokens == 0 {
-        opts.base_tokens = compaction::estimate_tokens_for_text(&prompt);
+fn fail_closed_filter<T>(res: BistreResult<T>, msg: &str, pred: impl FnOnce(T) -> bool) -> bool {
+    match res {
+        Ok(v) => pred(v),
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "{msg}; disabling chain");
+            true
+        }
     }
-    let history = project_turn_history_with_mode(storage, thread_id, parent_id, mode, opts)?;
-    Ok((history, mode, prompt))
 }
 
 /// True when client-side history filtering (`thread_context_start`, `context_exclusion`,
 /// `thread_masked_tools`, or `history_limit`) may have dropped or masked turns that a server-side
 /// chain still holds.
 pub(crate) fn history_has_client_filter(storage: &StorageHandle, thread_id: &str) -> bool {
-    let has_pin = match storage.get_kv_meta(&format!("thread_context_start:{thread_id}")) {
-        Ok(Some(s)) => !s.trim().is_empty(),
-        Ok(None) => false,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "context_start read failed; disabling chain"
-            );
-            true
-        }
-    };
-    let has_exclusions = match crate::context_exclusion::load(storage, thread_id) {
-        Ok(set) => !set.is_empty(),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "context_exclusion read failed; disabling chain"
-            );
-            true
-        }
-    };
-    let has_masked_tools = match crate::context_prune::load_masked_tools(storage, thread_id) {
-        Ok(set) => !set.is_empty(),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "masked_tools read failed; disabling chain"
-            );
-            true
-        }
-    };
-    let has_limit = crate::history_limit::load(storage).is_some();
-    has_pin || has_exclusions || has_masked_tools || has_limit
+    let has_pin = fail_closed_filter(
+        storage.get_kv_meta(&format!("thread_context_start:{thread_id}")),
+        "context_start read failed",
+        |v| v.is_some_and(|s| !s.trim().is_empty()),
+    );
+    let has_exclusions = fail_closed_filter(
+        crate::context_exclusion::load(storage, thread_id),
+        "context_exclusion read failed",
+        |set| !set.is_empty(),
+    );
+    let has_masked_tools = fail_closed_filter(
+        crate::context_prune::load_masked_tools(storage, thread_id),
+        "masked_tools read failed",
+        |set| !set.is_empty(),
+    );
+    has_pin || has_exclusions || has_masked_tools || crate::history_limit::load(storage).is_some()
 }
 
 /// The history the next request sends for the branch ending at `leaf_id`: its ancestry from
@@ -328,9 +220,7 @@ pub(crate) fn project_turn_history_with_options(
     leaf_id: &str,
     opts: TurnHistoryOptions,
 ) -> BistreResult<Vec<NodeRecord>> {
-    let mode = storage
-        .get_thread(thread_id)?
-        .map_or(ThreadMode::Act, |t| t.mode);
+    let mode = load_thread_mode(storage, thread_id)?;
     project_turn_history_with_mode(storage, thread_id, leaf_id, mode, opts)
 }
 

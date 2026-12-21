@@ -14,13 +14,32 @@ use crate::events::note_write;
 use crate::provider_prefs::ProviderAdvancedPrefs;
 use crate::replay_policy::{ChainPlan, ReplayContext, TurnOriginMeta};
 use crate::turn_context::{
-    StepTokenEstimate, TurnHistoryOptions, build_frozen_system_prompt, compact_before_send,
+    PromptBudget, TurnHistoryOptions, build_frozen_system_prompt, compact_before_send,
     history_open_permitted, load_thread_mode, near_context_limit, project_turn_history_with_mode,
-    reserve_paid_request_with_branch_tokens, resolve_turn_tool_catalog_strict,
-    utc_day_start_unix_ms, utc_now_unix_ms,
+    reserve_paid_request, resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_tool_and_tier_surcharge};
 use crate::{AgentRunUpdate, compaction};
+
+#[derive(Clone, Copy)]
+struct StepTokenEstimate {
+    branch_tokens: u64,
+    schema_tokens: u64,
+}
+
+impl StepTokenEstimate {
+    const fn total(self) -> u64 {
+        self.branch_tokens.saturating_add(self.schema_tokens)
+    }
+}
+
+struct LoadedStep {
+    mode: ThreadMode,
+    history: Vec<NodeRecord>,
+    prompt: String,
+    base_tokens: u64,
+    overrides: crate::provider_prefs::ProviderRequestOverrides,
+}
 
 impl DurableRun<'_> {
     pub(super) async fn prepare_step(&mut self) -> StepPrep {
@@ -30,33 +49,21 @@ impl DurableRun<'_> {
         let ctx_window = prov_adv
             .context_tokens(self.model, snap.lookup(&self.scope, self.model))
             .map(u64::from);
-        let Some((thread_mode, base_catalog)) = self.resolve_step_mode_and_catalog() else {
-            return StepPrep::Stop;
-        };
-        let Some((mut history, effective_system_prompt, base_tokens)) = self
-            .load_frozen_step_history(ctx_window, thread_mode, &base_catalog)
-            .await
-        else {
+        let Some((mut loaded, base_catalog)) = self.load_step_context(ctx_window).await else {
             return StepPrep::Stop;
         };
         let (tool_catalog, mut token_est) =
-            self.build_tool_catalog(base_catalog, thread_mode, base_tokens, &history, ctx_window);
+            self.build_tool_catalog(base_catalog, &loaded, ctx_window);
         let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
         let tools_canonical = tool_catalog.canonical_json();
         // Inject dynamic `[Goal for this chat]` OUTSIDE `frozen_system_prompt` so `system_hash`
         // and provider KV prefixes remain immutable (`PM-P1-12`, `D4-4`).
-        token_est.inject_goal_reminder(
-            self.storage,
-            self.thread_id,
-            thread_mode,
+        self.inject_step_goal_reminder(
+            &mut loaded,
             tool_catalog.trust_preset,
             &tools_wire,
-            &mut history,
-            Some(self.model),
+            &mut token_est,
         );
-        let Some(prov_overrides) = self.load_step_provider_overrides() else {
-            return StepPrep::Stop;
-        };
         if self.accumulated_res.is_none() && self.maybe_precompact(ctx_window, token_est.total()) {
             return StepPrep::RetryLoop;
         }
@@ -67,7 +74,7 @@ impl DurableRun<'_> {
             self.provider.dialect,
             &self.provider.id,
             self.model,
-            &effective_system_prompt,
+            &loaded.prompt,
             &tools_canonical,
             Some(self.thread_id),
         );
@@ -78,23 +85,23 @@ impl DurableRun<'_> {
         let (active_continuation_plan, hop_is_continuation, chain) = self.plan_and_resolve_chain(
             &prov_adv,
             ctx_window,
-            &mut history,
+            &mut loaded.history,
             &mut token_est,
             &replay_ctx,
             store_enabled,
         );
         let Some((reservation, extra_reservations, estimated_input_tokens)) = self
-            .reserve_step_budget(&prov_adv, &history, &tool_catalog, token_est)
+            .reserve_step_budget(&prov_adv, &loaded.history, &tool_catalog, token_est)
             .await
         else {
             return StepPrep::Stop;
         };
         StepPrep::Ready(Box::new(PreparedStep {
             prov_adv,
-            prov_overrides,
+            prov_overrides: loaded.overrides,
             ctx_window,
-            effective_system_prompt,
-            history,
+            effective_system_prompt: loaded.prompt,
+            history: loaded.history,
             step_gen_params: self.gen_params.clone(),
             tool_catalog,
             tools_wire,
@@ -109,58 +116,85 @@ impl DurableRun<'_> {
         }))
     }
 
-    fn load_step_provider_overrides(
+    fn ok_or_fatal<T>(
         &mut self,
-    ) -> Option<crate::provider_prefs::ProviderRequestOverrides> {
-        match crate::provider_prefs::load_provider_overrides(self.storage, &self.provider.id) {
-            Ok(o) => Some(o),
+        res: bistre_protocol::BistreResult<T>,
+        with_run_id: bool,
+    ) -> Option<T> {
+        match res {
+            Ok(v) => Some(v),
             Err(err) => {
-                self.emit_fatal(err, None);
+                let run_id = with_run_id.then(|| self.run_id.to_owned());
+                self.emit_fatal(err, run_id);
                 None
             }
         }
     }
 
-    fn resolve_step_mode_and_catalog(&mut self) -> Option<(ThreadMode, ActiveToolCatalog)> {
-        let thread_mode = match load_thread_mode(self.storage, self.thread_id) {
-            Ok(mode) => mode,
-            Err(err) => {
-                self.emit_fatal(err, None);
-                return None;
-            }
-        };
-        match resolve_turn_tool_catalog_strict(self.storage, self.thread_id, thread_mode) {
-            Ok(cat) => Some((thread_mode, cat)),
-            Err(err) => {
-                self.emit_fatal(err, None);
-                None
-            }
+    fn inject_step_goal_reminder(
+        &self,
+        loaded: &mut LoadedStep,
+        trust_preset: TrustPreset,
+        tools_wire: &[serde_json::Value],
+        token_est: &mut StepTokenEstimate,
+    ) {
+        let len_before = loaded.history.len();
+        let replaced_tokens = loaded
+            .history
+            .last()
+            .filter(|n| crate::goal::is_goal_reminder(n))
+            .map(|n| compaction::estimate_node_tokens_for_model(n, Some(self.model)));
+        if !crate::goal::inject_goal_reminder(
+            self.storage,
+            self.thread_id,
+            loaded.mode,
+            trust_preset,
+            tools_wire,
+            &mut loaded.history,
+        ) {
+            return;
+        }
+        if let Some(added) = loaded.history.get(len_before..)
+            && !added.is_empty()
+        {
+            let delta = compaction::estimate_history_tokens_for_model(added, Some(self.model));
+            token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
+        } else if let (Some(old), Some(last)) = (replaced_tokens, loaded.history.last()) {
+            let new_t = compaction::estimate_node_tokens_for_model(last, Some(self.model));
+            token_est.branch_tokens = token_est
+                .branch_tokens
+                .saturating_sub(old)
+                .saturating_add(new_t);
         }
     }
 
-    async fn load_frozen_step_history(
+    async fn load_step_context(
         &mut self,
         ctx_window: Option<u64>,
-        thread_mode: ThreadMode,
-        base_catalog: &ActiveToolCatalog,
-    ) -> Option<(Vec<NodeRecord>, String, u64)> {
-        let (effective_system_prompt, base_tokens) = match &self.frozen_system_prompt {
-            Some((mode, cached, tokens)) if *mode == thread_mode => (cached.clone(), *tokens),
+    ) -> Option<(LoadedStep, ActiveToolCatalog)> {
+        let mode = self.ok_or_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
+        let catalog = self.ok_or_fatal(
+            resolve_turn_tool_catalog_strict(self.storage, self.thread_id, mode),
+            false,
+        )?;
+        let overrides = self.ok_or_fatal(
+            crate::provider_prefs::load_provider_overrides(self.storage, &self.provider.id),
+            false,
+        )?;
+        let (prompt, base_tokens) = match &self.frozen_system_prompt {
+            Some((m, cached, tokens)) if *m == mode => (cached.clone(), *tokens),
             _ => {
-                let prompt = match build_frozen_system_prompt(
-                    self.storage,
-                    self.thread_id,
-                    thread_mode,
-                    self.system_prompt,
-                ) {
-                    Ok(p) => p,
-                    Err(err) => {
-                        self.emit_fatal(err, None);
-                        return None;
-                    }
-                };
+                let prompt = self.ok_or_fatal(
+                    build_frozen_system_prompt(
+                        self.storage,
+                        self.thread_id,
+                        mode,
+                        self.system_prompt,
+                    ),
+                    false,
+                )?;
                 let base_tokens = compaction::estimate_tokens_for_text(&prompt);
-                self.frozen_system_prompt = Some((thread_mode, prompt.clone(), base_tokens));
+                self.frozen_system_prompt = Some((mode, prompt.clone(), base_tokens));
                 (prompt, base_tokens)
             }
         };
@@ -171,21 +205,18 @@ impl DurableRun<'_> {
             base_tokens,
             cache_ratio_permille: 100,
             history_open_available: None,
-            history_open_permitted: Some(history_open_permitted(base_catalog)),
+            history_open_permitted: Some(history_open_permitted(&catalog)),
         };
-        let mut history = match project_turn_history_with_mode(
-            self.storage,
-            self.thread_id,
-            &self.current_parent_id,
-            thread_mode,
-            opts,
-        ) {
-            Ok(h) => h,
-            Err(err) => {
-                self.emit_fatal(err, None);
-                return None;
-            }
-        };
+        let mut history = self.ok_or_fatal(
+            project_turn_history_with_mode(
+                self.storage,
+                self.thread_id,
+                &self.current_parent_id,
+                mode,
+                opts,
+            ),
+            false,
+        )?;
         crate::media_wire::carry_generated_media(&mut history, self.reads);
         crate::turn_context::apply_media_fallbacks(
             self.storage,
@@ -195,7 +226,14 @@ impl DurableRun<'_> {
             &mut history,
         )
         .await;
-        Some((history, effective_system_prompt, base_tokens))
+        let loaded = LoadedStep {
+            mode,
+            history,
+            prompt,
+            base_tokens,
+            overrides,
+        };
+        Some((loaded, catalog))
     }
 
     #[expect(
@@ -242,19 +280,7 @@ impl DurableRun<'_> {
                 server_id: acc.provider_response_id.as_deref(),
             });
             if plan.tier == ContinuationTier::Tier1DCleanRetry {
-                self.short_retry_count = self.short_retry_count.saturating_add(1);
-                self.reset_turn_wal();
-                note_write(
-                    "agent_run_clear_abandoned_wal",
-                    self.storage.update_agent_run(
-                        self.run_id.to_owned(),
-                        AgentRunUpdate {
-                            partial_text_buffer: Some(String::new()),
-                            ..AgentRunUpdate::default()
-                        },
-                    ),
-                );
-                self.accumulated_res = None;
+                self.clear_abandoned_wal_retry();
                 return (Some(plan), false, None);
             }
             let len_before = history.len();
@@ -266,14 +292,14 @@ impl DurableRun<'_> {
                 &fallback_origin,
                 utc_now_unix_ms(),
             );
-            if let Some(added) = history.get(len_before..)
-                && !added.is_empty()
-            {
-                token_est.add_nodes(added, Some(self.model));
+            if let Some(added) = history.get(len_before..) {
+                let delta = compaction::estimate_history_tokens_for_model(added, Some(self.model));
+                token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
             }
             return (Some(plan), true, tier_chain);
         }
-        let disable_chain = core::mem::take(&mut self.disable_chain_next_step);
+        let allow_chain =
+            !core::mem::take(&mut self.disable_chain_next_step) && prov_adv.use_stateful_chaining;
         let last_asst_ms = history
             .iter()
             .rev()
@@ -281,7 +307,7 @@ impl DurableRun<'_> {
             .map_or(0, |n| n.created_at_ms);
         let filtered = crate::turn_context::history_has_client_filter(self.storage, self.thread_id)
             || crate::goal::has_goal_chain_drift(self.storage, self.thread_id, last_asst_ms);
-        let chain = (!disable_chain && prov_adv.use_stateful_chaining)
+        let chain = allow_chain
             .then(|| {
                 crate::replay_policy::chain_plan_guarded(
                     history,
@@ -294,27 +320,38 @@ impl DurableRun<'_> {
         (None, false, chain)
     }
 
+    fn clear_abandoned_wal_retry(&mut self) {
+        self.short_retry_count = self.short_retry_count.saturating_add(1);
+        self.reset_turn_wal();
+        let patch = AgentRunUpdate {
+            partial_text_buffer: Some(String::new()),
+            ..AgentRunUpdate::default()
+        };
+        note_write(
+            "agent_run_clear_abandoned_wal",
+            self.storage.update_agent_run(self.run_id.to_owned(), patch),
+        );
+        self.accumulated_res = None;
+    }
+
     fn maybe_precompact(&mut self, ctx_window: Option<u64>, estimated_tokens: u64) -> bool {
-        if self.overflow_compacted {
-            return false;
-        }
-        let Some(ctx_limit) = ctx_window else {
+        let Some(ctx_limit) = ctx_window.filter(|_| !self.overflow_compacted) else {
             return false;
         };
         if !near_context_limit(self.storage, estimated_tokens, ctx_limit) {
             return false;
         }
         self.overflow_compacted = true;
-        if let Some(summary_id) = compact_before_send(
+        let Some(id) = compact_before_send(
             self.storage,
             self.events_tx,
             self.thread_id,
             &self.current_parent_id,
-        ) {
-            self.current_parent_id = summary_id;
-            return true;
-        }
-        false
+        ) else {
+            return false;
+        };
+        self.current_parent_id = id;
+        true
     }
 
     async fn reserve_step_budget(
@@ -327,39 +364,27 @@ impl DurableRun<'_> {
         if self.is_local {
             return Some((None, Vec::new(), 0));
         }
-        let (base_res, base_est) = match reserve_paid_request_with_branch_tokens(
+        let res = reserve_paid_request(
             self.storage,
             self.services,
             self.thread_id,
             self.provider,
             prov_adv,
             self.model,
+            PromptBudget::Tokens(token_est.branch_tokens),
             history,
-            token_est.branch_tokens,
             SpendPurpose::Chat,
         )
-        .await
-        {
-            Ok(pair) => pair,
-            Err(err) => {
-                self.emit_fatal(err, Some(self.run_id.to_owned()));
-                return None;
-            }
-        };
-        let Some(extra_reservations) = self.reserve_preflight_surcharge(
+        .await;
+        let (base_res, base_est) = self.ok_or_fatal(res, true)?;
+        let extra = self.reserve_preflight_surcharge(
             prov_adv,
             tool_catalog,
             base_est,
             token_est.schema_tokens,
-        ) else {
-            drop(base_res);
-            return None;
-        };
-        Some((
-            Some(base_res),
-            extra_reservations,
-            base_est.saturating_add(token_est.schema_tokens),
-        ))
+        )?;
+        let total = base_est.saturating_add(token_est.schema_tokens);
+        Some((Some(base_res), extra, total))
     }
 
     fn reserve_preflight_surcharge(
@@ -372,12 +397,11 @@ impl DurableRun<'_> {
         let Some(rates) = self.model_rates.as_ref() else {
             return Some(Vec::new());
         };
-        let tools_enabled = tool_catalog.trust_preset != TrustPreset::Off;
         let paid_tools = crate::paid_tools::paid_tools(
             prov_adv,
             self.provider.dialect,
             Some(rates),
-            tools_enabled,
+            tool_catalog.trust_preset != TrustPreset::Off,
             crate::turn_context::spending_capped(self.storage, self.thread_id),
         );
         let surcharge = estimate_preflight_tool_and_tier_surcharge(
@@ -390,36 +414,28 @@ impl DurableRun<'_> {
         if surcharge <= MoneyMicros::ZERO {
             return Some(Vec::new());
         }
-        let ceiling = match self.storage.load_settings() {
-            Ok(s) => s.wallet_daily_ceiling_micros,
-            Err(err) => {
-                self.emit_fatal(err, Some(self.run_id.to_owned()));
-                return None;
-            }
-        };
-        match SpendReservation::reserve(
-            self.storage,
-            Some(self.thread_id.to_owned()),
-            self.provider.id.clone(),
-            self.model.to_owned(),
-            surcharge,
-            ceiling,
-            utc_day_start_unix_ms(),
-        ) {
-            Ok(extra) => Some(vec![extra]),
-            Err(err) => {
-                self.emit_fatal(err, Some(self.run_id.to_owned()));
-                None
-            }
-        }
+        let ceiling = self
+            .ok_or_fatal(self.storage.load_settings(), true)?
+            .wallet_daily_ceiling_micros;
+        let extra = self.ok_or_fatal(
+            SpendReservation::reserve(
+                self.storage,
+                Some(self.thread_id.to_owned()),
+                self.provider.id.clone(),
+                self.model.to_owned(),
+                surcharge,
+                ceiling,
+                utc_day_start_unix_ms(),
+            ),
+            true,
+        )?;
+        Some(vec![extra])
     }
 
     fn build_tool_catalog(
         &mut self,
         mut catalog: ActiveToolCatalog,
-        thread_mode: ThreadMode,
-        base_tokens: u64,
-        history: &[NodeRecord],
+        loaded: &LoadedStep,
         ctx_window: Option<u64>,
     ) -> (ActiveToolCatalog, StepTokenEstimate) {
         if let Some(root) = &self.run_policy.sandbox {
@@ -433,13 +449,13 @@ impl DurableRun<'_> {
             &mut catalog,
             self.storage,
             self.thread_id,
-            thread_mode,
-            history,
+            loaded.mode,
+            &loaded.history,
         );
+        let hist_tokens =
+            compaction::estimate_history_tokens_for_model(&loaded.history, Some(self.model));
         let mut token_est = StepTokenEstimate {
-            branch_tokens: base_tokens.saturating_add(
-                compaction::estimate_history_tokens_for_model(history, Some(self.model)),
-            ),
+            branch_tokens: loaded.base_tokens.saturating_add(hist_tokens),
             schema_tokens: catalog.schema_tokens(Some(self.model)),
         };
         let schemas_before = catalog.canonical_schemas.len();
@@ -447,17 +463,22 @@ impl DurableRun<'_> {
             &mut catalog,
             &self.services.bg_tasks,
             self.thread_id,
-            thread_mode,
+            loaded.mode,
             token_est.total(),
             ctx_window,
             &mut self.task_control_offered,
             &mut self.prune_offered,
         );
-        if let Some(added) = catalog.canonical_schemas.get(schemas_before..)
-            && !added.is_empty()
-        {
-            token_est.add_schemas(added, Some(self.model));
-        }
+        let added = catalog
+            .canonical_schemas
+            .get(schemas_before..)
+            .unwrap_or_default();
+        token_est.schema_tokens = added.iter().fold(token_est.schema_tokens, |acc, s| {
+            acc.saturating_add(crate::context_breakdown::tool_schema_tokens(
+                s,
+                Some(self.model),
+            ))
+        });
         (catalog, token_est)
     }
 }

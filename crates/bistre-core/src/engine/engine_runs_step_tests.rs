@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::VecDeque;
+use std::io::Write;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -86,19 +87,16 @@ impl StepTestHarness {
         let dir = tempdir()?;
         let workspace = dir.path().join("workspace");
         std::fs::create_dir_all(&workspace)?;
-        std::fs::write(
-            workspace.join("AGENTS.md"),
-            "# Workspace Instructions\nVerify changes.\n",
-        )?;
+        std::fs::File::create(workspace.join("AGENTS.md"))?
+            .write_all(b"# Workspace Instructions\nVerify changes.\n")?;
         for idx in 0..4 {
             let skill_dir = workspace
                 .join(".agents/skills")
                 .join(format!("skill-{idx}"));
             std::fs::create_dir_all(&skill_dir)?;
-            std::fs::write(
-                skill_dir.join("SKILL.md"),
-                format!("---\nname: skill-{idx}\ndescription: Skill {idx}\n---\nBody {idx}.\n"),
-            )?;
+            let body =
+                format!("---\nname: skill-{idx}\ndescription: Skill {idx}\n---\nBody {idx}.\n");
+            std::fs::File::create(skill_dir.join("SKILL.md"))?.write_all(body.as_bytes())?;
         }
         let engine =
             InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -297,12 +295,9 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
     let mut run = harness.durable_run();
     let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
     reset_counters();
-    let mut durations_us = Vec::with_capacity(10);
     let mut first_prompt = String::new();
     for step_idx in 0..10 {
-        let started = Instant::now();
         let prepared = prepare_ready(&mut run).await?;
-        durations_us.push(started.elapsed().as_micros());
         if step_idx == 0 {
             first_prompt = prepared.effective_system_prompt;
         } else {
@@ -310,11 +305,6 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
         }
     }
     let counts = read_counters();
-    durations_us.sort_unstable();
-    eprintln!(
-        "PREPARE_STEP_BENCH: steps=10 median_us={} counts={counts:?}",
-        durations_us[durations_us.len() / 2]
-    );
     assert_ne!(first_prompt, "");
     assert_eq!(counts.append_agent_prompt, 1);
     assert_eq!(counts.resolve_catalog, 10);
