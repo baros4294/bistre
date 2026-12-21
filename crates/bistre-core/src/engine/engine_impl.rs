@@ -10,6 +10,7 @@ use crate::mcp_registry::McpRegistryPage;
 use crate::off_worker::off_worker;
 use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
+use crate::storage_files;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord, BistreError,
     BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -380,11 +381,16 @@ impl InProcessEngine {
     }
 
     pub fn import_threads_json(&self, raw_json: String) -> BoxFuture<'_, BistreResult<u32>> {
-        Box::pin(async move { self.import_threads_json_inner(&raw_json) })
+        Box::pin(off_worker(&self.storage, move |s| {
+            storage_files::import_threads_json(s, &raw_json)
+        }))
     }
 
     pub fn export_settings_json(&self) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move { self.export_settings_json_inner() })
+        Box::pin(off_worker(
+            &self.storage,
+            storage_files::export_settings_json,
+        ))
     }
 
     pub fn import_settings_json(
@@ -392,23 +398,15 @@ impl InProcessEngine {
         raw_json: String,
         allow_loosening: bool,
     ) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move { self.import_settings_json_inner(&raw_json, allow_loosening) })
-    }
-
-    pub fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move { self.reset_user_settings_inner() })
-    }
-
-    pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
-        Box::pin(async move { Ok(self.list_storage_files_inner()) })
-    }
-
-    pub fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move { self.delete_storage_file_inner(&rel_path) })
-    }
-
-    pub fn clean_unused_storage_files(&self) -> BoxFuture<'_, BistreResult<u64>> {
-        Box::pin(async move { self.clean_unused_storage_files_inner() })
+        Box::pin(async move {
+            let imported = off_worker(&self.storage, move |s| {
+                storage_files::import_settings_json(s, &raw_json, allow_loosening)
+            })
+            .await?;
+            // Imported trust and tool settings revoke every outstanding permit and chat grant at once.
+            self.revoke_approvals();
+            Ok(imported)
+        })
     }
 
     pub fn synthesize_speech(

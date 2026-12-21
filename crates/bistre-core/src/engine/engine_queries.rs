@@ -13,8 +13,8 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::{
-    BistreError, BistreResult, BootSnapshot, DiagnosticKey, GenerationParams, NodeRecord,
-    ProviderProfile, ThreadSummary,
+    BackgroundTaskRecord, BistreError, BistreResult, BootSnapshot, DiagnosticKey, GenerationParams,
+    NodeRecord, ProviderProfile, ThreadSummary,
 };
 use bistre_storage::StorageHandle;
 pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry};
@@ -22,7 +22,7 @@ use tokio::sync::Notify;
 
 use crate::credentials::KeyRing;
 use crate::engine_runs::StreamServices;
-use crate::off_worker::off_worker;
+use crate::off_worker::{blocking, off_worker};
 use crate::power::{PowerCoordinator, PowerLeasePolicy};
 use crate::{
     BoxFuture, CORE_VERSION, InProcessEngine, diag_log, http_clients, media_jobs, ota_install,
@@ -278,5 +278,14 @@ impl InProcessEngine {
         Box::pin(off_worker(&self.storage, move |s| {
             s.list_nodes_window_around(&thread_id, &anchor_node_id, before, after)
         }))
+    }
+
+    /// Reads one background task's latest metadata and captured output tail/log.
+    pub fn get_background_task_output(
+        &self,
+        task_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<BackgroundTaskRecord>>> {
+        let bg_tasks = Arc::clone(&self.bg_tasks);
+        Box::pin(blocking(move || bg_tasks.read_task_output(&task_id)))
     }
 }
