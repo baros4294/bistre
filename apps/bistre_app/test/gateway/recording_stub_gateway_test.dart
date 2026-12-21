@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
-import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
-import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -539,78 +541,121 @@ void main() {
   );
 
   testWidgets(
-    'Hierarchical MCP permissions persist and render in McpServerRow',
+    'ModelPickerField keeps overlay open on Tab to Load models and Close, scrolls, and announces',
     (tester) async {
-      const srv = EngineMcpServerConfig(
-        id: 'srv1',
-        name: 'GitHub',
-        transport: 'http',
-        url: 'https://mcp.example.test/github',
+      final h = await _pumpModelPickerHarness(tester);
+      final popover = find.byKey(
+        const ValueKey<String>('model_picker_popover'),
       );
-      final gw = RecordingStubGateway();
-      await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
-      await gw.setKvMeta(
-        'mcp.tools_cache:srv1',
-        jsonEncode([
-          {'server_id': 'srv1', 'name': 'create_issue'},
-          {'server_id': 'srv1', 'name': 'read_issue'},
-        ]),
-      );
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(ctrl.dispose);
-      await ctrl.loadAgentWorkspaceConfig();
-
-      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
-      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
-
-      await pumpFresh(
-        tester,
-        SizedBox(
-          width: 360,
-          child: AnimatedBuilder(
-            animation: ctrl,
-            builder: (_, _) => McpServerRow(
-              controller: ctrl,
-              server: srv,
-              report: null,
-              onDiscover: () {},
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      String liveText() => tester
+          .widget<BistreLiveStatus>(
+            find.descendant(
+              of: find.byType(BistreListboxLiveAnnouncement),
+              matching: find.byType(BistreLiveStatus),
             ),
-          ),
-        ),
-        size: const Size(360, 900),
-        textScale: 2.0,
-        settle: true,
+          )
+          .announcement;
+      expect(liveText(), 'test-model-00');
+      for (var i = 0; i < 11; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(h.focus.hasFocus, isTrue);
+      expect(liveText(), 'test-model-11');
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(of: popover, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsOneWidget);
+      final loadBtn = find.descendant(
+        of: popover,
+        matching: find.text(h.l10n.t(L10nKey.providerActionLoadModels)),
       );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
+      expect(Focus.of(tester.element(loadBtn)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final closeBtn = find.descendant(
+        of: popover,
+        matching: find.bySemanticsLabel(h.l10n.t(L10nKey.shellClose)),
       );
-      await tester.pumpAndSettle();
-      expect(find.text('read_issue'), findsOneWidget);
-      expect(find.text('create_issue'), findsOneWidget);
-
-      BistreDropdown<String> dd(String key) => tester
-          .widget<BistreDropdown<String>>(find.byKey(ValueKey<String>(key)));
-      dd('mcp_server_perm_srv1').onSelected('allow');
-      await tester.pumpAndSettle();
-      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
-      dd('mcp_tool_perm_srv1_create_issue').onSelected('ask');
-      await tester.pumpAndSettle();
-
-      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
-      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
-      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
       expect(
-        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
-        'allow',
+        Focus.of(
+          tester.element(
+            find.descendant(of: closeBtn, matching: find.byType(BistreIcon)),
+          ),
+        ).hasFocus,
+        isTrue,
       );
-
-      final decoded = jsonDecode(
-        (await gw.getKvMeta('agent.tool_permissions'))!,
-      ) as Map<String, Object?>;
-      expect(decoded['mcp_server:srv1'], 'allow');
-      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
-      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
-      expect(tester.takeException(), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+      expect(h.focus.hasFocus, isTrue);
+      await tester.tap(iconButtonByIcon(BistreUiIcon.chevronDown));
+      await tester.pumpAndSettle();
+      h.outsideFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
     },
   );
+}
+
+Future<
+  ({BistreLocalizationController l10n, FocusNode focus, FocusNode outsideFocus})
+>
+_pumpModelPickerHarness(WidgetTester tester) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+    ..on<List<EngineProviderModel>>(
+      'fetchProviderModels',
+      (_) => <EngineProviderModel>[
+        for (var i = 0; i < 16; i++)
+          EngineProviderModel(
+            id: 'test-model-${i.toString().padLeft(2, '0')}',
+            displayName: 'Test Model $i',
+          ),
+      ],
+    );
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  final textCtrl = TextEditingController();
+  final focus = FocusNode();
+  final outsideFocus = FocusNode();
+  addTearDown(() async {
+    textCtrl.dispose();
+    focus.dispose();
+    outsideFocus.dispose();
+    c.dispose();
+    await gw.shutdown();
+  });
+  await c.bootstrap('memory');
+  await c.fetchModelsForProvider('openai');
+  final l10n = await pumpFresh(
+    tester,
+    Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.all(16),
+          child: ModelPickerField(
+            controller: c,
+            providerId: 'openai',
+            textController: textCtrl,
+            focusNode: focus,
+            placeholder: 'Model',
+            onSelectedModel: (_) {},
+          ),
+        ),
+        Focus(
+          focusNode: outsideFocus,
+          child: const SizedBox(width: 40, height: 40),
+        ),
+      ],
+    ),
+    settle: true,
+  );
+  return (l10n: l10n, focus: focus, outsideFocus: outsideFocus);
 }

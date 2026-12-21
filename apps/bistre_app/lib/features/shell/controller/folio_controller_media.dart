@@ -194,18 +194,9 @@ mixin FolioMediaMixin on FolioControllerBase {
     }, notifySuccess ? L10nKey.toastExported : null);
   }
 
-  Future<T> _guardToastOr<T>(T fallback, Future<T> Function() run) async {
-    try {
-      return await run();
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return fallback;
-    }
-  }
-
   Future<int> importThreadsFromFile(
     String filePath,
-  ) => _guardToastOr(0, () async {
+  ) => guardToastOr<int>(0, () async {
     final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
     final count = await gateway.importThreadsJson(raw);
     threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -222,7 +213,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) => _guardToastOr(
+  Future<bool> importSettingsFromFile(String filePath) => guardToastOr<bool>(
     false,
     () async => importSettingsJson(
       await readFileStringCapped(File(filePath), kMaxImportJsonBytes),

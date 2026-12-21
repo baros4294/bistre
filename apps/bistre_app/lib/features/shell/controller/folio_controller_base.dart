@@ -210,18 +210,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(
-    Future<void> Function() action, {
-    String? threadId,
-  }) async {
-    try {
-      await action();
-      if (prefs.settingsOpen && (threadId == null || threadId.isEmpty))
-        clearSettingsDiagnostic();
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
-  }
+  Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
+      guardOr<void>(null, () async {
+        await action();
+        if (prefs.settingsOpen && (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+      }, threadId: threadId);
 
   Future<T> runNonFatal<T>(
     String where,

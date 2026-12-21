@@ -49,7 +49,8 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
     let mut names: Vec<&str> = deferred.keys().map(String::as_str).collect();
     names.sort_unstable();
     let listed = names.join(", ");
-    vec![
+    let out = vec![
+        crate::context::mcp_defer::mcp_search_schema(),
         json!({
             "name": "mcp_schema",
             "description": format!(
@@ -79,7 +80,19 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
                 }
             }
         }),
-    ]
+    ];
+    out
+}
+
+fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn unknown_mcp_tool() -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
 }
 
 /// Inspects a deferred (or direct) MCP tool's sanitized schema by exposed wire name or
@@ -88,24 +101,14 @@ pub(crate) fn dispatch_mcp_schema(
     catalog: &ActiveToolCatalog,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let server_id = args
-        .get("server_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let wanted = args
-        .get("tool_name")
-        .or_else(|| args.get("tool"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    let wanted = trimmed_arg(args, "tool_name")
+        .or_else(|| trimmed_arg(args, "tool"))
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let resolved_name = if let Some(sid) = server_id {
-        find_exposed_by_server_and_tool(catalog, sid, wanted).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
-        })?
-    } else {
-        wanted
+    let resolved_name = match trimmed_arg(args, "server_id") {
+        Some(sid) => {
+            find_exposed_by_server_and_tool(catalog, sid, wanted).ok_or_else(unknown_mcp_tool)?
+        }
+        None => wanted,
     };
     let schema = catalog
         .deferred_mcp_schemas
@@ -116,9 +119,7 @@ pub(crate) fn dispatch_mcp_schema(
                 .iter()
                 .find(|s| s.get("name").and_then(Value::as_str) == Some(resolved_name))
         })
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
-        })?;
+        .ok_or_else(unknown_mcp_tool)?;
     Ok(ToolExecutionOutput {
         tool_name: "mcp_schema".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
@@ -152,18 +153,14 @@ pub(crate) fn resolve_call_permission(
     if let Ok((exposed, srv, remote_name)) = resolve_mcp_call_target(catalog, parsed_args) {
         return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed);
     }
-    let arg_str = |k| {
-        parsed_args
-            .get(k)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    };
-    if let (Some(sid), Some(tname)) = (arg_str("server_id"), arg_str("tool_name")) {
+    if let (Some(sid), Some(tname)) = (
+        trimmed_arg(parsed_args, "server_id"),
+        trimmed_arg(parsed_args, "tool_name"),
+    ) {
         let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(sid, tname);
         return resolve_mcp_tool_permission(&catalog.permissions, sid, tname, &exposed);
     }
-    arg_str("tool")
+    trimmed_arg(parsed_args, "tool")
         .and_then(|t| catalog.permissions.get(t))
         .or_else(|| catalog.permissions.get("mcp"))
         .copied()
@@ -273,42 +270,24 @@ pub(crate) fn resolve_mcp_call_target<'a>(
     catalog: &'a ActiveToolCatalog,
     args: &Value,
 ) -> BistreResult<(&'a str, &'a McpServerConfig, &'a str)> {
-    if let Some(exposed) = args
-        .get("tool")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let (key, (srv, remote)) =
-            catalog.mcp_dispatch.get_key_value(exposed).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
-            })?;
-        return Ok((key.as_str(), srv, remote.as_str()));
-    }
-    let server_id = args
-        .get("server_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let tool_name = args
-        .get("tool_name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if let (Some(sid), Some(tname)) = (server_id, tool_name) {
-        let exposed = find_exposed_by_server_and_tool(catalog, sid, tname).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
-        })?;
-        let (key, (srv, remote)) =
-            catalog.mcp_dispatch.get_key_value(exposed).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
-            })?;
-        return Ok((key.as_str(), srv, remote.as_str()));
-    }
-    Err(BistreError::with_detail(
-        DiagnosticKey::InvalidInput,
-        "mcp_call_target_missing",
-    ))
+    let exposed = if let Some(exposed) = trimmed_arg(args, "tool") {
+        exposed
+    } else if let (Some(sid), Some(tname)) = (
+        trimmed_arg(args, "server_id"),
+        trimmed_arg(args, "tool_name"),
+    ) {
+        find_exposed_by_server_and_tool(catalog, sid, tname).ok_or_else(unknown_mcp_tool)?
+    } else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "mcp_call_target_missing",
+        ));
+    };
+    let (key, (srv, remote)) = catalog
+        .mcp_dispatch
+        .get_key_value(exposed)
+        .ok_or_else(unknown_mcp_tool)?;
+    Ok((key.as_str(), srv, remote.as_str()))
 }
 
 /// Accumulator for bounded per-server MCP tool usage rows in context breakdowns.

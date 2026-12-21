@@ -41,28 +41,14 @@ class UiDisplayPrefs {
   });
 
   final String messageNavVisibility; // always | while_scrolling | hidden
-  final bool showUserAvatar;
-  final bool showUserName;
-  final bool showUserTimestamp;
-  final bool showModelIcon;
-  final bool showModelName;
-  final bool showProviderAfterModel;
-  final bool showThinkingCards;
-  final bool showToolCards;
-  final bool showSentFiles;
-  final bool renderUserMarkdown;
-  final bool renderMathFormulas;
-  final bool autoCollapseCodeBlocks;
-  final bool autoCollapseThinking;
-  final bool collapseLongMessages;
-  final bool confirmBeforeDeletingChat;
-  final bool confirmBeforeRegenerating;
-  final bool showChatListDates;
-  final String codeSyntaxThemeLight;
-  final String codeSyntaxThemeDark;
-  final bool desktopNotifyOnComplete;
-  final bool desktopNotifySound;
-  final bool runOnStartup;
+  final String codeSyntaxThemeLight, codeSyntaxThemeDark;
+  final bool showUserAvatar, showUserName, showUserTimestamp, showModelIcon;
+  final bool showModelName, showProviderAfterModel, showThinkingCards;
+  final bool showToolCards, showSentFiles, renderUserMarkdown;
+  final bool renderMathFormulas, autoCollapseCodeBlocks, autoCollapseThinking;
+  final bool collapseLongMessages, confirmBeforeDeletingChat;
+  final bool confirmBeforeRegenerating, showChatListDates;
+  final bool desktopNotifyOnComplete, desktopNotifySound, runOnStartup;
   final bool systemTrayEnabled;
 
   /// The system-wide shortcut to a new chat (Windows), saved as `Ctrl+Alt+Shift+B`; `''`

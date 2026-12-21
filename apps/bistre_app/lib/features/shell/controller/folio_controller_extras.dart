@@ -435,15 +435,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
       return;
     }
     dismissToast();
-    var mask = StoreMask.thread;
-    try {
+    await guardVoid(() async {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      mask |= StoreMask.sessionComposer;
-    }
-    notify(mask);
+      notify(StoreMask.thread);
+    });
   }
 
   /// Commits every chat and message still inside its Undo window (app pause, close, or dispose).

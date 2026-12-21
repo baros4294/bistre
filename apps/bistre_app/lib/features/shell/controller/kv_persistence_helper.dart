@@ -50,10 +50,20 @@ Future<void> cancelActiveRunsBounded(
   (id) => ctrl.nonFatalVoid(logKey, () => ctrl.gateway.cancelActiveRun(id)),
 );
 
-/// Shared non-fatal async guard extension on [FolioControllerBase].
+/// Shared non-fatal and error-toast async guard extension on [FolioControllerBase].
 extension FolioControllerNonFatalExt on FolioControllerBase {
   Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
       runNonFatal<void>(where, action, null);
+
+  /// Runs [action], failing with an error toast and returning [fallback] on error.
+  Future<T> guardToastOr<T>(T fallback, Future<T> Function() action) async {
+    try {
+      return await action();
+    } catch (e) {
+      failControllerWithToast(this, e);
+      return fallback;
+    }
+  }
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.

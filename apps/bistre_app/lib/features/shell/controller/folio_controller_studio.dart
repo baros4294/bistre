@@ -139,7 +139,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<String?> takeComposerPaste({
     required String textFileName,
     required String imageFileName,
-  }) async {
+  }) {
     final targetThreadId = threadStore.activeThread?.id;
     return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`

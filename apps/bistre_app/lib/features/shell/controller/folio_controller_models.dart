@@ -321,11 +321,11 @@ String defaultExportFileName(String? title, String format) {
 /// Shared async error-handling helpers for `FolioController` mixins.
 extension FolioControllerGuardExt on FolioControllerBase {
   Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
-      guardOr(false, () async {
+      guardOr<bool>(false, () async {
         await action();
         if (!session.disposed &&
             prefs.settingsOpen &&
-            (threadId == null || threadId.isEmpty)) {
+            (threadId?.isEmpty ?? true)) {
           clearSettingsDiagnostic();
         }
         return true;

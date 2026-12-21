@@ -90,13 +90,10 @@ class SettingsToggleRow extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
-  final bool value;
-  final bool enabled;
-  final bool reduceMotionOverride;
+  final String? description, anchorKey;
+  final bool value, enabled, reduceMotionOverride;
   final ValueChanged<bool> onChanged;
   final Widget? bottom;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
@@ -129,13 +126,12 @@ class SettingsDropdownRow<T> extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
+  final String? description, anchorKey;
   final Key? dropdownKey;
   final T selected;
   final List<BistreDropdownOption<T>> options;
   final ValueChanged<T> onSelected;
   final Widget? bottom;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
@@ -224,19 +220,13 @@ class SettingsInputActionBar extends StatelessWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final String actionLabel;
+  final String placeholder, actionLabel;
   final VoidCallback onSubmit;
   final VoidCallback? onAction;
   final ValueChanged<String>? onChanged;
-  final String? semanticsLabel;
-  final String? errorText;
+  final String? semanticsLabel, errorText;
   final Widget? actionLeading;
-  final bool primaryAction;
-  final bool actionEnabled;
-  final bool compact;
-  final bool submitOnEnter;
-  final bool responsive;
+  final bool primaryAction, actionEnabled, compact, submitOnEnter, responsive;
   final int narrowMaxLines;
   final List<Widget> extraActions;
 
@@ -366,20 +356,15 @@ class SettingsInputRow extends StatelessWidget {
     this.anchorKey,
   });
 
-  final String label;
-  final String? description;
-  final Widget? trailing;
+  final String label, placeholder;
+  final String? description, errorText, anchorKey;
+  final Widget? trailing, bottomExtra;
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final int maxLines;
-  final int minLines;
+  final int maxLines, minLines;
   final bool obscureText;
-  final String? errorText;
-  final Widget? bottomExtra;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {

@@ -844,10 +844,16 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
                 .collect(),
         ));
         if !t_arr.is_empty() {
+            // Place `cache_control` strictly on the last non-deferred tool so deferred MCP
+            // schemas never break the cached prefix (`4B-3`, `A-009`).
             if !options.disable_prompt_cache
-                && let Some(last) = t_arr.last_mut().and_then(Value::as_object_mut)
+                && let Some(last_non_deferred) = t_arr
+                    .iter_mut()
+                    .rev()
+                    .find(|t| t.get("defer_loading").and_then(Value::as_bool) != Some(true))
+                    .and_then(Value::as_object_mut)
             {
-                last.insert("cache_control".to_owned(), cc.clone());
+                last_non_deferred.insert("cache_control".to_owned(), cc.clone());
             }
             obj.insert("tools".to_owned(), Value::Array(t_arr));
         }
@@ -879,7 +885,10 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             "context_management".to_owned(),
             json!({
                 "edits": [
-                    { "type": "clear_tool_uses_20250919" }
+                    {
+                        "type": "clear_tool_uses_20250919",
+                        "exclude_tools": ["tool_search"]
+                    }
                 ]
             }),
         );

@@ -23,20 +23,11 @@ class EngineSyncConfig {
     this.lastSyncedHash = '',
   });
 
-  final String backend;
-  final String endpoint;
-  final String remotePrefix;
-  final String username;
-  final String bucket;
-  final String region;
-  final bool includeProviders;
-  final bool rememberPassphrase;
-  final bool hasCredentials;
+  final String backend, endpoint, remotePrefix, username, bucket, region;
+  final String deviceId, lastSyncedHash;
+  final bool includeProviders, rememberPassphrase, hasCredentials;
   final bool hasCachedPassphrase;
-  final String deviceId;
-  final int lastSyncedRevision;
-  final int lastSyncedAtMs;
-  final String lastSyncedHash;
+  final int lastSyncedRevision, lastSyncedAtMs;
 
   static EngineSyncConfig fromJson(Map<String, Object?> m) => EngineSyncConfig(
     backend: jsonStr(m, 'backend', 'disabled'),
@@ -73,18 +64,10 @@ class EngineSyncConfigInput {
     this.clearCachedPassphrase = false,
   });
 
-  final String backend;
-  final String endpoint;
-  final String remotePrefix;
-  final String username;
-  final String bucket;
-  final String region;
-  final bool includeProviders;
-  final bool rememberPassphrase;
-  final String? secret;
-  final bool clearSecret;
-  final String? cachedPassphrase;
+  final String backend, endpoint, remotePrefix, username, bucket, region;
+  final bool includeProviders, rememberPassphrase, clearSecret;
   final bool clearCachedPassphrase;
+  final String? secret, cachedPassphrase;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'backend': backend,
@@ -116,15 +99,13 @@ class EngineRemoteSyncManifest {
     required this.includesProviders,
   });
 
-  final int formatVersion;
-  final int revision;
-  final String deviceId;
-  final int timestampMs;
-  final int schemaVersion;
-  final String snapshotObject;
-  final String contentHash;
+  final int formatVersion, revision, timestampMs, schemaVersion;
   final int ciphertextBytes;
+  final String deviceId, snapshotObject, contentHash;
   final bool includesProviders;
+
+  static EngineRemoteSyncManifest? tryFromJson(Object? raw) =>
+      raw is Map<String, Object?> ? fromJson(raw) : null;
 
   static EngineRemoteSyncManifest fromJson(Map<String, Object?> m) =>
       EngineRemoteSyncManifest(
@@ -152,10 +133,7 @@ class EngineRestoreDatabaseResult {
   });
 
   final String safetyBackupPath;
-  final int schemaVersion;
-  final int threadCount;
-  final int nodeCount;
-  final int restoredAttachments;
+  final int schemaVersion, threadCount, nodeCount, restoredAttachments;
   final int restoredProviders;
 
   static EngineRestoreDatabaseResult fromJson(Map<String, Object?> m) =>
@@ -177,20 +155,17 @@ class EngineSyncTestResult {
     this.remoteManifest,
   });
 
-  final bool reachable;
-  final bool hasRemoteSnapshot;
+  final bool reachable, hasRemoteSnapshot;
   final EngineRemoteSyncManifest? remoteManifest;
 
-  static EngineSyncTestResult fromJson(Map<String, Object?> m) {
-    final rawManifest = m['remote_manifest'];
-    return EngineSyncTestResult(
-      reachable: jsonBool(m, 'reachable'),
-      hasRemoteSnapshot: jsonBool(m, 'has_remote_snapshot'),
-      remoteManifest: rawManifest is Map<String, Object?>
-          ? EngineRemoteSyncManifest.fromJson(rawManifest)
-          : null,
-    );
-  }
+  static EngineSyncTestResult fromJson(Map<String, Object?> m) =>
+      EngineSyncTestResult(
+        reachable: jsonBool(m, 'reachable'),
+        hasRemoteSnapshot: jsonBool(m, 'has_remote_snapshot'),
+        remoteManifest: EngineRemoteSyncManifest.tryFromJson(
+          m['remote_manifest'],
+        ),
+      );
 }
 
 /// Outcome of pushing an encrypted workspace snapshot to the remote backend.
@@ -202,24 +177,18 @@ class EngineSyncPushResult {
   });
 
   final String status;
-  final EngineRemoteSyncManifest? manifest;
-  final EngineRemoteSyncManifest? remoteManifest;
+  final EngineRemoteSyncManifest? manifest, remoteManifest;
 
   bool get isConflict => status == 'conflict';
 
-  static EngineSyncPushResult fromJson(Map<String, Object?> m) {
-    final rawManifest = m['manifest'];
-    final rawRemote = m['remote_manifest'];
-    return EngineSyncPushResult(
-      status: jsonStr(m, 'status'),
-      manifest: rawManifest is Map<String, Object?>
-          ? EngineRemoteSyncManifest.fromJson(rawManifest)
-          : null,
-      remoteManifest: rawRemote is Map<String, Object?>
-          ? EngineRemoteSyncManifest.fromJson(rawRemote)
-          : null,
-    );
-  }
+  static EngineSyncPushResult fromJson(Map<String, Object?> m) =>
+      EngineSyncPushResult(
+        status: jsonStr(m, 'status'),
+        manifest: EngineRemoteSyncManifest.tryFromJson(m['manifest']),
+        remoteManifest: EngineRemoteSyncManifest.tryFromJson(
+          m['remote_manifest'],
+        ),
+      );
 }
 
 /// Outcome of pulling and restoring an encrypted workspace snapshot from the remote backend.

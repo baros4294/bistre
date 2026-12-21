@@ -27,6 +27,10 @@ pub enum ContextCategoryKind {
     /// The chat's project instructions.
     ProjectInstructions,
     WorkspaceInstructions,
+    SkillsIndex,
+    LoadedSkills,
+    SavedMemory,
+    WorkspaceRules,
     Attachments,
     Draft,
     /// Deferred MCP schemas: loaded on demand, never part of the total.
@@ -42,6 +46,10 @@ impl ContextCategoryKind {
             Self::SystemPrompt => "system_prompt",
             Self::ProjectInstructions => "project_instructions",
             Self::WorkspaceInstructions => "workspace_instructions",
+            Self::SkillsIndex => "skills_index",
+            Self::LoadedSkills => "loaded_skills",
+            Self::SavedMemory => "saved_memory",
+            Self::WorkspaceRules => "workspace_rules",
             Self::Attachments => "attachments",
             Self::Draft => "draft",
             Self::DeferredMcpTools => "deferred_mcp_tools",
@@ -86,6 +94,9 @@ pub struct ContextBreakdown {
     pub mcp: Vec<McpServerUsage>,
     /// More servers or tools existed than the lists hold.
     pub mcp_truncated: bool,
+    /// Prompt cache hit percentage (`0..=100`) observed on the most recent assistant turn.
+    #[serde(default)]
+    pub prompt_cache_hit_pct: Option<u8>,
 }
 
 impl ContextBreakdown {
@@ -123,33 +134,20 @@ fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The model a thread's next turn uses: its override, else its assistant's default, else the
-/// active model from Settings.
-fn model_for(
-    thread: &bistre_protocol::ThreadSummary,
-    assistant: Option<&bistre_protocol::AssistantRecord>,
-    settings: &bistre_protocol::AppSettings,
-    global_model: &str,
+fn resolve_four_tier(
+    thread_override: Option<&str>,
+    assistant_default: Option<&str>,
+    global_default: &str,
+    active_fallback: &str,
 ) -> Option<String> {
-    non_empty_trimmed(thread.model_id_override.as_deref())
-        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_model_id.as_str())))
-        // Settings > Default models before the last pick, as the run resolves it.
-        .or_else(|| non_empty_trimmed(Some(global_model)))
-        .or_else(|| non_empty_trimmed(Some(&settings.active_model_id)))
-}
-
-/// The provider a thread's next turn uses: its override, else its assistant's default, else
-/// Settings > Default models, else the active pick.
-fn provider_for(
-    thread: &bistre_protocol::ThreadSummary,
-    assistant: Option<&bistre_protocol::AssistantRecord>,
-    settings: &bistre_protocol::AppSettings,
-    global_provider: &str,
-) -> Option<String> {
-    non_empty_trimmed(thread.provider_id_override.as_deref())
-        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_provider_id.as_str())))
-        .or_else(|| non_empty_trimmed(Some(global_provider)))
-        .or_else(|| non_empty_trimmed(Some(&settings.active_provider_id)))
+    [
+        thread_override,
+        assistant_default,
+        Some(global_default),
+        Some(active_fallback),
+    ]
+    .into_iter()
+    .find_map(non_empty_trimmed)
 }
 
 /// Token sum and count for all attachments on `history`.
@@ -209,17 +207,17 @@ pub(crate) fn branch_context_breakdown(
             .map_or_else(String::new, |a| a.system_prompt.clone()),
     };
     let defaults = crate::provider_prefs::load_default_models(storage);
-    let provider_id = provider_for(
-        &thread,
-        assistant.as_ref(),
-        &settings,
+    let provider_id = resolve_four_tier(
+        thread.provider_id_override.as_deref(),
+        assistant.as_ref().map(|a| a.default_provider_id.as_str()),
         &defaults.global_provider_id,
+        &settings.active_provider_id,
     );
-    let model = model_for(
-        &thread,
-        assistant.as_ref(),
-        &settings,
+    let model = resolve_four_tier(
+        thread.model_id_override.as_deref(),
+        assistant.as_ref().map(|a| a.default_model_id.as_str()),
         &defaults.global_model_id,
+        &settings.active_model_id,
     );
     let model_ref = model.as_deref();
     let limit_tokens =
@@ -301,13 +299,43 @@ pub(crate) fn branch_context_breakdown(
         let reserve = compaction::auto_compact_reserve_percent(settings.auto_compact_at_percent);
         limit.saturating_mul(u64::from(reserve)) / 100
     });
+    let prompt_cache_hit_pct = latest_prompt_cache_hit_pct(&history);
     Ok(ContextBreakdown {
         categories,
         limit_tokens,
         reserve_tokens,
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
+        prompt_cache_hit_pct,
     })
+}
+
+fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
+    let last_asst = history
+        .iter()
+        .rev()
+        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
+    let Ok(meta) = serde_json::from_str::<Value>(last_asst.provider_meta_json.as_deref()?) else {
+        return None;
+    };
+    let usage = meta.get("usage")?;
+    let input = usage
+        .get("input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = usage
+        .get("cached_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total_in = input.saturating_add(cached);
+    if total_in == 0 {
+        return None;
+    }
+    let pct = cached.saturating_mul(100) / total_in;
+    match u8::try_from(pct.min(100)) {
+        Ok(v) => Some(v),
+        Err(_) => None,
+    }
 }
 
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.

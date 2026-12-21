@@ -140,22 +140,17 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return parsed == null || parsed < 1 ? null : parsed.clamp(1, max);
   }
 
-  void _resetActive() {
-    switch (_kind) {
-      case MediaControlKind.image:
-        widget.onChanged(
-          widget.value.copyWith(image: const ImageMediaOptions()),
-        );
-      case MediaControlKind.video:
-        widget.onChanged(
-          widget.value.copyWith(video: const VideoMediaOptions()),
-        );
-      case MediaControlKind.audio:
-        widget.onChanged(
-          widget.value.copyWith(audio: const AudioMediaOptions()),
-        );
-    }
-  }
+  void _resetActive() => widget.onChanged(switch (_kind) {
+    MediaControlKind.image => widget.value.copyWith(
+      image: const ImageMediaOptions(),
+    ),
+    MediaControlKind.video => widget.value.copyWith(
+      video: const VideoMediaOptions(),
+    ),
+    MediaControlKind.audio => widget.value.copyWith(
+      audio: const AudioMediaOptions(),
+    ),
+  });
 
   Widget _col(List<Widget> children) => Column(
     mainAxisSize: MainAxisSize.min,

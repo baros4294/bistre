@@ -280,7 +280,9 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
                 [],
             )
         {
-            word_enabled = false;
+            if table == "nodes_fts" {
+                word_enabled = false;
+            }
             tracing::warn!(
                 table,
                 error = %err,
