@@ -17,7 +17,7 @@ use bistre_core::power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, SystemPowerEvent, lock_or_recover,
 };
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use windows_sys::Win32::Foundation::{
     CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM,
 };
@@ -319,14 +319,26 @@ pub(crate) struct Win32SessionShutdownWatcher {
     thread: Option<JoinHandle<()>>,
 }
 
+struct SessionShutdownCtx {
+    shutdown: Arc<watch::Sender<bool>>,
+    drain_done_rx: mpsc::Receiver<()>,
+}
+
 impl Win32SessionShutdownWatcher {
-    pub(crate) fn spawn(shutdown: Arc<Notify>) -> Option<Self> {
+    pub(crate) fn spawn(
+        shutdown: Arc<watch::Sender<bool>>,
+        drain_done_rx: mpsc::Receiver<()>,
+    ) -> Option<Self> {
         let hwnd = Arc::new(AtomicIsize::new(0));
         let hwnd_bg = Arc::clone(&hwnd);
         let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
+        let ctx = SessionShutdownCtx {
+            shutdown,
+            drain_done_rx,
+        };
         let thread = match thread::Builder::new()
             .name("bistre-win32-session".to_owned())
-            .spawn(move || run_hidden_window_loop(shutdown, &hwnd_bg, &ready_tx))
+            .spawn(move || run_hidden_window_loop(ctx, &hwnd_bg, &ready_tx))
         {
             Ok(handle) => handle,
             Err(err) => {
@@ -376,7 +388,7 @@ impl Drop for Win32SessionShutdownWatcher {
     reason = "Audited hidden Win32 message loop for WM_QUERYENDSESSION/WM_ENDSESSION (A-081)."
 )]
 fn run_hidden_window_loop(
-    shutdown: Arc<Notify>,
+    ctx: SessionShutdownCtx,
     hwnd_slot: &AtomicIsize,
     ready_tx: &mpsc::SyncSender<bool>,
 ) {
@@ -408,7 +420,7 @@ fn run_hidden_window_loop(
         }
         return;
     }
-    let ctx_raw = Box::into_raw(Box::new(shutdown));
+    let ctx_raw = Box::into_raw(Box::new(ctx));
     let proc_ptr = session_wnd_proc as *const () as isize;
     // SAFETY: `hwnd` is owned by this thread; `ctx_raw` stays live until after the message loop ends
     // and `session_wnd_proc` matches the Win32 `WNDPROC` ABI.
@@ -453,13 +465,26 @@ unsafe extern "system" fn session_wnd_proc(
         WM_QUERYENDSESSION => 1,
         WM_ENDSESSION => {
             if wparam != 0 {
-                // SAFETY: `GWLP_USERDATA` stores the `Box<Arc<Notify>>` valid for the window's life.
-                let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Arc<Notify>;
+                // SAFETY: `GWLP_USERDATA` stores the `Box<SessionShutdownCtx>` valid for the window's life.
+                let ptr =
+                    unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const SessionShutdownCtx;
                 if !ptr.is_null()
                     && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        // SAFETY: `ptr` points to the live `Arc<Notify>` stored in `GWLP_USERDATA`.
-                        let notify = unsafe { &*ptr };
-                        notify.notify_waiters();
+                        // SAFETY: `ptr` points to the live `SessionShutdownCtx` stored in `GWLP_USERDATA`.
+                        let ctx = unsafe { &*ptr };
+                        if ctx.shutdown.send(true).is_err() {
+                            tracing::debug!("shutdown receiver already dropped");
+                        }
+                        // R2-E10: wait for bounded WAL drain before returning 0 to Windows.
+                        if let Err(err) = ctx
+                            .drain_done_rx
+                            .recv_timeout(std::time::Duration::from_secs(4))
+                        {
+                            tracing::warn!(
+                                ?err,
+                                "windows endsession wal drain wait did not complete before deadline"
+                            );
+                        }
                     }))
                     .is_err()
                 {
