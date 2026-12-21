@@ -332,38 +332,23 @@ MdInline _buildPairedInlineNode(
   required bool renderMath,
   required int depth,
   required MdInlineWorkCounter work,
-}) => switch (tag) {
-  'sub' => MdSubscript(decodeHtmlEntities(inner)),
-  'sup' => MdSuperscript(decodeHtmlEntities(inner)),
-  'code' => MdCodeSpan(decodeHtmlEntities(inner)),
-  'del' || 's' => MdStrikethrough(
-    parseMarkdownInlines(
-      inner,
-      refs: refs,
-      renderMath: renderMath,
-      depth: depth + 1,
-      work: work,
-    ),
-  ),
-  'strong' || 'b' => MdStrong(
-    parseMarkdownInlines(
-      inner,
-      refs: refs,
-      renderMath: renderMath,
-      depth: depth + 1,
-      work: work,
-    ),
-  ),
-  _ => MdEmphasis(
-    parseMarkdownInlines(
-      inner,
-      refs: refs,
-      renderMath: renderMath,
-      depth: depth + 1,
-      work: work,
-    ),
-  ),
-};
+}) {
+  List<MdInline> parseInner() => parseMarkdownInlines(
+    inner,
+    refs: refs,
+    renderMath: renderMath,
+    depth: depth + 1,
+    work: work,
+  );
+  return switch (tag) {
+    'sub' => MdSubscript(decodeHtmlEntities(inner)),
+    'sup' => MdSuperscript(decodeHtmlEntities(inner)),
+    'code' => MdCodeSpan(decodeHtmlEntities(inner)),
+    'del' || 's' => MdStrikethrough(parseInner()),
+    'strong' || 'b' => MdStrong(parseInner()),
+    _ => MdEmphasis(parseInner()),
+  };
+}
 
 bool _startsWithIgnoreCase(String text, int offset, String lowerTarget) {
   final n = lowerTarget.length;
