@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../primitives/ink_primitives.dart';
+import 'hover_hint.dart';
 import 'popover_placement.dart';
 
 /// Wraps a modal/popover overlay subtree in `BlockSemantics` + route-scoped `Semantics`.
@@ -153,6 +154,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     }
     if (event.logicalKey == LogicalKeyboardKey.escape &&
         widget.onDismiss != null) {
+      if (HoverHint.dismissActive()) return KeyEventResult.handled;
       _dismiss();
       return KeyEventResult.handled;
     }
