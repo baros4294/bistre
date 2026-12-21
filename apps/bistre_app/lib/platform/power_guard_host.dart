@@ -109,18 +109,15 @@ class BistrePowerGuardHost {
     _powerChannel.setMethodCallHandler(null);
   }
 
-  static Future<T> _androidCall<T>(
+  static Future<T> _invoke<T>(
     MethodChannel channel,
     String method,
-    T fallback, {
-    Object? arguments,
-    T Function(Object? raw)? decode,
-  }) async {
+    T fallback, [
+    Map<String, Object?>? args,
+  ]) async {
     if (!Platform.isAndroid) return fallback;
     try {
-      final raw = await channel.invokeMethod<Object?>(method, arguments);
-      if (decode != null) return decode(raw);
-      return raw is T ? raw : fallback;
+      return await channel.invokeMethod<T>(method, args) ?? fallback;
     } on PlatformException {
       return fallback;
     } on MissingPluginException {
@@ -128,23 +125,29 @@ class BistrePowerGuardHost {
     }
   }
 
-  static Future<AndroidPowerState> _powerCall(
+  static Future<Map<Object?, Object?>?> _invokeMap(
+    MethodChannel channel,
     String method, [
-    Object? arguments,
-  ]) => _androidCall(
-    _powerChannel,
-    method,
-    const AndroidPowerState(),
-    arguments: arguments,
-    decode: (raw) => _decodePowerState(raw as Map<Object?, Object?>?),
-  );
+    Map<String, Object?>? args,
+  ]) => _invoke<Map<Object?, Object?>?>(channel, method, null, args);
+
+  static Future<bool> _invokeBool(
+    MethodChannel channel,
+    String method, [
+    Map<String, Object?>? args,
+  ]) => _invoke<bool>(channel, method, false, args);
+
+  static Future<AndroidPowerState> _invokePowerState(
+    String method, [
+    Map<String, Object?>? args,
+  ]) async => _decodePowerState(await _invokeMap(_powerChannel, method, args));
 
   static Future<AndroidPowerState> startAndroidAgentService({
     required int activeCount,
     required String summary,
     bool holdLocks = true,
     bool keepReady = false,
-  }) => _powerCall('startAgentService', <String, Object?>{
+  }) => _invokePowerState('startAgentService', <String, Object?>{
     'activeCount': activeCount,
     'summary': summary,
     'holdLocks': holdLocks,
@@ -152,66 +155,48 @@ class BistrePowerGuardHost {
   });
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
-      _powerCall('stopAgentService');
+      _invokePowerState('stopAgentService');
 
   static Future<AndroidPowerState> getAndroidPowerState() =>
-      _powerCall('getPowerState');
+      _invokePowerState('getPowerState');
 
   static Future<AndroidPowerState> requestIgnoreBatteryOptimizations() =>
-      _powerCall('requestIgnoreBatteryOptimizations');
+      _invokePowerState('requestIgnoreBatteryOptimizations');
 
   static Future<AndroidPowerState> requestNotificationPermission() =>
-      _powerCall('requestNotificationPermission');
+      _invokePowerState('requestNotificationPermission');
 
   static Future<bool> openAndroidAppSettings() =>
-      _androidCall(_powerChannel, 'openAppSettings', false);
+      _invokeBool(_powerChannel, 'openAppSettings');
 
-  static Future<AndroidTermuxStatus> getTermuxStatus() => _androidCall(
-    _termuxChannel,
-    'getStatus',
-    const AndroidTermuxStatus(),
-    decode: (raw) => _decodeTermuxStatus(raw as Map<Object?, Object?>?),
-  );
+  static Future<AndroidTermuxStatus> getTermuxStatus() async =>
+      _decodeTermuxStatus(await _invokeMap(_termuxChannel, 'getStatus'));
 
-  static Future<AndroidTermuxPermissionResult> requestTermuxPermission() =>
-      _androidCall(
-        _termuxChannel,
-        'requestPermission',
-        const AndroidTermuxPermissionResult(),
-        decode: (raw) {
-          if (raw is! Map<Object?, Object?>) {
-            return const AndroidTermuxPermissionResult();
-          }
-          return AndroidTermuxPermissionResult(
-            granted: raw['granted'] as bool? ?? false,
-            status: raw['status'] as String? ?? 'denied',
-            termuxStatus: _decodeTermuxStatus(raw),
-          );
-        },
-      );
+  static Future<AndroidTermuxPermissionResult> requestTermuxPermission() async {
+    final raw = await _invokeMap(_termuxChannel, 'requestPermission');
+    if (raw == null) return const AndroidTermuxPermissionResult();
+    return AndroidTermuxPermissionResult(
+      granted: raw['granted'] as bool? ?? false,
+      status: raw['status'] as String? ?? 'denied',
+      termuxStatus: _decodeTermuxStatus(raw),
+    );
+  }
 
   static Future<bool> openTermuxApp() =>
-      _androidCall(_termuxChannel, 'openTermuxApp', false);
+      _invokeBool(_termuxChannel, 'openTermuxApp');
 
-  static Future<AndroidAccessibilityStatus> getAccessibilityStatus() =>
-      _androidCall(
-        _phoneUseChannel,
-        'getAccessibilityStatus',
-        const AndroidAccessibilityStatus(),
-        decode: (raw) {
-          if (raw is! Map<Object?, Object?>) {
-            return const AndroidAccessibilityStatus();
-          }
-          return AndroidAccessibilityStatus(
-            enabled: raw['enabled'] as bool? ?? false,
-            connected: raw['connected'] as bool? ?? false,
-            sdkInt: (raw['sdkInt'] as num?)?.toInt() ?? 0,
-          );
-        },
-      );
+  static Future<AndroidAccessibilityStatus> getAccessibilityStatus() async {
+    final raw = await _invokeMap(_phoneUseChannel, 'getAccessibilityStatus');
+    if (raw == null) return const AndroidAccessibilityStatus();
+    return AndroidAccessibilityStatus(
+      enabled: raw['enabled'] as bool? ?? false,
+      connected: raw['connected'] as bool? ?? false,
+      sdkInt: (raw['sdkInt'] as num?)?.toInt() ?? 0,
+    );
+  }
 
   static Future<bool> openAccessibilitySettings() =>
-      _androidCall(_phoneUseChannel, 'openAccessibilitySettings', false);
+      _invokeBool(_phoneUseChannel, 'openAccessibilitySettings');
 
   static Future<({bool ok, String outputText})> runTermuxShell({
     required String command,
@@ -248,16 +233,11 @@ class BistrePowerGuardHost {
     required String executablePath,
     required List<String> args,
     String? workDir,
-  }) => _androidCall(
-    _termuxChannel,
-    'runCommand',
-    false,
-    arguments: <String, Object?>{
-      'path': executablePath,
-      'args': args,
-      'workDir': workDir,
-    },
-  );
+  }) => _invokeBool(_termuxChannel, 'runCommand', <String, Object?>{
+    'path': executablePath,
+    'args': args,
+    'workDir': workDir,
+  });
 
   static AndroidPowerState _decodePowerState(Map<Object?, Object?>? raw) {
     if (raw == null) return const AndroidPowerState();
