@@ -10,10 +10,7 @@ class DesktopWindowBounds {
     required this.maximized,
   });
 
-  final int x;
-  final int y;
-  final int width;
-  final int height;
+  final int x, y, width, height;
   final bool maximized;
 
   String toJsonString() => jsonEncode(<String, Object?>{
@@ -63,15 +60,11 @@ class QuickAskWindowBounds {
   });
 
   static const String kvKey = 'ui.quick_ask_bounds';
-  static const int minWidth = 360;
-  static const int minHeight = 320;
-  static const int maxWidth = 1200;
+  static const int minWidth = 360, minHeight = 320, maxWidth = 1200;
   static const int maxHeight = 1000;
 
-  final int? x;
-  final int? y;
-  final int width;
-  final int height;
+  final int? x, y;
+  final int width, height;
 
   String toJsonString() => jsonEncode(<String, Object?>{
     if (x != null) 'x': x,

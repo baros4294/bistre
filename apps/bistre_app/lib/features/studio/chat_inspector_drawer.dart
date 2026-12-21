@@ -27,9 +27,8 @@ class ChatInspectorDrawer extends StatefulWidget {
 
 class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   final TextEditingController _promptCtrl = TextEditingController();
-  final FocusNode _promptFocus = FocusNode();
   final TextEditingController _chatLimitCtrl = TextEditingController();
-  final FocusNode _chatLimitFocus = FocusNode();
+  final FocusNode _promptFocus = FocusNode(), _chatLimitFocus = FocusNode();
   String? _syncedThreadId;
   int? _syncedChatCap;
 

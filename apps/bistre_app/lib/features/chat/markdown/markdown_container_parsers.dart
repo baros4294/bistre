@@ -264,12 +264,8 @@ final class _ListItemCursor {
 
   final List<String> itemLines;
   final int minContentCol;
-  int lastConsumed;
-  int index;
-  bool loose = false;
-  bool sawBlankInside = false;
-  int inFenceCu = 0;
-  int inFenceLen = 0;
+  int lastConsumed, index, inFenceCu = 0, inFenceLen = 0;
+  bool loose = false, sawBlankInside = false;
 }
 
 ({

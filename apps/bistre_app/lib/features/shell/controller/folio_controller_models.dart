@@ -43,13 +43,9 @@ class ComposerAttachment {
     this.inlineReference = '',
   });
 
-  final String id;
-  final String name;
-  final String mimeType;
-  final String path;
+  final String id, name, mimeType, path, inlineReference;
   final int sizeBytes;
   final bool isImage;
-  final String inlineReference;
 }
 
 /// Sibling branch coordinates for a DAG node (e.g. `1 / 2`).
@@ -61,8 +57,7 @@ class BranchSlotInfo {
   });
 
   final String parentKey;
-  final int index;
-  final int total;
+  final int index, total;
 }
 
 /// How many messages a chat opens with; longer chats load older pages on request.
@@ -119,8 +114,7 @@ const int kMaxToolActivitiesPerThread = 200;
 class PromptPreset {
   const PromptPreset({required this.name, required this.text});
 
-  final String name;
-  final String text;
+  final String name, text;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
@@ -145,8 +139,7 @@ class FolioChatActionState {
   bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
-  bool liveVoiceHandsFree = false;
-  bool androidKeepReadyInBackground = false;
+  bool liveVoiceHandsFree = false, androidKeepReadyInBackground = false;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
   AndroidAccessibilityStatus androidAccessibilityStatus =
@@ -161,9 +154,7 @@ class FolioLibraryState {
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false;
-  bool wipePending = false;
-  bool installingSkill = false;
+  bool loaded = false, wipePending = false, installingSkill = false;
 }
 
 /// What the Android foreground service should do.
@@ -176,10 +167,8 @@ class AndroidServicePlan {
     this.keepReady = false,
   });
 
-  final bool run;
+  final bool run, holdLocks, keepReady;
   final int activeCount;
-  final bool holdLocks;
-  final bool keepReady;
 
   @override
   bool operator ==(Object other) =>
@@ -217,16 +206,11 @@ AndroidServicePlan androidServicePlan({
 
 /// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
 /// `bistre_storage::sanitize_portable_meta`).
-const Set<String> kVolatilePortableMetaKeys = <String>{
-  'server_state',
-  'reasoning_blocks',
-  'signature',
-  'encrypted_content',
-  'thought_signature',
-  'redacted_thinking',
-  'response_id',
-  'interaction_id',
-};
+final Set<String> kVolatilePortableMetaKeys =
+    'server_state reasoning_blocks signature encrypted_content '
+            'thought_signature redacted_thinking response_id interaction_id'
+        .split(' ')
+        .toSet();
 
 /// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
 /// keeping portable thinking text, attachments, and usage (`A-070`).

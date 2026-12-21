@@ -9,8 +9,7 @@ import '../overlays/popover_placement.dart';
 /// Shared layout measurements read by [DockChannel] and [_RenderSlideFollower] at paint time.
 class DockMetrics {
   double sidebarWidth = 0.0;
-  bool overlayMode = false;
-  bool fromRight = false;
+  bool overlayMode = false, fromRight = false;
 }
 
 /// Live animation channel for one `SidebarDock` instance.
@@ -93,8 +92,7 @@ class SidebarDockMotion extends InheritedWidget {
     required super.child,
   });
 
-  final List<DockChannel> leadingChannels;
-  final List<DockChannel> trailingChannels;
+  final List<DockChannel> leadingChannels, trailingChannels;
 
   static SidebarDockMotion? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SidebarDockMotion>();
@@ -115,8 +113,7 @@ class SidebarDockSlideFollower extends StatelessWidget {
   });
 
   final Widget child;
-  final double leadingFactor;
-  final double trailingFactor;
+  final double leadingFactor, trailingFactor;
 
   @override
   Widget build(BuildContext context) {
