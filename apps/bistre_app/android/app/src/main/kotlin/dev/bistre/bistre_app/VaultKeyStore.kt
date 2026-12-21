@@ -114,24 +114,6 @@ object VaultKeyStore {
         return createAndPersistNewKey(file, backend, kek)
     }
 
-    /**
-     * Explicit user-initiated recovery after a permanent Keystore invalidation: sets aside the
-     * unreadable wrapped file, regenerates the Keystore KEK, and wraps a fresh 32-byte data key.
-     */
-    fun recoverResetVaultKey(context: Context): ByteArray {
-        val backend = activeBackend()
-        val file = AtomicFile(File(context.noBackupFilesDir, WRAPPED_FILE))
-        if (file.baseFile.exists()) {
-            val setAside = file.baseFile.renameTo(
-                File(context.noBackupFilesDir, "$WRAPPED_FILE.unreadable-${System.currentTimeMillis()}"),
-            )
-            if (!setAside) file.delete()
-        }
-        runCatching { backend.deleteKek() }
-        val kek = backend.loadOrCreateKek()
-        return createAndPersistNewKey(file, backend, kek)
-    }
-
     internal fun classifyKeystoreError(
         err: Throwable,
         hadExistingWrappedKey: Boolean,

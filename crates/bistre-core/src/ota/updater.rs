@@ -9,8 +9,6 @@
 //! - Signed `manifest_json` + `manifest_sig` are persisted in `staged.json` so `ota_verify`
 //!   re-verifies Ed25519 + expiry + FD-pinned SHA-256 before any privileged install (`A-031`).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use bistre_crypto::verify_minisign_bytes;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, UpdateCheckResult};
 
@@ -213,7 +211,7 @@ pub(crate) async fn check_for_updates_on_channel(
     verify_minisign_bytes(pk, &manifest_bytes, &sig_text)?;
 
     let parsed = crate::ota_manifest::OtaManifestV2::parse(&manifest_bytes)?;
-    let now_ms = now_unix_ms();
+    let now_ms = crate::turn_context::utc_now_unix_ms();
     parsed.validate_freshness(now_ms, true)?;
     let manifest_json = String::from_utf8(manifest_bytes)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_utf8"))?;
@@ -279,16 +277,6 @@ async fn read_bounded(
 ) -> BistreResult<Vec<u8>> {
     let err = BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail);
     crate::http_clients::read_body_capped(resp, max, err.clone(), err).await
-}
-
-pub(crate) fn now_unix_ms() -> i64 {
-    let Ok(d) = SystemTime::now().duration_since(UNIX_EPOCH) else {
-        return 0;
-    };
-    let Ok(ms) = i64::try_from(d.as_millis()) else {
-        return 0;
-    };
-    ms
 }
 
 #[cfg(test)]

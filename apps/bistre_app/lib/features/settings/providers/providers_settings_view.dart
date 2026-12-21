@@ -57,7 +57,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
-  bool _confirmDelete = false;
   bool _shareWithKey = false;
   EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
@@ -66,6 +65,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   int _advLoadEpoch = 0;
   bool _advLoaded = false;
   List<String> _storedKeys = const <String>[];
+  int _lastKeysRevision = -1;
   final Set<int> _revealedKeyIndices = <int>{};
   String _syncedName = '';
   String _syncedBaseUrl = '';
@@ -199,7 +199,15 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void _onControllerChanged() {
     if (!mounted) return;
     _maybeScrollToPendingSection();
-    if (_syncSelection()) setState(() {});
+    final changed = _syncSelection();
+    final rev = widget.controller.catalog.providerKeysRevision;
+    if (rev != _lastKeysRevision) {
+      _lastKeysRevision = rev;
+      if (_selectedId != null) {
+        unawaited(_reloadStoredKeys(_selectedId!));
+      }
+    }
+    if (changed) setState(() {});
   }
 
   @override
@@ -264,7 +272,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     final epoch = ++_advLoadEpoch;
     _selectedId = p.id;
     _creating = false;
-    _confirmDelete = false;
     _shareWithKey = false;
     _iconPickerOpen = false;
     _showKey = false;
@@ -311,7 +318,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _flushIfDirty();
     setState(() {
       _creating = false;
-      _confirmDelete = false;
       _subpage = 'import';
       _mobileShowingDetail = true;
     });
@@ -358,7 +364,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     setState(() {
       _creating = true;
       _mobileShowingDetail = true;
-      _confirmDelete = false;
       _createPreset = tpl;
     });
   }
@@ -808,23 +813,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               provider: p,
               shareWithKey: _shareWithKey,
               onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
-              confirmDelete: _confirmDelete,
               onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeletePressed: () async {
-                if (!_confirmDelete) {
-                  setState(() => _confirmDelete = true);
-                  return;
-                }
+              onDeletePressed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
                 if (mounted) {
                   setState(() {
-                    _confirmDelete = false;
                     _selectedId = null;
                     _mobileShowingDetail = false;
                     _syncSelection();
                   });
                 }
-              },
+              }()),
             ),
           ],
         ),
