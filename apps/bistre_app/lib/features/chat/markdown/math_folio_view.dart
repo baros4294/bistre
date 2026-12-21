@@ -9,6 +9,7 @@ import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'math_fraction_layout.dart';
+import 'math_spoken_semantics.dart';
 
 /// Pure-Dart TeX math formula renderer backed by Bistre's bundled offline `NotoSansMath` font.
 /// Zero WebView, zero third-party packages, zero Material/Cupertino dependencies.
@@ -33,6 +34,28 @@ class MathFolioView extends StatefulWidget {
   /// Converts TeX commands, fractions, roots, superscripts, and subscripts into clean
   /// copyable Unicode glyphs rendered in `NotoSansMath`.
   static String renderInlineUnicode(String tex) => _renderInlineMath(tex);
+
+  /// Serializes inline TeX into a localized spoken phrase for screen readers.
+  static String renderInlineSpoken(
+    String tex,
+    BistreLocalizationController l10n,
+  ) => serializeMathAstToSpoken(_parseMathNodes(tex.trim()), l10n);
+
+  /// Builds an inline math `TextSpan` with Unicode glyphs and localized spoken semantics.
+  static TextSpan buildInlineSpan({
+    required String latex,
+    required TextStyle baseStyle,
+    required Color color,
+    required bool isRtl,
+    BistreLocalizationController? l10n,
+  }) {
+    final rendered = _renderInlineMath(latex);
+    return TextSpan(
+      text: isRtl ? '\u2066$rendered\u2069' : rendered,
+      semanticsLabel: l10n == null ? null : renderInlineSpoken(latex, l10n),
+      style: baseStyle.copyWith(fontFamily: MathFontGate.family, color: color),
+    );
+  }
 
   @visibleForTesting
   static int debugCountAstNodes(String latex) =>
@@ -89,12 +112,19 @@ class _MathFolioViewState extends State<MathFolioView> {
       color: theme.inkPrimary,
     );
 
-    final rendered = Directionality(
-      textDirection: TextDirection.ltr,
-      child: _MathExprWidget(
-        nodes: _parseMathNodes(widget.latex.trim()),
-        style: mathStyle,
-        hairlineColor: theme.inkSecondary,
+    final nodes = _parseMathNodes(widget.latex.trim());
+    final spokenText = serializeMathAstToSpoken(nodes, l10n);
+    final rendered = Semantics(
+      container: true,
+      label: spokenText,
+      excludeSemantics: true,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: _MathExprWidget(
+          nodes: nodes,
+          style: mathStyle,
+          hairlineColor: theme.inkSecondary,
+        ),
       ),
     );
 

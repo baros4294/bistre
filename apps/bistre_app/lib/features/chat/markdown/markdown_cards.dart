@@ -9,7 +9,6 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
@@ -393,6 +392,7 @@ class InlineRichTextState extends State<InlineRichText> {
   }
 
   ValueChanged<String>? _onOpenLink;
+  BistreLocalizationController? _l10n;
   String? _cachedPlain;
   TextSpan? _cachedSpan;
   Object? _cachedKey;
@@ -574,24 +574,18 @@ class InlineRichTextState extends State<InlineRichText> {
             spans.add(TextSpan(text: label, style: currentStyle));
           }
         case MdInlineMath(:final latex, :final raw):
-          if (rendersMath) {
-            final rendered = MathFolioView.renderInlineUnicode(latex);
-            final isolated = isRtl ? '\u2066$rendered\u2069' : rendered;
-            spans.add(
-              TextSpan(
-                text: isolated,
-                style: currentStyle.copyWith(
-                  fontFamily: MathFontGate.family,
-                  color: inLink ? theme.accentBrass : theme.inkPrimary,
-                ),
-              ),
-            );
-          } else {
-            spans.add(TextSpan(text: raw, style: currentStyle));
-          }
-        case MdSubscript(:final text):
-          addScript(text);
-        case MdSuperscript(:final text):
+          spans.add(
+            rendersMath
+                ? MathFolioView.buildInlineSpan(
+                    latex: latex,
+                    baseStyle: currentStyle,
+                    color: inLink ? theme.accentBrass : theme.inkPrimary,
+                    isRtl: isRtl,
+                    l10n: _l10n,
+                  )
+                : TextSpan(text: raw, style: currentStyle),
+          );
+        case MdSubscript(:final text) || MdSuperscript(:final text):
           addScript(text);
       }
     }
@@ -601,6 +595,7 @@ class InlineRichTextState extends State<InlineRichText> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    _l10n = BistreLocalizations.maybeOf(context);
     final rendersMath = MdDisplay.rendersMath(context);
     _onOpenLink = MdDisplay.linkOpener(context);
     final rawRefs = MdDisplay.refsOf(context);
@@ -612,6 +607,7 @@ class InlineRichTextState extends State<InlineRichText> {
       rendersMath,
       refs,
       isRtl,
+      _l10n?.activeLocale,
       theme.accentBrass,
       theme.bgSurface,
       theme.inkPrimary,
@@ -634,6 +630,10 @@ class InlineRichTextState extends State<InlineRichText> {
         textAlign: widget.textAlign,
       );
     }
-    return Text.rich(_cachedSpan!, textAlign: widget.textAlign);
+    return Text.rich(
+      _cachedSpan!,
+      key: ValueKey<String?>(_l10n?.activeLocale),
+      textAlign: widget.textAlign,
+    );
   }
 }

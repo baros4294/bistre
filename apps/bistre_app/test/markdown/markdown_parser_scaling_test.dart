@@ -3,7 +3,14 @@ import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
+import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
+import 'package:bistre_app/features/chat/markdown/math_spoken_semantics.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
 
 const double _kMaxLinearRatio = 6.0;
 
@@ -344,5 +351,116 @@ void main() {
         expect(uLarge / uSmall, lessThanOrEqualTo(_kMaxLinearRatio));
       },
     );
+  });
+
+  group('math AST spoken semantics serialization and bounds', () {
+    BistreLocalizationController catalogFor(String locale) =>
+        loadShellCatalogs()..setLocale(locale);
+
+    test('serializes fractions, roots, scripts, symbols, and matrices in en, vi, ar', () {
+      final en = catalogFor('en');
+      final vi = catalogFor('vi');
+      final ar = catalogFor('ar');
+
+      expect(
+        MathFolioView.renderInlineSpoken(r'x^2 + \sqrt{\frac{a}{b}}', en),
+        'x squared plus square root of a over b',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(r'y^3 - z^n + a_i', en),
+        'y cubed minus z to the power of n plus a subscript i',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(r'x_i^2', en),
+        'x subscript i, to the power of 2',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(
+          r'\alpha \leq \beta \implies \infty',
+          en,
+        ),
+        'alpha less than or equal to beta implies infinity',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(r'\sqrt{c^2 + 1}', en),
+        'square root of c squared plus 1, end root',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(r'\frac{\frac{a}{b}}{c}', en),
+        'fraction, a over b over c, end fraction',
+      );
+
+      const matrixTex = r'\begin{pmatrix} a & b \\ c & d \end{pmatrix}';
+      expect(
+        MathFolioView.renderInlineSpoken(matrixTex, en),
+        '2 by 2 matrix: row 1: a, b; row 2: c, d',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(matrixTex, vi),
+        'ma trận 2 nhân 2: hàng 1: a, b; hàng 2: c, d',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(matrixTex, ar),
+        'مصفوفة 2 في 2: صف 1: a, b; صف 2: c, d',
+      );
+      expect(MathFolioView.renderInlineSpoken(r'\frac{a}{b}', vi), 'a trên b');
+      expect(
+        MathFolioView.renderInlineSpoken(r'\sqrt{x}', vi),
+        'căn bậc hai của x',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(r'x_i^n', vi),
+        'x chỉ số dưới i, mũ n',
+      );
+      expect(MathFolioView.renderInlineSpoken(r'\frac{a}{b}', ar), 'a على b');
+      expect(
+        MathFolioView.renderInlineSpoken(r'\sqrt{x}', ar),
+        'الجذر التربيعي لـ x',
+      );
+      expect(
+        MathFolioView.renderInlineSpoken(r'x_i^n', ar),
+        'x مؤشر سفلي i، أس n',
+      );
+    });
+
+    test('enforces depth, AST node, matrix cell caps and empty fallback', () {
+      final en = catalogFor('en');
+
+      expect(
+        serializeMathAstToSpoken(const <MathNode>[], en),
+        en.t(L10nKey.chatMathSpokenFormulaFallback),
+      );
+
+      List<MathNode> deep = const <MathNode>[MathTextNode('x')];
+      for (var i = 0; i < kMaxMathSpokenDepth + 8; i++) {
+        deep = <MathNode>[
+          MathFracNode(const <MathNode>[MathTextNode('1')], deep),
+        ];
+      }
+      final deepSpoken = serializeMathAstToSpoken(deep, en);
+      expect(deepSpoken, isNotEmpty);
+      expect(deepSpoken, contains('over'));
+
+      final wideNodes = List<MathNode>.generate(
+        kMaxMathAstNodes + 50,
+        (i) => MathTextNode('v$i'),
+      );
+      final wideSpoken = serializeMathAstToSpoken(wideNodes, en);
+      expect(wideSpoken, contains('v0'));
+      expect(wideSpoken, isNot(contains('v${kMaxMathAstNodes + 49}')));
+
+      final bigRows = List<List<List<MathNode>>>.generate(
+        20,
+        (r) => List<List<MathNode>>.generate(
+          10,
+          (c) => <MathNode>[MathTextNode('m${r}_$c')],
+        ),
+      );
+      final matrixSpoken = serializeMathAstToSpoken(<MathNode>[
+        MathMatrixNode(bigRows),
+      ], en);
+      expect(matrixSpoken, contains('10 by 10 matrix'));
+      expect(matrixSpoken, isNot(contains('m15_0')));
+    });
   });
 }
