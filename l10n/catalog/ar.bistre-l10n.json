@@ -1559,6 +1559,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.inspector.export_html": {
+      "message": "تصدير HTML (طباعة / PDF)",
+      "context": "Export thread as print-ready HTML button",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.inspector.export_json": {
       "message": "تصدير JSON",
       "context": "Export thread as JSON button",
@@ -3799,9 +3806,23 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "file_filter.html": {
+      "message": "ملفات HTML",
+      "context": "File dialog filter label for HTML files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "file_filter.json": {
       "message": "ملفات JSON",
       "context": "File dialog filter label for JSON files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "file_filter.markdown": {
+      "message": "ملفات Markdown",
+      "context": "File dialog filter label for Markdown files",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -4023,6 +4044,27 @@
       "context": "Empty state in command menu",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "palette.export_html": {
+      "message": "تصدير المحادثة كـ HTML (طباعة / PDF)",
+      "context": "Command palette action to export the active chat as print-ready HTML",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "palette.export_json": {
+      "message": "تصدير المحادثة كـ JSON",
+      "context": "Command palette action to export the active chat as JSON",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "palette.export_markdown": {
+      "message": "تصدير المحادثة كـ Markdown",
+      "context": "Command palette action to export the active chat as Markdown",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "palette.placeholder": {
@@ -8563,6 +8605,13 @@
       "context": "Save dialog title for exporting the active chat",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.storage.export_current_html": {
+      "message": "المحادثة كـ HTML",
+      "context": "Button exporting the current chat as print-ready HTML",
+      "tone": "concise_action",
+      "max_chars": 27,
       "placeholders": {}
     },
     "settings.storage.export_current_json": {
