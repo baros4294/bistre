@@ -103,7 +103,8 @@ class InspectorOverrideChoiceList<T> extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _InspectorOverrideTile(
+          _inspectorOverrideTile(
+            theme,
             label: noneLabel,
             selected: selectedId == null,
             leading: BistreIcon(
@@ -114,7 +115,8 @@ class InspectorOverrideChoiceList<T> extends StatelessWidget {
             onTap: () => onSelect(null),
           ),
           for (final item in items)
-            _InspectorOverrideTile(
+            _inspectorOverrideTile(
+              theme,
               label: labelOf(item),
               selected: selectedId == idOf(item),
               leading: leadingOf(item, selectedId == idOf(item)),
@@ -126,63 +128,45 @@ class InspectorOverrideChoiceList<T> extends StatelessWidget {
   }
 }
 
-class _InspectorOverrideTile extends StatelessWidget {
-  const _InspectorOverrideTile({
-    required this.label,
-    required this.selected,
-    required this.leading,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Widget leading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      semanticsLabel: label,
-      selected: selected,
-      onTap: onTap,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgSurface
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 8,
-            vertical: 6,
-          ),
-          child: Row(
-            children: [
-              leading,
-              const SizedBox(width: 8),
-              Expanded(
-                child: InkText(
-                  label,
-                  role: selected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.captionMeta,
-                  color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (selected)
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
-            ],
-          ),
-        ),
+Widget _inspectorOverrideTile(
+  BistreThemeData theme, {
+  required String label,
+  required bool selected,
+  required Widget leading,
+  required VoidCallback onTap,
+}) => BistreInteractive(
+  semanticsLabel: label,
+  selected: selected,
+  onTap: onTap,
+  builder: (_, hovered, _) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: selected ? theme.bgSurface : (hovered ? theme.hoverTint : null),
+      borderRadius: BistreRadius.control,
+    ),
+    child: Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 8,
+        vertical: 6,
       ),
-    );
-  }
-}
+      child: Row(
+        children: [
+          leading,
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkText(
+              label,
+              role: selected
+                  ? InkTextRole.labelStrong
+                  : InkTextRole.captionMeta,
+              color: selected ? theme.inkPrimary : theme.inkSecondary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (selected)
+            BistreIcon(BistreUiIcon.check, size: 13, color: theme.accentBrass),
+        ],
+      ),
+    ),
+  ),
+);

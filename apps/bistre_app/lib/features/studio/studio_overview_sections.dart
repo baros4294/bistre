@@ -11,6 +11,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/composer/composer_asides.dart' show studioGoalStatusDisplay;
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
@@ -83,25 +84,12 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     setState(() => _editing = false);
   }
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final g = widget.goal;
-    final badgeStatus = switch (g.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = studioGoalStatusDisplay(g.status);
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
 
@@ -253,10 +241,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  WaxSealBadge(
-                    label: l10n.t(_statusKey(g.status)),
-                    status: badgeStatus,
-                  ),
+                  WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
                     InkText(
                       l10n.t(

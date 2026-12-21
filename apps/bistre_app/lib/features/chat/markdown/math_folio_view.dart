@@ -46,17 +46,11 @@ class MathFolioView extends StatefulWidget {
   State<MathFolioView> createState() => _MathFolioViewState();
 }
 
-class _MathFolioViewState extends State<MathFolioView> {
-  bool _copied = false;
-  Timer? _copiedTimer;
-
+class _MathFolioViewState extends State<MathFolioView>
+    with CopiedFeedbackMixin<MathFolioView> {
   void _copy() {
     widget.onCopyLatex(widget.latex);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
+    flashCopiedFeedback();
   }
 
   @override
@@ -68,7 +62,6 @@ class _MathFolioViewState extends State<MathFolioView> {
 
   @override
   void dispose() {
-    _copiedTimer?.cancel();
     MathFontGate.ready.removeListener(_onFontReady);
     super.dispose();
   }
@@ -124,10 +117,10 @@ class _MathFolioViewState extends State<MathFolioView> {
             ),
             const SizedBox(width: 8),
             BistreIconButton(
-              icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+              icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
               size: 13,
               dimension: 28,
-              color: _copied ? theme.statusOk : theme.inkMuted,
+              color: copiedFeedback ? theme.statusOk : theme.inkMuted,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
               onPressed: _copy,
             ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 export 'bistre_decorations.dart'
@@ -303,4 +305,27 @@ class BistreSpacing {
   static const double readingWidthMin = 600;
   static const double readingWidthDefault = 760;
   static const double readingWidthMax = 1120;
+}
+
+/// Mixin for stateful widgets that briefly flash a copied state after copying.
+mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
+  String _copiedTag = '';
+  Timer? _copiedTimer;
+
+  bool get copiedFeedback => _copiedTag.isNotEmpty;
+  String get copiedFeedbackTag => _copiedTag;
+
+  void flashCopiedFeedback([String tag = '1']) {
+    setState(() => _copiedTag = tag);
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => _copiedTag = '');
+    });
+  }
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    super.dispose();
+  }
 }

@@ -281,7 +281,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           Row(
             children: [
               Expanded(
-                child: _StatusRow(
+                child: _statusRow(
+                  theme,
                   icon: BistreUiIcon.folder,
                   label: l10n.t(L10nKey.chatToolsWorkspace),
                   // No "Off" caption; the empty detail and the button say it.
@@ -312,7 +313,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           Row(
             children: [
               Expanded(
-                child: _StatusRow(
+                child: _statusRow(
+                  theme,
                   icon: BistreUiIcon.globe,
                   label: l10n.t(L10nKey.chatToolsWebSearch),
                   muted: toolsOff,
@@ -365,59 +367,42 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 }
 
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({
-    required this.icon,
-    required this.label,
-    required this.detail,
-    required this.active,
-    this.muted = false,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final String? detail;
-  final bool active;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Row(
-      children: [
-        BistreIcon(
-          icon,
-          size: 13,
-          color: active ? theme.statusOk : theme.inkMuted,
-        ),
-        const SizedBox(width: BistreSpacing.s8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkText(
-                label,
+Widget _statusRow(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
+  required String? detail,
+  required bool active,
+  bool muted = false,
+}) => Row(
+  children: [
+    BistreIcon(icon, size: 13, color: active ? theme.statusOk : theme.inkMuted),
+    const SizedBox(width: BistreSpacing.s8),
+    Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkText(
+            label,
+            role: InkTextRole.captionMeta,
+            color: muted ? theme.inkMuted : theme.inkPrimary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          // A folder path keeps its own order in RTL.
+          if (detail case final text?)
+            OwnDirection(
+              text: text,
+              child: InkText(
+                text,
                 role: InkTextRole.captionMeta,
-                color: muted ? theme.inkMuted : theme.inkPrimary,
+                color: active ? theme.statusOk : theme.inkMuted,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              // A folder path keeps its own order in RTL.
-              if (detail case final text?)
-                OwnDirection(
-                  text: text,
-                  child: InkText(
-                    text,
-                    role: InkTextRole.captionMeta,
-                    color: active ? theme.statusOk : theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
+            ),
+        ],
+      ),
+    ),
+  ],
+);

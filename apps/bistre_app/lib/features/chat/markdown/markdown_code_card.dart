@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -50,11 +49,10 @@ class FencedCodeCard extends StatefulWidget {
   State<FencedCodeCard> createState() => _FencedCodeCardState();
 }
 
-class _FencedCodeCardState extends State<FencedCodeCard> {
-  bool _copied = false;
+class _FencedCodeCardState extends State<FencedCodeCard>
+    with CopiedFeedbackMixin<FencedCodeCard> {
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
-  Timer? _copiedTimer;
   final ScrollController _hScrollCtrl = ScrollController();
 
   final CodeChunkController _chunks = CodeChunkController();
@@ -73,7 +71,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
 
   @override
   void dispose() {
-    _copiedTimer?.cancel();
     _hScrollCtrl.dispose();
     super.dispose();
   }
@@ -90,11 +87,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     } else {
       widget.onCopy?.call();
     }
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
+    flashCopiedFeedback();
   }
 
   @override
@@ -156,7 +149,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       l10n.currentCatalog,
       wrap,
       _folded,
-      _copied,
+      copiedFeedback,
       isSvg,
       _previewSvg,
       overrides,
@@ -286,15 +279,15 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                   ),
                                 ),
                               BistreIconButton(
-                                icon: _copied
+                                icon: copiedFeedback
                                     ? BistreUiIcon.check
                                     : BistreUiIcon.copy,
                                 size: 13,
                                 dimension: 26,
-                                color: _copied
+                                color: copiedFeedback
                                     ? theme.statusOk
                                     : theme.inkSecondary,
-                                semanticsLabel: _copied
+                                semanticsLabel: copiedFeedback
                                     ? l10n.t(L10nKey.chatActionCopied)
                                     : l10n.t(L10nKey.chatCodeCopy),
                                 onPressed: _handleCopy,

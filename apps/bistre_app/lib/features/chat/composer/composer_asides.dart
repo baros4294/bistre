@@ -29,6 +29,8 @@ class ComposerAsides extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
     final goal = ctrl.threadGoal;
     return Column(
@@ -36,106 +38,101 @@ class ComposerAsides extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (goal != null)
-          _GoalStrip(
+          _goalStrip(
+            theme,
+            l10n,
             goal: goal,
             onClear: () => unawaited(ctrl.setThreadGoal('')),
           ),
         if (goal != null && ctrl.sideQuestion.isNotEmpty)
           const SizedBox(height: BistreSpacing.s8),
-        if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(controller: ctrl),
+        if (ctrl.sideQuestion.isNotEmpty)
+          _sideAnswerCard(context, theme, l10n, ctrl),
       ],
     );
   }
 }
 
-class _GoalStrip extends StatelessWidget {
-  const _GoalStrip({required this.goal, required this.onClear});
-
-  final EngineThreadGoal goal;
-  final VoidCallback onClear;
-
-  static L10nKey _goalStatusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final completed = goal.completed;
-    final statusBadge = switch (goal.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
+/// Maps a thread goal status string to its localized label key and badge tone.
+(L10nKey, WaxSealStatus) studioGoalStatusDisplay(String status) =>
+    switch (status) {
+      'checking' => (L10nKey.studioGoalStatusVerifying, WaxSealStatus.warn),
+      'waiting_tasks' => (
+        L10nKey.studioGoalStatusWaitingForTasks,
+        WaxSealStatus.warn,
+      ),
+      'completed' => (L10nKey.studioGoalStatusCompleted, WaxSealStatus.ok),
+      'stopped' => (L10nKey.studioGoalStatusStopped, WaxSealStatus.error),
+      _ => (L10nKey.studioGoalStatusActive, WaxSealStatus.neutral),
     };
-    return FolioSurface(
-      borderRadius: 11,
-      padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
-      child: Row(
-        children: [
-          BistreIcon(
-            completed ? BistreUiIcon.check : BistreUiIcon.think,
-            size: 13,
-            color: completed ? theme.statusOk : theme.accentBrass,
-          ),
-          const SizedBox(width: BistreSpacing.s8),
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkText(
-                          l10n.t(
-                            completed
-                                ? L10nKey.composerGoalDone
-                                : L10nKey.composerGoalOpen,
-                            <String, Object?>{'goal': goal.objective},
-                          ),
-                          role: InkTextRole.bodyCompact,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+
+Widget _goalStrip(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineThreadGoal goal,
+  required VoidCallback onClear,
+}) {
+  final completed = goal.completed;
+  final (statusKey, statusBadge) = studioGoalStatusDisplay(goal.status);
+  return FolioSurface(
+    borderRadius: 11,
+    padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
+    child: Row(
+      children: [
+        BistreIcon(
+          completed ? BistreUiIcon.check : BistreUiIcon.think,
+          size: 13,
+          color: completed ? theme.statusOk : theme.accentBrass,
+        ),
+        const SizedBox(width: BistreSpacing.s8),
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkText(
+                        l10n.t(
+                          completed
+                              ? L10nKey.composerGoalDone
+                              : L10nKey.composerGoalOpen,
+                          <String, Object?>{'goal': goal.objective},
                         ),
+                        role: InkTextRole.bodyCompact,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: 6),
-                      WaxSealBadge(
-                        label: l10n.t(_goalStatusKey(goal.status)),
-                        status: statusBadge,
-                      ),
-                    ],
-                  ),
-                  if (completed && goal.summary.isNotEmpty)
-                    InkText(
-                      goal.summary,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                ],
-              ),
+                    const SizedBox(width: 6),
+                    WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
+                  ],
+                ),
+                if (completed && goal.summary.isNotEmpty)
+                  InkText(
+                    goal.summary,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkSecondary,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
             ),
           ),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.composerGoalClear),
-            onPressed: onClear,
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+        BistreIconButton(
+          icon: BistreUiIcon.close,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.composerGoalClear),
+          onPressed: onClear,
+        ),
+      ],
+    ),
+  );
 }
 
 class ComposerQuoteBanner extends StatelessWidget {
@@ -203,140 +200,116 @@ class ComposerQuoteBanner extends StatelessWidget {
   }
 }
 
-class _SideAnswerCard extends StatelessWidget {
-  const _SideAnswerCard({required this.controller});
-
-  final FolioController controller;
-
-  Widget _buildHeader(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String? answer,
-  ) => Row(
-    children: [
-      BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
-      const SizedBox(width: BistreSpacing.s8),
-      Expanded(
-        child: InkText(
-          l10n.t(L10nKey.composerSideTitle),
-          role: InkTextRole.labelStrong,
-        ),
+Widget _sideAnswerHeader(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  String? answer,
+) => Row(
+  children: [
+    BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
+    const SizedBox(width: BistreSpacing.s8),
+    Expanded(
+      child: InkText(
+        l10n.t(L10nKey.composerSideTitle),
+        role: InkTextRole.labelStrong,
       ),
-      if (answer != null)
-        BistreIconButton(
-          icon: BistreUiIcon.copy,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-          onPressed: () => unawaited(controller.copyText(answer)),
-        ),
+    ),
+    if (answer != null)
       BistreIconButton(
-        icon: BistreUiIcon.close,
+        icon: BistreUiIcon.copy,
         size: 13,
         dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.shellDismiss),
-        onPressed: controller.dismissSideQuestion,
+        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+        onPressed: () => unawaited(ctrl.copyText(answer)),
       ),
+    BistreIconButton(
+      icon: BistreUiIcon.close,
+      size: 13,
+      dimension: 28,
+      semanticsLabel: l10n.t(L10nKey.shellDismiss),
+      onPressed: ctrl.dismissSideQuestion,
+    ),
+  ],
+);
+
+Widget _sideAnswerCard(
+  BuildContext context,
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+) {
+  final answer = ctrl.sideAnswer;
+  final mq = MediaQuery.of(context);
+  final avail = math.max(
+    0.0,
+    mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
+  );
+  final viewportCap = math.min(420.0, avail * 0.38);
+  final maxBodyHeight = math.min(
+    mq.textScaler.scale(kSideAnswerMaxHeight),
+    viewportCap,
+  );
+  final questionText = InkText(
+    ctrl.sideQuestion,
+    role: InkTextRole.captionMeta,
+    color: theme.inkSecondary,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+  );
+  final answerView = answer == null
+      ? InkText(
+          l10n.t(L10nKey.composerSideAnswering),
+          role: InkTextRole.bodyCompact,
+          color: theme.inkMuted,
+        )
+      : MarkdownFolioView(
+          markdown: answer,
+          onCopyCode: ctrl.copyCode,
+          onOpenLink: ctrl.openLink,
+          renderMath: ctrl.uiPrefs.renderMathFormulas,
+        );
+  final compact = viewportCap < 96.0;
+  final liveAnswer = Semantics(
+    liveRegion: true,
+    child: compact || answer == null
+        ? answerView
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxBodyHeight),
+            child: ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: answerView,
+            ),
+          ),
+  );
+  final content = Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _sideAnswerHeader(theme, l10n, ctrl, answer),
+      questionText,
+      const SizedBox(height: BistreSpacing.s8),
+      if (compact) liveAnswer else Flexible(child: liveAnswer),
     ],
   );
-
-  Widget _buildBody({
-    required BistreThemeData theme,
-    required Widget headerRow,
-    required Widget questionText,
-    required Widget answerView,
-    required bool hasAnswer,
-    required double maxBodyHeight,
-    required bool compact,
-  }) {
-    final liveAnswer = Semantics(
-      liveRegion: true,
-      child: compact || !hasAnswer
-          ? answerView
-          : ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxBodyHeight),
-              child: ScrollEdgeFade.singleChild(
-                fadeColor: theme.bgElevated,
-                child: answerView,
-              ),
-            ),
-    );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        headerRow,
-        questionText,
-        const SizedBox(height: BistreSpacing.s8),
-        if (compact) liveAnswer else Flexible(child: liveAnswer),
-      ],
-    );
-    if (!compact) return content;
-    return ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgElevated,
-      child: content,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final answer = ctrl.sideAnswer;
-    final mq = MediaQuery.of(context);
-    final avail = math.max(
-      0.0,
-      mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
-    );
-    final viewportCap = math.min(420.0, avail * 0.38);
-    final maxBodyHeight = math.min(
-      mq.textScaler.scale(kSideAnswerMaxHeight),
-      viewportCap,
-    );
-    final headerRow = _buildHeader(theme, l10n, answer);
-    final questionText = InkText(
-      ctrl.sideQuestion,
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-    final answerView = answer == null
-        ? InkText(
-            l10n.t(L10nKey.composerSideAnswering),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-          )
-        : MarkdownFolioView(
-            markdown: answer,
-            onCopyCode: ctrl.copyCode,
-            onOpenLink: ctrl.openLink,
-            renderMath: ctrl.uiPrefs.renderMathFormulas,
-          );
-    final compactViewport = viewportCap < 96.0;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: viewportCap),
-      child: FolioSurface(
-        tone: FolioTone.elevated,
-        borderRadius: 11,
-        boxShadow: theme.cardShadow,
-        padding: EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          compactViewport ? 4 : 8,
-          6,
-          compactViewport ? 4 : 10,
-        ),
-        child: _buildBody(
-          theme: theme,
-          headerRow: headerRow,
-          questionText: questionText,
-          answerView: answerView,
-          hasAnswer: answer != null,
-          maxBodyHeight: maxBodyHeight,
-          compact: compactViewport,
-        ),
+  return ConstrainedBox(
+    constraints: BoxConstraints(maxHeight: viewportCap),
+    child: FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: 11,
+      boxShadow: theme.cardShadow,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        BistreSpacing.s12,
+        compact ? 4 : 8,
+        6,
+        compact ? 4 : 10,
       ),
-    );
-  }
+      child: compact
+          ? ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: content,
+            )
+          : content,
+    ),
+  );
 }

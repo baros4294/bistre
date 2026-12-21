@@ -104,12 +104,16 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       : starters.where((p) => p.id == _selectedId).firstOrNull ??
             starters.firstOrNull;
 
+  void _resetError() {
+    _errorMessage = null;
+    _verificationFailed = false;
+  }
+
   void _selectOption(String id) {
     if (_selectedId == id) return;
     setState(() {
       _selectedId = id;
-      _errorMessage = null;
-      _verificationFailed = false;
+      _resetError();
       if (id == _kCustomId) _applyInitialLocalPreset();
     });
   }
@@ -118,19 +122,13 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (_selectedPresetSlug == preset.iconSlug) return;
     setState(() {
       _selectedPresetSlug = preset.iconSlug;
-      _errorMessage = null;
-      _verificationFailed = false;
+      _resetError();
       _ctrls[1].text = preset.iconSlug == 'server' ? '' : preset.defaultBaseUrl;
     });
   }
 
   void _clearError() {
-    if (_errorMessage != null || _verificationFailed) {
-      setState(() {
-        _errorMessage = null;
-        _verificationFailed = false;
-      });
-    }
+    if (_errorMessage != null || _verificationFailed) setState(_resetError);
   }
 
   static bool _isValidServerUrl(String raw) {
@@ -181,7 +179,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final preset = _resolveLocalPreset(_localPresets());
     final isCustom = preset == null || preset.iconSlug == 'server';
     final host = Uri.tryParse(url)?.host.trim() ?? '';
-    final providerName = !isCustom
+    final name = !isCustom
         ? preset.name
         : (host.isNotEmpty ? host : l10n.t(L10nKey.providerSetupLocalOption));
     await _runSave(
@@ -190,28 +188,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       localName: isCustom ? null : preset.name,
       localHost: _displayHost(url),
       action: () async {
-        final model = isCustom ? _ctrls[2].text.trim() : '';
-        final dialect = preset?.dialect ?? 'custom_openai';
-        final slug = preset?.iconSlug ?? 'server';
-        final key = isCustom ? _ctrls[3].text.trim() : null;
-        final created = verify
-            ? await widget.controller.verifyAndCreateCustomProvider(
-                name: providerName,
-                baseUrl: url,
-                defaultModel: model,
-                dialect: dialect,
-                iconSlug: slug,
-                apiKey: key,
-              )
-            : await widget.controller.createProvider(
-                name: providerName,
-                baseUrl: url,
-                defaultModel: model,
-                dialect: dialect,
-                iconSlug: slug,
-                apiKey: key,
-              );
-        return created != null;
+        final create = verify
+            ? widget.controller.verifyAndCreateCustomProvider
+            : widget.controller.createProvider;
+        return (await create(
+              name: name,
+              baseUrl: url,
+              defaultModel: isCustom ? _ctrls[2].text.trim() : '',
+              dialect: preset?.dialect ?? 'custom_openai',
+              iconSlug: preset?.iconSlug ?? 'server',
+              apiKey: isCustom ? _ctrls[3].text.trim() : null,
+            )) !=
+            null;
       },
     );
   }
@@ -223,12 +211,12 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     String? localHost,
   }) {
     final diag = widget.controller.lastDiagnosticKey;
-    final isConnectionError =
+    final isConnErr =
         diag == null ||
         diag == 'diag.provider.request_failed' ||
         diag == 'diag.network.unreachable' ||
         diag == 'diag.network.timeout';
-    if (verify && localName != null && localHost != null && isConnectionError) {
+    if (verify && localName != null && localHost != null && isConnErr) {
       return l10n.t(L10nKey.providerSetupErrorUnreachable, <String, Object?>{
         'provider': localName,
         'host': localHost,
@@ -255,21 +243,21 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (!mounted) return;
     setState(() {
       _saving = false;
+      _verificationFailed = !ok && verify;
       if (!ok) {
-        _verificationFailed = verify;
         _errorMessage = _resolveErrorMessage(
           l10n,
           verify: verify,
           localName: localName,
           localHost: localHost,
         );
-      } else {
-        _verificationFailed = false;
       }
     });
   }
 
   Widget _field(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
     int index,
     String keyName,
     String label,
@@ -277,7 +265,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     bool? revealed,
     String? toggleKey,
     VoidCallback? onToggle,
-  }) => QuickSetupField(
+  }) => buildQuickSetupField(
+    theme,
+    l10n,
     inputKey: keyName,
     controller: _ctrls[index],
     focusNode: _focus[index],
@@ -290,26 +280,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     onToggle: onToggle,
   );
 
-  List<Widget> _buildCustomExtraFields(BistreLocalizationController l10n) => [
-    const SizedBox(height: BistreSpacing.s12),
-    _field(
-      2,
-      'quick_setup_model_input',
-      l10n.t(L10nKey.providerFieldModel),
-      l10n.t(L10nKey.providerFieldModelPlaceholder),
-    ),
-    const SizedBox(height: BistreSpacing.s12),
-    _field(
-      3,
-      'quick_setup_custom_api_key_input',
-      l10n.t(L10nKey.providerSetupOptionalApiKey),
-      l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
-      revealed: _showCustomKey,
-      toggleKey: 'quick_setup_toggle_custom_key',
-      onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
-    ),
-  ];
-
   List<Widget> _buildFields(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -318,6 +288,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (selected != null) {
       return [
         _field(
+          theme,
+          l10n,
           0,
           'quick_setup_api_key_input',
           l10n.t(L10nKey.providerFieldApiKey),
@@ -335,7 +307,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final isCustom = activePreset == null || activePreset.iconSlug == 'server';
     return [
       if (presets.isNotEmpty) ...[
-        QuickSetupPresetSelector(
+        buildQuickSetupPresetSelector(
+          theme,
+          l10n,
           presets: presets,
           activeSlug: activePreset?.iconSlug,
           onSelected: _selectPreset,
@@ -343,6 +317,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         const SizedBox(height: BistreSpacing.s16),
       ],
       _field(
+        theme,
+        l10n,
         1,
         'quick_setup_server_url_input',
         l10n.t(L10nKey.providerFieldBaseUrl),
@@ -355,12 +331,36 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           role: InkTextRole.captionMeta,
           color: theme.inkMuted,
         ),
-      ] else
-        ..._buildCustomExtraFields(l10n),
+      ] else ...[
+        const SizedBox(height: BistreSpacing.s12),
+        _field(
+          theme,
+          l10n,
+          2,
+          'quick_setup_model_input',
+          l10n.t(L10nKey.providerFieldModel),
+          l10n.t(L10nKey.providerFieldModelPlaceholder),
+        ),
+        const SizedBox(height: BistreSpacing.s12),
+        _field(
+          theme,
+          l10n,
+          3,
+          'quick_setup_custom_api_key_input',
+          l10n.t(L10nKey.providerSetupOptionalApiKey),
+          l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
+          revealed: _showCustomKey,
+          toggleKey: 'quick_setup_toggle_custom_key',
+          onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
+        ),
+      ],
     ];
   }
 
-  Widget _buildFooter(BistreLocalizationController l10n) => Wrap(
+  Widget _buildFooter(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => Wrap(
     alignment: WrapAlignment.spaceBetween,
     crossAxisAlignment: WrapCrossAlignment.center,
     spacing: BistreSpacing.s16,
@@ -383,17 +383,19 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             ),
           ),
           if (_verificationFailed)
-            QuickSetupFooterLink(
-              linkKey: const Key('quick_setup_save_anyway'),
-              label: l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
-              onTap: _saving ? null : () => unawaited(_submit(verify: false)),
+            buildQuickSetupFooterLink(
+              theme,
+              const Key('quick_setup_save_anyway'),
+              l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
+              _saving ? null : () => unawaited(_submit(verify: false)),
             ),
         ],
       ),
-      QuickSetupFooterLink(
-        linkKey: const Key('quick_setup_open_settings'),
-        label: l10n.t(L10nKey.providerSetupFullSettings),
-        onTap: widget.onOpenProviders,
+      buildQuickSetupFooterLink(
+        theme,
+        const Key('quick_setup_open_settings'),
+        l10n.t(L10nKey.providerSetupFullSettings),
+        widget.onOpenProviders,
       ),
     ],
   );
@@ -475,9 +477,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           const SizedBox(height: BistreSpacing.s24),
           ..._buildFields(theme, l10n, selected),
           const SizedBox(height: BistreSpacing.s12),
-          QuickSetupErrorBanner(message: _errorMessage),
+          buildQuickSetupErrorBanner(theme, _errorMessage),
           const SizedBox(height: BistreSpacing.s12),
-          _buildFooter(l10n),
+          _buildFooter(theme, l10n),
         ],
       ),
     );

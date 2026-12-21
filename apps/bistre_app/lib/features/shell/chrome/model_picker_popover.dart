@@ -28,13 +28,8 @@ class _ModelOption {
   final String vendorGroup;
 }
 
-/// Cross-provider searchable model picker popover:
-/// - Search input at top (`Enter` selects top match, clear button resets query & filters).
-/// - Provider filter chips when more than one provider has models.
-/// - Vendor/family filter chips when at least two slash-prefixed families exist.
-/// - Active model pinned first when unfiltered.
-/// - Per-row badges only for exceptions: `On device`, `Stored`, and the provider's name when
-///   its icon cannot show it.
+/// Cross-provider searchable model picker popover for ready providers, with inline refresh
+/// and a collapsed disclosure footer for unconfigured providers.
 class ModelPickerPopover extends StatefulWidget {
   const ModelPickerPopover({
     super.key,
@@ -47,12 +42,8 @@ class ModelPickerPopover extends StatefulWidget {
 
   final FolioController controller;
   final LayerLink link;
-
-  /// The trigger, so the picker stays inside the window (never past its edge).
   final GlobalKey? anchorKey;
   final VoidCallback onDismiss;
-
-  /// Optional override invoked when a ready model is picked (e.g. switch-and-retry).
   final void Function(String providerId, String modelId)? onModelSelected;
 
   @override
@@ -95,9 +86,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       keyBuf.write('|');
     }
     final sig = keyBuf.toString();
-    if (_cachedIndex != null && _cachedOptionsKey == sig) {
-      return _cachedOptions;
-    }
+    if (_cachedIndex != null && _cachedOptionsKey == sig) return _cachedOptions;
     final out = <_ModelOption>[];
     for (final p in ctrl.providers) {
       if (!p.isReady) continue;
@@ -116,19 +105,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     _cachedOptionsKey = sig;
     _cachedIndex = FuzzySearchIndex<_ModelOption>(
       out,
-      fieldsOf: (opt) => <String>[
-        opt.modelId,
-        opt.provider.name,
-        opt.vendorGroup,
-      ],
+      fieldsOf: (o) => <String>[o.modelId, o.provider.name, o.vendorGroup],
     );
     return out;
   }
 
   void _selectOption(_ModelOption opt) {
     widget.onDismiss();
-    final onSelected = widget.onModelSelected;
-    if (onSelected != null) {
+    if (widget.onModelSelected case final onSelected?) {
       onSelected(opt.provider.id, opt.modelId);
       return;
     }
@@ -211,16 +195,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final anchor = widget.anchorKey?.currentContext ?? context;
     final mq = MediaQuery.of(context);
     final usableHeight =
         (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 96).clamp(
           180.0,
           520.0,
         );
-
     return BistreAnchoredPopover(
-      anchorContext: anchor,
+      anchorContext: widget.anchorKey?.currentContext ?? context,
       link: widget.link,
       onDismiss: widget.onDismiss,
       preferredWidth: 460,
@@ -229,7 +211,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: ListenableBuilder(
         listenable: ctrl.catalog,
-        builder: (context, _) => _buildPopoverBody(theme, l10n, ctrl),
+        builder: (_, _) => _buildPopoverBody(theme, l10n, ctrl),
       ),
     );
   }
@@ -242,36 +224,30 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final activeProvId = ctrl.activeProvider?.id ?? '';
     final activeModelId = ctrl.activeModelId;
     final allOptions = _ensureOptionsAndIndex(ctrl);
-    final readyProviders = ctrl.providers
-        .where((p) => p.isReady)
-        .toList(growable: false);
-    final unconfigured = ctrl.providers
-        .where((p) => !p.isReady)
-        .toList(growable: false);
+    final readyProviders = ctrl.providers.where((p) => p.isReady).toList();
+    final unconfigured = ctrl.providers.where((p) => !p.isReady).toList();
     final providerNames = <String, String>{
       for (final opt in allOptions) opt.provider.id: opt.provider.name,
     };
-
-    final scoped = _providerFilter.isEmpty
-        ? allOptions
-        : allOptions
-              .where((o) => o.provider.id == _providerFilter)
-              .toList(growable: false);
     final vendorMap = <String, int>{};
-    for (final opt in scoped) {
+    for (final opt in allOptions) {
+      if (_providerFilter.isNotEmpty && opt.provider.id != _providerFilter) {
+        continue;
+      }
       if (opt.vendorGroup.isNotEmpty) {
         vendorMap[opt.vendorGroup] = (vendorMap[opt.vendorGroup] ?? 0) + 1;
       }
     }
     final vendorCounts = vendorMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-
     final query = _queryCtrl.text.trim();
     final vendorLower = _vendorFilter.toLowerCase();
-    bool matchesScope(_ModelOption opt) =>
-        (_providerFilter.isEmpty || opt.provider.id == _providerFilter) &&
-        (vendorLower.isEmpty || opt.vendorGroup.toLowerCase() == vendorLower);
-    final matched = _cachedIndex!.search(query, where: matchesScope);
+    final matched = _cachedIndex!.search(
+      query,
+      where: (opt) =>
+          (_providerFilter.isEmpty || opt.provider.id == _providerFilter) &&
+          (vendorLower.isEmpty || opt.vendorGroup.toLowerCase() == vendorLower),
+    );
     final filtered = query.isEmpty
         ? <_ModelOption>[
             for (final o in matched)
@@ -288,6 +264,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         _providerFilter.isNotEmpty ||
         _vendorFilter.isNotEmpty;
     final showSearchRow = allOptions.length > 4 || hasActiveFilter;
+    final showFilters = providerNames.length > 1 || vendorCounts.length >= 2;
     final refreshTargetId = _providerFilter.isNotEmpty
         ? _providerFilter
         : (activeProvId.isNotEmpty &&
@@ -298,21 +275,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         refreshTargetId != null &&
         ctrl.loadingModelsProviderId == refreshTargetId;
 
-    Widget buildRow(_ModelOption opt) => ModelPickerOptionRow(
-      provider: opt.provider,
-      modelId: opt.modelId,
-      selected: opt.provider.id == activeProvId && opt.modelId == activeModelId,
-      showProviderBadge: providerNames.length > 1,
-      storesReplies:
-          providerMayStoreReplies(opt.provider) &&
-          opt.provider.useServerStateCache,
-      onSelect: () => _selectOption(opt),
-    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Search input + clear + inline refresh button.
         if (showSearchRow) ...[
           Row(
             children: [
@@ -353,16 +319,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             ],
           ),
           const SizedBox(height: BistreSpacing.s8),
-        ] else if (refreshTargetId != null &&
-            !(providerNames.length > 1 || vendorCounts.length >= 2)) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [_refreshButton(l10n, refreshTargetId, isRefreshing)],
+        ] else if (refreshTargetId != null && !showFilters) ...[
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: _refreshButton(l10n, refreshTargetId, isRefreshing),
           ),
           const SizedBox(height: BistreSpacing.s4),
         ],
-        // Vertical fuzzy-searchable Provider & Family filter dropdowns.
-        if (providerNames.length > 1 || vendorCounts.length >= 2) ...[
+        if (showFilters) ...[
           Row(
             children: [
               Expanded(
@@ -437,17 +401,16 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ),
           const SizedBox(height: BistreSpacing.s8),
         ],
-        // Bounded scrollable model list.
         if (filtered.isEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(
               vertical: BistreSpacing.s12,
             ),
             child: InkText(
-              _queryCtrl.text.trim().isEmpty
+              query.isEmpty
                   ? l10n.t(L10nKey.providerStatusNotConnected)
                   : l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-                      'query': _queryCtrl.text.trim(),
+                      'query': query,
                     }),
               role: InkTextRole.bodyCompact,
               color: theme.inkMuted,
@@ -459,25 +422,29 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               constraints: const BoxConstraints(maxHeight: 280),
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: filtered.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < filtered.length; i++) ...[
-                              if (i > 0) const SizedBox(height: 4),
-                              buildRow(filtered[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: EdgeInsetsDirectional.zero,
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 4),
-                        itemBuilder: (context, i) => buildRow(filtered[i]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: filtered.length <= 6,
+                  padding: EdgeInsetsDirectional.zero,
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 4),
+                  itemBuilder: (_, i) {
+                    final opt = filtered[i];
+                    return buildModelPickerOptionRow(
+                      theme,
+                      l10n,
+                      provider: opt.provider,
+                      modelId: opt.modelId,
+                      selected:
+                          opt.provider.id == activeProvId &&
+                          opt.modelId == activeModelId,
+                      showProviderBadge: providerNames.length > 1,
+                      storesReplies:
+                          providerMayStoreReplies(opt.provider) &&
+                          opt.provider.useServerStateCache,
+                      onSelect: () => _selectOption(opt),
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -485,7 +452,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s4),
         if (unconfigured.isNotEmpty) ...[
-          ModelPickerUnconfiguredFooter(
+          buildModelPickerUnconfiguredFooter(
+            theme,
+            l10n,
             providers: unconfigured,
             open: _unconfiguredOpen,
             onToggle: () =>

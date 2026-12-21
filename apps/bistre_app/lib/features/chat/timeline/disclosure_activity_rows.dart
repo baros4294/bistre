@@ -53,7 +53,8 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
           })
         : l10n.t(L10nKey.chatThinkingLabel);
 
-    return _DisclosureActivityRow(
+    return _disclosureActivityRow(
+      theme,
       label: label,
       open: _open,
       onToggle: () => setState(() => _open = !_open),
@@ -113,7 +114,8 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return _DisclosureActivityRow(
+    return _disclosureActivityRow(
+      theme,
       label: widget.label,
       open: _open,
       onToggle: () => setState(() => _open = !_open),
@@ -137,70 +139,58 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   }
 }
 
-class _DisclosureActivityRow extends StatelessWidget {
-  const _DisclosureActivityRow({
-    required this.label,
-    required this.open,
-    required this.onToggle,
-    required this.color,
-    required this.child,
-    this.leadingIcon,
-  });
-
-  final String label;
-  final bool open;
-  final VoidCallback onToggle;
-  final Color color;
-  final Widget child;
-  final BistreUiIcon? leadingIcon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final chevron = BistreIcon(
-      open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-      size: 11,
-      color: theme.inkMuted,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ActivityRowTap(
-          semanticsLabel: label,
-          expanded: open,
-          onPressed: onToggle,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-            child: Row(
-              children: [
-                if (leadingIcon case final icon?)
-                  BistreIcon(icon, size: 12, color: theme.inkMuted)
-                else
-                  chevron,
-                const SizedBox(width: 6),
-                Expanded(
-                  child: InkText(
-                    label,
-                    role: InkTextRole.captionMeta,
-                    color: color,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+Widget _disclosureActivityRow(
+  BistreThemeData theme, {
+  required String label,
+  required bool open,
+  required VoidCallback onToggle,
+  required Color color,
+  required Widget child,
+  BistreUiIcon? leadingIcon,
+}) {
+  final chevron = BistreIcon(
+    open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
+    size: 11,
+    color: theme.inkMuted,
+  );
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ActivityRowTap(
+        semanticsLabel: label,
+        expanded: open,
+        onPressed: onToggle,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              if (leadingIcon case final icon?)
+                BistreIcon(icon, size: 12, color: theme.inkMuted)
+              else
+                chevron,
+              const SizedBox(width: 6),
+              Expanded(
+                child: InkText(
+                  label,
+                  role: InkTextRole.captionMeta,
+                  color: color,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (leadingIcon != null) chevron,
-              ],
-            ),
+              ),
+              if (leadingIcon != null) chevron,
+            ],
           ),
         ),
-        DisclosureReveal(
-          open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-            child: child,
-          ),
+      ),
+      DisclosureReveal(
+        open: open,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
+          child: child,
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }

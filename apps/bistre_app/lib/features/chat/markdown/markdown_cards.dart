@@ -41,16 +41,8 @@ class GfmTableCard extends StatefulWidget {
   State<GfmTableCard> createState() => _GfmTableCardState();
 }
 
-class _GfmTableCardState extends State<GfmTableCard> {
-  String _copiedMode = '';
-  Timer? _copiedTimer;
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
-
+class _GfmTableCardState extends State<GfmTableCard>
+    with CopiedFeedbackMixin<GfmTableCard> {
   String _buildCsv() {
     String escape(String raw) {
       final cell = markdownToPlainText(raw);
@@ -69,11 +61,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
 
   void _copy(String mode, String text) {
     widget.onCopy(text);
-    setState(() => _copiedMode = mode);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedMode = '');
-    });
+    flashCopiedFeedback(mode);
   }
 
   @override
@@ -153,23 +141,23 @@ class _GfmTableCardState extends State<GfmTableCard> {
                       ),
                       const Spacer(),
                       BistreIconButton(
-                        icon: _copiedMode == 'csv'
+                        icon: copiedFeedbackTag == 'csv'
                             ? BistreUiIcon.check
                             : BistreUiIcon.exportIcon,
                         size: 13,
                         dimension: 28,
-                        semanticsLabel: _copiedMode == 'csv'
+                        semanticsLabel: copiedFeedbackTag == 'csv'
                             ? l10n.t(L10nKey.chatActionCopied)
                             : l10n.t(L10nKey.chatTableCopyCsv),
                         onPressed: () => _copy('csv', _buildCsv()),
                       ),
                       BistreIconButton(
-                        icon: _copiedMode == 'md'
+                        icon: copiedFeedbackTag == 'md'
                             ? BistreUiIcon.check
                             : BistreUiIcon.copy,
                         size: 13,
                         dimension: 28,
-                        semanticsLabel: _copiedMode == 'md'
+                        semanticsLabel: copiedFeedbackTag == 'md'
                             ? l10n.t(L10nKey.chatActionCopied)
                             : l10n.t(L10nKey.chatTableCopyMd),
                         onPressed: () => _copy('md', widget.rawMarkdown),

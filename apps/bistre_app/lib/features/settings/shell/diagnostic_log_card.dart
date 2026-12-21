@@ -141,12 +141,14 @@ class MobileSettingsCard extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     for (final match in visibleMatches)
-                      _MobileMatchChip(
+                      _mobileMatchChip(
+                        theme,
                         label: match.label,
                         onPressed: () => onMatchTap(match),
                       ),
                     if (hasOverflow && onToggleExpanded != null)
-                      _MobileMatchChip(
+                      _mobileMatchChip(
+                        theme,
                         label: expanded
                             ? l10n.t(L10nKey.settingsSearchShowLess)
                             : l10n.t(
@@ -166,59 +168,46 @@ class MobileSettingsCard extends StatelessWidget {
   }
 }
 
-class _MobileMatchChip extends StatelessWidget {
-  const _MobileMatchChip({
-    required this.label,
-    required this.onPressed,
-    this.muted = false,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return PressFeedback(
-      pressScale: kRowPressScale,
-      hoverScale: 1,
-      child: PressableArea(
-        label: label,
+Widget _mobileMatchChip(
+  BistreThemeData theme, {
+  required String label,
+  required VoidCallback onPressed,
+  bool muted = false,
+}) => PressFeedback(
+  pressScale: kRowPressScale,
+  hoverScale: 1,
+  child: PressableArea(
+    label: label,
+    borderRadius: BistreRadius.chip,
+    onPressed: onPressed,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: muted
+            ? theme.bgSurface
+            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.1),
         borderRadius: BistreRadius.chip,
-        onPressed: onPressed,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: muted
-                ? theme.bgSurface
-                : theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.16 : 0.1,
-                  ),
-            borderRadius: BistreRadius.chip,
-            border: Border.all(
-              color: muted
-                  ? theme.borderHairline
-                  : theme.accentBrass.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 5,
-            ),
-            child: InkText(
-              label,
-              role: InkTextRole.captionMeta,
-              color: muted ? theme.inkSecondary : theme.accentBrass,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+        border: Border.all(
+          color: muted
+              ? theme.borderHairline
+              : theme.accentBrass.withValues(alpha: 0.35),
         ),
       ),
-    );
-  }
-}
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 9,
+          vertical: 5,
+        ),
+        child: InkText(
+          label,
+          role: InkTextRole.captionMeta,
+          color: muted ? theme.inkSecondary : theme.accentBrass,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ),
+  ),
+);
 
 /// Secret-redacted in-memory app log row inside Settings > Updates & Storage:
 /// one-tap Copy log for bug reports, plus a collapsible monospace preview and Clear action.

@@ -144,14 +144,11 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> markThreadViewed(String threadId) async {
-    try {
-      final rev = await gateway.threadHistoryRev(threadId);
-      await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-    } catch (e) {
-      noteNonFatal('thread_viewed', e);
-    }
-  }
+  Future<void> markThreadViewed(String threadId) =>
+      nonFatalVoid('thread_viewed', () async {
+        final rev = await gateway.threadHistoryRev(threadId);
+        await gateway.setKvMeta(_viewedKey(threadId), '$rev');
+      });
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
@@ -360,34 +357,30 @@ mixin FolioRunsMixin on FolioControllerBase {
       ..value = nodeId;
   }
 
-  Future<void> _jumpToNodeWindow(String threadId, String nodeId) async {
+  Future<void> _jumpToNodeWindow(
+    String threadId,
+    String nodeId,
+  ) => nonFatalVoid('reveal_node_window', () async {
     const int kJumpBefore = 30;
-    try {
-      final window = await gateway.listNodesWindowAround(
-        threadId: threadId,
-        anchorNodeId: nodeId,
-        before: kJumpBefore + 1,
-      );
-      if (session.disposed ||
-          threadStore.activeThread?.id != threadId ||
-          window.isEmpty) {
-        return;
-      }
-      final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
-      final trimmed = hasEarlier ? window.sublist(1) : window;
-      threadStore.nodes = ThreadStore.mergeNodeWindow(
-        threadStore.nodes,
-        trimmed,
-      );
-      threadStore.hasEarlierNodes = hasEarlier;
-      threadStore.selectedChildIndex.remove('__root__');
-      threadStore.branchSelectionVersion++;
-      if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
-      notify(StoreMask.thread);
-    } catch (e) {
-      noteNonFatal('reveal_node_window', e);
+    final window = await gateway.listNodesWindowAround(
+      threadId: threadId,
+      anchorNodeId: nodeId,
+      before: kJumpBefore + 1,
+    );
+    if (session.disposed ||
+        threadStore.activeThread?.id != threadId ||
+        window.isEmpty) {
+      return;
     }
-  }
+    final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
+    final trimmed = hasEarlier ? window.sublist(1) : window;
+    threadStore.nodes = ThreadStore.mergeNodeWindow(threadStore.nodes, trimmed);
+    threadStore.hasEarlierNodes = hasEarlier;
+    threadStore.selectedChildIndex.remove('__root__');
+    threadStore.branchSelectionVersion++;
+    if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
+    notify(StoreMask.thread);
+  });
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
     final tid = threadId ?? threadStore.activeThread?.id;
@@ -456,14 +449,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
+    await nonFatalVoid('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify(StoreMask.session);
-    } catch (e) {
-      noteNonFatal('android_fgs_sync', e);
-    }
+    });
   }
 }
