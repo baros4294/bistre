@@ -1,5 +1,16 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -8,6 +19,77 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+
+(bool, String) _liveState(WidgetTester t, Finder finder) {
+  final node = t.getSemantics(finder);
+  return (node.getSemanticsData().flagsCollection.isLiveRegion, node.label);
+}
+
+Future<FolioController> _makeController({RecordingStubGateway? gateway}) async {
+  final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
+  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  await ctrl.bootstrap('memory');
+  return ctrl;
+}
+
+const MediaQueryData _composerBaseMedia = MediaQueryData(
+  size: Size(1000, 800),
+  padding: EdgeInsets.only(top: 24, bottom: 16),
+);
+
+MediaQueryData _unrelatedMedia(MediaQueryData base) => base.copyWith(
+  platformBrightness: Brightness.dark,
+  highContrast: true,
+  invertColors: true,
+);
+
+Widget _composerMqHost(
+  MediaQueryData data,
+  BistreLocalizationController l10n,
+  Widget child,
+) => MediaQuery(
+  data: data,
+  child: Directionality(
+    textDirection: TextDirection.ltr,
+    child: BistreLocalizations(
+      controller: l10n,
+      child: BistreTheme(data: BistreThemeData.warmSepia, child: child),
+    ),
+  ),
+);
+
+List<Widget> _trackRebuilds() {
+  final rebuilt = <Widget>[];
+  final prev = debugOnRebuildDirtyWidget;
+  debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+    rebuilt.add(e.widget);
+    prev?.call(e, builtOnce);
+  };
+  addTearDown(() => debugOnRebuildDirtyWidget = prev);
+  return rebuilt;
+}
+
+Future<FolioController> _bootTestController(
+  BistreLocalizationController l10n,
+) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  final ctrl = FolioController(
+    gateway: gw,
+    defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
+    onLocaleSynced: l10n.setLocale,
+    isDevEnvironment: true,
+  );
+  await ctrl.bootstrap('memory');
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  return ctrl;
+}
 
 void main() {
   testWidgets('/goal, /btw, /summarize, goal-check note, and Turn details', (
@@ -234,6 +316,343 @@ void main() {
           );
         }
       });
+    },
+  );
+
+  testWidgets('ModelPickerPopover ignores unrelated MediaQuery changes', (
+    tester,
+  ) async {
+    final l10n = loadShellCatalogs();
+    final ctrl = await _bootTestController(l10n);
+    final link = LayerLink();
+    final child = Overlay(
+      initialEntries: [
+        OverlayEntry(
+          builder: (_) => Stack(
+            children: [
+              CompositedTransformTarget(
+                link: link,
+                child: const SizedBox(width: 240, height: 40),
+              ),
+              ModelPickerPopover(
+                controller: ctrl,
+                link: link,
+                onDismiss: () {},
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_composerMqHost(_composerBaseMedia, l10n, child));
+    await tester.pumpAndSettle();
+
+    final rebuilt = _trackRebuilds();
+    await tester.pumpWidget(
+      _composerMqHost(_unrelatedMedia(_composerBaseMedia), l10n, child),
+    );
+    expect(rebuilt.whereType<ModelPickerPopover>(), isEmpty);
+
+    rebuilt.clear();
+    await tester.pumpWidget(
+      _composerMqHost(
+        _composerBaseMedia.copyWith(size: const Size(900, 640)),
+        l10n,
+        child,
+      ),
+    );
+    expect(rebuilt.whereType<ModelPickerPopover>(), isNotEmpty);
+  });
+
+  testWidgets('ComposerTriggerMenu ignores unrelated MediaQuery changes', (
+    tester,
+  ) async {
+    final l10n = loadShellCatalogs();
+    final child = ComposerTriggerMenu(
+      title: 'Commands',
+      items: const [
+        ComposerTriggerItem(
+          token: '/goal',
+          label: '/goal',
+          description: 'Set a thread goal',
+          icon: BistreUiIcon.think,
+        ),
+      ],
+      selectedIndex: 0,
+      onSelect: (_) {},
+      onHoverIndex: (_) {},
+      reduceMotionOverride: true,
+    );
+
+    await tester.pumpWidget(_composerMqHost(_composerBaseMedia, l10n, child));
+    await tester.pumpAndSettle();
+
+    final rebuilt = _trackRebuilds();
+    await tester.pumpWidget(
+      _composerMqHost(_unrelatedMedia(_composerBaseMedia), l10n, child),
+    );
+    expect(rebuilt.whereType<ComposerTriggerMenu>(), isEmpty);
+
+    rebuilt.clear();
+    await tester.pumpWidget(
+      _composerMqHost(
+        _composerBaseMedia.copyWith(
+          viewInsets: const EdgeInsets.only(bottom: 200),
+        ),
+        l10n,
+        child,
+      ),
+    );
+    expect(rebuilt.whereType<ComposerTriggerMenu>(), isNotEmpty);
+  });
+
+  testWidgets(
+    'ComposerAsides side answer ignores unrelated MediaQuery changes and reacts to textScaler',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final ctrl = await _bootTestController(l10n);
+      ctrl.session.chatState
+        ..sideQuestion = 'Why keep WAL synchronous = FULL?'
+        ..sideAnswer = 'Prevents frame loss on abrupt power loss.';
+
+      final child = Align(
+        alignment: Alignment.bottomCenter,
+        child: ComposerAsides(controller: ctrl),
+      );
+
+      await tester.pumpWidget(_composerMqHost(_composerBaseMedia, l10n, child));
+      await tester.pumpAndSettle();
+
+      final rebuilt = _trackRebuilds();
+      await tester.pumpWidget(
+        _composerMqHost(_unrelatedMedia(_composerBaseMedia), l10n, child),
+      );
+      expect(
+        rebuilt.where((w) => w.runtimeType.toString() == '_SideAnswerCard'),
+        isEmpty,
+      );
+
+      rebuilt.clear();
+      await tester.pumpWidget(
+        _composerMqHost(
+          _composerBaseMedia.copyWith(textScaler: const TextScaler.linear(1.5)),
+          l10n,
+          child,
+        ),
+      );
+      expect(
+        rebuilt.where((w) => w.runtimeType.toString() == '_SideAnswerCard'),
+        isNotEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'VerticalFuzzyPicker exposes debounced live status on zero matches without moving focus',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 320,
+              child: VerticalFuzzyPicker<String>(
+                items: const <String>['Alpha', 'Beta'],
+                labelOf: (s) => s,
+                searchFieldsOf: (s) => <String>[s],
+                isSelected: (_) => false,
+                onSelected: (_) {},
+                searchPlaceholder: 'Filter items',
+              ),
+            ),
+          ),
+        );
+        final input = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'zzzz_no_match');
+        await t.pump();
+        await t.pump(BistreLiveStatus.defaultDebounce);
+
+        final live = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (true, l10n.t(L10nKey.commonNoMatches)));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ModelPickerPopover exposes debounced live status for disconnected and zero-match queries',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        Widget host(FolioController ctrl) {
+          final link = LayerLink();
+          return Stack(
+            children: [
+              CompositedTransformTarget(
+                link: link,
+                child: const SizedBox(width: 40, height: 24),
+              ),
+              ModelPickerPopover(
+                controller: ctrl,
+                link: link,
+                onDismiss: () {},
+              ),
+            ],
+          );
+        }
+
+        final disconnectedGw = RecordingStubGateway()
+          ..on<List<EngineProvider>>(
+            'listProviders',
+            (_) => const <EngineProvider>[],
+          );
+        final disconnected = await _makeController(gateway: disconnectedGw);
+        final l10n = await pumpFresh(t, host(disconnected));
+        final live = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.providerStatusNotConnected),
+        ));
+
+        final connectedGw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<List<EngineProviderModel>>(
+            'fetchProviderModels',
+            (_) => const <EngineProviderModel>[
+              EngineProviderModel(id: kTestChatModel, displayName: 'Chat 1'),
+              EngineProviderModel(id: kTestMiniModel, displayName: 'Mini 1'),
+              EngineProviderModel(
+                id: kTestReasoningModel,
+                displayName: 'Reason 1',
+              ),
+              EngineProviderModel(id: kTestProModel, displayName: 'Pro 1'),
+              EngineProviderModel(id: kTestLocalModel, displayName: 'Local 1'),
+            ],
+          );
+        final connected = await _makeController(gateway: connectedGw);
+        await connected.fetchModelsForProvider('openai');
+        await pumpFresh(t, host(connected));
+        final searchInput = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(searchInput);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(searchInput, 'zzz1');
+        await t.pump();
+        final firstMsg = l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+          'query': 'zzz1',
+        });
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.enterText(searchInput, 'zzz2');
+        await t.pump(const Duration(milliseconds: 150));
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.pump(BistreLiveStatus.defaultDebounce);
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+            'query': 'zzz2',
+          }),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'SidebarEmptyListState and SidebarBulkActionBar expose live regions immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          const SidebarEmptyListState(
+            icon: BistreUiIcon.pin,
+            emptyText: 'No pinned chats yet',
+          ),
+        );
+        expect(
+          _liveState(
+            t,
+            find.descendant(
+              of: find.byType(SidebarEmptyListState),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, 'No pinned chats yet'),
+        );
+
+        var count = 1;
+        var confirming = false;
+        late StateSetter setHostState;
+        await pumpFresh(
+          t,
+          StatefulBuilder(
+            builder: (_, setState) {
+              setHostState = setState;
+              return Center(
+                child: SizedBox(
+                  width: 320,
+                  child: SidebarBulkActionBar(
+                    selectedCount: count,
+                    allVisibleSelected: false,
+                    allSelectedPinned: false,
+                    isConfirmingDelete: confirming,
+                    hasVisibleThreads: true,
+                    onToggleSelectAll: () {},
+                    onMove: () {},
+                    onTogglePin: () {},
+                    onDelete: () => setState(() => confirming = true),
+                    onCancel: () {},
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+
+        String countLabel(int n) => l10n.t(
+          L10nKey.sidebarBulkSelectedCount,
+          <String, Object?>{'count': n},
+        );
+        final barLive = find.descendant(
+          of: find.byType(SidebarBulkActionBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, barLive.first), (true, countLabel(1)));
+        expect(_liveState(t, barLive.last), (true, ''));
+
+        setHostState(() => count = 2);
+        await t.pump();
+        expect(_liveState(t, barLive.first), (true, countLabel(2)));
+
+        await t.tap(find.text(l10n.t(L10nKey.sidebarBulkDelete)));
+        await t.pump();
+        expect(_liveState(t, barLive.last), (
+          true,
+          l10n.t(L10nKey.threadConfirmDelete),
+        ));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

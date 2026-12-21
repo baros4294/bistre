@@ -1,20 +1,21 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
-import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/settings/agent/app_skills_section.dart';
+import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
-import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -31,20 +32,41 @@ Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
 const _tap = tapVisible;
 const _open = openChatShell;
 
-(bool, String) _liveState(WidgetTester t, Finder finder) {
-  final node = t.getSemantics(finder);
-  return (node.getSemanticsData().flagsCollection.isLiveRegion, node.label);
-}
+const MediaQueryData _overlayBaseMedia = MediaQueryData(
+  size: Size(1000, 800),
+  padding: EdgeInsets.only(top: 24, bottom: 16),
+);
 
-Future<FolioController> _makeController({RecordingStubGateway? gateway}) async {
-  final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
-  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  addTearDown(() async {
-    ctrl.dispose();
-    await gw.shutdown();
-  });
-  await ctrl.bootstrap('memory');
-  return ctrl;
+MediaQueryData _unrelatedMediaUpdate(MediaQueryData base) => base.copyWith(
+  platformBrightness: Brightness.dark,
+  highContrast: true,
+  invertColors: true,
+);
+
+Widget _mqHost(
+  MediaQueryData data,
+  BistreLocalizationController l10n,
+  Widget child,
+) => MediaQuery(
+  data: data,
+  child: Directionality(
+    textDirection: TextDirection.ltr,
+    child: BistreLocalizations(
+      controller: l10n,
+      child: BistreTheme(data: BistreThemeData.warmSepia, child: child),
+    ),
+  ),
+);
+
+List<Widget> _captureRebuilds() {
+  final rebuilt = <Widget>[];
+  final prev = debugOnRebuildDirtyWidget;
+  debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+    rebuilt.add(e.widget);
+    prev?.call(e, builtOnce);
+  };
+  addTearDown(() => debugOnRebuildDirtyWidget = prev);
+  return rebuilt;
 }
 
 void main() {
@@ -275,278 +297,400 @@ void main() {
   );
 
   testWidgets(
-    'VerticalFuzzyPicker exposes debounced live status on zero matches without moving focus',
-    (t) async {
-      final sem = t.ensureSemantics();
-      try {
-        final l10n = await pumpFresh(
-          t,
-          Center(
-            child: SizedBox(
-              width: 320,
-              child: VerticalFuzzyPicker<String>(
-                items: const <String>['Alpha', 'Beta'],
-                labelOf: (s) => s,
-                searchFieldsOf: (s) => <String>[s],
-                isSelected: (_) => false,
-                onSelected: (_) {},
-                searchPlaceholder: 'Filter items',
-              ),
-            ),
-          ),
-        );
-        final input = find.descendant(
-          of: find.byType(VerticalFuzzyPicker<String>),
-          matching: find.byType(EditableText),
-        );
-        await t.tap(input);
-        await t.pump();
-        final focusBefore = FocusManager.instance.primaryFocus;
-        await t.enterText(input, 'zzzz_no_match');
-        await t.pump();
-        await t.pump(BistreLiveStatus.defaultDebounce);
+    'PopoverPlacement verticalPlacementFor and sidePlacementFor ignore unrelated MediaQuery changes',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      var verticalBuilds = 0;
+      var sideBuilds = 0;
+      late ({bool openBelow, double maxHeight}) lastVertical;
+      late ({double width, double maxHeight, Offset offset}) lastSide;
 
-        final live = find.descendant(
-          of: find.byType(VerticalFuzzyPicker<String>),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(_liveState(t, live), (true, l10n.t(L10nKey.commonNoMatches)));
-        expect(FocusManager.instance.primaryFocus, same(focusBefore));
-      } finally {
-        sem.dispose();
-      }
-    },
-  );
-
-  testWidgets(
-    'ModelPickerPopover exposes debounced live status for disconnected and zero-match queries',
-    (t) async {
-      final sem = t.ensureSemantics();
-      try {
-        Widget host(FolioController ctrl) {
-          final link = LayerLink();
-          return Stack(
-            children: [
-              CompositedTransformTarget(
-                link: link,
-                child: const SizedBox(width: 40, height: 24),
-              ),
-              ModelPickerPopover(
-                controller: ctrl,
-                link: link,
-                onDismiss: () {},
-              ),
-            ],
-          );
-        }
-
-        final disconnectedGw = RecordingStubGateway()
-          ..on<List<EngineProvider>>(
-            'listProviders',
-            (_) => const <EngineProvider>[],
-          );
-        final disconnected = await _makeController(gateway: disconnectedGw);
-        final l10n = await pumpFresh(t, host(disconnected));
-        final live = find.descendant(
-          of: find.byType(ModelPickerPopover),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(_liveState(t, live), (
-          true,
-          l10n.t(L10nKey.providerStatusNotConnected),
-        ));
-
-        final connectedGw = RecordingStubGateway(seedConnectedOpenAi: true)
-          ..on<List<EngineProviderModel>>(
-            'fetchProviderModels',
-            (_) => const <EngineProviderModel>[
-              EngineProviderModel(id: kTestChatModel, displayName: 'Chat 1'),
-              EngineProviderModel(id: kTestMiniModel, displayName: 'Mini 1'),
-              EngineProviderModel(
-                id: kTestReasoningModel,
-                displayName: 'Reason 1',
-              ),
-              EngineProviderModel(id: kTestProModel, displayName: 'Pro 1'),
-              EngineProviderModel(id: kTestLocalModel, displayName: 'Local 1'),
-            ],
-          );
-        final connected = await _makeController(gateway: connectedGw);
-        await connected.fetchModelsForProvider('openai');
-        await pumpFresh(t, host(connected));
-        final searchInput = find.descendant(
-          of: find.byType(ModelPickerPopover),
-          matching: find.byType(EditableText),
-        );
-        await t.tap(searchInput);
-        await t.pump();
-        final focusBefore = FocusManager.instance.primaryFocus;
-        await t.enterText(searchInput, 'zzz1');
-        await t.pump();
-        final firstMsg = l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-          'query': 'zzz1',
-        });
-        expect(_liveState(t, live), (true, firstMsg));
-        await t.enterText(searchInput, 'zzz2');
-        await t.pump(const Duration(milliseconds: 150));
-        expect(_liveState(t, live), (true, firstMsg));
-        await t.pump(BistreLiveStatus.defaultDebounce);
-        expect(_liveState(t, live), (
-          true,
-          l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-            'query': 'zzz2',
-          }),
-        ));
-        expect(FocusManager.instance.primaryFocus, same(focusBefore));
-      } finally {
-        sem.dispose();
-      }
-    },
-  );
-
-  testWidgets(
-    'SidebarEmptyListState and SidebarBulkActionBar expose live regions immediately',
-    (t) async {
-      final sem = t.ensureSemantics();
-      try {
-        final l10n = await pumpFresh(
-          t,
-          const SidebarEmptyListState(
-            icon: BistreUiIcon.pin,
-            emptyText: 'No pinned chats yet',
-          ),
-        );
-        expect(
-          _liveState(
-            t,
-            find.descendant(
-              of: find.byType(SidebarEmptyListState),
-              matching: find.byType(BistreLiveStatus),
-            ),
-          ),
-          (true, 'No pinned chats yet'),
-        );
-
-        var count = 1;
-        var confirming = false;
-        late StateSetter setHostState;
-        await pumpFresh(
-          t,
-          StatefulBuilder(
-            builder: (_, setState) {
-              setHostState = setState;
-              return Center(
-                child: SizedBox(
-                  width: 320,
-                  child: SidebarBulkActionBar(
-                    selectedCount: count,
-                    allVisibleSelected: false,
-                    allSelectedPinned: false,
-                    isConfirmingDelete: confirming,
-                    hasVisibleThreads: true,
-                    onToggleSelectAll: () {},
-                    onMove: () {},
-                    onTogglePin: () {},
-                    onDelete: () => setState(() => confirming = true),
-                    onCancel: () {},
-                  ),
-                ),
-              );
+      final child = Column(
+        children: [
+          Builder(
+            builder: (context) {
+              verticalBuilds++;
+              lastVertical = PopoverPlacement.verticalPlacementFor(context);
+              return const SizedBox(width: 40, height: 40);
             },
           ),
-        );
+          Builder(
+            builder: (context) {
+              sideBuilds++;
+              lastSide = PopoverPlacement.sidePlacementFor(
+                context,
+                anchorContext: null,
+                dir: TextDirection.ltr,
+                preferredWidth: 280,
+                minBesideWidth: 200,
+                preferredMaxHeight: 400,
+                gap: 8,
+              );
+              return const SizedBox(width: 40, height: 40);
+            },
+          ),
+        ],
+      );
 
-        String countLabel(int n) => l10n.t(
-          L10nKey.sidebarBulkSelectedCount,
-          <String, Object?>{'count': n},
-        );
-        final barLive = find.descendant(
-          of: find.byType(SidebarBulkActionBar),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(_liveState(t, barLive.first), (true, countLabel(1)));
-        expect(_liveState(t, barLive.last), (true, ''));
+      await tester.pumpWidget(_mqHost(_overlayBaseMedia, l10n, child));
+      expect(verticalBuilds, 1);
+      expect(sideBuilds, 1);
 
-        setHostState(() => count = 2);
-        await t.pump();
-        expect(_liveState(t, barLive.first), (true, countLabel(2)));
+      await tester.pumpWidget(
+        _mqHost(_unrelatedMediaUpdate(_overlayBaseMedia), l10n, child),
+      );
+      expect(verticalBuilds, 1);
+      expect(sideBuilds, 1);
 
-        await t.tap(find.text(l10n.t(L10nKey.sidebarBulkDelete)));
-        await t.pump();
-        expect(_liveState(t, barLive.last), (
-          true,
-          l10n.t(L10nKey.threadConfirmDelete),
-        ));
-      } finally {
-        sem.dispose();
-      }
+      await tester.pumpWidget(
+        _mqHost(
+          _overlayBaseMedia.copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 240),
+          ),
+          l10n,
+          child,
+        ),
+      );
+      expect(verticalBuilds, 2);
+      expect(sideBuilds, 2);
+      expect(lastVertical.maxHeight, greaterThan(0));
+      expect(lastSide.maxHeight, greaterThan(0));
     },
   );
 
   testWidgets(
-    'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
-    (t) async {
-      final sem = t.ensureSemantics();
-      try {
-        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-        final thread = await seedConversation(gw, title: 'Notes');
-        final ctrl = await _makeController(gateway: gw);
-        await ctrl.selectThread(thread.id);
-        final l10n = await pumpFresh(
-          t,
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ChatInspectorDrawer(controller: ctrl),
-          ),
-        );
-        final clearBtn = find.widgetWithText(
-          EngravedButton,
-          l10n.t(L10nKey.chatInspectorClearMessages),
-        );
-        final drawerLive = find.descendant(
-          of: find.byType(ChatInspectorDrawer),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(_liveState(t, drawerLive), (true, ''));
-        await t.ensureVisible(clearBtn);
-        await t.tap(clearBtn);
-        await t.pump();
-        expect(_liveState(t, drawerLive), (
-          true,
-          l10n.t(L10nKey.chatInspectorClearConfirm),
-        ));
+    'buildBistreEditableContextMenu ignores unrelated MediaQuery changes',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final editCtrl = TextEditingController(text: 'hello world');
+      final focus = FocusNode();
+      addTearDown(() {
+        editCtrl.dispose();
+        focus.dispose();
+      });
 
-        await pumpFresh(
-          t,
-          Center(
-            child: SizedBox(
-              width: 480,
-              child: WalletCapBumpBar(controller: ctrl, isChatCap: false),
+      final child = Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => Center(
+              child: SizedBox(
+                width: 300,
+                child: QuillInput(
+                  controller: editCtrl,
+                  focusNode: focus,
+                  placeholder: '',
+                  semanticsLabel: 'input',
+                  onSubmitted: () {},
+                ),
+              ),
             ),
           ),
+        ],
+      );
+
+      await tester.pumpWidget(_mqHost(_overlayBaseMedia, l10n, child));
+      await tester.tap(find.byType(QuillInput));
+      await tester.pump();
+      editCtrl.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+      final editState = tester.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      expect(editState.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(EngravedButton), findsWidgets);
+
+      final rebuilt = _captureRebuilds();
+      await tester.pumpWidget(
+        _mqHost(_unrelatedMediaUpdate(_overlayBaseMedia), l10n, child),
+      );
+      expect(rebuilt.whereType<EngravedButton>(), isEmpty);
+
+      rebuilt.clear();
+      await tester.pumpWidget(
+        _mqHost(
+          _overlayBaseMedia.copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 160),
+          ),
+          l10n,
+          child,
+        ),
+      );
+      expect(rebuilt.whereType<EngravedButton>(), isNotEmpty);
+    },
+  );
+
+  testWidgets(
+    'ContextMenuRegion open menu preserves maxHeight across unrelated MediaQuery changes and updates on viewInsets',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final child = Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => Center(
+              child: ContextMenuRegion(
+                entries: [
+                  ContextMenuEntry(
+                    label: 'Copy',
+                    icon: BistreUiIcon.copy,
+                    onSelected: () {},
+                  ),
+                ],
+                child: const SizedBox(width: 120, height: 48),
+              ),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(_mqHost(_overlayBaseMedia, l10n, child));
+      await tester.tapAt(
+        tester.getCenter(find.byType(ContextMenuRegion)),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+
+      double menuMaxHeight() {
+        final boxes = tester.widgetList<ConstrainedBox>(
+          find.ancestor(
+            of: find.byType(ContextMenuRow),
+            matching: find.byType(ConstrainedBox),
+          ),
         );
-        final bumpLive = find.descendant(
-          of: find.byType(WalletCapBumpBar),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(_liveState(t, bumpLive), (true, ''));
-        final input = find.descendant(
-          of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
-          matching: find.byType(EditableText),
-        );
-        await t.tap(input);
-        await t.pump();
-        final focusBefore = FocusManager.instance.primaryFocus;
-        await t.enterText(input, 'not-a-number');
-        await t.tap(find.byKey(const ValueKey<String>('wallet_bump_apply')));
-        await t.pump();
-        expect(_liveState(t, bumpLive), (
-          true,
-          l10n.t(L10nKey.settingsBudgetInvalidAmount),
-        ));
-        expect(FocusManager.instance.primaryFocus, same(focusBefore));
-      } finally {
-        sem.dispose();
+        return boxes
+            .firstWhere((b) => b.constraints.minWidth == 220)
+            .constraints
+            .maxHeight;
       }
+
+      expect(menuMaxHeight(), 744.0);
+
+      await tester.pumpWidget(
+        _mqHost(_unrelatedMediaUpdate(_overlayBaseMedia), l10n, child),
+      );
+      expect(menuMaxHeight(), 744.0);
+
+      await tester.pumpWidget(
+        _mqHost(
+          _overlayBaseMedia.copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 180),
+          ),
+          l10n,
+          child,
+        ),
+      );
+      expect(menuMaxHeight(), 564.0);
+    },
+  );
+
+  testWidgets(
+    'BistreTwoPressConfirmButton arms in statusErr, confirms on 2nd press, and disarms on Escape, timeout, focus loss, and outside tap',
+    (t) async {
+      var confirmedA = 0;
+      var confirmedB = 0;
+      final otherFocus = FocusNode();
+      addTearDown(otherFocus.dispose);
+
+      await pumpFresh(
+        t,
+        FocusScope(
+          child: SingleChildScrollView(
+            child: Column(
+              children: <Widget>[
+                Focus(
+                  focusNode: otherFocus,
+                  child: const SizedBox(
+                    key: Key('outside_target'),
+                    width: 80,
+                    height: 36,
+                  ),
+                ),
+                BistreTwoPressConfirmButton.icon(
+                  key: const Key('btn_a'),
+                  icon: BistreUiIcon.trash,
+                  semanticsLabel: 'Remove alpha',
+                  confirmLabel: 'Confirm alpha',
+                  armTimeout: const Duration(milliseconds: 250),
+                  onConfirmed: () => confirmedA++,
+                ),
+                BistreTwoPressConfirmButton.labeled(
+                  key: const Key('btn_b'),
+                  label: 'Rewind',
+                  confirmLabel: 'Confirm rewind',
+                  icon: BistreUiIcon.rewind,
+                  armTimeout: const Duration(milliseconds: 250),
+                  onConfirmed: () => confirmedB++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        BistreTwoPressConfirmButton.defaultArmTimeout,
+        const Duration(seconds: 5),
+      );
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      expect(confirmedA, 0);
+      expect(find.text('Confirm alpha'), findsOneWidget);
+      final armedBtn = t.widget<EngravedButton>(
+        find.descendant(
+          of: find.byKey(const Key('btn_a')),
+          matching: find.byType(EngravedButton),
+        ),
+      );
+      expect(armedBtn.destructive, isTrue);
+
+      await t.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsNothing);
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Confirm alpha'), findsNothing);
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      otherFocus.requestFocus();
+      await t.pump();
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsNothing);
+
+      await t.tap(find.byKey(const Key('btn_a')));
+      await t.pump();
+      await t.tap(find.byKey(const Key('btn_b')));
+      await t.pump();
+      expect(find.text('Confirm alpha'), findsNothing);
+      expect(find.text('Confirm rewind'), findsOneWidget);
+      await t.tap(find.text('Confirm rewind'));
+      await t.pump();
+      expect(confirmedB, 1);
+      expect(find.text('Confirm rewind'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'AppSkillsSection and StorageFileManagerRow require two presses and disarm on Escape',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<void>('removeAppSkill', (_) {});
+      gw.on<bool>('deleteStorageFile', (_) => true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/bistre-test');
+      addTearDown(c.dispose);
+
+      c.catalog.library.appSkills = const <EngineSkillIndex>[
+        EngineSkillIndex(
+          name: 'Trip plan',
+          description: 'Plans trips',
+          path: '/skills/trip-plan/SKILL.md',
+        ),
+      ];
+      c.catalog.storageFiles = const <EngineStorageFileEntry>[
+        EngineStorageFileEntry(
+          relPath: 'cache/model.bin',
+          category: 'cache',
+          sizeBytes: 2048,
+          modifiedMs: 1000,
+          deletable: true,
+        ),
+      ];
+
+      final l10n = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              AppSkillsSection(controller: c),
+              StorageFileManagerRow(controller: c),
+            ],
+          ),
+        ),
+      );
+
+      final skillTrigger = find.byKey(
+        const ValueKey<String>('skill_remove_/skills/trip-plan/SKILL.md'),
+      );
+      await t.tap(skillTrigger);
+      await t.pump();
+      expect(gw.callsTo('removeAppSkill'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.skillsRemoveConfirm)), findsOneWidget);
+
+      await t.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(find.text(l10n.t(L10nKey.skillsRemoveConfirm)), findsNothing);
+
+      await t.tap(skillTrigger);
+      await t.pump();
+      await t.tap(find.text(l10n.t(L10nKey.skillsRemoveConfirm)));
+      await t.pump();
+      expect(gw.callsTo('removeAppSkill'), hasLength(1));
+
+      final fileTrigger = find.byKey(
+        const ValueKey<String>('storage_delete_cache/model.bin'),
+      );
+      await t.tap(fileTrigger);
+      await t.pump();
+      expect(gw.callsTo('deleteStorageFile'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.threadConfirmDelete)), findsOneWidget);
+
+      await t.tap(find.text(l10n.t(L10nKey.threadConfirmDelete)));
+      await t.pump();
+      expect(gw.callsTo('deleteStorageFile'), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab rewindCheckpoint requires two presses without shifting sibling Add comment button',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<String>('rewindCheckpoint', (_) => 'lib/app.dart');
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/bistre-test');
+      addTearDown(c.dispose);
+
+      await c.setWorkspaceRootPath('/tmp/workspace');
+      c.threadStore.checkpoints = <EngineCheckpoint>[
+        EngineCheckpoint(
+          id: 'cp_1',
+          threadId: c.activeThread!.id,
+          filePath: 'lib/app.dart',
+          preHashBlake3: 'aaaa1111bbbb2222',
+          postHashBlake3: 'cccc3333dddd4444',
+          createdAtMs: 1000,
+        ),
+      ];
+
+      final l10n = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ChatFilesTab(controller: c, embedded: true),
+        ),
+      );
+
+      final addCommentFinder = find.text(l10n.t(L10nKey.studioCommentAdd));
+      final beforeRect = t.getRect(addCommentFinder);
+
+      await t.tap(find.text(l10n.t(L10nKey.toolRewind)));
+      await t.pump();
+      expect(gw.callsTo('rewindCheckpoint'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.toolRewindConfirm)), findsOneWidget);
+      expect(t.getRect(addCommentFinder), beforeRect);
+
+      await t.tap(find.text(l10n.t(L10nKey.toolRewindConfirm)));
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.toolRewindConfirm)), findsNothing);
+      expect(c.workspaceRootPath, '/tmp/workspace');
+      expect(gw.callsTo('rewindCheckpoint'), hasLength(1));
+      expect(t.getRect(addCommentFinder), beforeRect);
     },
   );
 }

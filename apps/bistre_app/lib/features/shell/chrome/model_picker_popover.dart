@@ -234,12 +234,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         _providerFilter.isNotEmpty ||
         _vendorFilter.isNotEmpty;
 
-    final mq = MediaQuery.of(context);
-    final usableHeight =
-        (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 96).clamp(
-          180.0,
-          520.0,
-        );
+    final height = MediaQuery.sizeOf(context).height;
+    final insetB = MediaQuery.viewInsetsOf(context).bottom;
+    final padTop = MediaQuery.paddingOf(context).top;
+    final usableHeight = (height - insetB - padTop - 96).clamp(180.0, 520.0);
     Widget buildRow(_ModelOption opt) => _ModelOptionRow(
       option: opt,
       selected: opt.provider.id == activeProvId && opt.modelId == activeModelId,

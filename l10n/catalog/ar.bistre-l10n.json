@@ -1486,6 +1486,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "chat.inspector.conversation_actions": {
+      "message": "إجراءات المحادثة",
+      "context": "Collapsible section header in Chat parameters for maintenance and export actions",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "chat.inspector.export_json": {
       "message": "تصدير JSON",
       "context": "Export thread as JSON button",
@@ -1503,6 +1510,25 @@
     "chat.inspector.export_section": {
       "message": "تصدير المحادثة",
       "context": "Section header for Markdown and JSON chat export",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.generation_custom_count": {
+      "message": "{count} مخصص",
+      "context": "Compact badge on the Generation parameters disclosure showing how many numeric overrides are active",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.inspector.generation_params": {
+      "message": "معاملات التوليد",
+      "context": "Collapsible section header in Chat parameters for temperature, max output tokens, and top P",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
@@ -1552,6 +1578,13 @@
     "chat.inspector.title": {
       "message": "إعدادات المحادثة",
       "context": "Title of right-side collapsible chat inspector drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.usage_spend_limit": {
+      "message": "الاستخدام وحد الإنفاق",
+      "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
@@ -5843,16 +5876,9 @@
     },
     "settings.budget.chat_limit": {
       "message": "حد إنفاق المحادثة (دولار)",
-      "context": "Optional per-chat spending cap label in Safety & Budget settings",
+      "context": "Optional per-chat spending cap label in Chat parameters",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.budget.chat_limit_hint": {
-      "message": "حد اختياري لهذه المحادثة. اتركه فارغاً لاستخدام الحد اليومي فقط.",
-      "context": "Helper caption under per-chat spending limit input",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "settings.budget.custom_amount": {
@@ -9259,6 +9285,13 @@
         }
       }
     },
+    "skills.remove_confirm": {
+      "message": "تأكيد الإزالة",
+      "context": "Second-press confirmation label before removing an installed skill from disk",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "skills.title": {
       "message": "مهارات مساحة العمل",
       "context": "Heading for discovered SKILL.md progressive-disclosure skills",
@@ -10359,9 +10392,16 @@
     },
     "tool.rewind": {
       "message": "تراجع",
-      "context": "1-click restore file from pre-edit checkpoint",
+      "context": "Restore file from pre-edit checkpoint",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "tool.rewind_confirm": {
+      "message": "تأكيد التراجع",
+      "context": "Second-press confirmation label before rewinding a workspace file from a checkpoint",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "tool.rewound_toast": {

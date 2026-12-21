@@ -192,12 +192,16 @@ class ProviderFieldRow extends StatelessWidget {
     required this.ctrl,
     required this.focus,
     required this.placeholder,
+    this.errorText,
+    this.onChanged,
   });
 
   final String label;
   final TextEditingController ctrl;
   final FocusNode focus;
   final String placeholder;
+  final String? errorText;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
@@ -209,9 +213,11 @@ class ProviderFieldRow extends StatelessWidget {
         focusNode: focus,
         placeholder: placeholder,
         semanticsLabel: label,
+        errorText: errorText,
         maxLines: 1,
         compact: true,
         submitOnEnter: false,
+        onChanged: onChanged,
         onSubmitted: () {},
       ),
     ),
@@ -318,6 +324,9 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                 focusNode: _focus,
                 placeholder: l10n.t(L10nKey.providerImportPlaceholder),
                 semanticsLabel: l10n.t(L10nKey.providerImportTitle),
+                errorText: _failed
+                    ? l10n.t(L10nKey.providerImportInvalid)
+                    : null,
                 actionLabel: l10n.t(
                   _confirmKeyImport
                       ? L10nKey.providerImportConfirmKey
@@ -348,10 +357,6 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                 InkText(
                   l10n.t(L10nKey.providerImportSecurityNote),
                   role: InkTextRole.captionMeta,
-                ),
-              if (_failed)
-                SettingsInlineError(
-                  message: l10n.t(L10nKey.providerImportInvalid),
                 ),
             ],
           ),

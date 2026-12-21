@@ -1,20 +1,15 @@
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -492,157 +487,165 @@ void main() {
   });
 
   testWidgets(
-    'McpRegistryBrowser debounces empty results and announces failures immediately',
+    'Shared input wrappers bind inline errorText, liveRegion, and top-aligned action bar',
     (tester) async {
-      final sem = tester.ensureSemantics();
-      try {
-        (bool, String) liveState(Finder f) {
-          final n = tester.getSemantics(f);
-          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+      final ctrls = List.generate(3, (_) => TextEditingController());
+      final nodes = List.generate(3, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in [...ctrls, ...nodes]) {
+          n.dispose();
         }
+      });
+      var changed = '';
+      const errs = ['Field one invalid.', 'Cap invalid.', 'Payload invalid.'];
+      Widget buildWrappers() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsLabeledInput(
+            label: 'Field one',
+            controller: ctrls[0],
+            focusNode: nodes[0],
+            placeholder: 'Enter',
+            errorText: errs[0],
+            onSubmitted: () {},
+          ),
+          SettingsInputActionBar(
+            controller: ctrls[1],
+            focusNode: nodes[1],
+            placeholder: '5.00',
+            semanticsLabel: 'Daily cap',
+            actionLabel: 'Save',
+            errorText: errs[1],
+            onSubmit: () {},
+          ),
+          ProviderFieldRow(
+            label: 'Share payload',
+            ctrl: ctrls[2],
+            focus: nodes[2],
+            placeholder: 'bistre://...',
+            errorText: errs[2],
+            onChanged: (v) => changed = v,
+          ),
+        ],
+      );
 
-        var shouldFail = false;
-        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-          ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
-            if (shouldFail) throw StateError('diag.network.unreachable');
-            return const EngineMcpRegistryPage(
-              entries: <EngineMcpRegistryEntry>[],
-            );
-          });
-        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
-        addTearDown(() async {
-          ctrl.dispose();
-          await gw.shutdown();
-        });
-        await ctrl.bootstrap('memory');
-        final l10n = await pumpFresh(
-          tester,
-          Center(
-            child: SizedBox(
-              width: 420,
-              child: McpRegistryBrowser(controller: ctrl),
+      await pumpFresh(
+        tester,
+        buildWrappers(),
+        size: const Size(480, 720),
+        settle: true,
+      );
+      final theme = BistreTheme.of(
+        tester.element(find.byType(QuillInput).first),
+      );
+      for (final err in errs) {
+        final tf = find.text(err);
+        expect(tf, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: tf,
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.liveRegion == true,
             ),
           ),
+          findsWidgets,
         );
-        await tester.pump();
-        final live = find.descendant(
-          of: find.byType(McpRegistryBrowser),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(liveState(live), (true, ''));
-        await tester.pump(BistreLiveStatus.defaultDebounce);
-        expect(liveState(live), (
-          true,
-          l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
-        ));
-
-        shouldFail = true;
-        final searchInput = find.descendant(
-          of: find.byType(McpRegistryBrowser),
-          matching: find.byType(EditableText),
-        );
-        await tester.tap(searchInput);
-        await tester.pump();
-        final focusBefore = FocusManager.instance.primaryFocus;
-        await tester.tap(
-          find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
-        );
-        await tester.pump();
-        expect(liveState(live), (
-          true,
-          l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
-        ));
-        expect(FocusManager.instance.primaryFocus, same(focusBefore));
-      } finally {
-        sem.dispose();
       }
+      final errBorders = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(QuillInput),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((c) {
+            final d = c.decoration;
+            return d is BoxDecoration &&
+                d.border is Border &&
+                (d.border! as Border).top.color == theme.statusErr;
+          });
+      expect(errBorders, hasLength(3));
+
+      final bar = find.byType(SettingsInputActionBar);
+      final inputTop = tester
+          .getTopLeft(
+            find.descendant(of: bar, matching: find.byType(DecoratedBox)).first,
+          )
+          .dy;
+      final btnTop = tester
+          .getTopLeft(
+            find.descendant(of: bar, matching: find.byType(EngravedButton)),
+          )
+          .dy;
+      expect((btnTop - inputTop).abs(), lessThanOrEqualTo(6));
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(ProviderFieldRow),
+          matching: find.byType(EditableText),
+        ),
+        'ok',
+      );
+      expect(changed, 'ok');
     },
   );
 
   testWidgets(
-    'buildProviderSidebarList and SpendBreakdownSection expose debounced live status on empty states',
+    'Shared input wrappers with inline errors render without overflow at 320px/RTL/200%',
     (tester) async {
-      final sem = tester.ensureSemantics();
-      try {
-        (bool, String) liveState(Finder f) {
-          final n = tester.getSemantics(f);
-          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+      final ctrls = List.generate(3, (_) => TextEditingController());
+      final nodes = List.generate(3, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in [...ctrls, ...nodes]) {
+          n.dispose();
         }
-
-        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
-        final searchCtrl = TextEditingController();
-        final searchFocus = FocusNode();
-        addTearDown(() async {
-          searchCtrl.dispose();
-          searchFocus.dispose();
-          ctrl.dispose();
-          await gw.shutdown();
-        });
-        await ctrl.bootstrap('memory');
-        final l10n = await pumpFresh(
-          tester,
-          StatefulBuilder(
-            builder: (context, setState) => Center(
-              child: SizedBox(
-                width: 320,
-                child: buildProviderSidebarList(
-                  theme: BistreTheme.of(context),
-                  l10n: BistreLocalizations.of(context),
-                  ctrl: ctrl,
-                  searchCtrl: searchCtrl,
-                  searchFocus: searchFocus,
-                  creating: false,
-                  subpage: 'list',
-                  selectedId: ctrl.providers.first.id,
-                  phone: false,
-                  onSearchChanged: () => setState(() {}),
-                  onOpenCreate: (_) {},
-                  onOpenImport: () {},
-                  onSelectProvider: (_) {},
-                ),
+      });
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 800),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsLabeledInput(
+                    label: 'Field',
+                    controller: ctrls[0],
+                    focusNode: nodes[0],
+                    placeholder: 'Enter',
+                    errorText: 'Validation message that wraps cleanly.',
+                    onSubmitted: () {},
+                  ),
+                  SettingsInputActionBar(
+                    controller: ctrls[1],
+                    focusNode: nodes[1],
+                    placeholder: '5.00',
+                    semanticsLabel: 'Cap',
+                    actionLabel: 'Save',
+                    errorText: 'Must be greater than zero.',
+                    onSubmit: () {},
+                  ),
+                  ProviderFieldRow(
+                    label: 'Share',
+                    ctrl: ctrls[2],
+                    focus: nodes[2],
+                    placeholder: 'bistre://...',
+                    errorText: 'Invalid share string.',
+                  ),
+                ],
               ),
             ),
           ),
-        );
-        final searchInput = find.descendant(
-          of: find.byKey(const ValueKey<String>('providers_sidebar_search')),
-          matching: find.byType(EditableText),
-        );
-        await tester.tap(searchInput);
-        await tester.pump();
-        await tester.enterText(searchInput, 'zzzz_no_match');
-        await tester.pump();
-        await tester.pump(BistreLiveStatus.defaultDebounce);
-        expect(liveState(find.byType(BistreLiveStatus)), (
-          true,
-          l10n.t(L10nKey.commonNoMatches),
-        ));
-        expect(searchFocus.hasFocus, isTrue);
-
-        await pumpFresh(
-          tester,
-          Center(
-            child: SizedBox(
-              width: 480,
-              child: SpendBreakdownSection(controller: ctrl),
-            ),
-          ),
-        );
-        await tester.pump();
-        await tester.pump(BistreLiveStatus.defaultDebounce);
-        expect(
-          liveState(
-            find.descendant(
-              of: find.byType(SpendBreakdownSection),
-              matching: find.byType(BistreLiveStatus),
-            ),
-          ),
-          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
-        );
-      } finally {
-        sem.dispose();
-      }
+        ),
+        size: const Size(320, 800),
+        settle: true,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

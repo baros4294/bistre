@@ -1,13 +1,20 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -221,19 +228,30 @@ void main() {
         );
         expect(c.settings.walletDailyCeilingMicros, 25000000);
 
-        await t.enterText(inputs.at(1), '4.50');
-        await tapVisible(t, applies.at(1));
-        expect(c.activeChatSpendLimitMicros, 4500000);
-        await t.enterText(inputs.at(1), '99.00');
-        await t.pump();
-        await c.setActiveChatSpendLimitMicros(2000000);
-        await t.pumpAndSettle();
-        expect(t.widget<EditableText>(inputs.at(1)).controller.text, '2.00');
-
         final maskSwitch = switchByLabel(s.t(L10nKey.settingsTrustMaskTitles));
         expect(c.settings.maskWindowTitleAndNotifications, isFalse);
         await tapScrolled(t, maskSwitch);
         expect(c.settings.maskWindowTitleAndNotifications, isTrue);
+
+        c.closeSettings();
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        final chatLimitInput = find
+            .descendant(of: drawer, matching: find.byType(EditableText))
+            .at(1);
+        final chatApply = find.descendant(
+          of: drawer,
+          matching: find.text(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(chatLimitInput, '4.50');
+        await tapVisible(t, chatApply);
+        expect(c.activeChatSpendLimitMicros, 4500000);
+        await t.enterText(chatLimitInput, '99.00');
+        await t.pump();
+        await c.setActiveChatSpendLimitMicros(2000000);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(chatLimitInput).controller.text, '2.00');
       });
     },
   );
@@ -469,4 +487,159 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'McpRegistryBrowser debounces empty results and announces failures immediately',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        var shouldFail = false;
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
+            if (shouldFail) throw StateError('diag.network.unreachable');
+            return const EngineMcpRegistryPage(
+              entries: <EngineMcpRegistryEntry>[],
+            );
+          });
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 420,
+              child: McpRegistryBrowser(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        final live = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(live), (true, ''));
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
+        ));
+
+        shouldFail = true;
+        final searchInput = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await tester.tap(
+          find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
+        );
+        await tester.pump();
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'buildProviderSidebarList and SpendBreakdownSection expose debounced live status on empty states',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        final searchCtrl = TextEditingController();
+        final searchFocus = FocusNode();
+        addTearDown(() async {
+          searchCtrl.dispose();
+          searchFocus.dispose();
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Center(
+              child: SizedBox(
+                width: 320,
+                child: buildProviderSidebarList(
+                  theme: BistreTheme.of(context),
+                  l10n: BistreLocalizations.of(context),
+                  ctrl: ctrl,
+                  searchCtrl: searchCtrl,
+                  searchFocus: searchFocus,
+                  creating: false,
+                  subpage: 'list',
+                  selectedId: ctrl.providers.first.id,
+                  phone: false,
+                  onSearchChanged: () => setState(() {}),
+                  onOpenCreate: (_) {},
+                  onOpenImport: () {},
+                  onSelectProvider: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final searchInput = find.descendant(
+          of: find.byKey(const ValueKey<String>('providers_sidebar_search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        await tester.enterText(searchInput, 'zzzz_no_match');
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(find.byType(BistreLiveStatus)), (
+          true,
+          l10n.t(L10nKey.commonNoMatches),
+        ));
+        expect(searchFocus.hasFocus, isTrue);
+
+        await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: SpendBreakdownSection(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(
+          liveState(
+            find.descendant(
+              of: find.byType(SpendBreakdownSection),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        );
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 }

@@ -1,11 +1,13 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../feed/sent_picture_thumb.dart';
 import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_rows.dart' show ToolTimelineRow;
 import 'inline_sources_drawer.dart' show ActivityRowTap;
@@ -200,6 +202,61 @@ class _DisclosureActivityRow extends StatelessWidget {
             child: child,
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.
+class TopPeekFadePainter extends CustomPainter {
+  const TopPeekFadePainter(this.baseColor);
+
+  final Color baseColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite) return;
+    final fadeHeight = size.height < 28 ? size.height * 0.4 : 24.0;
+    final rect = Rect.fromLTWH(0, 0, size.width, fadeHeight);
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[baseColor, baseColor.withValues(alpha: 0)],
+      ).createShader(rect);
+    canvas.drawRect(rect, paint);
+  }
+
+  @override
+  bool shouldRepaint(TopPeekFadePainter oldDelegate) =>
+      oldDelegate.baseColor != baseColor;
+}
+
+/// Clickable strip of images returned by tool calls (e.g. `read` on a workspace image).
+class ToolResultImages extends StatelessWidget {
+  const ToolResultImages({
+    super.key,
+    required this.images,
+    this.pathResolver,
+    this.onOpen,
+  });
+
+  final List<EngineNodeAttachment> images;
+  final String Function(EngineNodeAttachment)? pathResolver;
+  final ValueChanged<EngineNodeAttachment>? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s8,
+      children: [
+        for (final img in images)
+          SentPictureThumb(
+            path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
+            name: img.name,
+            onOpen: () => onOpen?.call(img),
+          ),
       ],
     );
   }
