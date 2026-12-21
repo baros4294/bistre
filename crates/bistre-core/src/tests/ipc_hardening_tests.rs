@@ -476,6 +476,28 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_pdeathsig_installs_from_non_main_thread() -> TestResult {
+    use std::os::unix::process::ExitStatusExt;
+
+    let handle = std::thread::spawn(|| {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        rt.block_on(async {
+            let mut cmd = crate::process_util::no_window_command("/bin/sh");
+            cmd.args(["-c", "sleep 30"]);
+            crate::process_util::spawn_contained(&mut cmd)
+        })
+    });
+    let (mut child, _guard) = handle.join().map_err(|_| "spawner thread panicked")??;
+    // The spawning thread has exited, so PR_SET_PDEATHSIG(SIGKILL) must reap the child.
+    let status = tokio::time::timeout(Duration::from_secs(5), child.wait()).await??;
+    assert_eq!(status.signal(), Some(9), "expected SIGKILL, got {status:?}");
+    Ok(())
+}
+
 /// While an app event stream is attached (`apps.any() == true`), bursts of non-health unary RPCs
 /// advance `last_activity_ms()` without waking `apps.changed()` waiters.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

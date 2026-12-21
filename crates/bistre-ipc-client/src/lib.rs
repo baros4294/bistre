@@ -13,6 +13,7 @@ pub mod client;
 pub mod framing;
 pub mod locks;
 pub mod pool;
+mod pool_reader;
 pub mod raw_client;
 pub mod relaunch;
 
