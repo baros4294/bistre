@@ -198,13 +198,7 @@ fn extract_gemini_delta(val: &Value) -> Option<String> {
     {
         return Some(text.to_owned());
     }
-    if let Some(steps) = val
-        .pointer("/interaction/steps")
-        .or_else(|| val.get("steps"))
-        .or_else(|| val.pointer("/interaction/outputs"))
-        .or_else(|| val.get("outputs"))
-        .and_then(Value::as_array)
-    {
+    if let Some(steps) = gemini_interaction_steps(val) {
         let mut combined = String::new();
         for step in steps {
             let kind = step.get("type").and_then(Value::as_str);
@@ -235,6 +229,18 @@ fn extract_gemini_delta(val: &Value) -> Option<String> {
     }
     // Transparent legacy generateContent SSE & plain-JSON format.
     // Strictly skip `"thought": true` parts so internal thoughts never leak into `full_text`.
+    gemini_candidate_parts_text(val, false)
+}
+
+fn gemini_interaction_steps(val: &Value) -> Option<&Vec<Value>> {
+    val.pointer("/interaction/steps")
+        .or_else(|| val.get("steps"))
+        .or_else(|| val.pointer("/interaction/outputs"))
+        .or_else(|| val.get("outputs"))
+        .and_then(Value::as_array)
+}
+
+fn gemini_candidate_parts_text(val: &Value, want_thought: bool) -> Option<String> {
     let parts = val
         .get("candidates")?
         .get(0)?
@@ -243,10 +249,10 @@ fn extract_gemini_delta(val: &Value) -> Option<String> {
         .as_array()?;
     let mut combined = String::new();
     for p in parts {
-        if p.get("thought").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        if let Some(t) = p.get("text").and_then(Value::as_str) {
+        let is_thought = p.get("thought").and_then(Value::as_bool) == Some(true);
+        if is_thought == want_thought
+            && let Some(t) = p.get("text").and_then(Value::as_str)
+        {
             combined.push_str(t);
         }
     }
@@ -376,13 +382,7 @@ fn extract_gemini_thinking_delta(val: &Value) -> Option<String> {
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
     }
-    if let Some(steps) = val
-        .pointer("/interaction/steps")
-        .or_else(|| val.get("steps"))
-        .or_else(|| val.pointer("/interaction/outputs"))
-        .or_else(|| val.get("outputs"))
-        .and_then(Value::as_array)
-    {
+    if let Some(steps) = gemini_interaction_steps(val) {
         let mut combined = String::new();
         for step in steps {
             if step.get("type").and_then(Value::as_str) != Some("thought") {
@@ -400,21 +400,7 @@ fn extract_gemini_thinking_delta(val: &Value) -> Option<String> {
             return Some(combined);
         }
     }
-    let parts = val
-        .get("candidates")?
-        .get(0)?
-        .get("content")?
-        .get("parts")?
-        .as_array()?;
-    let mut combined = String::new();
-    for p in parts {
-        if p.get("thought").and_then(Value::as_bool) == Some(true)
-            && let Some(t) = p.get("text").and_then(Value::as_str)
-        {
-            combined.push_str(t);
-        }
-    }
-    (!combined.is_empty()).then_some(combined)
+    gemini_candidate_parts_text(val, true)
 }
 
 /// A delta's (or plain-JSON message's) reasoning text: the plain `reasoning_content` or
@@ -743,51 +729,21 @@ pub(crate) fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
             .and_then(|c| c.get("finish_reason"))
             .is_some_and(|f| !f.is_null())
     };
+    if is_provider_terminal_event(dialect, val) {
+        return true;
+    }
     match dialect {
-        ProviderDialect::OpenAi => {
-            matches!(
-                val.get("type").and_then(Value::as_str),
-                Some("response.completed" | "response.incomplete" | "response.failed" | "error")
-            ) || chat_finished()
-        }
-        ProviderDialect::Anthropic => matches!(
-            val.get("type").and_then(Value::as_str),
-            Some("message_stop" | "error")
-        ),
-        ProviderDialect::GoogleGemini => {
-            matches!(
-                val.get("event_type").and_then(Value::as_str),
-                Some(
-                    "interaction.completed"
-                        | "interaction.complete"
-                        | "interaction.requires_action"
-                        | "interaction.failed"
-                        | "interaction.incomplete"
-                        | "interaction.requires_continuation"
-                        | "error"
-                )
-            ) || crate::long_decode::is_gemini_continuation_frame(val)
-                || val
-                    .get("candidates")
-                    .and_then(|c| c.get(0))
-                    .and_then(|c| c.get("finishReason"))
-                    .is_some_and(|f| !f.is_null())
-        }
-        ProviderDialect::CustomOpenAi => chat_finished(),
+        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => chat_finished(),
+        ProviderDialect::Anthropic => false,
+        ProviderDialect::GoogleGemini => val
+            .get("candidates")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("finishReason"))
+            .is_some_and(|f| !f.is_null()),
     }
 }
 
-/// Returns `true` for unambiguous end-of-stream frames after which no further SSE frames
-/// (including trailing usage frames) can arrive, so keep-alive proxies cannot stall EOF reads.
-pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
-    if val.get("error").is_some_and(Value::is_object)
-        && val
-            .get("type")
-            .and_then(Value::as_str)
-            .is_none_or(|t| t == "error")
-    {
-        return true;
-    }
+fn is_provider_terminal_event(dialect: ProviderDialect, val: &Value) -> bool {
     match dialect {
         ProviderDialect::OpenAi => matches!(
             val.get("type").and_then(Value::as_str),
@@ -810,16 +766,33 @@ pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> b
                         | "error"
                 )
             ) || crate::long_decode::is_gemini_continuation_frame(val)
-                || (val
-                    .pointer("/candidates/0/finishReason")
-                    .and_then(Value::as_str)
-                    .is_some_and(|r| {
-                        !r.is_empty()
-                            && !r.eq_ignore_ascii_case("FINISH_REASON_UNSPECIFIED")
-                            && !r.eq_ignore_ascii_case("CONTINUATION")
-                    })
-                    && (val.get("usageMetadata").is_some() || val.get("usage_metadata").is_some()))
         }
         ProviderDialect::CustomOpenAi => false,
     }
+}
+
+/// Returns `true` for unambiguous end-of-stream frames after which no further SSE frames
+/// (including trailing usage frames) can arrive, so keep-alive proxies cannot stall EOF reads.
+pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
+    if val.get("error").is_some_and(Value::is_object)
+        && val
+            .get("type")
+            .and_then(Value::as_str)
+            .is_none_or(|t| t == "error")
+    {
+        return true;
+    }
+    if is_provider_terminal_event(dialect, val) {
+        return true;
+    }
+    dialect == ProviderDialect::GoogleGemini
+        && val
+            .pointer("/candidates/0/finishReason")
+            .and_then(Value::as_str)
+            .is_some_and(|r| {
+                !r.is_empty()
+                    && !r.eq_ignore_ascii_case("FINISH_REASON_UNSPECIFIED")
+                    && !r.eq_ignore_ascii_case("CONTINUATION")
+            })
+        && (val.get("usageMetadata").is_some() || val.get("usage_metadata").is_some())
 }

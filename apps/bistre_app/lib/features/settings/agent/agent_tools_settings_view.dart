@@ -286,7 +286,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
-          (const EdgeInsetsDirectional.all(16)).pad(
+          const EdgeInsetsDirectional.all(16).pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -310,8 +310,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                           child: InkText(
                             folder,
                             role: InkTextRole.codeBlock,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            singleLine: true,
                           ),
                         ).exp,
                         BistreIconButton(
@@ -487,10 +486,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
                 ),
-                EngravedButton(
-                  label: tr(L10nKey.settingsAgentImportMcpJson),
-                  compact: true,
-                  onPressed: () =>
+                compactBtn(
+                  L10nKey.settingsAgentImportMcpJson,
+                  () =>
                       unawaited(showMcpImportDialog(context, controller: ctrl)),
                 ),
               ];
@@ -586,15 +584,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ).align(AlignmentDirectional.centerEnd),
                   DisclosureReveal(
                     open: _registryOpen,
-                    child: _registryOpen
-                        ? (const EdgeInsetsDirectional.only(top: 12)).pad(
-                            BistreSettingAnchor(
-                              anchorKey: 'agent.mcp.registry',
-                              borderRadius: BistreRadius.control,
-                              child: McpRegistryBrowser(controller: ctrl),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                    childBuilder: (_) =>
+                        const EdgeInsetsDirectional.only(top: 12).pad(
+                          BistreSettingAnchor(
+                            anchorKey: 'agent.mcp.registry',
+                            borderRadius: BistreRadius.control,
+                            child: McpRegistryBrowser(controller: ctrl),
+                          ),
+                        ),
                   ),
                 ],
               );

@@ -177,14 +177,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   @override
   void didUpdateWidget(covariant UnifiedThinkingToolDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isStreaming &&
-        !widget.isStreaming &&
-        widget.autoCollapse &&
-        !_userToggled) {
+    if (widget.isStreaming || _userToggled) return;
+    if (oldWidget.isStreaming && widget.autoCollapse) {
       _expanded = false;
-    } else if (!widget.isStreaming &&
-        oldWidget.autoCollapse != widget.autoCollapse &&
-        !_userToggled) {
+    } else if (oldWidget.autoCollapse != widget.autoCollapse) {
       _expanded = !widget.autoCollapse;
     }
   }

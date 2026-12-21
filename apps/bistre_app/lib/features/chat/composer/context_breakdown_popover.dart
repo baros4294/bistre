@@ -39,6 +39,7 @@ class ContextBreakdownPanel extends StatefulWidget {
     required this.onClose,
     this.onShorten,
     this.onOpenPrices,
+    this.onToggleMcpTool,
   });
 
   final EngineContextBreakdown breakdown;
@@ -46,6 +47,7 @@ class ContextBreakdownPanel extends StatefulWidget {
   final int sessionSpendMicros, uploadedFilesCount;
   final VoidCallback onClose;
   final VoidCallback? onShorten, onOpenPrices;
+  final ContextMcpToolToggle? onToggleMcpTool;
 
   @override
   State<ContextBreakdownPanel> createState() => _ContextBreakdownPanelState();
@@ -96,11 +98,9 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Color _colorFor(BistreThemeData theme, String kind) => switch (kind) {
     'messages' => theme.inkSecondary,
     'built_in_tools' => theme.statusWarn,
-    'mcp_tools' => theme.accentWax,
+    'mcp_tools' || 'attachments' => theme.accentWax,
     'system_prompt' => theme.accentBrass,
     'project_instructions' => theme.inkPrimary,
-    'workspace_instructions' => theme.inkMuted,
-    'attachments' => theme.accentWax,
     'draft' => theme.statusOk,
     _ => theme.inkMuted,
   };
@@ -130,6 +130,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                   context,
                   widget.breakdown,
                   () => _setPage(false),
+                  onToggleTool: widget.onToggleMcpTool,
                 ),
               )
             : KeyedSubtree(key: const ValueKey('main'), child: _buildMain()),

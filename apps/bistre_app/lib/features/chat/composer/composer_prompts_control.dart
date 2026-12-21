@@ -144,27 +144,27 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   }
 
   Widget _buildPopoverBody(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final allUser = ctrl.allPromptTemplates
-        .where((p) => p.isUserScope)
-        .toList(growable: false);
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    final allUser = [
+      for (final p in ctrl.allPromptTemplates)
+        if (p.isUserScope) p,
+    ];
     final hasHidden = allUser.any((p) => p.isHidden);
-    final visible = allUser
-        .where((p) => _showHidden || !p.isHidden)
-        .toList(growable: false);
-    final tags = <String>{
-      for (final p in visible) ...p.tags,
-    }.toList(growable: false)..sort();
+    final visible = [
+      for (final p in allUser)
+        if (_showHidden || !p.isHidden) p,
+    ];
+    final tags = {for (final p in visible) ...p.tags}.toList(growable: false)
+      ..sort();
     final activeTag = tags.contains(_selectedTag) ? _selectedTag : null;
-    final query = _searchCtrl.text;
+    final query = _searchCtrl.text, draft = widget.currentDraftText().trim();
     final filtered = [
       for (final p in visible)
         if ((activeTag == null || p.tags.contains(activeTag)) &&
             promptMatchesQuery(p, query))
           p,
     ];
-    final draft = widget.currentDraftText().trim();
+    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
 
     return Column(
       key: const Key('composer_prompts_popover'),
@@ -178,8 +178,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               controller: _searchCtrl,
               focusNode: _searchFocus,
               maxLines: 1,
-              semanticsLabel: l10n.t(L10nKey.composerPromptsSearch),
-              placeholder: l10n.t(L10nKey.composerPromptsSearch),
+              semanticsLabel: searchLabel,
+              placeholder: searchLabel,
               onChanged: (_) => setState(() {}),
               onSubmitted: () {},
             ).exp,
@@ -252,22 +252,19 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                 widget.onOpenEditor(initialBody: draft);
               },
       ),
-      Wrap(
-        spacing: BistreSpacing.s4,
-        runSpacing: BistreSpacing.s4,
-        children: [
-          _compactBtn(
-            'composer_prompts_import_btn',
-            l10n.t(L10nKey.composerPromptsImport),
-            () => unawaited(_importJson()),
-          ),
-          _compactBtn(
-            'composer_prompts_export_btn',
-            l10n.t(L10nKey.composerPromptsExport),
-            () => unawaited(_exportJson()),
-          ),
-        ],
-      ),
+      for (final (k, lbl, fn) in [
+        (
+          'composer_prompts_import_btn',
+          L10nKey.composerPromptsImport,
+          _importJson,
+        ),
+        (
+          'composer_prompts_export_btn',
+          L10nKey.composerPromptsExport,
+          _exportJson,
+        ),
+      ])
+        _compactBtn(k, l10n.t(lbl), () => unawaited(fn())),
     ],
   );
 

@@ -20,14 +20,13 @@ Widget _promptDialogFrame(
   required List<Widget> fields,
 }) {
   final l10n = BistreLocalizations.of(context);
-  final maxH = (MediaQuery.sizeOf(context).height - 64).clamp(280.0, 620.0);
   return BistreModalDialog(
     key: key,
     title: title,
     closeLabel: l10n.t(L10nKey.shellClose),
     onClose: onCancel,
     maxWidth: 520,
-    maxHeight: maxH,
+    maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(280.0, 620.0),
     reduceMotionOverride: reduceMotionOverride,
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -170,8 +169,8 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context),
+        theme = BistreTheme.of(context);
     final isEdit = widget.initial != null && widget.initial!.id.isNotEmpty;
     return _promptDialogFrame(
       context,
@@ -210,10 +209,9 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           theme,
           inputKey: const Key('prompt_editor_body_input'),
           label: l10n.t(L10nKey.composerPromptsBodyLabel),
-          placeholder: l10n.t(
-            L10nKey.composerPromptsBodyHint,
-            const <String, Object?>{'example': '{{topic}}'},
-          ),
+          placeholder: l10n.t(L10nKey.composerPromptsBodyHint, const {
+            'example': '{{topic}}',
+          }),
           controller: _bodyCtrl,
           focusNode: _focus[2],
           minLines: 4,
@@ -272,9 +270,8 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
 
   @override
   void dispose() {
-    for (final ChangeNotifier n in [..._controllers, ..._focusNodes]) {
+    for (final ChangeNotifier n in [..._controllers, ..._focusNodes])
       n.dispose();
-    }
     super.dispose();
   }
 
@@ -287,12 +284,12 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context),
+        theme = BistreTheme.of(context);
     return _promptDialogFrame(
       context,
       key: const Key('prompt_variable_fill_dialog'),
-      title: l10n.t(L10nKey.composerPromptsFillTitle, <String, Object?>{
+      title: l10n.t(L10nKey.composerPromptsFillTitle, {
         'title': widget.template.title,
       }),
       onCancel: widget.onCancel,

@@ -207,7 +207,6 @@ fn finish_linux_install(
     target: Option<OtaTarget>,
     mut verified: VerifiedStagedArtifact,
 ) -> BistreResult<StagedInstall> {
-    use crate::ota_manifest::LINUX_PACKAGE_DIR;
     let version = verified.receipt.version.clone();
     match target {
         Some(OtaTarget::LinuxX64) => {
@@ -227,16 +226,7 @@ fn finish_linux_install(
             let install_res = install_package_pkexec(OtaTarget::LinuxX64Deb, staged_deb.deb_path());
             drop(staged_deb);
             install_res?;
-            remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
-                .map_err(|_| io_error("ota_receipt_remove"))?;
-            spawn_linux_package_relaunch(
-                data_dir,
-                &Path::new(LINUX_PACKAGE_DIR).join("bistre_app"),
-            )?;
-            Ok(StagedInstall {
-                version,
-                android_apk_path: String::new(),
-            })
+            finish_linux_package_install(data_dir, version)
         }
         Some(OtaTarget::LinuxX64Rpm) => {
             let staged_rpm = stage_sealed_rpm(data_dir, &mut verified)?;
@@ -247,19 +237,22 @@ fn finish_linux_install(
                 tracing::debug!("could not clean up sealed rpm staging dir");
             }
             install_res?;
-            remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
-                .map_err(|_| io_error("ota_receipt_remove"))?;
-            spawn_linux_package_relaunch(
-                data_dir,
-                &Path::new(LINUX_PACKAGE_DIR).join("bistre_app"),
-            )?;
-            Ok(StagedInstall {
-                version,
-                android_apk_path: String::new(),
-            })
+            finish_linux_package_install(data_dir, version)
         }
         _ => Err(BistreError::new(DiagnosticKey::OtaManagedExternally)),
     }
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn finish_linux_package_install(data_dir: &Path, version: String) -> BistreResult<StagedInstall> {
+    use crate::ota_manifest::LINUX_PACKAGE_DIR;
+    remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
+        .map_err(|_| io_error("ota_receipt_remove"))?;
+    spawn_linux_package_relaunch(data_dir, &Path::new(LINUX_PACKAGE_DIR).join("bistre_app"))?;
+    Ok(StagedInstall {
+        version,
+        android_apk_path: String::new(),
+    })
 }
 
 #[cfg(not(any(windows, target_os = "android")))]

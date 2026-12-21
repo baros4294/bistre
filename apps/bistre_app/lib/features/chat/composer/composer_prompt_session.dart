@@ -18,9 +18,11 @@ bool tryApplyPromptTriggerToken(
 ) {
   if (!token.startsWith(kPromptTriggerTokenPrefix)) return false;
   final id = token.substring(kPromptTriggerTokenPrefix.length);
-  final prompt = ctrl.userPromptTemplates.where((p) => p.id == id).firstOrNull;
-  if (prompt != null) {
-    hostKey.currentState?.selectPrompt(prompt, replaceSlashTrigger: true);
+  for (final p in ctrl.userPromptTemplates) {
+    if (p.id == id) {
+      hostKey.currentState?.selectPrompt(p, replaceSlashTrigger: true);
+      break;
+    }
   }
   return true;
 }
@@ -129,27 +131,25 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
       expectedThreadId ?? ctrl.activeThread?.id,
       expectedDraftEpoch ?? ctrl.draftEpoch,
       requireEmpty: false,
-    )) {
+    ))
       return;
-    }
-    if (replaceSlashTrigger) {
-      tc.value = TextEditingValue(
-        text: resolved,
-        selection: TextSelection.collapsed(offset: resolved.length),
-      );
-    } else {
-      final v = tc.value;
-      tc.value = v.replaced(
-        v.selection.isValid
-            ? v.selection
-            : TextSelection.collapsed(offset: v.text.length),
-        resolved,
-      );
-    }
+    final v = tc.value;
+    tc.value = replaceSlashTrigger
+        ? TextEditingValue(
+            text: resolved,
+            selection: TextSelection.collapsed(offset: resolved.length),
+          )
+        : v.replaced(
+            v.selection.isValid
+                ? v.selection
+                : TextSelection.collapsed(offset: v.text.length),
+            resolved,
+          );
     widget.onTextInserted(tc.text);
     widget.focusNode.requestFocus();
-    if (promptId.isNotEmpty)
+    if (promptId.isNotEmpty) {
       unawaited(ctrl.recordPromptTemplateUsage(promptId));
+    }
   }
 
   @override

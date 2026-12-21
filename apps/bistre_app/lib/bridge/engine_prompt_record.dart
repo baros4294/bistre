@@ -28,10 +28,6 @@ class EnginePromptTemplate {
 
   EnginePromptTemplate copyWith({
     String? id,
-    String? title,
-    String? body,
-    List<String>? tags,
-    String? scope,
     bool? isBuiltin,
     bool? isHidden,
     int? usageCount,
@@ -39,10 +35,10 @@ class EnginePromptTemplate {
     int? updatedAtMs,
   }) => EnginePromptTemplate(
     id: id ?? this.id,
-    title: title ?? this.title,
-    body: body ?? this.body,
-    tags: tags ?? this.tags,
-    scope: scope ?? this.scope,
+    title: title,
+    body: body,
+    tags: tags,
+    scope: scope,
     isBuiltin: isBuiltin ?? this.isBuiltin,
     isHidden: isHidden ?? this.isHidden,
     usageCount: usageCount ?? this.usageCount,
