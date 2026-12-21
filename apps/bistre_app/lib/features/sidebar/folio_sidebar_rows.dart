@@ -175,6 +175,7 @@ class ThreadListTile extends StatelessWidget {
     required this.onRegenerateTitle,
     required this.onRequestDelete,
     this.onMoveToProject,
+    this.onOpenInSplitView,
     this.selectionMode = false,
     this.isChecked = false,
   });
@@ -193,6 +194,7 @@ class ThreadListTile extends StatelessWidget {
   final VoidCallback onRegenerateTitle;
   final VoidCallback onRequestDelete;
   final VoidCallback? onMoveToProject;
+  final VoidCallback? onOpenInSplitView;
   final bool selectionMode;
   final bool isChecked;
 
@@ -210,6 +212,7 @@ class ThreadListTile extends StatelessWidget {
                 isPinned: thread.isPinned,
                 onTogglePin: onTogglePin,
                 onMoveToProject: onMoveToProject,
+                onOpenInSplitView: onOpenInSplitView,
                 onRename: onRename,
                 onRegenerateTitle: onRegenerateTitle,
                 onRequestDelete: onRequestDelete,

@@ -9403,6 +9403,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "thread.open_in_split_view": {
+      "message": "Mở ở chế độ chia đôi",
+      "context": "Open chat in the side-by-side split view pane",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "thread.pin": {
       "message": "Ghim chat",
       "context": "Pin chat to top of sidebar",
@@ -9436,6 +9443,13 @@
       "context": "Save action",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "thread.select_split_view": {
+      "message": "Đổi chat chia đôi",
+      "context": "Accessible label for the split view pane chat selector",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "thread.unpin": {

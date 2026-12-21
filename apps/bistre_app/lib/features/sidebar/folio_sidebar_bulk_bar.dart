@@ -20,7 +20,14 @@ List<ContextMenuEntry> buildThreadContextMenuEntries({
   required VoidCallback onRegenerateTitle,
   required VoidCallback onRequestDelete,
   VoidCallback? onMoveToProject,
+  VoidCallback? onOpenInSplitView,
 }) => <ContextMenuEntry>[
+  if (onOpenInSplitView != null)
+    ContextMenuEntry(
+      label: l10n.t(L10nKey.threadOpenInSplitView),
+      icon: BistreUiIcon.sidebar,
+      onSelected: onOpenInSplitView,
+    ),
   ContextMenuEntry(
     label: isPinned ? l10n.t(L10nKey.threadUnpin) : l10n.t(L10nKey.threadPin),
     icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,

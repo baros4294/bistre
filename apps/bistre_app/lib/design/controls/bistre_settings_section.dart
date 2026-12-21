@@ -38,18 +38,7 @@ class BistreSettingsSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title.isNotEmpty) ...[
-            Semantics(
-              header: true,
-              child: InkText(title, role: InkTextRole.titleMedium),
-            ),
-            if (subtitle != null && subtitle!.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              InkText(
-                subtitle!,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
-            ],
+            ..._settingsSectionHeader(theme, title, subtitle),
             const SizedBox(height: BistreSpacing.s12),
           ],
           FolioSurface(
@@ -80,6 +69,18 @@ class BistreSettingsSection extends StatelessWidget {
 ///
 /// Builds only rows currently within the viewport + `cacheExtent`, painting one shared card
 /// background, hairline outline, and shadow via `DecoratedSliver`.
+List<Widget> _settingsSectionHeader(
+  BistreThemeData theme,
+  String title,
+  String? subtitle,
+) => <Widget>[
+  Semantics(header: true, child: InkText(title, role: InkTextRole.titleMedium)),
+  if (subtitle != null && subtitle.isNotEmpty) ...[
+    const SizedBox(height: 3),
+    InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
+  ],
+];
+
 class SliverSettingsSection extends StatelessWidget {
   const SliverSettingsSection({
     super.key,
@@ -107,20 +108,7 @@ class SliverSettingsSection extends StatelessWidget {
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: InkText(title, role: InkTextRole.titleMedium),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    InkText(
-                      subtitle!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
+                children: _settingsSectionHeader(theme, title, subtitle),
               ),
             ),
           ),

@@ -33,12 +33,14 @@ class FolioSidebar extends StatefulWidget {
     required this.onSelectThreadComplete,
     this.onCloseSidebar,
     this.width,
+    this.canSplitView = false,
   });
 
   final FolioController controller;
   final VoidCallback onSelectThreadComplete;
   final VoidCallback? onCloseSidebar;
   final double? width;
+  final bool canSplitView;
 
   @override
   State<FolioSidebar> createState() => _FolioSidebarState();
@@ -667,6 +669,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
           _openProjectPicker(<String>[thread.id], ctrl.projectOf(thread)?.id),
       onRename: () => _beginRename(thread),
       onRegenerateTitle: () => unawaited(ctrl.regenerateThreadTitle(thread.id)),
+      onOpenInSplitView: widget.canSplitView
+          ? () => ctrl.setSplitSecondaryThread(thread.id)
+          : null,
       // Off (default): delete at once, restorable from the 8 s Undo toast. On (Settings >
       // Appearance): the first click asks, the second deletes.
       onRequestDelete: () {

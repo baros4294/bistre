@@ -431,6 +431,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
+  void setSplitSecondaryThread(String threadId) {
+    if (!threadStore.threads.any((t) => t.id == threadId)) return;
+    if (prefs.splitViewOpen && prefs.splitSecondaryThreadId == threadId) return;
+    prefs.splitViewOpen = true;
+    prefs.splitSecondaryThreadId = threadId;
+    notify(StoreMask.prefs);
+  }
+
   @override
   Future<void> handleHostActionRequested(HostActionRequestedEvent event) async {
     if (event.requestId.isEmpty) return;

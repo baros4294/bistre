@@ -520,6 +520,16 @@ class PendingDeleteQueue<K> {
     );
   }
 
+  int scheduleBatch(Iterable<K> keys, void Function(int token) onFire) {
+    final token = ++_seq;
+    final timer = Timer(const Duration(seconds: 8), () => onFire(token));
+    for (final key in keys) {
+      _entries.remove(key)?.$1?.cancel();
+      _entries[key] = (timer, token);
+    }
+    return token;
+  }
+
   bool cancel(K key) {
     final entry = _entries.remove(key);
     if (entry == null) return false;

@@ -80,22 +80,21 @@ extension SidebarBatchActions on FolioControllerBase {
     final ids = _dedupIds(threadIds);
     if (ids.isEmpty) return;
     final idSet = ids.toSet();
-    final batchToken = ++threadStore.deleteTokenSeq;
-    final timer = Timer(
-      const Duration(seconds: 8),
-      () =>
-          unawaited(_commitThreadDeleteBatch(ids, batchToken, single: single)),
+    threadStore.pendingThreadDeletes.scheduleBatch(
+      ids,
+      (token) => unawaited(_commitThreadDeleteBatch(ids, token, single: single)),
     );
     for (final id in ids) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
-      threadStore.pendingThreadDeletes[id] = timer;
-      threadStore.pendingDeleteTokens[id] = batchToken;
       unawaited(
-        runOr(
-          () => gateway.cancelActiveRun(id),
-          null,
-          nonFatalTag: single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
-        ),
+        gateway
+            .cancelActiveRun(id)
+            .then<void>(
+              (_) {},
+              onError: (Object e) => noteNonFatal(
+                single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
+                e,
+              ),
+            ),
       );
       cleanupThreadState(id);
       threadStore.openTabIds.remove(id);
@@ -132,10 +131,7 @@ extension SidebarBatchActions on FolioControllerBase {
   Future<void> undoDeleteThreadsBatch(List<String> threadIds) async {
     var cancelledAny = false;
     for (final id in threadIds) {
-      final timer = threadStore.pendingThreadDeletes.remove(id);
-      threadStore.pendingDeleteTokens.remove(id);
-      if (timer != null) {
-        timer.cancel();
+      if (threadStore.pendingThreadDeletes.cancel(id)) {
         cancelledAny = true;
       }
     }
@@ -158,14 +154,12 @@ extension SidebarBatchActions on FolioControllerBase {
     if (session.disposed) return;
     final commitIds = <String>[];
     for (final id in threadIds) {
-      if (threadStore.pendingDeleteTokens[id] != batchToken) continue;
-      threadStore.pendingThreadDeletes.remove(id);
-      threadStore.pendingDeleteTokens.remove(id);
+      if (!threadStore.pendingThreadDeletes.claim(id, batchToken)) continue;
       cleanupThreadState(id);
       commitIds.add(id);
     }
     if (commitIds.isEmpty) return;
-    await runGuarded(() async {
+    await guardVoid(() async {
       if (single && commitIds.length == 1) {
         await gateway.deleteThread(commitIds.first);
       } else {
