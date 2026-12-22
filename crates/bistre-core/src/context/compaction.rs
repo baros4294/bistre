@@ -17,6 +17,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, Node
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
+pub(crate) use crate::tokenizer::count_tokens as estimate_tokens_for_text;
 use crate::tokenizer::{count_node_tokens, count_tokens};
 pub(crate) use handoff_ledger::{
     STAGE_HANDOFF_META_KEY, StageHandoffLedgers, apply_ledgers_to_summary_body,
@@ -38,11 +39,6 @@ pub(crate) use turn_groups::{
 };
 #[cfg(test)]
 pub(crate) use turn_groups::{enforce_role_alternation, enforce_role_alternation_with};
-
-/// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
-pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
-    count_tokens(text)
-}
 
 /// Exact offline BPE token count (`o200k_base` universal tokenizer).
 pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
