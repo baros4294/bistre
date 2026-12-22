@@ -60,7 +60,7 @@ extension FolioPromptLibraryOps on FolioControllerBase {
     bool showDeletedToast = true,
   }) => _runPromptBool(
     () => gateway.deletePromptTemplate(id),
-    toast: showDeletedToast ? L10nKey.toastDeleted : null,
+    toast: showDeletedToast ? L10nKey.toastPromptDeleted : null,
   );
 
   Future<bool> setPromptTemplateHidden(String id, {required bool isHidden}) =>

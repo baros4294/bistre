@@ -73,7 +73,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       },
     );
     if (outcome == SaveFileResult.saved) {
-      ctrl.showToast(L10nKey.toastExported, tone: ToastTone.ok);
+      ctrl.showToast(L10nKey.toastPromptsExported, tone: ToastTone.ok);
     }
   }
 
@@ -401,7 +401,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       _rowAction(
         l10n,
         BistreUiIcon.trash,
-        L10nKey.threadDelete,
+        L10nKey.composerPromptsDelete,
         () => unawaited(ctrl.deletePromptTemplate(prompt.id)),
       ),
   ];

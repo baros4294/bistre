@@ -198,7 +198,9 @@ void registerDraftCostTests() {
         for (var i = 0; i < 200; i++) {
           await tester.pump();
           final m = ctrl.toast.value;
-          if (m != null && m.id != prevId && m.key == L10nKey.toastExported) {
+          if (m != null &&
+              m.id != prevId &&
+              m.key == L10nKey.toastLedgerExported) {
             break;
           }
           await tester.runAsync(() => Future<void>(() {}));

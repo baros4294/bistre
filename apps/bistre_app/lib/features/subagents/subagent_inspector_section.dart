@@ -12,6 +12,7 @@ import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
+import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
@@ -74,9 +75,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _openConflictSheet(EngineAgentRun run) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = subagentEffectiveRunId(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
@@ -97,13 +96,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     _closeConflict();
     final overlay = Overlay.maybeOf(context);
     if (overlay == null) return;
-    final resolvePrompt = BistreLocalizations.of(context)
-        .t(L10nKey.subagentConflictResolvePrompt);
+    final l10n = BistreLocalizations.of(context);
+    final resolvePrompt = l10n.t(L10nKey.subagentConflictResolvePrompt);
     final details = SubagentConflictDetails(
       subRunId: subRunId,
       unifiedDiff: unifiedDiff,
       filesChanged: parseChangedFilesFromDiff(unifiedDiff),
-      testStatus: run.stopReason ?? run.status,
+      testStatus: l10n.t(subagentStopReasonKey(run.stopReason ?? run.status)),
       worktreePath: run.worktreePath,
     );
     _conflictEntry = OverlayEntry(
@@ -142,9 +141,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = subagentEffectiveRunId(run);
     if (!_busyIds.add(subRunId)) return;
     if (mounted) setState(() {});
     try {
@@ -161,9 +158,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
-    final subId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subId = subagentEffectiveRunId(run);
     final rows =
         widget.controller.session.toolActivitiesByThread[run.threadId] ??
         const <ToolActivityEntry>[];
@@ -234,25 +229,19 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         start: (node.depth * 12.0).clamp(0.0, 36.0),
         bottom: 10,
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
-              _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
-              for (final ap in approvals)
-                _buildApprovalCard(theme, l10n, profileLabel, ap),
-              const SizedBox(height: 8),
-              _buildRowActions(l10n, run, busy),
-            ],
-          ),
+      child: FolioSurface(
+        customBorderRadius: BistreRadius.control,
+        padding: const EdgeInsetsDirectional.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
+            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
+            for (final ap in approvals)
+              _buildApprovalCard(theme, l10n, profileLabel, ap),
+            const SizedBox(height: 8),
+            _buildRowActions(l10n, run, busy),
+          ],
         ),
       ),
     );
@@ -322,11 +311,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     Color statusColor,
   ) => Row(
     children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-      ),
+      subagentStatusDot(statusColor, size: 8),
       const SizedBox(width: 8),
       Expanded(child: InkText.label(profileLabel, singleLine: true)),
       const SizedBox(width: 6),
@@ -416,21 +401,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         compact: true,
         onPressed: () => _openDrawer(run),
       ),
-      if (run.isActive)
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionStop),
-          compact: true,
-          destructive: true,
-          onPressed: busy ? null : () => unawaited(_quickControl(run, 'stop')),
-        )
-      else
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionContinue),
-          compact: true,
-          onPressed: busy
-              ? null
-              : () => unawaited(_quickControl(run, 'continue')),
-        ),
+      subagentToggleControlButton(
+        l10n: l10n,
+        isActive: run.isActive,
+        disabled: busy,
+        onStop: () => unawaited(_quickControl(run, 'stop')),
+        onContinue: () => unawaited(_quickControl(run, 'continue')),
+      ),
       if (run.isConflictPreserved)
         EngravedButton(
           label: l10n.t(L10nKey.subagentConflictOpen),
