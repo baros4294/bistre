@@ -31,7 +31,7 @@ pub use daemon::{daemon_launch, daemon_serve, ipc_client, power};
 pub use media::{attachments, remote_cleanup};
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
-pub use platform::{desktop_helpers, net, process_util, vault_key};
+pub use platform::{data_wipe, desktop_helpers, net, process_util, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
     ToolExecutionOutput, classify_tool_risk, secret_paths, skill_archive, skills, tool_glob,
@@ -61,9 +61,7 @@ pub(crate) use media::{
     media_wire, mime_sniff, office_text, voice,
 };
 pub(crate) use ota::{ota_install, ota_manifest};
-pub(crate) use platform::{
-    data_wipe, diag_log, forensic_cleanup, http_clients, ssrf, storage_files,
-};
+pub(crate) use platform::{diag_log, forensic_cleanup, http_clients, ssrf, storage_files};
 pub(crate) use providers::{
     capability_cache, custom_headers, effort_levels, error_policy, finish, provider_backoff,
     provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
@@ -299,25 +297,25 @@ impl InProcessEngine {
             preseeded_http.as_ref(),
         )?;
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
+        platform::vault_rpc::emit_degraded_vault_diagnostic(&vault, &events_tx);
         engine::engine_queries::recover_interrupted_on_boot(&storage, &events_tx);
         let bg_tasks = Arc::new(BackgroundTaskManager::new(
             dir.clone(),
             Arc::clone(&storage),
             events_tx.clone(),
         ));
-        let http_pool = engine::engine_queries::init_http_lock(preseeded_http);
-        let ota_pool =
+        let http = engine::engine_queries::init_http_lock(preseeded_http);
+        let ota_http =
             http_clients::SwappableHttpPool::with_optional_client(None, http_clients::ota_client);
-        let mcp_http = mcp::McpHttpTransport::with_public(web.clone());
         record_slow_cold_start("engine_open", started.elapsed().as_millis());
         Ok(Arc::new(Self {
             data_dir: dir,
             storage,
             vault,
-            http: http_pool,
-            ota_http: ota_pool,
+            http,
+            ota_http,
+            mcp_http: mcp::McpHttpTransport::with_public(web.clone()),
             web,
-            mcp_http,
             pricing,
             reasoning_unsupported: Arc::new(Mutex::new(std::collections::HashSet::new())),
             wakers: Arc::new(Mutex::new(HashMap::new())),

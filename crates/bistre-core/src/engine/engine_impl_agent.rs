@@ -63,6 +63,7 @@ impl InProcessEngine {
         self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
         self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
         self.shutdown() -> () => self.shutdown_inner().await;
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => self.reconcile_power_event(event);
     }
 
     pub fn enqueue_steering(
@@ -112,11 +113,6 @@ impl InProcessEngine {
             },
         );
         Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
-    }
-
-    pub fn notify_power_event(&self, event: SystemPowerEvent) -> BoxFuture<'_, BistreResult<u32>> {
-        let res = self.reconcile_power_event(event);
-        Box::pin(async move { res })
     }
 
     pub fn context_breakdown(
@@ -170,7 +166,6 @@ impl InProcessEngine {
         };
         (!s.trim().is_empty()).then_some(s)
     }
-
     pub fn discover_mcp_server(
         &self,
         server: mcp::McpServerConfig,
