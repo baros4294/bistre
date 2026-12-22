@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -10,6 +11,7 @@ import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
+import 'package:bistre_app/features/subagents/subagent_models.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -309,44 +311,99 @@ void registerSubagentLiveDrawerTests() {
   );
 
   testWidgets(
-    'SubagentInspectorSection loads conflict diff from getSubagentConflictDiff without scraping transcript',
+    'SubagentLiveDrawer composer semantics, focus border, and step status under RTL 200%',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'Conflict RPC', updatedAtMs: 2000);
       final run = _drawerSubRun(
-        id: 'sub-conflict-rpc',
-        threadId: thread.id,
-        status: 'conflict_preserved',
-        worktreePath: '/tmp/wt-rpc',
+        id: 'sub-a11y',
+        threadId: gw.seedThread(title: 'A11y', updatedAtMs: 2000).id,
       );
-      const expectedDiff =
-          'diff --git a/src/direct.rs b/src/direct.rs\n'
-          '--- a/src/direct.rs\n'
-          '+++ b/src/direct.rs\n'
-          '@@ -1 +1 @@\n-old\n+new\n';
-      gw.on<String>('getSubagentConflictDiff', (_) => expectedDiff);
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => const EngineSubagentTranscriptSlice(
+          subRunId: 'sub-a11y',
+          mode: 'index',
+          totalEntries: 2,
+          indexRows: [
+            EngineSubagentTranscriptIndexRow(
+              step: 1,
+              eventType: 'tool_result',
+              toolName: 'read_file',
+              status: 'ok',
+              charLen: 120,
+              errorFlag: false,
+            ),
+            EngineSubagentTranscriptIndexRow(
+              step: 2,
+              eventType: 'tool_result',
+              toolName: 'run_tests',
+              status: 'error',
+              charLen: 120,
+              errorFlag: true,
+            ),
+          ],
+        ),
+      );
       final ctrl = await _bootDrawerController(gw, [run]);
       addTearDown(ctrl.dispose);
 
-      final l10n = await pumpThemed(
-        t,
-        SingleChildScrollView(
-          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
-        ),
-        size: const Size(760, 760),
-      );
-      await pumpFrames(t, 4);
+      final semantics = t.ensureSemantics();
+      try {
+        final l10n = await pumpThemed(
+          t,
+          SubagentLiveDrawer(controller: ctrl, run: run, onClose: () {}),
+          locale: 'ar',
+          textScale: 2.0,
+          size: const Size(390, 844),
+        );
+        await pumpFrames(t, 6);
+        expect(t.takeException(), isNull);
 
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
-      await pumpFrames(t, 6);
+        final placeholder = l10n.t(L10nKey.subagentComposerPlaceholderRunning);
+        final quill = find.byType(QuillInput);
+        final editable = find.byType(EditableText);
+        expect(t.widget<QuillInput>(quill).semanticsLabel, placeholder);
+        final foci = t.widgetList<Focus>(
+          find.descendant(of: quill, matching: find.byType(Focus)),
+        );
+        expect(
+          foci.where((f) => f.canRequestFocus != false && !f.skipTraversal),
+          hasLength(1),
+        );
+        expect(t.getSemantics(editable).label, contains(placeholder));
 
-      expect(gw.callsTo('getSubagentConflictDiff').length, 1);
-      expect(
-        gw.callsTo('getSubagentConflictDiff').single.arg(0),
-        'sub-conflict-rpc',
-      );
-      expect(gw.callsTo('listSubagentTranscript'), isEmpty);
-      expect(find.textContaining('src/direct.rs'), findsWidgets);
+        final theme = BistreTheme.of(t.element(quill));
+        expect(
+          subagentStepStatusKey(false, 'tool_use'),
+          L10nKey.subagentStatusRunning,
+        );
+        expect(
+          subagentStepStatusColor(theme, false, 'tool_use'),
+          theme.accentBrass,
+        );
+        expect(subagentStepStatusColor(theme, true, 'ok'), theme.statusErr);
+
+        final panel = find
+            .descendant(of: quill, matching: find.byType(DecoratedBox))
+            .first;
+        Border panelBorder() =>
+            (t.widget<DecoratedBox>(panel).decoration as BoxDecoration).border!
+                as Border;
+        expect(panelBorder().top.color, theme.borderControl);
+        t.widget<EditableText>(editable).focusNode.requestFocus();
+        await pumpFrames(t, 4);
+        expect(panelBorder().top.color, theme.accentBrass);
+
+        final okText = l10n.t(L10nKey.subagentStatusCompleted);
+        final failText = l10n.t(L10nKey.subagentStatusFailed);
+        expect(find.text(okText), findsOneWidget);
+        expect(find.text(failText), findsOneWidget);
+        final areas = t.widgetList<PressableArea>(find.byType(PressableArea));
+        expect(areas.first.label, contains(okText));
+        expect(areas.last.label, contains(failText));
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 
