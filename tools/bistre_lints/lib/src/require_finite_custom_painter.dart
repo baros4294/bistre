@@ -18,19 +18,9 @@ class RequireFiniteCustomPainterRule extends AnalysisRule {
 
   /// Temporary shrinking pre-2B baseline for legacy CustomPainter subclasses.
   static const Set<String> _pre2bPainterAllowlist = <String>{
-    '_SvGradientPainter',
-    '_SvThumbPainter',
-    '_HueSpectrumPainter',
-    '_HueThumbPainter',
     'BistreSliderPainter',
-    '_PulseDotPainter',
-    '_StreamingCursorPainter',
-    '_SealGlyphPainter',
     '_VectorPicturePainter',
     '_GaugePainter',
-    '_MermaidPainter',
-    'SafeSvgPreviewPainter',
-    '_TopPeekFadePainter',
   };
 
   RequireFiniteCustomPainterRule()
