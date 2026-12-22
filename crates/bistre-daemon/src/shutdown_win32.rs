@@ -11,8 +11,13 @@ enum ConsoleSignalKind {
 
 #[cfg(windows)]
 fn register_signal<T>(name: &'static str, res: std::io::Result<T>) -> Option<T> {
-    res.inspect_err(|e| tracing::warn!(error = %e, "register Windows {name} failed"))
-        .ok()
+    match res {
+        Ok(sig) => Some(sig),
+        Err(e) => {
+            tracing::warn!(error = %e, "register Windows {name} failed");
+            None
+        }
+    }
 }
 
 /// Waits for any Windows console shutdown signal (`CTRL_C`, `CTRL_CLOSE`, `CTRL_LOGOFF`,
@@ -25,16 +30,11 @@ pub(crate) async fn wait_for_windows_console_signal() {
     let _kind = wait_for_console_signals(tokio::signal::ctrl_c(), close, logoff, shutdown).await;
 }
 
-async fn wait_for_console_signals<
-    C: Future<Output = std::io::Result<()>>,
-    Cl: SignalRecv,
-    Lo: SignalRecv,
-    Sh: SignalRecv,
->(
-    ctrl_c: C,
-    mut ctrl_close: Option<Cl>,
-    mut ctrl_logoff: Option<Lo>,
-    mut ctrl_shutdown: Option<Sh>,
+async fn wait_for_console_signals(
+    ctrl_c: impl Future<Output = std::io::Result<()>>,
+    mut ctrl_close: Option<impl SignalRecv>,
+    mut ctrl_logoff: Option<impl SignalRecv>,
+    mut ctrl_shutdown: Option<impl SignalRecv>,
 ) -> ConsoleSignalKind {
     tokio::select! {
         res = ctrl_c => {

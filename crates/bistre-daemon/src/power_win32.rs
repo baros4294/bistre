@@ -234,7 +234,7 @@ impl Drop for Win32SuspendWatcher {
     fn drop(&mut self) {
         // SAFETY: Unregister completes synchronously before reclaiming `ctx_ptr`.
         unsafe {
-            let h = self.reg_handle as wp::HPOWERNOTIFY;
+            let h: wp::HPOWERNOTIFY = self.reg_handle;
             if wp::PowerUnregisterSuspendResumeNotification(h) != 0 {
                 tracing::debug!("suspend/resume notification was already unregistered");
             }
@@ -382,7 +382,8 @@ fn run_hidden_window_loop(
         )
     };
     if hwnd.is_null() {
-        return notify(false);
+        notify(false);
+        return;
     }
     let ctx_raw = Box::into_raw(Box::new(ctx));
     // SAFETY: `hwnd` is owned by this thread; `ctx_raw` stays live until after message loop exit.
