@@ -51,32 +51,6 @@ struct SyncProviderBundle {
     secrets: Vec<ProviderSecretEntry>,
 }
 
-fn sync_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
-}
-
-fn io_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
-}
-
-fn read_bounded_zip_entry(
-    entry: impl std::io::Read,
-    cap: u64,
-    read_err: &'static str,
-    too_large_err: &'static str,
-    out: &mut Vec<u8>,
-) -> BistreResult<u64> {
-    let read_n = entry
-        .take(cap.saturating_add(1))
-        .read_to_end(out)
-        .map_err(|_| sync_err(read_err))?;
-    let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
-    if read_u64 > cap {
-        return Err(sync_err(too_large_err));
-    }
-    Ok(read_u64)
-}
-
 /// Packages the live SQLite snapshot, live referenced attachment blobs, and optional encrypted
 /// provider API key bundle into a versioned ZIP byte buffer.
 pub(crate) fn package_sync_archive(
@@ -90,7 +64,8 @@ pub(crate) fn package_sync_archive(
     let tmp_db = unique_sibling_tmp(&data_dir.join("sync-stage.sqlite3"));
     let _tmp_guard = TempFileGuard::new(tmp_db.clone());
     storage.backup_database(&tmp_db)?;
-    let db_bytes = std::fs::read(&tmp_db).map_err(|_| sync_err("sync_stage_read"))?;
+    let db_bytes = std::fs::read(&tmp_db)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_stage_read"))?;
 
     let mut out = Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(&mut out);
@@ -103,7 +78,8 @@ pub(crate) fn package_sync_archive(
         created_at_ms: now_ms,
         includes_providers: include_providers,
     };
-    let meta_bytes = serde_json::to_vec(&meta).map_err(|_| sync_err("sync_meta_encode"))?;
+    let meta_bytes = serde_json::to_vec(&meta)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_meta_encode"))?;
     write_zip_entry(&mut zip, ARCHIVE_META_NAME, &meta_bytes, opts)?;
     write_zip_entry(&mut zip, ARCHIVE_DB_NAME, &db_bytes, opts)?;
 
@@ -114,7 +90,8 @@ pub(crate) fn package_sync_archive(
         write_zip_entry(&mut zip, ARCHIVE_PROVIDERS_NAME, &providers_json, opts)?;
     }
 
-    zip.finish().map_err(|_| sync_err("sync_zip_finish"))?;
+    zip.finish()
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_zip_finish"))?;
     Ok((out.into_inner(), health.schema_version))
 }
 
@@ -129,14 +106,20 @@ pub(crate) fn unpack_sync_archive(
     allow_provider_restore: bool,
 ) -> BistreResult<RestoreDatabaseResult> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive_bytes))
-        .map_err(|_| sync_err("sync_zip_invalid"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_zip_invalid"))?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
-        return Err(sync_err("sync_zip_too_many_entries"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "sync_zip_too_many_entries",
+        ));
     }
 
     let meta = read_archive_meta(&mut zip)?;
     if meta.format_version > SYNC_FORMAT_VERSION {
-        return Err(sync_err("sync_archive_unsupported_version"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "sync_archive_unsupported_version",
+        ));
     }
 
     let tmp_db = unique_sibling_tmp(&data_dir.join("sync-pull.sqlite3"));
@@ -160,9 +143,9 @@ fn write_zip_entry(
     opts: zip::write::SimpleFileOptions,
 ) -> BistreResult<()> {
     zip.start_file(name, opts)
-        .map_err(|_| sync_err("sync_zip_write"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_zip_write"))?;
     zip.write_all(data)
-        .map_err(|_| sync_err("sync_zip_write"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_zip_write"))?;
     Ok(())
 }
 
@@ -233,18 +216,20 @@ fn collect_provider_secrets_json(
         format_version: SYNC_FORMAT_VERSION,
         secrets,
     };
-    serde_json::to_vec(&bundle).map_err(|_| sync_err("sync_providers_encode"))
+    serde_json::to_vec(&bundle)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_providers_encode"))
 }
 
 fn read_archive_meta(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> BistreResult<SyncArchiveMeta> {
     let file = zip
         .by_name(ARCHIVE_META_NAME)
-        .map_err(|_| sync_err("sync_meta_missing"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_meta_missing"))?;
     let mut buf = Vec::new();
     file.take(64 * 1024)
         .read_to_end(&mut buf)
-        .map_err(|_| sync_err("sync_meta_read"))?;
-    serde_json::from_slice(&buf).map_err(|_| sync_err("sync_meta_invalid"))
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_meta_read"))?;
+    serde_json::from_slice(&buf)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_meta_invalid"))
 }
 
 fn extract_entry_to_file(
@@ -255,22 +240,28 @@ fn extract_entry_to_file(
 ) -> BistreResult<()> {
     let entry = zip
         .by_name(entry_name)
-        .map_err(|_| sync_err("sync_db_missing"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_db_missing"))?;
     let mut dst = std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(dest_path)
-        .map_err(|_| io_err("sync_stage_open"))?;
-    restrict_file_permissions(dest_path).map_err(|_| io_err("sync_stage_perms"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "sync_stage_open"))?;
+    restrict_file_permissions(dest_path)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "sync_stage_perms"))?;
 
     let remaining = MAX_TOTAL_UNPACK_BYTES.saturating_sub(*total_bytes);
     let mut bounded = entry.take(remaining.saturating_add(1));
-    let copied = std::io::copy(&mut bounded, &mut dst).map_err(|_| sync_err("sync_db_extract"))?;
+    let copied = std::io::copy(&mut bounded, &mut dst)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_db_extract"))?;
     if copied > remaining {
-        return Err(sync_err("sync_archive_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "sync_archive_too_large",
+        ));
     }
     *total_bytes = total_bytes.saturating_add(copied);
-    dst.sync_all().map_err(|_| io_err("sync_stage_sync"))?;
+    dst.sync_all()
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "sync_stage_sync"))?;
     Ok(())
 }
 
@@ -280,11 +271,14 @@ fn extract_attachments(
     total_bytes: &mut u64,
 ) -> BistreResult<u32> {
     let mut restored = 0_u32;
-    for idx in 0..zip.len() {
-        let entry = zip.by_index(idx).map_err(|_| sync_err("sync_zip_entry"))?;
+    let count = zip.len();
+    for idx in 0..count {
+        let entry = zip
+            .by_index(idx)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_zip_entry"))?;
         let name = entry
             .name()
-            .map_err(|_| sync_err("sync_zip_entry"))?
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_zip_entry"))?
             .into_owned();
         let Some(clean_rel) = sanitize_attachment_rel_path(&name) else {
             continue;
@@ -292,19 +286,27 @@ fn extract_attachments(
         let remaining = MAX_TOTAL_UNPACK_BYTES.saturating_sub(*total_bytes);
         let cap = remaining.min(MAX_SINGLE_ATTACHMENT_BYTES as u64);
         let mut buf = Vec::new();
-        let read_u64 = read_bounded_zip_entry(
-            entry,
-            cap,
-            "sync_att_read",
-            "sync_archive_too_large",
-            &mut buf,
-        )?;
+        let read_n = entry
+            .take(cap.saturating_add(1))
+            .read_to_end(&mut buf)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_att_read"))?;
+        let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
+        if read_u64 > cap {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::SyncFailed,
+                "sync_archive_too_large",
+            ));
+        }
         *total_bytes = total_bytes.saturating_add(read_u64);
         let dest = confined_attachment_path(data_dir, &clean_rel)?;
         if let Some(parent) = dest.parent() {
-            ensure_private_dir(parent).map_err(|_| io_err("sync_att_dir"))?;
+            ensure_private_dir(parent).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::StorageIoError, "sync_att_dir")
+            })?;
         }
-        atomic_write_bytes_private(&dest, &buf).map_err(|_| io_err("sync_att_write"))?;
+        atomic_write_bytes_private(&dest, &buf).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::StorageIoError, "sync_att_write")
+        })?;
         restored = restored.saturating_add(1);
     }
     Ok(restored)
@@ -318,17 +320,23 @@ fn restore_provider_secrets(
     let Ok(entry) = zip.by_name(ARCHIVE_PROVIDERS_NAME) else {
         return Ok(0);
     };
+    let cap = MAX_PROVIDER_BUNDLE_BYTES as u64;
     let mut buf = Zeroizing::new(Vec::new());
-    let read_u64 = read_bounded_zip_entry(
-        entry,
-        MAX_PROVIDER_BUNDLE_BYTES as u64,
-        "sync_providers_read",
-        "sync_providers_too_large",
-        &mut buf,
-    )?;
+    let read_n = entry
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_providers_read"))?;
+    let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
+    if read_u64 > cap {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "sync_providers_too_large",
+        ));
+    }
     *total_bytes = total_bytes.saturating_add(read_u64);
-    let bundle: SyncProviderBundle =
-        serde_json::from_slice(&buf).map_err(|_| sync_err("sync_providers_invalid"))?;
+    let bundle: SyncProviderBundle = serde_json::from_slice(&buf).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_providers_invalid")
+    })?;
     let mut restored = 0_u32;
     for entry in bundle.secrets {
         let id = entry.provider_id.trim();

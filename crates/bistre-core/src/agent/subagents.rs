@@ -151,58 +151,7 @@ pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResu
     Ok(())
 }
 
-/// Upper bound on a subagent summary returned to its parent run (`4 KiB`).
-pub(crate) const MAX_SUBAGENT_SUMMARY_BYTES: usize = 4 * 1024;
-
-/// Bounds a subagent summary to [`MAX_SUBAGENT_SUMMARY_BYTES`] on a UTF-8 char boundary so a
-/// subagent can never flood its parent context window, while preserving any compact
-/// `Solved & Locked` / `Dismissed / Working-as-Intended` ledger sections reported by the helper.
-#[must_use]
-pub(crate) fn cap_subagent_summary(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.len() <= MAX_SUBAGENT_SUMMARY_BYTES {
-        return trimmed.to_owned();
-    }
-    let ledger_block =
-        crate::compaction::StageHandoffLedgers::parse_from_text(trimmed).render_markdown();
-    let suffix = if ledger_block.is_empty() {
-        "\n...[truncated]".to_owned()
-    } else {
-        let cap = MAX_SUBAGENT_SUMMARY_BYTES / 3;
-        let cut = ledger_block.floor_char_boundary(cap.min(ledger_block.len()));
-        let bounded = ledger_block.get(..cut).unwrap_or(&ledger_block).trim_end();
-        format!("\n...[truncated]\n\n{bounded}")
-    };
-    let cut = trimmed.floor_char_boundary(MAX_SUBAGENT_SUMMARY_BYTES.saturating_sub(suffix.len()));
-    format!(
-        "{}{suffix}",
-        trimmed.get(..cut).unwrap_or(trimmed).trim_end()
-    )
-}
-
-pub(crate) fn format_helper_results(
-    tasks: &[String],
-    results: Vec<BistreResult<String>>,
-    cancelled: bool,
-) -> (bool, String) {
-    let mut parts = Vec::with_capacity(tasks.len() + 1);
-    let mut any_ok = false;
-    for (index, (task, result)) in tasks.iter().zip(results).enumerate() {
-        let title: String = task.chars().take(80).collect();
-        let body = match result {
-            Ok(summary) => {
-                any_ok = true;
-                cap_subagent_summary(&summary)
-            }
-            Err(err) => format!("Helper failed: {err}"),
-        };
-        parts.push(format!("## Helper {}: {title}\n{body}\n\n", index + 1));
-    }
-    if cancelled {
-        parts.push("Stopped before every helper finished.\n".to_owned());
-    }
-    (any_ok, parts.concat().trim_end().to_owned())
-}
+pub(crate) use bistre_protocol::stage_handoff::{cap_subagent_summary, format_helper_results};
 
 /// Runs every future concurrently and returns their outputs in input order.
 pub(crate) async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
@@ -218,11 +167,10 @@ pub(crate) async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -
                 }
             }
         }
-        if pending {
-            std::task::Poll::Pending
-        } else {
-            std::task::Poll::Ready(())
+        if !pending {
+            return std::task::Poll::Ready(());
         }
+        std::task::Poll::Pending
     })
     .await;
     done.into_iter().flatten().collect()
@@ -230,6 +178,8 @@ pub(crate) async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::stage_handoff::MAX_SUBAGENT_SUMMARY_BYTES;
+
     use super::*;
     use tempfile::tempdir;
 

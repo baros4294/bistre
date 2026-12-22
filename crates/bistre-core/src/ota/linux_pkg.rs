@@ -20,10 +20,6 @@ use std::ffi::OsString;
 /// Rollback receipt file written under `<data_dir>/ota_staging/` during `AppImage` handover.
 pub(crate) const ROLLBACK_RECEIPT_FILE: &str = "rollback.json";
 
-fn ota_err(key: DiagnosticKey, detail: &'static str) -> BistreError {
-    BistreError::with_detail(key, detail)
-}
-
 /// Lifecycle state recorded in [`RollbackReceipt`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,10 +76,16 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
     let bytes = match std::fs::read(&receipt_path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(true),
-        Err(_) => return Err(ota_err(DiagnosticKey::InternalError, "ota_rollback_read")),
+        Err(_) => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "ota_rollback_read",
+            ));
+        }
     };
-    let receipt: RollbackReceipt = serde_json::from_slice(&bytes)
-        .map_err(|_| ota_err(DiagnosticKey::OtaIntegrityFailed, "ota_rollback_invalid"))?;
+    let receipt: RollbackReceipt = serde_json::from_slice(&bytes).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, "ota_rollback_invalid")
+    })?;
     let live = PathBuf::from(&receipt.live_path);
     let backup = PathBuf::from(&receipt.backup_path);
     let live_exists = std::fs::symlink_metadata(&live).is_ok_and(|m| m.is_file());
@@ -105,16 +107,19 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
             Ok(true)
         }
         BootRollbackAction::RestoreBackup => {
-            rename_with_sharing_retry_sync(&backup, &live)
-                .map_err(|_| ota_err(DiagnosticKey::InternalError, "ota_rollback_restore"))?;
+            rename_with_sharing_retry_sync(&backup, &live).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "ota_rollback_restore")
+            })?;
             let updated = RollbackReceipt {
                 state: RollbackState::RolledBack,
                 ..receipt
             };
-            let encoded = serde_json::to_vec_pretty(&updated)
-                .map_err(|_| ota_err(DiagnosticKey::InternalError, "ota_rollback_write"))?;
-            bistre_protocol::atomic_write_bytes_private(&receipt_path, &encoded)
-                .map_err(|_| ota_err(DiagnosticKey::InternalError, "ota_rollback_write"))?;
+            let encoded = serde_json::to_vec_pretty(&updated).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "ota_rollback_write")
+            })?;
+            bistre_protocol::atomic_write_bytes_private(&receipt_path, &encoded).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "ota_rollback_write")
+            })?;
             Ok(false)
         }
         BootRollbackAction::KeepBackupOrRetry => Ok(false),
@@ -369,14 +374,14 @@ impl Drop for StagedDebDir {
 /// rewinding to byte 0 first so there is zero path-reopen TOCTOU (`A-031`).
 pub(crate) fn sha256_open_file(file: &mut std::fs::File) -> BistreResult<(String, u64)> {
     file.rewind()
-        .map_err(|_| ota_err(DiagnosticKey::InternalError, "ota_payload_read"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_payload_read"))?;
     let mut hasher = bistre_crypto::Sha256Stream::new();
     let mut buf = vec![0_u8; 64 * 1024];
     let mut size = 0_u64;
     loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|_| ota_err(DiagnosticKey::InternalError, "ota_payload_read"))?;
+        let n = file.read(&mut buf).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "ota_payload_read")
+        })?;
         if n == 0 {
             return Ok((hasher.finalize_hex(), size));
         }

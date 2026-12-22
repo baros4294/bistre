@@ -15,29 +15,6 @@ use super::{
     KV_THREAD_UNLOADED_PREFIX, MAX_SKILL_RESOURCE_BYTES, list_skills_state, load_string_set,
 };
 
-fn err(key: DiagnosticKey, detail: &'static str) -> BistreError {
-    BistreError::with_detail(key, detail)
-}
-
-fn req_str<'a>(args: &'a Value, key: &str, detail: &'static str) -> BistreResult<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| err(DiagnosticKey::InvalidInput, detail))
-}
-
-fn ok_output(tool_name: &str, summary: String, output_text: String) -> ToolExecutionOutput {
-    ToolExecutionOutput::simple(
-        tool_name,
-        ToolRiskTier::Tier0ReadOnly,
-        true,
-        summary,
-        output_text,
-        0,
-    )
-}
-
 /// Ephemeral-overlay `skill_unload(slug)`: marks a skill unloaded for `thread_id` without
 /// mutating historical tool nodes via `context_exclusion`.
 pub(crate) fn dispatch_skill_unload(
@@ -45,7 +22,12 @@ pub(crate) fn dispatch_skill_unload(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let slug = req_str(args, "slug", "skill_slug_empty")?;
+    let slug = args
+        .get("slug")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_slug_empty"))?;
     let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
     let mut set = load_string_set(storage, &key)?;
     set.insert(slug.to_owned());
@@ -54,11 +36,17 @@ pub(crate) fn dispatch_skill_unload(
     let raw =
         serde_json::to_string(&vec).map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
     storage.set_kv_meta(key, raw)?;
-    Ok(ok_output(
-        "skill_unload",
-        format!("Unloaded skill {slug}"),
-        format!("Skill `{slug}` unloaded from active overlay for this chat."),
-    ))
+    Ok(ToolExecutionOutput {
+        tool_name: "skill_unload".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("Unloaded skill {slug}"),
+        output_text: format!("Skill `{slug}` unloaded from active overlay for this chat."),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 /// Searches available enabled skills by keywords (`skill_search(query)`).
@@ -69,7 +57,14 @@ pub(crate) fn dispatch_skill_search(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let query = req_str(args, "query", "skill_query_empty")?;
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_query_empty")
+        })?;
     let needle = query.to_ascii_lowercase();
     let terms: Vec<&str> = needle.split_whitespace().collect();
     let states = list_skills_state(storage, data_dir, workspace_roots, Some(thread_id))?;
@@ -83,11 +78,17 @@ pub(crate) fn dispatch_skill_search(
         .take(12)
         .map(|s| json!({ "slug": s.slug, "name": s.name, "description": s.description }))
         .collect();
-    Ok(ok_output(
-        "skill_search",
-        format!("{} skill matches", matches.len()),
-        serde_json::to_string_pretty(&matches).unwrap_or_else(|_| "[]".to_owned()),
-    ))
+    Ok(ToolExecutionOutput {
+        tool_name: "skill_search".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("{} skill matches", matches.len()),
+        output_text: serde_json::to_string_pretty(&matches).unwrap_or_else(|_| "[]".to_owned()),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 /// Confined `skill_resource(slug, rel_path)` reader using `open_confined` + secret-path denial.
@@ -96,35 +97,60 @@ pub(crate) fn dispatch_skill_resource(
     workspace_roots: &[PathBuf],
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let slug = req_str(args, "slug", "skill_slug_empty")?;
-    let rel_path = req_str(args, "rel_path", "skill_rel_path")?;
+    let slug = args
+        .get("slug")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_slug_empty"))?;
+    let rel_path = args
+        .get("rel_path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_rel_path"))?;
     if is_forbidden_secret_path(rel_path) {
-        return Err(err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::ToolPathDenied,
             "skill_resource_secret_denied",
         ));
     }
-    let skill_dir = resolve_skill_dir_by_slug(data_dir, workspace_roots, slug)
-        .ok_or_else(|| err(DiagnosticKey::StorageNotFound, "skill_not_found"))?;
-    let (file, verified_rel) =
-        open_confined(&skill_dir, Path::new(rel_path), ConfinedOpen::Read)
-            .map_err(|_| err(DiagnosticKey::ToolPathDenied, "skill_resource_denied"))?;
+    let skill_dir =
+        resolve_skill_dir_by_slug(data_dir, workspace_roots, slug).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found")
+        })?;
+    let (file, verified_rel) = open_confined(&skill_dir, Path::new(rel_path), ConfinedOpen::Read)
+        .map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_resource_denied")
+    })?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str)
         || !file.metadata().is_ok_and(|m| m.is_file())
         || !file_link_count(&file).is_ok_and(|n| n <= 1)
     {
-        return Err(err(DiagnosticKey::ToolPathDenied, "skill_resource_denied"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "skill_resource_denied",
+        ));
     }
     let mut raw = Vec::new();
     file.take(MAX_SKILL_RESOURCE_BYTES)
         .read_to_end(&mut raw)
-        .map_err(|_| err(DiagnosticKey::StorageIoError, "skill_resource_read"))?;
-    Ok(ok_output(
-        "skill_resource",
-        format!("Read {slug}/{rel_path}"),
-        String::from_utf8_lossy(&raw).into_owned(),
-    ))
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::StorageIoError, "skill_resource_read")
+        })?;
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    Ok(ToolExecutionOutput {
+        tool_name: "skill_resource".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("Read {slug}/{rel_path}"),
+        output_text: text,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 fn resolve_skill_dir_by_slug(

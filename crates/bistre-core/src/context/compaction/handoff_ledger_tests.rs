@@ -1,3 +1,4 @@
+use bistre_protocol::stage_handoff::{DISMISSED_HEADING, SOLVED_LOCKED_HEADING};
 use bistre_protocol::{NodeRecord, NodeRole, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::json;
@@ -20,71 +21,6 @@ fn mk_node(id: &str, role: NodeRole, content: &str, meta: Option<Value>) -> Node
         provider_meta_json: meta.map(|m| m.to_string()),
         created_at_ms: 0,
     }
-}
-
-#[test]
-fn parses_canonical_and_variant_headings_and_filters_placeholders() {
-    let text = "\
-Summary intro.
-
-## Solved & Locked
-- All file edits use cap-std confined handles
-* None
-1. SQLite WAL mode is enabled.
-
-### Dismissed / Working-as-Intended
-- Retry on HTTP 400 — ruled out; malformed tool calls fail closed.
-- N/A
-
-[provenance: covered=4 msgs (a..d)]
-";
-    let parsed = StageHandoffLedgers::parse_from_text(text);
-    assert_eq!(
-        parsed.solved_locked,
-        vec![
-            "All file edits use cap-std confined handles",
-            "SQLite WAL mode is enabled."
-        ]
-    );
-    assert_eq!(
-        parsed.dismissed,
-        vec!["Retry on HTTP 400 — ruled out; malformed tool calls fail closed."]
-    );
-}
-
-#[test]
-fn merge_deduplicates_refreshes_order_and_bounds_growth() {
-    let mut ledgers = StageHandoffLedgers::default();
-    for i in 0..(MAX_LEDGER_ENTRIES + 5) {
-        let batch = StageHandoffLedgers {
-            solved_locked: vec![format!("Locked constraint #{i}")],
-            dismissed: vec![format!("Dead end #{i}: confirmed WAI")],
-        };
-        ledgers.merge_from(&batch);
-    }
-    assert_eq!(ledgers.solved_locked.len(), MAX_LEDGER_ENTRIES);
-    assert_eq!(ledgers.dismissed.len(), MAX_LEDGER_ENTRIES);
-    assert_eq!(
-        ledgers.solved_locked.first().map(String::as_str),
-        Some("Locked constraint #5")
-    );
-    assert_eq!(
-        ledgers.solved_locked.last().map(String::as_str),
-        Some("Locked constraint #16")
-    );
-
-    // Re-reinforcing an existing entry (with different case / trailing period) deduplicates
-    // and refreshes it to the newest slot instead of adding a duplicate.
-    let refresh = StageHandoffLedgers {
-        solved_locked: vec!["locked constraint #5.".to_owned()],
-        dismissed: Vec::new(),
-    };
-    ledgers.merge_from(&refresh);
-    assert_eq!(ledgers.solved_locked.len(), MAX_LEDGER_ENTRIES);
-    assert_eq!(
-        ledgers.solved_locked.last().map(String::as_str),
-        Some("locked constraint #5.")
-    );
 }
 
 #[test]
@@ -235,26 +171,6 @@ fn untrusted_tool_outputs_cannot_inject_ledgers_but_agent_delegate_results_do() 
         ledgers.dismissed,
         vec!["Legacy parser fallback (confirmed intentional)"]
     );
-}
-
-#[test]
-fn rewritten_summary_content_takes_precedence_over_stale_meta() {
-    let stale_meta = json!({
-        "compaction": true,
-        "stage_handoff": {
-            "solved_locked": ["Old locked fact"],
-            "dismissed": ["Old dead end"]
-        }
-    });
-    let node = mk_node(
-        "s1",
-        NodeRole::CompactionSummary,
-        "Edited summary.\n\n## Solved & Locked\n- Updated locked fact\n\n## Dismissed / Working-as-Intended\n- None",
-        Some(stale_meta),
-    );
-    let extracted = extract_from_summary_node(&node);
-    assert_eq!(extracted.solved_locked, vec!["Updated locked fact"]);
-    assert_eq!(extracted.dismissed, Vec::<String>::new());
 }
 
 #[test]

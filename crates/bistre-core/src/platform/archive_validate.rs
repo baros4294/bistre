@@ -16,17 +16,6 @@ use crate::tools::secret_paths::is_windows_reserved_device_name;
 const MAX_IMPORT_THREADS: usize = 10_000;
 const MAX_IMPORT_TOTAL_NODES: usize = 250_000;
 
-fn invalid_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
-}
-
-fn path_denied() -> BistreError {
-    BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "import_attachment_path_denied",
-    )
-}
-
 /// Validates `chats.json` schema, thread/node budgets, and attachment paths BEFORE extracting any
 /// attachment blobs from a chat archive ZIP (`A-126`), returning the set of referenced blob paths.
 pub(crate) fn validate_chats_archive_schema(
@@ -34,10 +23,16 @@ pub(crate) fn validate_chats_archive_schema(
     data_dir: &Path,
 ) -> BistreResult<HashSet<String>> {
     let Some(threads) = archive.get("threads").and_then(serde_json::Value::as_array) else {
-        return Err(invalid_err("invalid_chats_archive"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_chats_archive",
+        ));
     };
     if threads.len() > MAX_IMPORT_THREADS {
-        return Err(invalid_err("import_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_too_large",
+        ));
     }
     let mut referenced = HashSet::new();
     let mut total_nodes = 0_usize;
@@ -47,7 +42,10 @@ pub(crate) fn validate_chats_archive_schema(
         };
         total_nodes = total_nodes.saturating_add(nodes.len());
         if total_nodes > MAX_IMPORT_TOTAL_NODES {
-            return Err(invalid_err("import_too_large"));
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "import_too_large",
+            ));
         }
         for node in nodes {
             let meta = node
@@ -79,7 +77,10 @@ pub(crate) fn validate_imported_attachments_meta(
     };
     for att in atts {
         let Some(rel) = att.get("blob_rel_path").and_then(serde_json::Value::as_str) else {
-            return Err(path_denied());
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ToolPathDenied,
+                "import_attachment_path_denied",
+            ));
         };
         validate_single_attachment_rel_path(data_dir, rel)?;
     }
@@ -87,12 +88,18 @@ pub(crate) fn validate_imported_attachments_meta(
 }
 
 fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -> BistreResult<()> {
+    let denied = || {
+        BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "import_attachment_path_denied",
+        )
+    };
     if raw_rel.contains('\0') || is_windows_unc_path(raw_rel) {
-        return Err(path_denied());
+        return Err(denied());
     }
     let normalized = raw_rel.replace('\\', "/");
     let Some(file_name) = normalized.strip_prefix("attachments/") else {
-        return Err(path_denied());
+        return Err(denied());
     };
     if file_name.is_empty()
         || file_name == "."
@@ -102,17 +109,16 @@ fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -
         || file_name.contains(':')
         || is_windows_reserved_device_name(file_name)
     {
-        return Err(path_denied());
+        return Err(denied());
     }
     if let Some(dir) = data_dir {
         let att_dir = dir.join("attachments");
-        if matches!(is_path_reparse_or_symlink(&att_dir), Ok(true))
-            || matches!(
-                is_path_reparse_or_symlink(&att_dir.join(file_name)),
-                Ok(true)
-            )
-        {
-            return Err(path_denied());
+        if matches!(is_path_reparse_or_symlink(&att_dir), Ok(true)) {
+            return Err(denied());
+        }
+        let target = att_dir.join(file_name);
+        if matches!(is_path_reparse_or_symlink(&target), Ok(true)) {
+            return Err(denied());
         }
     }
     Ok(())
@@ -186,7 +192,10 @@ pub(crate) fn promote_staged_attachments(
     std::fs::create_dir_all(&att_dir)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "zip_promote"))?;
     if matches!(is_path_reparse_or_symlink(&att_dir), Ok(true)) {
-        return Err(path_denied());
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "import_attachment_path_denied",
+        ));
     }
     for (staged_path, file_name) in staged {
         let dest = att_dir.join(&file_name);

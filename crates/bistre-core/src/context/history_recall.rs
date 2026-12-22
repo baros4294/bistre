@@ -97,14 +97,17 @@ pub(crate) fn dispatch(
             ));
         }
     };
-    Ok(ToolExecutionOutput::simple(
-        tool_name,
-        ToolRiskTier::Tier0ReadOnly,
-        true,
+    Ok(ToolExecutionOutput {
+        tool_name: tool_name.to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
         summary,
         output_text,
-        0,
-    ))
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 /// The branch ending at the chat's active head (a run's tool results extend it), filtered for

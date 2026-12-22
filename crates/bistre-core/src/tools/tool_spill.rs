@@ -22,10 +22,6 @@ const MAX_SINGLE_LINE_BYTES: usize = 64 * 1024;
 const DEFAULT_BLOB_GREP_MATCHES: usize = 50;
 const MAX_BLOB_GREP_MATCHES: usize = 200;
 
-fn err(key: DiagnosticKey, detail: &'static str) -> BistreError {
-    BistreError::with_detail(key, detail)
-}
-
 /// Deterministic 8-hex-char thread prefix so each thread can read only its own spilled blobs.
 pub(crate) fn thread_blob_prefix(thread_id: &str) -> String {
     let hex = blake3::hash(thread_id.as_bytes()).to_hex();
@@ -124,18 +120,15 @@ fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
     }
 }
 
-fn open_thread_blob(
+/// Reads a line-ranged page from a spilled tool blob belonging strictly to `thread_id`.
+pub(crate) fn read_thread_blob(
     data_dir: &Path,
     thread_id: &str,
-    raw_name: &str,
-    strip_prefix: bool,
-) -> BistreResult<(String, cap_std::fs::File)> {
-    let trimmed = raw_name.trim();
-    let name = if strip_prefix {
-        trimmed.strip_prefix("blob:").unwrap_or(trimmed)
-    } else {
-        trimmed
-    };
+    blob_name: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+) -> BistreResult<ToolExecutionOutput> {
+    let name = blob_name.trim();
     let expected_prefix = thread_blob_prefix(thread_id);
     let valid_name = !name.is_empty()
         && name.len() <= 128
@@ -147,81 +140,16 @@ fn open_thread_blob(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
     if !valid_name {
-        return Err(err(DiagnosticKey::ToolPathDenied, "blob_access_denied"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "blob_access_denied",
+        ));
     }
     let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| err(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
     let file = dir
         .open(name)
-        .map_err(|_| err(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
-    Ok((name.to_owned(), file))
-}
-
-fn read_blob_line<R: std::io::Read>(
-    reader: &mut BufReader<R>,
-    line_buf: &mut Vec<u8>,
-) -> BistreResult<bool> {
-    line_buf.clear();
-    let read = reader
-        .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
-        .read_until(b'\n', line_buf)
-        .map_err(|_| err(DiagnosticKey::StorageIoError, "blob_read_failed"))?;
-    if read == 0 {
-        return Ok(false);
-    }
-    while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
-        line_buf.pop();
-    }
-    Ok(true)
-}
-
-impl ToolExecutionOutput {
-    pub(crate) fn simple(
-        tool_name: impl Into<String>,
-        risk_tier: ToolRiskTier,
-        ok: bool,
-        summary: String,
-        output_text: String,
-        duration_ms: i64,
-    ) -> Self {
-        Self {
-            tool_name: tool_name.into(),
-            risk_tier,
-            ok,
-            summary,
-            output_text,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms,
-            media_attachments: Vec::new(),
-        }
-    }
-
-    pub(crate) fn read_only(
-        tool_name: impl Into<String>,
-        summary: String,
-        output_text: String,
-    ) -> Self {
-        Self::simple(
-            tool_name,
-            ToolRiskTier::Tier0ReadOnly,
-            true,
-            summary,
-            output_text,
-            0,
-        )
-    }
-}
-
-/// Reads a line-ranged page from a spilled tool blob belonging strictly to `thread_id`.
-pub(crate) fn read_thread_blob(
-    data_dir: &Path,
-    thread_id: &str,
-    blob_name: &str,
-    start_line: Option<usize>,
-    end_line: Option<usize>,
-) -> BistreResult<ToolExecutionOutput> {
-    let (name, file) = open_thread_blob(data_dir, thread_id, blob_name, false)?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
     let from = start_line.unwrap_or(1).max(1);
     let requested_to = end_line.unwrap_or_else(|| from.saturating_add(399));
     let (body, actual_to, reached_eof, stopped_at) =
@@ -235,14 +163,21 @@ pub(crate) fn read_thread_blob(
     out.push_str(&header);
     out.push_str(&body);
     if let Some(stop_line) = stopped_at {
-        let note = format!("[stopped at line {stop_line}]\n");
-        out.push_str(&note);
+        out.push_str("[stopped at line ");
+        out.push_str(&stop_line.to_string());
+        out.push_str("]\n");
     }
-    Ok(ToolExecutionOutput::read_only(
-        "read",
-        format!("read blob:{name} L{from}-{actual_to}"),
-        out,
-    ))
+    Ok(ToolExecutionOutput {
+        tool_name: "read".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("read blob:{name} L{from}-{actual_to}"),
+        output_text: out,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
@@ -254,11 +189,21 @@ fn stream_blob_line_window(
 ) -> BistreResult<(String, usize, bool, Option<usize>)> {
     let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_BLOB_SCAN_BYTES));
     let mut line_buf = Vec::with_capacity(1024);
-    let (mut body, mut line_no, mut last_emitted) = (String::new(), 0_usize, 0_usize);
-    let (mut reached_eof, mut stopped_at) = (false, None);
+    let mut body = String::new();
+    let mut line_no = 0_usize;
+    let mut last_emitted = 0_usize;
+    let mut reached_eof = false;
+    let mut stopped_at = None;
 
     loop {
-        if !read_blob_line(&mut reader, &mut line_buf)? {
+        line_buf.clear();
+        let read = (&mut reader)
+            .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
+            .read_until(b'\n', &mut line_buf)
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
+            })?;
+        if read == 0 {
             reached_eof = true;
             break;
         }
@@ -269,8 +214,14 @@ fn stream_blob_line_window(
         if line_no > requested_to {
             break;
         }
-        let formatted = format!("{line_no}: {}\n", String::from_utf8_lossy(&line_buf));
-        body.push_str(&formatted);
+        while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
+            line_buf.pop();
+        }
+        let line_text = String::from_utf8_lossy(&line_buf);
+        body.push_str(&line_no.to_string());
+        body.push_str(": ");
+        body.push_str(&line_text);
+        body.push('\n');
         last_emitted = line_no;
         if body.len() >= MAX_BLOB_READ_BYTES {
             stopped_at = Some(line_no);
@@ -290,6 +241,39 @@ pub(crate) fn blob_grep_schema() -> serde_json::Value {
     serde_json::from_str(r#"{"name":"blob_grep","description":"Search a thread-owned spilled tool output blob (blob:<filename>) using a linear-time regular expression.","parameters":{"type":"object","properties":{"blob_id":{"type":"string","description":"Spilled blob filename (with or without leading 'blob:')."},"pattern":{"type":"string","description":"Regular expression pattern to search for."},"max_matches":{"type":"integer","minimum":1,"maximum":200}},"required":["blob_id","pattern"]}}"#).unwrap_or(serde_json::Value::Null)
 }
 
+fn open_thread_blob_for_grep(
+    data_dir: &Path,
+    thread_id: &str,
+    raw_blob_id: &str,
+) -> BistreResult<(String, cap_std::fs::File)> {
+    let name = raw_blob_id
+        .trim()
+        .strip_prefix("blob:")
+        .unwrap_or_else(|| raw_blob_id.trim());
+    let expected_prefix = thread_blob_prefix(thread_id);
+    let valid_name = !name.is_empty()
+        && name.len() <= 128
+        && name.starts_with(&expected_prefix)
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !valid_name {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "blob_access_denied",
+        ));
+    }
+    let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    let file = dir
+        .open(name)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    Ok((name.to_owned(), file))
+}
+
 /// Linear-time regex search over a thread-owned spilled tool blob with strict byte caps
 /// checked before pushing each match (`4B-3`).
 pub(crate) fn grep_thread_blob(
@@ -300,12 +284,15 @@ pub(crate) fn grep_thread_blob(
     max_matches: Option<usize>,
 ) -> BistreResult<ToolExecutionOutput> {
     if pattern.is_empty() || pattern.len() > 256 {
-        return Err(err(DiagnosticKey::InvalidInput, "invalid_regex"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_regex",
+        ));
     }
     let regex: regex::Regex = pattern
         .parse()
-        .map_err(|_| err(DiagnosticKey::InvalidInput, "invalid_regex"))?;
-    let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_regex"))?;
+    let (name, file) = open_thread_blob_for_grep(data_dir, thread_id, raw_blob_id)?;
 
     let limit = max_matches
         .unwrap_or(DEFAULT_BLOB_GREP_MATCHES)
@@ -313,10 +300,25 @@ pub(crate) fn grep_thread_blob(
     let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_BLOB_SCAN_BYTES));
     let mut line_buf = Vec::with_capacity(1024);
     let mut out = format!("# blob_grep blob:{name} /{pattern}/\n");
-    let (mut line_no, mut matched, mut truncated) = (0_usize, 0_usize, false);
+    let mut line_no = 0_usize;
+    let mut matched = 0_usize;
+    let mut truncated = false;
 
-    while read_blob_line(&mut reader, &mut line_buf)? {
+    loop {
+        line_buf.clear();
+        let read = (&mut reader)
+            .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
+            .read_until(b'\n', &mut line_buf)
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
+            })?;
+        if read == 0 {
+            break;
+        }
         line_no = line_no.saturating_add(1);
+        while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
+            line_buf.pop();
+        }
         let line_text = String::from_utf8_lossy(&line_buf);
         if !regex.is_match(&line_text) {
             continue;
@@ -338,11 +340,17 @@ pub(crate) fn grep_thread_blob(
     } else if truncated {
         out.push_str("[truncated]\n");
     }
-    Ok(ToolExecutionOutput::read_only(
-        "blob_grep",
-        format!("blob_grep {name}: {matched} match(es)"),
-        out,
-    ))
+    Ok(ToolExecutionOutput {
+        tool_name: "blob_grep".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("blob_grep {name}: {matched} match(es)"),
+        output_text: out,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 /// Removes all spilled tool blobs owned by `thread_id` (invoked on thread delete/wipe).

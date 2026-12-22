@@ -185,10 +185,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_settings_json"))
 }
 
-fn invalid_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
-}
-
 /// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
 /// validation and fail-closed safety-loosening checks.
 pub fn import_settings_json(
@@ -197,12 +193,16 @@ pub fn import_settings_json(
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(invalid_err("import_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_too_large",
+        ));
     }
-    let mut value: Value =
-        serde_json::from_str(raw_json).map_err(|_| invalid_err("import_settings_invalid_json"))?;
+    let invalid =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
+    let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
     let Some(obj) = value.as_object_mut() else {
-        return Err(invalid_err("import_settings_invalid_json"));
+        return Err(invalid());
     };
     if obj.contains_key("version") {
         // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
@@ -221,16 +221,19 @@ fn import_v1_flat(
     value: Value,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    let known = serde_json::to_value(AppSettings::default())
-        .map_err(|_| invalid_err("import_settings_invalid_json"))?;
+    let invalid =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
+    let known = serde_json::to_value(AppSettings::default()).map_err(|_| invalid())?;
     let (Some(fields), Some(known_fields)) = (value.as_object(), known.as_object()) else {
-        return Err(invalid_err("import_settings_invalid_json"));
+        return Err(invalid());
     };
     if fields.keys().any(|k| !known_fields.contains_key(k)) {
-        return Err(invalid_err("import_unknown_field"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_unknown_field",
+        ));
     }
-    let mut incoming: AppSettings =
-        serde_json::from_value(value).map_err(|_| invalid_err("import_settings_invalid_json"))?;
+    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
     let loosens = storage
         .load_settings()
         .map_or(true, |current| loosens_app_safety(&current, &incoming));
@@ -247,14 +250,18 @@ fn import_v2_bundle(
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
     let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|err| {
-        if err.to_string().contains("unknown field") {
-            invalid_err("import_unknown_field")
+        let msg = err.to_string();
+        if msg.contains("unknown field") {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_unknown_field")
         } else {
-            invalid_err("import_settings_invalid_json")
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json")
         }
     })?;
     if bundle.version != BUNDLE_VERSION {
-        return Err(invalid_err("import_unsupported_version"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_unsupported_version",
+        ));
     }
     if bundle.assistants.len() > MAX_ASSISTANTS
         || bundle.projects.len() > MAX_PROJECTS
@@ -263,7 +270,10 @@ fn import_v2_bundle(
         || bundle.schedules.len() > MAX_SCHEDULES
         || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
     {
-        return Err(invalid_err("import_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_too_large",
+        ));
     }
 
     let current_settings = storage.load_settings();

@@ -61,26 +61,6 @@ fn background_resource_url(
     }
 }
 
-fn background_wire_request(
-    dialect: ProviderDialect,
-    method: reqwest::Method,
-    url: String,
-    headers: HeaderMap,
-    auth: AuthMode,
-    allow_insecure_http: bool,
-) -> WireRequest {
-    WireRequest {
-        dialect,
-        method,
-        url,
-        headers,
-        body: None,
-        auth,
-        allow_insecure_http,
-        fallback: None,
-    }
-}
-
 /// Builds a GET SSE resume request for a server-side `background: true` response/interaction,
 /// URL-encoding cursor parameters and preserving the Gemini `Api-Revision` header.
 #[expect(
@@ -119,14 +99,16 @@ pub(crate) fn build_background_resume_request(
             ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => {}
         }
     }
-    Some(background_wire_request(
+    Some(WireRequest {
         dialect,
-        reqwest::Method::GET,
-        parsed.into(),
-        background_headers(dialect, "text/event-stream", include_gemini_api_revision),
+        method: reqwest::Method::GET,
+        url: parsed.into(),
+        headers: background_headers(dialect, "text/event-stream", include_gemini_api_revision),
+        body: None,
         auth,
         allow_insecure_http,
-    ))
+        fallback: None,
+    })
 }
 
 /// Builds a non-streaming GET snapshot request (`GET /responses/{id}` / `GET /interactions/{id}`)
@@ -141,14 +123,16 @@ pub(crate) fn build_background_snapshot_request(
     include_gemini_api_revision: bool,
 ) -> Option<WireRequest> {
     let url = background_resource_url(dialect, base, server_id)?;
-    Some(background_wire_request(
+    Some(WireRequest {
         dialect,
-        reqwest::Method::GET,
+        method: reqwest::Method::GET,
         url,
-        background_headers(dialect, "application/json", include_gemini_api_revision),
+        headers: background_headers(dialect, "application/json", include_gemini_api_revision),
+        body: None,
         auth,
         allow_insecure_http,
-    ))
+        fallback: None,
+    })
 }
 
 /// Builds an explicit server-side cancel request (`POST .../cancel`) so orphaned `background: true`
@@ -163,14 +147,16 @@ pub(crate) fn build_background_cancel_request(
     include_gemini_api_revision: bool,
 ) -> Option<WireRequest> {
     let resource = background_resource_url(dialect, base, server_id)?;
-    Some(background_wire_request(
+    Some(WireRequest {
         dialect,
-        reqwest::Method::POST,
-        format!("{resource}/cancel"),
-        background_headers(dialect, "application/json", include_gemini_api_revision),
+        method: reqwest::Method::POST,
+        url: format!("{resource}/cancel"),
+        headers: background_headers(dialect, "application/json", include_gemini_api_revision),
+        body: None,
         auth,
         allow_insecure_http,
-    ))
+        fallback: None,
+    })
 }
 
 /// Issues a best-effort bounded server-side cancel for a `background: true` job.
@@ -242,18 +228,6 @@ fn apply_snapshot_body<F, T>(
     merge_snapshot_diff(state, snap, on_delta, on_thinking);
 }
 
-fn merge_text_delta(dst: &mut String, incoming: String, emit_delta: &mut impl FnMut(&str)) {
-    if let Some(suffix) = incoming.strip_prefix(dst.as_str()) {
-        if !suffix.is_empty() {
-            dst.push_str(suffix);
-            emit_delta(suffix);
-        }
-    } else if dst.is_empty() && !incoming.is_empty() {
-        emit_delta(&incoming);
-        *dst = incoming;
-    }
-}
-
 fn merge_snapshot_diff<F, T>(
     state: &mut StreamState,
     snap: StreamState,
@@ -263,12 +237,28 @@ fn merge_snapshot_diff<F, T>(
     F: FnMut(&str) + Send,
     T: FnMut(&str) + Send,
 {
-    merge_text_delta(&mut state.out.full_text, snap.out.full_text, on_delta);
-    merge_text_delta(
-        &mut state.out.thinking_text,
-        snap.out.thinking_text,
-        on_thinking,
-    );
+    if let Some(suffix) = snap.out.full_text.strip_prefix(&state.out.full_text) {
+        if !suffix.is_empty() {
+            state.out.full_text.push_str(suffix);
+            on_delta(suffix);
+        }
+    } else if state.out.full_text.is_empty() && !snap.out.full_text.is_empty() {
+        on_delta(&snap.out.full_text);
+        state.out.full_text = snap.out.full_text;
+    }
+    if let Some(suffix) = snap
+        .out
+        .thinking_text
+        .strip_prefix(&state.out.thinking_text)
+    {
+        if !suffix.is_empty() {
+            state.out.thinking_text.push_str(suffix);
+            on_thinking(suffix);
+        }
+    } else if state.out.thinking_text.is_empty() && !snap.out.thinking_text.is_empty() {
+        on_thinking(&snap.out.thinking_text);
+        state.out.thinking_text = snap.out.thinking_text;
+    }
     if state.out.reasoning_blocks.is_empty() {
         state.out.reasoning_blocks = snap.out.reasoning_blocks;
     }
@@ -298,27 +288,6 @@ fn merge_snapshot_diff<F, T>(
         matches!(state.out.finish, Some(FinishKind::Error { .. })) || !state.terminal.is_seen();
 }
 
-fn is_expired_cursor(err: &bistre_protocol::BistreError) -> bool {
-    err.detail_code
-        .as_deref()
-        .is_some_and(|d| d.starts_with("http_404") || d.starts_with("http_410"))
-}
-
-async fn dispatch_cancellable(
-    ctx: &BackgroundResumeCtx<'_>,
-    wire: WireRequest,
-    state: &mut StreamState,
-) -> Option<bistre_protocol::BistreResult<reqwest::Response>> {
-    let mut notices = Vec::new();
-    let disp = tokio::select! {
-        biased;
-        () = crate::providers::until_cancelled(ctx.cancel_flag) => None,
-        r = crate::providers::dispatch(ctx.client, wire, ctx.keys, &mut notices) => Some(r),
-    };
-    state.out.notices.extend(notices);
-    disp
-}
-
 async fn try_fetch_background_snapshot<F, T>(
     ctx: &BackgroundResumeCtx<'_>,
     server_id: &str,
@@ -339,18 +308,30 @@ async fn try_fetch_background_snapshot<F, T>(
     ) else {
         return;
     };
-    match dispatch_cancellable(ctx, wire, state).await {
+    let mut notices = Vec::new();
+    let disp = tokio::select! {
+        biased;
+        () = crate::providers::until_cancelled(ctx.cancel_flag) => None,
+        r = crate::providers::dispatch(ctx.client, wire, ctx.keys, &mut notices) => Some(r),
+    };
+    state.out.notices.extend(notices);
+    match disp {
         None => state.out.cancelled = true,
         Some(Ok(resp)) => {
             if let Ok(body_text) = resp.text().await {
                 apply_snapshot_body(ctx.dialect, &body_text, state, on_delta, on_thinking);
             }
         }
-        Some(Err(err)) if is_expired_cursor(&err) => {
-            state.out.provider_response_id = None;
-            state.out.background_in_progress = false;
+        Some(Err(err)) => {
+            if err
+                .detail_code
+                .as_deref()
+                .is_some_and(|d| d.starts_with("http_404") || d.starts_with("http_410"))
+            {
+                state.out.provider_response_id = None;
+                state.out.background_in_progress = false;
+            }
         }
-        Some(Err(_)) => {}
     }
 }
 
@@ -385,14 +366,25 @@ pub(crate) async fn try_resume_background_stream<F, T>(
         ) else {
             break;
         };
-        let resp = match dispatch_cancellable(ctx, wire, state).await {
+        let mut notices = Vec::new();
+        let disp = tokio::select! {
+            biased;
+            () = crate::providers::until_cancelled(ctx.cancel_flag) => None,
+            r = crate::providers::dispatch(ctx.client, wire, ctx.keys, &mut notices) => Some(r),
+        };
+        state.out.notices.extend(notices);
+        let resp = match disp {
             None => {
                 state.out.cancelled = true;
                 break;
             }
             Some(Ok(resp)) => resp,
             Some(Err(err)) => {
-                if is_expired_cursor(&err) {
+                if err
+                    .detail_code
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("http_404") || d.starts_with("http_410"))
+                {
                     try_fetch_background_snapshot(ctx, &server_id, state, on_delta, on_thinking)
                         .await;
                 }

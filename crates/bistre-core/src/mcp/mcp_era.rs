@@ -33,10 +33,6 @@ pub(crate) const MAX_MRTR_ROUNDS: usize = 8;
 /// Maximum opaque `requestState` token length accepted from an `input_required` response.
 const MAX_REQUEST_STATE_BYTES: usize = 16 * 1024;
 
-fn mcp_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
-}
-
 /// Bounds a discovered MCP tool's name, description, and sanitized JSON schema (`D1-04`, `D2-2`).
 pub(crate) fn sanitize_mcp_tool_metadata(
     raw_name: &str,
@@ -228,7 +224,12 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
             let supported = resp
                 .pointer("/result/supportedVersions")
                 .and_then(Value::as_array)
-                .ok_or_else(|| mcp_err("mcp_discover_no_versions"))?;
+                .ok_or_else(|| {
+                    BistreError::with_detail(
+                        DiagnosticKey::McpRequestFailed,
+                        "mcp_discover_no_versions",
+                    )
+                })?;
             if supported
                 .iter()
                 .any(|v| v.as_str() == Some(MCP_PROTOCOL_2026))
@@ -236,10 +237,13 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
                 return Ok(ProbeVerdict::Modern);
             }
             let list: Vec<&str> = supported.iter().filter_map(Value::as_str).collect();
-            return Err(mcp_err(format!(
-                "mcp_protocol_unsupported;reason={}",
-                crate::finish::sanitize_reason(&list.join(","))
-            )));
+            return Err(BistreError::with_detail(
+                DiagnosticKey::McpRequestFailed,
+                format!(
+                    "mcp_protocol_unsupported;reason={}",
+                    crate::finish::sanitize_reason(&list.join(","))
+                ),
+            ));
         }
         Err(err) => err,
     };
@@ -305,11 +309,19 @@ pub(crate) fn take_tools_page(
 
 /// The `result` of a JSON-RPC answer, accepted only when complete (`resultType` absent or `"complete"`).
 pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
-    let result = resp.get("result").ok_or_else(|| mcp_err("mcp_no_result"))?;
+    let result = resp.get("result").ok_or_else(|| {
+        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_no_result")
+    })?;
     match result.get("resultType").and_then(Value::as_str) {
         None | Some("complete") => Ok(result),
-        Some("input_required") => Err(mcp_err("mcp_input_required")),
-        Some(_) => Err(mcp_err("mcp_result_type_unknown")),
+        Some("input_required") => Err(BistreError::with_detail(
+            DiagnosticKey::McpRequestFailed,
+            "mcp_input_required",
+        )),
+        Some(_) => Err(BistreError::with_detail(
+            DiagnosticKey::McpRequestFailed,
+            "mcp_result_type_unknown",
+        )),
     }
 }
 

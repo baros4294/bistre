@@ -5,7 +5,7 @@
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, NodeRecord, NodeRole,
-    ThreadMode, TrustPreset,
+    ThreadMode, ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -474,11 +474,17 @@ pub fn dispatch(
         .collect();
     goal.updated_at_ms = utc_now_unix_ms();
     save(storage, thread_id, &goal)?;
-    Ok(ToolExecutionOutput::read_only(
-        GOAL_COMPLETE,
-        summary.chars().take(120).collect(),
-        "The goal is marked complete.".to_owned(),
-    ))
+    Ok(ToolExecutionOutput {
+        tool_name: GOAL_COMPLETE.to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: summary.chars().take(120).collect(),
+        output_text: "The goal is marked complete.".to_owned(),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
 fn is_check(node: &NodeRecord) -> bool {

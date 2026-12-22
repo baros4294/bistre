@@ -34,20 +34,6 @@ fn io_err(detail: &str) -> impl Fn(std::io::Error) -> BistreError + '_ {
     }
 }
 
-fn read_bounded_skill_file(
-    file: std::fs::File,
-    max_bytes: u64,
-    io_detail: &str,
-) -> BistreResult<Vec<u8>> {
-    read_open_file_bounded(file, max_bytes).map_err(|err| {
-        if err.kind() == std::io::ErrorKind::InvalidData {
-            invalid("skill_too_large")
-        } else {
-            io_err(io_detail)(err)
-        }
-    })
-}
-
 /// `<data dir>/skills`.
 pub(crate) fn skills_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("skills")
@@ -275,7 +261,13 @@ fn read_folder(dir: &Path) -> BistreResult<SkillFiles> {
                 if !file.metadata().is_ok_and(|m| m.is_file()) {
                     continue;
                 }
-                let bytes = read_bounded_skill_file(file, remaining, "skill_folder_read")?;
+                let bytes = read_open_file_bounded(file, remaining).map_err(|err| {
+                    if err.kind() == std::io::ErrorKind::InvalidData {
+                        invalid("skill_too_large")
+                    } else {
+                        io_err("skill_folder_read")(err)
+                    }
+                })?;
                 files.add(child, bytes)?;
             }
         }
@@ -310,7 +302,13 @@ pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     if is_named(SKILL_FILE) {
         let file = open_file_nofollow(source, false).map_err(io_err("skill_source_read"))?;
-        let bytes = read_bounded_skill_file(file, MAX_SKILL_BYTES, "skill_source_read")?;
+        let bytes = read_open_file_bounded(file, MAX_SKILL_BYTES).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::InvalidData {
+                invalid("skill_too_large")
+            } else {
+                io_err("skill_source_read")(err)
+            }
+        })?;
         let mut files = SkillFiles::new();
         files.add(PathBuf::from(SKILL_FILE), bytes)?;
         let parent = source
@@ -322,7 +320,13 @@ pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<
     if is_zip {
         let cap = u64::try_from(MAX_SKILL_ZIP_BYTES).unwrap_or(u64::MAX);
         let file = open_file_nofollow(source, false).map_err(io_err("skill_source_read"))?;
-        let bytes = read_bounded_skill_file(file, cap, "skill_source_read")?;
+        let bytes = read_open_file_bounded(file, cap).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::InvalidData {
+                invalid("skill_too_large")
+            } else {
+                io_err("skill_source_read")(err)
+            }
+        })?;
         return write_skill(data_dir, &read_zip(&bytes, None)?, &fallback, true);
     }
     Err(invalid("skill_source_kind"))
