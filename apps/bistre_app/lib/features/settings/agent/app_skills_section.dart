@@ -85,6 +85,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             submitOnEnter: true,
             actionEnabled: !busy,
             responsive: true,
+            technical: true,
             onSubmit: () => unawaited(_installLink()),
             extraActions: [
               EngravedButton(
@@ -137,7 +138,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                         ),
                     ],
                   ).exp,
-                  skillEnableSwitch(ctrl, l10n, sk.name),
+                  buildSkillEnableSwitch(ctrl, l10n, sk.name),
                   const SizedBox(width: 6),
                   BistreTwoPressConfirmButton.icon(
                     key: ValueKey('skill_remove_${sk.path}'),
@@ -156,15 +157,14 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   }
 }
 
-Widget skillEnableSwitch(
+/// Shared enable/disable switch for an installed or workspace skill row.
+Widget buildSkillEnableSwitch(
   FolioController ctrl,
   BistreLocalizationController l10n,
   String skillName,
 ) => BistreSwitch(
   value: ctrl.catalog.isSkillEnabled(skillName),
-  semanticsLabel: l10n.t(L10nKey.skillsToggleSemantics, <String, Object?>{
-    'name': skillName,
-  }),
+  semanticsLabel: l10n.t(L10nKey.skillsToggleSemantics, {'name': skillName}),
   reduceMotionOverride: ctrl.reduceMotionOverride,
   onChanged: (enabled) => unawaited(
     ctrl.setSkillEnabled(
