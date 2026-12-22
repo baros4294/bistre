@@ -259,10 +259,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     setState(() => _iconSlug = nextSlug);
     final emojiCtrl = _ctrl(_AssistantField.emoji);
     if (!isImeComposing(emojiCtrl.value) && emojiCtrl.text != first) {
-      emojiCtrl.value = TextEditingValue(
-        text: first,
-        selection: TextSelection.collapsed(offset: first.length),
-      );
+      emojiCtrl.setTextCollapsed(first);
     }
   }
 
