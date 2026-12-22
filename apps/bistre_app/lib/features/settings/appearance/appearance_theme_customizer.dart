@@ -217,14 +217,12 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           l10n.t(labelKey),
                           color: theme.inkPrimary,
                         ).exp,
-                        Directionality(
+                        InkText.caption(
+                          hexLabel,
+                          color: isOverridden
+                              ? theme.accentWax
+                              : theme.inkMuted,
                           textDirection: TextDirection.ltr,
-                          child: InkText.caption(
-                            hexLabel,
-                            color: isOverridden
-                                ? theme.accentWax
-                                : theme.inkMuted,
-                          ),
                         ),
                         const SizedBox(width: 6),
                         (isOpen

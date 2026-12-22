@@ -23,7 +23,7 @@ mod project_repo;
 mod prompt_repo;
 mod read_pool;
 mod schema;
-mod search;
+pub mod search;
 #[cfg(test)]
 mod tests;
 mod thread_batch_repo;

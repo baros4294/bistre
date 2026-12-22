@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/theme/bistre_theme.dart';
+import 'content_direction.dart';
 
 /// Per-message inline find highlight state passed into `MarkdownFolioView`.
 ///
@@ -214,12 +215,14 @@ Widget buildHighlightedPlainText(BuildContext context, String text) {
     theme.inkPrimary,
     config: theme.typography,
   );
+  final dir = contentDirection(text) ?? Directionality.of(context);
   final spec = SearchHighlightScope.maybeOf(context)?.spec;
   return spec == null
-      ? Text(text, style: style)
+      ? Text(text, style: style, textDirection: dir)
       : Text.rich(
           TextSpan(
             children: splitHighlightedTextSpans(text, style, theme, spec).spans,
           ),
+          textDirection: dir,
         );
 }

@@ -11,6 +11,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../feed/content_direction.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
@@ -170,6 +171,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                                     ? theme.accentBrass
                                     : theme.inkMuted,
                                 singleLine: true,
+                                textDirection: TextDirection.ltr,
                               ),
                             ),
                         ],
@@ -302,13 +304,20 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
                     const SizedBox(width: 6),
-                    InkText.caption(
-                      shown[i].title,
-                      color: theme.inkPrimary,
-                      singleLine: true,
+                    OwnDirection(
+                      text: shown[i].title,
+                      child: InkText.caption(
+                        shown[i].title,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                      ),
                     ).exp,
                     const SizedBox(width: 8),
-                    InkText.caption(shown[i].host, singleLine: true),
+                    InkText.caption(
+                      shown[i].host,
+                      singleLine: true,
+                      textDirection: TextDirection.ltr,
+                    ),
                   ],
                 ),
               ),

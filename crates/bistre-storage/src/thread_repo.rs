@@ -250,12 +250,7 @@ impl StorageHandle {
                 crate::run_tx(conn, |tx| {
                     tx.execute_batch(schema::DROP_SEARCH_TRIGGERS_SQL)
                         .map_err(map_sqlite_err)?;
-                    tx.execute(
-                        "INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('search.fts_stale', '1')",
-                        [],
-                    )
-                    .map_err(map_sqlite_err)?;
-                    Ok(())
+                    crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
                 })?;
                 fts_stale.store(true, Ordering::Release);
                 op(conn)

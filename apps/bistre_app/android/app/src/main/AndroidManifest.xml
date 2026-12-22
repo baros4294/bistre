@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Direct GitHub distribution APK self-update permission (ADR-0008). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Run-scoped Android 15/16 long-horizon agent execution & sleep resilience (ADR-0012, ADR-0013). -->
@@ -58,6 +59,11 @@
             android:name=".BistreAgentService"
             android:exported="false"
             android:foregroundServiceType="dataSync|microphone|mediaPlayback|shortService" />
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <receiver
             android:name=".TermuxResultReceiver"

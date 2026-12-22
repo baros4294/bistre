@@ -221,11 +221,22 @@ class TermuxAndServiceTest {
     }
 
     @Test
-    fun agentRecoveryWorkerRetriesWhenPowerChannelIsNullAndSucceedsWhenAttached() {
+    fun agentRecoveryWorkerRetriesBeforeCapAndSucceedsWhenAttached() {
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val shadowNm = Shadows.shadowOf(nm)
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         MainActivity.setActivePowerChannelForTest(null)
-        val workerWhenDetached = TestListenableWorkerBuilder<AgentRecoveryWorker>(app).build()
-        val detachedResult = runBlocking { workerWhenDetached.doWork() }
-        assertEquals(ListenableWorker.Result.retry(), detachedResult)
+
+        val initialWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
+            .setRunAttemptCount(0)
+            .build()
+        assertEquals(ListenableWorker.Result.retry(), runBlocking { initialWorker.doWork() })
+
+        val lastRetryWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
+            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS - 1)
+            .build()
+        assertEquals(ListenableWorker.Result.retry(), runBlocking { lastRetryWorker.doWork() })
+        assertEquals(null, shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID))
 
         val dummyMessenger = Proxy.newProxyInstance(
             BinaryMessenger::class.java.classLoader,
@@ -233,9 +244,49 @@ class TermuxAndServiceTest {
         ) { _, _, _ -> null } as BinaryMessenger
         MainActivity.setActivePowerChannelForTest(MethodChannel(dummyMessenger, "dev.bistre.app/power_guard"))
 
-        val workerWhenAttached = TestListenableWorkerBuilder<AgentRecoveryWorker>(app).build()
-        val attachedResult = runBlocking { workerWhenAttached.doWork() }
-        assertEquals(ListenableWorker.Result.success(), attachedResult)
+        val workerWhenAttached = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
+            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS)
+            .build()
+        assertEquals(ListenableWorker.Result.success(), runBlocking { workerWhenAttached.doWork() })
+        assertEquals(null, shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID))
+    }
+
+    @Test
+    fun agentRecoveryWorkerPostsResumeNotificationAtRetryCapWhenDetached() {
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val shadowNm = Shadows.shadowOf(nm)
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        MainActivity.setActivePowerChannelForTest(null)
+
+        val cappedWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
+            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS)
+            .build()
+        assertEquals(ListenableWorker.Result.success(), runBlocking { cappedWorker.doWork() })
+
+        val notif = shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID)
+        assertNotNull("Expected paused-run notification at retry cap", notif)
+        assertEquals(BistreAgentService.COMPLETION_CHANNEL_ID, notif.channelId)
+        assertEquals(
+            app.getString(R.string.agent_notif_paused_resume),
+            notif.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString(),
+        )
+        assertNotNull("Paused notification must launch MainActivity", notif.contentIntent)
+        val launchIntent = Shadows.shadowOf(notif.contentIntent).savedIntent
+        assertEquals(MainActivity::class.java.name, launchIntent.component?.className)
+    }
+
+    @Test
+    fun agentRecoveryWorkerCompletesCleanlyAtRetryCapWithoutNotificationPermission() {
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val shadowNm = Shadows.shadowOf(nm)
+        Shadows.shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        MainActivity.setActivePowerChannelForTest(null)
+
+        val cappedWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
+            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS)
+            .build()
+        assertEquals(ListenableWorker.Result.success(), runBlocking { cappedWorker.doWork() })
+        assertEquals(null, shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID))
     }
 
     @Test
@@ -244,6 +295,16 @@ class TermuxAndServiceTest {
         val fgInfo = runBlocking { worker.getForegroundInfo() }
         assertEquals(BistreAgentService.RECOVERY_NOTIFICATION_ID, fgInfo.notificationId)
         assertEquals(BistreAgentService.CHANNEL_ID, fgInfo.notification.channelId)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, fgInfo.foregroundServiceType)
+
+        val sysFgService = app.packageManager.getServiceInfo(
+            ComponentName(app, "androidx.work.impl.foreground.SystemForegroundService"),
+            0,
+        )
+        assertTrue(
+            "SystemForegroundService must declare FOREGROUND_SERVICE_TYPE_DATA_SYNC",
+            (sysFgService.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0,
+        )
     }
 
     @Test

@@ -9,7 +9,7 @@ use std::time::Duration;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ThreadSummary, restrict_file_permissions,
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, Error as SqlErr, ErrorCode, OpenFlags, OptionalExtension};
 
 use crate::CheckpointStats;
 use crate::read_pool::ReadPool;
@@ -155,9 +155,11 @@ pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreRes
     clippy::needless_pass_by_value,
     reason = "Passed directly as Result::map_err callback."
 )]
-pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
-    if let rusqlite::Error::SqliteFailure(ffi_err, _) = &err {
-        return match ffi_err.code {
+pub fn map_sqlite_err(err: SqlErr) -> BistreError {
+    let corrupt =
+        || BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
+    match err {
+        SqlErr::SqliteFailure(ffi_err, _) => match ffi_err.code {
             ErrorCode::DiskFull => {
                 BistreError::with_detail(DiagnosticKey::StorageDiskFull, "sqlite_full")
             }
@@ -168,9 +170,7 @@ pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
             ErrorCode::DatabaseCorrupt if ffi_err.extended_code == 267 => {
                 BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
             }
-            ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT)
-            }
+            ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
             ErrorCode::SystemIoFailure => BistreError::with_detail(
                 DiagnosticKey::StorageIoError,
                 format!("sqlite_{}", ffi_err.extended_code),
@@ -182,9 +182,13 @@ pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
                 DiagnosticKey::InternalError,
                 format!("sqlite_{}", ffi_err.extended_code),
             ),
-        };
+        },
+        SqlErr::FromSqlConversionFailure(..)
+        | SqlErr::InvalidColumnType(..)
+        | SqlErr::IntegralValueOutOfRange(..)
+        | SqlErr::Utf8Error(..) => corrupt(),
+        _ => BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error"),
     }
-    BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error")
 }
 
 /// Appends an ASCII `suffix` directly to an arbitrary `OsStr` path without lossy UTF-8 (`A-171`).

@@ -424,8 +424,8 @@ async fn handle_stdout_line(
     }
 }
 
-async fn read_bounded_line(
-    stdout: &mut BufReader<tokio::process::ChildStdout>,
+async fn read_bounded_line<R: tokio::io::AsyncRead + Unpin>(
+    stdout: &mut BufReader<R>,
     out: &mut Vec<u8>,
 ) -> BistreResult<bool> {
     loop {
@@ -479,3 +479,7 @@ impl Drop for CancelOnDrop {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stdio_io_proptest.rs"]
+mod stdio_io_proptest;
