@@ -355,11 +355,7 @@ class ChatHeaderActions extends StatelessWidget {
         attention ? theme.statusWarn : theme.accentBrass,
         radius: BistreRadius.chip,
         child: BistreSpacing.xy(5, 1).pad(
-          InkText.caption(
-            count.toString(),
-            color: theme.onAccentWax,
-            singleLine: true,
-          ),
+          InkText.caption('$count', color: theme.onAccentWax, singleLine: true),
         ),
       );
 

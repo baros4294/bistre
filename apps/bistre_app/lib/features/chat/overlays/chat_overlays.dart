@@ -590,6 +590,7 @@ Widget _overlayModalFrame(
   onDismiss: onClose,
   reduceMotionOverride: reduceMotionOverride,
   child: GestureDetector(
+    excludeFromSemantics: true,
     onTap: () {},
     child: FolioSurface(
       tone: FolioTone.elevated,

@@ -31,58 +31,43 @@ Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     );
 
 /// Borderless collapsible section header and smoothly revealed body for `RunsDockPanel`.
-class CollapsibleStudioSection extends StatelessWidget {
-  const CollapsibleStudioSection({
-    super.key,
-    required this.title,
-    this.count,
-    required this.open,
-    required this.onToggle,
-    required this.child,
-  });
-
-  final String title;
-  final int? count;
-  final bool open;
-  final VoidCallback onToggle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PressableArea(
-          expanded: open,
-          onPressed: onToggle,
-          borderRadius: BorderRadius.zero,
-          child: BistreSpacing.steb(14, 10, 12, 10).pad(
-            Row(
-              children: [
-                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                    .glyph(13, theme.inkMuted),
-                const SizedBox(width: 8),
-                InkText.label(
-                  title,
-                  color: theme.inkPrimary,
-                  isHeader: true,
-                  singleLine: true,
-                ).flexible,
-                if (count != null && count! > 0) ...[
-                  const SizedBox(width: 6),
-                  _studioCountBadge(theme, count!, 7),
-                ],
-              ],
+Widget buildCollapsibleStudioSection(
+  BistreThemeData theme, {
+  required String title,
+  int? count,
+  required bool open,
+  required VoidCallback onToggle,
+  required Widget child,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    PressableArea(
+      expanded: open,
+      onPressed: onToggle,
+      borderRadius: BorderRadius.zero,
+      child: BistreSpacing.steb(14, 10, 12, 10).pad(
+        Row(
+          spacing: 8,
+          children: [
+            (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+              13,
+              theme.inkMuted,
             ),
-          ),
+            InkText.label(
+              title,
+              color: theme.inkPrimary,
+              isHeader: true,
+              singleLine: true,
+            ).flexible,
+            if (count != null && count > 0) _studioCountBadge(theme, count, 7),
+          ],
         ),
-        DisclosureReveal(
-          open: open,
-          child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
-        ),
-      ],
-    );
-  }
-}
+      ),
+    ),
+    DisclosureReveal(
+      open: open,
+      child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
+    ),
+  ],
+);

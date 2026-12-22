@@ -130,6 +130,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           : AlignmentDirectional.center,
       child: GestureDetector(
         // Block taps on the sheet from dismissing the backdrop underneath.
+        excludeFromSemantics: true,
         onTap: () {},
         child: FolioSurface(
           tone: FolioTone.elevated,

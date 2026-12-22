@@ -12,58 +12,47 @@ import '../../shell/controller/folio_controller.dart';
 import 'folio_passage_item.dart' show PassageItem;
 
 /// Compact branch sibling pager (`< 1 / 2 >`) inside a message action bar.
-class PassageBranchPager extends StatelessWidget {
-  const PassageBranchPager({
-    super.key,
-    required this.index,
-    required this.total,
-    required this.onDelta,
-  });
-
-  final int index, total;
-  final ValueChanged<int> onDelta;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return bistrePanel(
-      theme.bgSurface,
-      radius: BistreRadius.full,
-      border: theme.borderHairline,
-      child: BistreSpacing.xy(3, 1).pad(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            BistreIconButton(
-              icon: BistreUiIcon.chevronStart,
-              size: 12,
-              dimension: 22,
-              semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
-              onPressed: index > 0 ? () => onDelta(-1) : null,
-            ),
-            BistreSpacing.sym(3).pad(
-              InkText.caption(
-                l10n.t(L10nKey.chatBranchIndicator, {
-                  'current': index + 1,
-                  'total': total,
-                }),
-                color: theme.accentBrass,
-              ),
-            ),
-            BistreIconButton(
-              icon: BistreUiIcon.chevronEnd,
-              size: 12,
-              dimension: 22,
-              semanticsLabel: l10n.t(L10nKey.chatBranchNext),
-              onPressed: index + 1 < total ? () => onDelta(1) : null,
-            ),
-          ],
+Widget buildPassageBranchPager(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required int index,
+  required int total,
+  required ValueChanged<int> onDelta,
+}) => bistrePanel(
+  theme.bgSurface,
+  radius: BistreRadius.full,
+  border: theme.borderHairline,
+  child: BistreSpacing.xy(3, 1).pad(
+    Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        BistreIconButton(
+          icon: BistreUiIcon.chevronStart,
+          size: 12,
+          dimension: 22,
+          semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
+          onPressed: index > 0 ? () => onDelta(-1) : null,
         ),
-      ),
-    );
-  }
-}
+        BistreSpacing.sym(3).pad(
+          InkText.caption(
+            l10n.t(L10nKey.chatBranchIndicator, {
+              'current': index + 1,
+              'total': total,
+            }),
+            color: theme.accentBrass,
+          ),
+        ),
+        BistreIconButton(
+          icon: BistreUiIcon.chevronEnd,
+          size: 12,
+          dimension: 22,
+          semanticsLabel: l10n.t(L10nKey.chatBranchNext),
+          onPressed: index + 1 < total ? () => onDelta(1) : null,
+        ),
+      ],
+    ),
+  ),
+);
 
 /// Builds the right-click / long-press context menu entries for a [PassageItem].
 List<ContextMenuEntry> buildPassageMenuEntries({

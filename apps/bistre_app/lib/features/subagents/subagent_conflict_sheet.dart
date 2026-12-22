@@ -129,21 +129,19 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     BistreLocalizationController l10n,
     List<String> files,
     String diff,
-  ) => ScrollEdgeFade(
+  ) => ScrollEdgeFade.singleChild(
     fadeColor: theme.bgElevated,
-    child: SingleChildScrollView(
-      controller: _scroll,
-      padding: BistreSpacing.xy(16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          _metaBlock(theme, l10n, files),
-          _diffBlock(theme, l10n, diff),
-          if (_statusMessage case final msg? when msg.isNotEmpty)
-            InkText.caption(msg, color: theme.statusWarn),
-        ],
-      ),
+    controller: _scroll,
+    padding: BistreSpacing.xy(16, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _metaBlock(theme, l10n, files),
+        _diffBlock(theme, l10n, diff),
+        if (_statusMessage case final msg? when msg.isNotEmpty)
+          InkText.caption(msg, color: theme.statusWarn),
+      ],
     ),
   );
 

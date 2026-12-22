@@ -253,7 +253,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
             leading: Row(
               children: [
                 if (widget.selectionMode)
-                  SidebarSelectionCheckbox(checked: widget.isChecked)
+                  buildSidebarSelectionCheckbox(theme, widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
                   BistreSpacing.only(e: 8).pad(

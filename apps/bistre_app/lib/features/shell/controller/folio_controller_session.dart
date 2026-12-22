@@ -168,9 +168,14 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());
         notify(StoreMask.sessionComposer);
-      case SubagentTranscriptUpdatedEvent() || SubagentMailboxUpdatedEvent():
-        maybeEnsureSubagentRunsLoaded(forceRefresh: true);
-        notify(StoreMask.run);
+      case SubagentTranscriptUpdatedEvent(:final subRunId) ||
+          SubagentMailboxUpdatedEvent(:final subRunId):
+        session.bumpSubagentTranscriptRevision(subRunId);
+        if (!session.agentRuns.any(
+          (r) => r.id == subRunId || r.subRunId == subRunId,
+        )) {
+          maybeEnsureSubagentRunsLoaded(forceRefresh: true);
+        }
       case ContextStateInvalidatedEvent():
         if (event.threadId == null ||
             event.threadId == threadStore.activeThread?.id) {
@@ -204,6 +209,7 @@ mixin FolioSessionMixin on FolioControllerBase {
         refreshChatFiles(notifyOnComplete: false),
       ],
     ]);
+    session.bumpSubagentTranscriptRevision();
     notify(StoreMask.threadSwitch | StoreMask.catalog);
   }
 
@@ -238,11 +244,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     catalog.walletDailySpendMicros = spend;
     session.health = health;
     catalog.storageStats = stats;
-    session.agentRuns = SessionStore.mergeActiveAndRecentRuns(
-      activeRuns,
-      recentRuns,
-    );
-    session.syncLiveRunsFromAgentRuns(session.agentRuns);
+    session.updateAgentRuns(activeRuns, recentRuns);
     session.powerStatus = power;
     if (steer != null) session.setPendingSteeringFor(threadId, steer);
     notify(
@@ -260,31 +262,29 @@ mixin FolioSessionMixin on FolioControllerBase {
           gateway.powerGuardStatus(),
         ).wait;
         if (session.disposed) return;
-        session.agentRuns = SessionStore.mergeActiveAndRecentRuns(
-          activeRuns,
-          recentRuns,
-        );
-        session.syncLiveRunsFromAgentRuns(session.agentRuns);
+        session.updateAgentRuns(activeRuns, recentRuns);
         session.fullAgentRunsLoaded = true;
         session.powerStatus = power;
         notify(StoreMask.session);
       });
 
-  Future<void> _refreshPendingSteering(String threadId) =>
-      nonFatalVoid('steering_refresh', () async {
-        final list = await gateway.listPendingSteering(threadId);
-        if (session.disposed) return;
-        session.setPendingSteeringFor(threadId, list);
-        if (threadStore.activeThread?.id == threadId) {
-          notify(StoreMask.sessionComposer);
-        }
-      });
-  Future<bool> _reloadPendingSteering(String tid, {L10nKey? toast}) async {
+  Future<void> _refreshPendingSteering(String threadId) => nonFatalVoid(
+    'steering_refresh',
+    () => _reloadPendingSteering(threadId, onlyIfActive: true),
+  );
+
+  Future<bool> _reloadPendingSteering(
+    String tid, {
+    L10nKey? toast,
+    bool onlyIfActive = false,
+  }) async {
     final list = await gateway.listPendingSteering(tid);
     if (session.disposed) return false;
     session.setPendingSteeringFor(tid, list);
     if (toast != null) showToast(toast);
-    notify(StoreMask.sessionComposer);
+    if (!onlyIfActive || threadStore.activeThread?.id == tid) {
+      notify(StoreMask.sessionComposer);
+    }
     return true;
   }
 

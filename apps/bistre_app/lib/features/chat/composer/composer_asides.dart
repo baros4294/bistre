@@ -115,39 +115,92 @@ Widget _goalStrip(
   );
 }
 
-Widget buildComposerQuoteBanner(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required String quote,
-  required VoidCallback onClear,
-}) => Column(
+Widget _composerBanner(Color bg, Widget child) => Column(
   mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.stretch,
   children: [
     bistrePanel(
-      theme.bgSurface.withValues(alpha: 0.55),
+      bg,
       radius: const BorderRadius.vertical(top: Radius.circular(15)),
-      child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
-        Row(
-          spacing: BistreSpacing.s8,
-          children: [
-            const BistreIcon.accent(BistreUiIcon.reply, size: 13),
-            InkText.caption(
-              l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
-              color: theme.inkSecondary,
-              singleLine: true,
-            ).exp,
-            bistreCloseButton(
-              l10n.t(L10nKey.chatReplyClear),
-              onClear,
-              dimension: 24,
-            ),
-          ],
-        ),
-      ),
+      child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(child),
     ),
     const FolioDivider(),
   ],
 );
+
+Widget buildComposerSteeringBanner(
+  BuildContext context,
+  FolioController controller,
+) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final pending = controller.pendingSteering;
+  return _composerBanner(
+    theme.bgSurface.withValues(alpha: 0.65),
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: [
+        WaxSealBadge(
+          label: l10n.t(L10nKey.composerSteerQueued, {'count': pending.length}),
+          status: WaxSealStatus.warn,
+        ),
+        for (final item in pending)
+          Row(
+            spacing: 5,
+            children: [
+              InkText.caption(
+                item.content,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
+              EngravedButton(
+                label: l10n.t(L10nKey.composerSteerNowAction),
+                compact: true,
+                onPressed: () =>
+                    unawaited(controller.promoteQueuedSteeringNow(item)),
+              ),
+              bistreCloseButton(
+                l10n.t(L10nKey.shellRemove),
+                () => unawaited(controller.removeSteeringMessage(item.id)),
+                size: 12,
+                dimension: 22,
+              ),
+            ],
+          ),
+      ],
+    ),
+  );
+}
+
+Widget buildComposerQuoteBanner(
+  BuildContext context, {
+  required String quote,
+  required VoidCallback onClear,
+}) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  return _composerBanner(
+    theme.bgSurface.withValues(alpha: 0.55),
+    Row(
+      spacing: BistreSpacing.s8,
+      children: [
+        const BistreIcon.accent(BistreUiIcon.reply, size: 13),
+        InkText.caption(
+          l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
+          color: theme.inkSecondary,
+          singleLine: true,
+        ).exp,
+        bistreCloseButton(
+          l10n.t(L10nKey.chatReplyClear),
+          onClear,
+          dimension: 24,
+        ),
+      ],
+    ),
+  );
+}
 
 Widget _sideAnswerHeaderRow(
   BistreLocalizationController l10n,

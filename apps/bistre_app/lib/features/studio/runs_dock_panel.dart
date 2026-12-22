@@ -146,7 +146,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       bool defaultOpen = false,
     }) {
       final open = _isOpen(id, defaultOpen: defaultOpen);
-      return CollapsibleStudioSection(
+      return buildCollapsibleStudioSection(
+        theme,
         title: title,
         count: count,
         open: open,
@@ -249,12 +250,13 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         listOrEmpty(
           runs.length,
           L10nKey.studioRunsEmpty,
-          (i) => StudioRunCard(run: runs[i], controller: ctrl),
+          (i) => buildStudioRunCard(theme, l10n, runs[i], ctrl),
         ),
         count: runs.length,
         defaultOpen: runs.isNotEmpty,
       ),
-      CollapsibleStudioSection(
+      buildCollapsibleStudioSection(
+        theme,
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
         onToggle: _toggleNextRequest,

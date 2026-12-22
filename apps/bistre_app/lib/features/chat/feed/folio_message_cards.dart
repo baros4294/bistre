@@ -21,38 +21,30 @@ import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
-    show PassageBranchPager, buildPassageMenuEntries;
+    show buildPassageBranchPager, buildPassageMenuEntries;
 
-class PinnedContextBanner extends StatelessWidget {
-  const PinnedContextBanner({super.key, required this.onClear});
-
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return BistreSpacing.only(t: 4, b: 6).pad(
-      Row(
-        spacing: 6,
-        children: [
-          const Expanded(child: FolioDivider()),
-          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
-          InkText.caption(
-            l10n.t(L10nKey.chatPinnedContextBanner),
-            color: theme.accentBrass,
-          ),
-          bistreCloseButton(
-            l10n.t(L10nKey.threadUnpin),
-            onClear,
-            size: 11,
-            dimension: 24,
-          ),
-          const Expanded(child: FolioDivider()),
-        ],
-      ),
-    );
-  }
+Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  return BistreSpacing.only(t: 4, b: 6).pad(
+    Row(
+      spacing: 6,
+      children: [
+        const Expanded(child: FolioDivider()),
+        const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
+        InkText.caption(
+          l10n.t(L10nKey.chatPinnedContextBanner),
+          color: theme.accentBrass,
+        ),
+        bistreCloseButton(
+          l10n.t(L10nKey.threadUnpin),
+          onClear,
+          size: 11,
+          dimension: 24,
+        ),
+        const Expanded(child: FolioDivider()),
+      ],
+    ),
+  );
 }
 
 /// A summary standing in for earlier messages. The user can correct it (Edit) or bring the

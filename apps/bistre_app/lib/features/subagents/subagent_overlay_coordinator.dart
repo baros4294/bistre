@@ -206,14 +206,12 @@ List<Widget> buildStudioSubagentSections(
   required BistreLocalizationController l10n,
 }) {
   final tid = ctrl.activeThread?.id;
-  final active = [
-    for (final r in subagents)
-      if (tid != null && r.threadId == tid) r,
-  ];
-  final other = [
-    for (final r in subagents)
-      if (tid == null || r.threadId != tid) r,
-  ];
+  final active = subagents
+      .where((r) => tid != null && r.threadId == tid)
+      .toList();
+  final other = subagents
+      .where((r) => tid == null || r.threadId != tid)
+      .toList();
   return [
     if (active.isNotEmpty)
       padded(SubagentInspectorSection(controller: ctrl, subagents: active)),

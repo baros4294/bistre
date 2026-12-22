@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import 'chat_inline_helper_strip_suite.dart' as strip_suite;
+import 'subagent_live_drawer_suite.dart';
 
 EngineAgentRun _subRun({
   required String id,
@@ -406,4 +407,5 @@ void main() {
     },
   );
   strip_suite.main();
+  registerSubagentLiveDrawerTests();
 }

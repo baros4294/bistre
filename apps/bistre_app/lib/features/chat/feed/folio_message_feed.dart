@@ -817,9 +817,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (isPinnedStart)
-                      PinnedContextBanner(
-                        onClear: () =>
-                            unawaited(ctrl.toggleContextStartPin(node.id)),
+                      buildPinnedContextBanner(
+                        context,
+                        () => unawaited(ctrl.toggleContextStartPin(node.id)),
                       ),
                     SearchHighlightScope.maybeWrap(
                       spec: ctrl.search.highlightForNode(node.id),
