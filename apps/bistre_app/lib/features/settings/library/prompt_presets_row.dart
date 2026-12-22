@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_two_press_confirm.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -46,8 +47,10 @@ class PromptPresetsRow extends StatelessWidget {
           ),
         ),
         for (final p in presets)
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 2,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               EngravedButton(
                 label: p.name,
@@ -60,13 +63,16 @@ class PromptPresetsRow extends StatelessWidget {
                   selection: TextSelection.collapsed(offset: p.text.length),
                 ),
               ),
-              bistreCloseButton(
-                l10n.t(L10nKey.settingsPresetsRemove, <String, Object?>{
+              BistreTwoPressConfirmButton.icon(
+                key: ValueKey('preset_remove_${p.name}'),
+                icon: BistreUiIcon.close,
+                iconSize: 11,
+                dimension: 34,
+                semanticsLabel: l10n.t(L10nKey.settingsPresetsRemove, {
                   'name': p.name,
                 }),
-                () => unawaited(controller.deletePromptPreset(p)),
-                size: 11,
-                dimension: 34,
+                confirmLabel: l10n.t(L10nKey.settingsPresetsRemoveConfirm),
+                onConfirmed: () => unawaited(controller.deletePromptPreset(p)),
               ),
             ],
           ),

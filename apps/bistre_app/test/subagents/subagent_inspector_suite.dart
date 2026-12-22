@@ -318,6 +318,9 @@ void main() {
 
     await t.tap(find.text(l10n.t(L10nKey.subagentConflictDiscard)));
     await pumpFrames(t, 4);
+    expect(discarded, 0);
+    await t.tap(find.text(l10n.t(L10nKey.subagentConflictDiscardConfirm)));
+    await pumpFrames(t, 4);
     expect(discarded, 1);
 
     await t.tap(find.text(l10n.t(L10nKey.subagentConflictApply)));

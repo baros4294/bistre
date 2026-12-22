@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -62,6 +63,13 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _runAndClose(Future<void> Function() action) => unawaited(
+    _runAction(() async {
+      await action();
+      if (mounted) widget.onClose();
+    }),
+  );
 
   Future<void> _handleApply() => _runAction(() async {
     final res = await widget.onApply();
@@ -125,9 +133,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                       children: [
                         _header(l10n),
                         const FolioDivider(),
-                        Flexible(
-                          child: _buildSheetBody(theme, l10n, files, diff),
-                        ),
+                        Flexible(child: _sheetBody(theme, l10n, files, diff)),
                         const FolioDivider(),
                         _actionsBar(l10n),
                       ],
@@ -142,7 +148,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     );
   }
 
-  Widget _buildSheetBody(
+  Widget _sheetBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     List<String> files,
@@ -192,52 +198,51 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     ),
   );
 
-  Widget _actionsBar(BistreLocalizationController l10n) => Padding(
-    padding: const EdgeInsetsDirectional.all(12),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.end,
-      children: [
+  Widget _actionsBar(BistreLocalizationController l10n) {
+    Widget btn(L10nKey key, VoidCallback onTap, {bool primary = false}) =>
         EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInspect),
+          label: l10n.t(key),
           compact: true,
-          onPressed: _busy ? null : widget.onInspect,
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictContinueResolve),
-          compact: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() async {
-                    await widget.onContinueToResolve();
-                    if (mounted) widget.onClose();
-                  }),
-                ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictDiscard),
-          compact: true,
-          destructive: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() async {
-                    await widget.onDiscardAndGc();
-                    if (mounted) widget.onClose();
-                  }),
-                ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictApply),
-          compact: true,
-          primary: true,
-          onPressed: _busy ? null : () => unawaited(_handleApply()),
-        ),
-      ],
-    ),
-  );
+          primary: primary,
+          onPressed: _busy ? null : onTap,
+        );
+    return Padding(
+      padding: const EdgeInsetsDirectional.all(12),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          BistreTwoPressConfirmButton.labeled(
+            key: const Key('subagent_conflict_discard'),
+            label: l10n.t(L10nKey.subagentConflictDiscard),
+            confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
+            icon: BistreUiIcon.trash,
+            enabled: !_busy,
+            onConfirmed: () => _runAndClose(widget.onDiscardAndGc),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              btn(L10nKey.subagentActionInspect, widget.onInspect),
+              btn(
+                L10nKey.subagentConflictContinueResolve,
+                () => _runAndClose(widget.onContinueToResolve),
+              ),
+              btn(
+                L10nKey.subagentConflictApply,
+                () => unawaited(_handleApply()),
+                primary: true,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _metaBlock(
     BistreThemeData theme,
@@ -253,13 +258,13 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           runSpacing: 4,
           children: [
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictTestStatus, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictTestStatus, {
                 'status': widget.details.testStatus,
               }),
               color: theme.inkSecondary,
             ),
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictFilesChanged, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictFilesChanged, {
                 'count': files.length,
               }),
               color: theme.inkSecondary,
@@ -286,15 +291,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                     borderRadius: BistreRadius.tiny,
                     border: Border.all(color: theme.borderHairline),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: InkText.caption(
-                      bidiIsolateLtr(f),
-                      color: theme.inkPrimary,
-                    ),
+                  child: BistreSpacing.sym(6, 2).pad(
+                    InkText.caption(bidiIsolateLtr(f), color: theme.inkPrimary),
                   ),
                 ),
             ],

@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_two_press_confirm.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -56,12 +58,17 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   bool _keyInvalid = false;
   bool _valInvalid = false;
 
+  void _clearFields() {
+    for (final c in _fields.ctrls) {
+      c.clear();
+    }
+  }
+
   @override
   void didUpdateWidget(covariant McpEnvEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.server.id != widget.server.id) {
-      _fields.ctrls[0].clear();
-      _fields.ctrls[1].clear();
+      _clearFields();
       _editing = _keyInvalid = _valInvalid = false;
     }
   }
@@ -104,8 +111,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     );
     await updateMcpServerConfig(widget.controller, next);
     if (!mounted) return;
-    _fields.ctrls[0].clear();
-    _fields.ctrls[1].clear();
+    _clearFields();
     _fields.focus[0].requestFocus();
   }
 
@@ -148,20 +154,21 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
 
   Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
       (const EdgeInsetsDirectional.only(bottom: 4)).pad(
-        Row(
-          children: [
-            InkText(key, role: InkTextRole.codeBlock, singleLine: true).exp,
-            const SizedBox(width: 8),
-            BistreIconButton(
-              icon: BistreUiIcon.trash,
-              size: 14,
-              dimension: 40,
-              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
-                'name': key,
-              }),
-              onPressed: () => unawaited(_removeVariable(key)),
-            ),
-          ],
+        LabelControlLayout(
+          gap: 8,
+          stackGap: 4,
+          label: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
+          control: BistreTwoPressConfirmButton.icon(
+            key: ValueKey<String>('mcp_env_remove_${widget.server.id}_$key'),
+            icon: BistreUiIcon.trash,
+            iconSize: 14,
+            dimension: 40,
+            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+              'name': key,
+            }),
+            confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
+            onConfirmed: () => unawaited(_removeVariable(key)),
+          ),
         ),
       );
 
@@ -177,8 +184,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
       EngravedButton(
         label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
         onPressed: () {
-          _fields.ctrls[0].clear();
-          _fields.ctrls[1].clear();
+          _clearFields();
           setState(() => _editing = _keyInvalid = _valInvalid = false);
         },
       ),

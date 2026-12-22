@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_helpers.dart';
+import 'two_press_destructive_controls_suite.dart' as two_press_suite;
 
 void main() {
   testWidgets(
@@ -273,4 +274,6 @@ void main() {
       expect(clampedRect.left, closeTo(8.0, 0.5));
     },
   );
+
+  two_press_suite.main();
 }
