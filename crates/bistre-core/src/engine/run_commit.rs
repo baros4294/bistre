@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bistre_protocol::{
-    BistreResult, EngineEvent, ProviderDialect, ProviderProfile, SpendPurpose, UsageMetrics,
+    BistreError, BistreResult, EngineEvent, ProviderDialect, ProviderProfile, SpendPurpose,
+    UsageMetrics,
 };
 use bistre_storage::{
-    AtomicAssistantCommit, AtomicManualContinueCommit, AtomicRunCompletion, AtomicTurnFinalization,
-    AtomicWalletSettlement, StorageHandle,
+    AtomicAssistantCommit, AtomicCommitResult, AtomicManualContinueCommit, AtomicRunCompletion,
+    AtomicTurnFinalization, AtomicWalletSettlement, StorageHandle,
 };
 use tokio::sync::broadcast;
 
@@ -196,7 +197,7 @@ fn insert_optional_meta_fields(
                 map.insert("attachments".to_owned(), serde_json::json!(atts));
                 if bistre_storage::fail_point_hit!("turn_commit_after_media_write") {
                     cleanup_orphan_media(&written_media);
-                    return Err(bistre_protocol::BistreError::with_detail(
+                    return Err(BistreError::with_detail(
                         bistre_protocol::DiagnosticKey::InternalError,
                         "failpoint:turn_commit_after_media_write",
                     ));
@@ -231,6 +232,54 @@ fn insert_optional_meta_fields(
     Ok(written_media)
 }
 
+fn record_commit_error(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    failed_key: &mut Option<String>,
+    err: BistreError,
+) {
+    *failed_key = Some(err.key.as_key().to_owned());
+    emit(
+        events_tx,
+        EngineEvent::DiagnosticRaised {
+            key: err.key,
+            detail_code: err.detail_code,
+        },
+    );
+}
+
+fn execute_atomic_commit(
+    args: &AssistantCommitArgs<'_>,
+    content: String,
+    meta: String,
+    created_at_ms: i64,
+    finalization: AtomicTurnFinalization,
+) -> BistreResult<AtomicCommitResult> {
+    if let Some(source_id) = args.manual_continue_source_id {
+        args.storage
+            .commit_manual_continue_turn_atomic(AtomicManualContinueCommit {
+                run_id: args.run_id.to_owned(),
+                thread_id: args.thread_id.to_owned(),
+                source_node_id: source_id.to_owned(),
+                parent_id: args.parent_id.to_owned(),
+                content,
+                provider_meta_json: Some(meta),
+                created_at_ms,
+                finalization,
+            })
+    } else {
+        args.storage
+            .commit_assistant_turn_atomic(AtomicAssistantCommit {
+                run_id: args.run_id.to_owned(),
+                thread_id: args.thread_id.to_owned(),
+                parent_id: Some(args.parent_id.to_owned()),
+                content,
+                provider_meta_json: Some(meta),
+                created_at_ms,
+                finalization,
+            })
+    }
+}
+
 /// Persists a completed or partial assistant reply, WAL cleanup, optional terminal run status,
 /// optional wallet settlement, and `NodeCommitted` event log in ONE `BEGIN IMMEDIATE` transaction.
 pub(crate) fn commit_assistant_reply(
@@ -246,14 +295,7 @@ pub(crate) fn commit_assistant_reply(
     let (meta, written_media) = match build_assistant_meta_json(args, res) {
         Ok(pair) => pair,
         Err(err) => {
-            *failed_key = Some(err.key.as_key().to_owned());
-            emit(
-                args.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            );
+            record_commit_error(args.events_tx, failed_key, err);
             return None;
         }
     };
@@ -266,41 +308,10 @@ pub(crate) fn commit_assistant_reply(
             .map(|w| w.to_atomic(args.thread_id, &args.provider.id, args.model)),
         log_events: true,
     };
-    let saved = if let Some(source_id) = args.manual_continue_source_id {
-        args.storage
-            .commit_manual_continue_turn_atomic(AtomicManualContinueCommit {
-                run_id: args.run_id.to_owned(),
-                thread_id: args.thread_id.to_owned(),
-                source_node_id: source_id.to_owned(),
-                parent_id: args.parent_id.to_owned(),
-                content: final_text,
-                provider_meta_json: Some(meta),
-                created_at_ms: now_ms,
-                finalization,
-            })
-    } else {
-        args.storage
-            .commit_assistant_turn_atomic(AtomicAssistantCommit {
-                run_id: args.run_id.to_owned(),
-                thread_id: args.thread_id.to_owned(),
-                parent_id: Some(args.parent_id.to_owned()),
-                content: final_text,
-                provider_meta_json: Some(meta),
-                created_at_ms: now_ms,
-                finalization,
-            })
-    };
-    match saved {
+    match execute_atomic_commit(args, final_text, meta, now_ms, finalization) {
         Err(err) => {
             cleanup_orphan_media(&written_media);
-            *failed_key = Some(err.key.as_key().to_owned());
-            emit(
-                args.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            );
+            record_commit_error(args.events_tx, failed_key, err);
             None
         }
         Ok(committed) => {
