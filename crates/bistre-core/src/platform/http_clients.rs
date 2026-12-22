@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+#[cfg(test)]
+use bistre_protocol::DiagnosticKey;
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use reqwest::dns::Resolve;
 
 use crate::providers::ensure_tls_provider;
