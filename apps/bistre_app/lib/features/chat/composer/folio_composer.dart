@@ -237,8 +237,9 @@ class _FolioComposerState extends State<FolioComposer> {
     final pulled = await widget.controller.pullSteeringMessageToComposer(
       steeringId: steeringId,
     );
-    if (pulled == null || !mounted || isImeComposing(_textController.value))
+    if (pulled == null || !mounted || isImeComposing(_textController.value)) {
       return;
+    }
     final cur = _textController.text.trimRight();
     final next = cur.isEmpty ? pulled.content : '$cur\n\n${pulled.content}';
     _textController.setTextCollapsed(next);
@@ -313,8 +314,7 @@ class _FolioComposerState extends State<FolioComposer> {
       isMounted: () => mounted,
     ))
       return;
-    final ok = await widget.controller.submitPassage(text, lane: lane);
-    if (ok && mounted) {
+    if (await widget.controller.submitPassage(text, lane: lane) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(text, armStaleGuard: flushed);
     }

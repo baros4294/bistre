@@ -160,7 +160,7 @@ sync-goldens run_id='':
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; \
   gh run download "$id" -n ui-gallery-linux -D "$tmp"; \
   count="$(find "$tmp" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')"; \
-  if [ "$count" -eq 0 ] || [ "$count" -gt 40 ]; then echo "ERROR: expected 1..40 PNGs in ui-gallery-linux, found $count" >&2; exit 1; fi; \
+  if [ "$count" -eq 0 ] || [ "$count" -gt 96 ]; then echo "ERROR: expected 1..96 PNGs in ui-gallery-linux, found $count" >&2; exit 1; fi; \
   rm -f apps/bistre_app/test/goldens/linux/*.png; \
   cp "$tmp"/*.png apps/bistre_app/test/goldens/linux/; \
   echo "Synced $count Linux golden PNG(s) from CI run $id into apps/bistre_app/test/goldens/linux/."
@@ -183,7 +183,7 @@ sync-goldens run_id='':
   try { \
     gh run download $id -n ui-gallery-linux -D $tmp; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
     $pngs = Get-ChildItem -File -Filter '*.png' $tmp; \
-    if ($pngs.Count -eq 0 -or $pngs.Count -gt 40) { Write-Error "Expected 1..40 PNGs in ui-gallery-linux, found $($pngs.Count)"; exit 1 }; \
+    if ($pngs.Count -eq 0 -or $pngs.Count -gt 96) { Write-Error "Expected 1..96 PNGs in ui-gallery-linux, found $($pngs.Count)"; exit 1 }; \
     Remove-Item -Force -ErrorAction SilentlyContinue 'apps/bistre_app/test/goldens/linux/*.png'; \
     Copy-Item -Path (Join-Path $tmp '*.png') -Destination 'apps/bistre_app/test/goldens/linux/' -Force; \
     Write-Output "Synced $($pngs.Count) Linux golden PNG(s) from CI run $id into apps/bistre_app/test/goldens/linux/." \
