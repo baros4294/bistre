@@ -286,7 +286,7 @@
     "tools/bistre_lints/lib/src/forbid_empty_catch.dart": "ae436369003d68c1fe4fb20a9b6e57574f437dab5bf1c8d5f5ffbca5c6951d32",
     "tools/bistre_lints/lib/src/forbid_folio_controller_extension.dart": "39c85e3e20eb904d1b8155185b666a49e2cf067378d7b2caf8fc3d01273a9704",
     "tools/bistre_lints/lib/src/forbid_hardcoded_ui_strings.dart": "233372ec5129ca4217836e462a81a9f941309673a386e940a8c5ec225d4a11ba",
-    "tools/bistre_lints/lib/src/forbid_layout_animations.dart": "cf57504a4410fe09fbc4ffdd812462955550d244222640fe9abf61ea4eb533dc",
+    "tools/bistre_lints/lib/src/forbid_layout_animations.dart": "c4b1594025fef5cea2b8e16183c65179380bf890ad145c3e5e3f013c1e4b78e7",
     "tools/bistre_lints/lib/src/forbid_non_directional_geometry.dart": "47d7a045cca111985b3415910658e6388a08aa553fd0473d61be590398a8418b",
     "tools/bistre_lints/lib/src/forbid_perf_slop_widgets.dart": "9c6ba28f56cd358d12a3888307200ad10faf87dd80fb4f837f714ea051a1504a",
     "tools/bistre_lints/lib/src/forbid_raw_colors.dart": "0bf56bd58a64b8ef0ff752e1d206cfae1532bec599d1b3291295002a439dcd9d",
@@ -300,7 +300,7 @@
     "tools/bistre_lints/lib/src/require_technical_input_ltr.dart": "4cdb33cd5e99f90ffdd610a5c4fa0c39378e9837cfb71de72b193371d615b4cc",
     "tools/bistre_lints/lib/src/target_path.dart": "ca2ac302e2b9223e36612ddb1ce19d87eebac82cd583ac7dc9bd6faede1b0977",
     "tools/bistre_lints/pubspec.yaml": "a75b219c45a5554b92b2c193ebb7e9e33508475a52ad185fce437833da65b241",
-    "tools/bistre_lints/test/bistre_lints_test.dart": "9f614de3a47c3a8de29241fa02b37d99e61e7ce435342b3df8039a5539af04b9",
+    "tools/bistre_lints/test/bistre_lints_test.dart": "c0bd9002ebb5eb39f0e05a58014284f2c53b6d720eb3df2ae5ac36c7fb567417",
     "tools/cli_ui/terminal_spec.md": "cf8fa9cb75fbb35dcf0bdc90ad898eebd93932965d8f0032e8e9188fc151cfe5",
     "tools/cli_ui/tokens.json": "2f0801ed75e7b533576d23507d2528606382c1565b56548c72ca43b185ff21b8"
   }
