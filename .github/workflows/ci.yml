@@ -355,10 +355,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mold valgrind
           echo "::endgroup::"
-      - name: Ensure unzip shim (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Enable Windows symlink privilege (Developer Mode)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -366,6 +362,10 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Ensure unzip shim (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
