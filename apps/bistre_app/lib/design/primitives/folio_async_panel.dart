@@ -99,7 +99,12 @@ class FolioAsyncPanel<T> extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
-          children: [slot, constraints.hasBoundedHeight ? body.flexible : body],
+          children: [
+            slot,
+            constraints.hasBoundedHeight && body is! Flexible
+                ? body.flexible
+                : body,
+          ],
         );
       },
     );
