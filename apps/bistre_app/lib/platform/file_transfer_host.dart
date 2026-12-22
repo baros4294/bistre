@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'desktop_host.dart';
+import 'desktop_host_helpers.dart' show invokeChannelBool;
 
 /// Outcome of a cross-platform save-file flow ([BistreFileTransferHost.saveFileWith]).
 enum SaveFileResult { cancelled, saved, writeFailed, commitFailed }
@@ -24,30 +25,16 @@ class BistreFileTransferHost {
   static bool get _requiresSafCommit =>
       requireSafCommitOverride ?? Platform.isAndroid;
 
-  static Future<bool> _invokeSaf(String method, String path, String tag) async {
-    try {
-      return await _channel.invokeMethod<bool>(method, <String, Object?>{
-            'path': path,
-          }) ??
-          false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal $tag: $e');
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
+  static Future<bool> _invokeSaf(String method, String path) =>
+      invokeChannelBool(_channel, method, <String, Object?>{'path': path});
 
   /// Flushes a staged Android SAF export file into its chosen `content://` URI.
   static Future<bool> commitSavedFile(String path) async =>
-      !_requiresSafCommit ||
-      await _invokeSaf('commitSavedFile', path, 'commit_saved_file');
+      !_requiresSafCommit || await _invokeSaf('commitSavedFile', path);
 
   /// Cleans up a staged Android SAF export file when writing fails before commit.
   static Future<void> discardSavedFile(String path) async {
-    if (_requiresSafCommit) {
-      await _invokeSaf('discardSavedFile', path, 'discard_saved_file');
-    }
+    if (_requiresSafCommit) await _invokeSaf('discardSavedFile', path);
   }
 
   /// Prompts the user for an export location, runs [writeToPath], and commits to Android SAF.
