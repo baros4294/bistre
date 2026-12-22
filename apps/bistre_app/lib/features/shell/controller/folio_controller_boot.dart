@@ -15,6 +15,13 @@ import 'thread_store.dart';
 
 /// First load, engine-event subscription, and font hydration of [FolioController].
 mixin FolioBootMixin on FolioControllerBase {
+  Timer? _eventReconnectTimer;
+
+  void _cancelEventReconnectTimer() {
+    _eventReconnectTimer?.cancel();
+    _eventReconnectTimer = null;
+  }
+
   /// Whether the first load finished; the shell shows a plain page until [BootState.ready]
   /// so defaults never flash, and a retry screen on [BootState.failed].
   BootState get bootState => session.bootState;
@@ -31,6 +38,7 @@ mixin FolioBootMixin on FolioControllerBase {
   /// Subscribes to engine events first, so nothing that happens during startup is missed, and
   /// re-subscribes (bounded) if the stream errors or closes.
   void _subscribeEvents() {
+    _cancelEventReconnectTimer();
     unawaited(session.eventSub?.cancel());
     session.eventSub = gateway.subscribeEvents().listen(
       (event) {
@@ -46,6 +54,7 @@ mixin FolioBootMixin on FolioControllerBase {
       },
       onError: _onEventStreamLost,
       onDone: () => _onEventStreamLost(null),
+      cancelOnError: true,
     );
   }
 
@@ -73,7 +82,9 @@ mixin FolioBootMixin on FolioControllerBase {
 
   void _onEventStreamLost(Object? error) {
     // A stream closed by our own shutdown is not a lost connection: never resubscribe.
-    if (_inactive) return;
+    if (_inactive || (_eventReconnectTimer?.isActive ?? false)) return;
+    unawaited(session.eventSub?.cancel());
+    session.eventSub = null;
     if (session.eventResubscribesLeft <= 0) {
       session.markEventStreamDisconnected(
         error == null
@@ -89,13 +100,12 @@ mixin FolioBootMixin on FolioControllerBase {
     final attempt =
         SessionStore.kMaxEventResubscribes - session.eventResubscribesLeft;
     session.eventResubscribesLeft--;
-    unawaited(
-      Future<void>.delayed(Duration(milliseconds: 250 << attempt), () {
-        if (_inactive) return;
-        _subscribeEvents();
-        unawaited(reconcileAfterReconnect());
-      }),
-    );
+    _eventReconnectTimer = Timer(Duration(milliseconds: 250 << attempt), () {
+      _eventReconnectTimer = null;
+      if (_inactive) return;
+      _subscribeEvents();
+      unawaited(reconcileAfterReconnect());
+    });
   }
 
   Future<void> _probeLowMemoryHost() async {
@@ -164,9 +174,8 @@ mixin FolioBootMixin on FolioControllerBase {
           threadStore.defaultThreadTitle,
           'act',
           topic: 'general',
-          assistantId: catalog.assistants.isEmpty
-              ? 'default_assistant'
-              : catalog.assistants.first.id,
+          assistantId:
+              catalog.assistants.firstOrNull?.id ?? 'default_assistant',
         );
         threadStore.threads = <EngineThread>[created, ...threadStore.threads];
       }
@@ -226,9 +235,8 @@ mixin FolioBootMixin on FolioControllerBase {
         final bounds = DesktopWindowBounds.tryParseJson(
           prefs.settings.windowBoundsJson,
         );
-        if (bounds != null) {
+        if (bounds != null)
           unawaited(BistreDesktopHost.restoreWindowBounds(bounds));
-        }
       }
       unawaited(_hydratePostBootMetadata());
     }
@@ -259,11 +267,7 @@ mixin FolioBootMixin on FolioControllerBase {
         gateway.listBackgroundTasks(threadId: activeTid),
       ).wait;
       if (session.disposed) return;
-      final seen = <String>{};
-      final runs = <EngineAgentRun>[
-        for (final r in <EngineAgentRun>[...active, ...threadRun])
-          if (seen.add(r.id)) r,
-      ];
+      final runs = SessionStore.mergeActiveAndRecentRuns(active, threadRun);
       final changed =
           spend != catalog.walletDailySpendMicros ||
           runs.isNotEmpty ||
@@ -286,16 +290,14 @@ mixin FolioBootMixin on FolioControllerBase {
       if (session.disposed) return;
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
-      if (prefs.settings.otaAutoCheck && !session.safeMode) {
+      if (prefs.settings.otaAutoCheck && !session.safeMode)
         unawaited(checkForUpdates(background: true));
-      }
       if (BistrePowerGuardHost.isAndroid) {
         session.chatState.androidKeepReadyInBackground =
             prefs.settings.androidKeepReady;
         await refreshAndroidHostStates();
-        if (session.chatState.androidKeepReadyInBackground) {
+        if (session.chatState.androidKeepReadyInBackground)
           await syncAndroidService();
-        }
         BistrePowerGuardHost.attachPowerEventListener(
           (k) => unawaited(gateway.notifyPowerEvent(k)),
         );
@@ -317,6 +319,7 @@ mixin FolioBootMixin on FolioControllerBase {
   Future<void> shutdownEngine() async {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
+    _cancelEventReconnectTimer();
     prefs.settingsSaveTimer?.cancel();
     await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
@@ -328,5 +331,11 @@ mixin FolioBootMixin on FolioControllerBase {
       if (unsaved != null) await gateway.saveSettings(unsaved);
     });
     await nonFatalVoid('engine_shutdown', gateway.shutdown);
+  }
+
+  @override
+  void dispose() {
+    _cancelEventReconnectTimer();
+    super.dispose();
   }
 }
