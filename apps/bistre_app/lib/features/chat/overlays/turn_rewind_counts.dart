@@ -15,25 +15,6 @@ typedef RewindTurnEntry = ({EngineNode turn, String summary, int fileCount});
 
 enum RewindBodySlot { turnsHeading, emptyTurns, divider, loading, noFiles }
 
-sealed class RewindBodyItem {
-  const RewindBodyItem();
-}
-
-final class RewindSlotItem extends RewindBodyItem {
-  const RewindSlotItem(this.slot);
-  final RewindBodySlot slot;
-}
-
-final class RewindTurnItem extends RewindBodyItem {
-  const RewindTurnItem(this.entry);
-  final RewindTurnEntry entry;
-}
-
-final class RewindFileItem extends RewindBodyItem {
-  const RewindFileItem(this.file);
-  final EngineRewindFilePreview file;
-}
-
 String _preview(String content) {
   _debugRewindPreviewCount++;
   return plainPreview(content);
@@ -58,7 +39,7 @@ List<RewindTurnEntry> buildRewindTurnEntries(
 }
 
 /// Builds the flat virtualized item list for `TurnRewindOverlay`.
-List<RewindBodyItem> buildRewindBodyItems(
+List<Object> buildRewindBodyItems(
   bool checkpointMode,
   List<RewindTurnEntry> turns,
   bool loading,
@@ -66,19 +47,19 @@ List<RewindBodyItem> buildRewindBodyItems(
 ) => [
   if (!checkpointMode) ...[
     if (turns.isEmpty)
-      const RewindSlotItem(RewindBodySlot.emptyTurns)
+      RewindBodySlot.emptyTurns
     else ...[
-      const RewindSlotItem(RewindBodySlot.turnsHeading),
-      for (final e in turns) RewindTurnItem(e),
+      RewindBodySlot.turnsHeading,
+      ...turns,
     ],
-    const RewindSlotItem(RewindBodySlot.divider),
+    RewindBodySlot.divider,
   ],
   if (loading)
-    const RewindSlotItem(RewindBodySlot.loading)
+    RewindBodySlot.loading
   else if (files.isEmpty)
-    const RewindSlotItem(RewindBodySlot.noFiles)
+    RewindBodySlot.noFiles
   else
-    for (final f in files) RewindFileItem(f),
+    ...files,
 ];
 
 /// Precomputes unique affected file counts for each visible user turn in `O(N + C)`.

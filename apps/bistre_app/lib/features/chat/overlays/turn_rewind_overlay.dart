@@ -207,12 +207,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   }
 
   Widget _padB(double b, Widget c) => BistreSpacing.only(b: b).pad(c);
-  Widget _body(String s, Color c, {bool ellip = false}) => InkText.compact(
-    s,
-    color: c,
-    maxLines: ellip ? 1 : null,
-    overflow: ellip ? TextOverflow.ellipsis : null,
-  );
+  Widget _body(String s, Color c, {bool ellip = false}) =>
+      InkText.compact(s, color: c, singleLine: ellip);
   Widget _meta(String s, Color c) => InkText.caption(s, color: c);
   Widget _btn(String lbl, VoidCallback? fn, {String? key, bool prim = false}) =>
       EngravedButton(
@@ -283,24 +279,25 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   Widget _buildBodyItem(
     BistreThemeData t,
     BistreLocalizationController l,
-    RewindBodyItem item,
+    Object item,
   ) => switch (item) {
-    RewindSlotItem(slot: RewindBodySlot.turnsHeading) => _padB(
+    RewindBodySlot.turnsHeading => _padB(
       8,
       InkText.label(l.t(L10nKey.rewindTurnsHeading), color: t.inkSecondary),
     ),
-    RewindSlotItem(slot: RewindBodySlot.emptyTurns) => _body(
+    RewindBodySlot.emptyTurns => _body(
       l.t(L10nKey.rewindEmptyTurns),
       t.inkMuted,
     ),
-    RewindSlotItem(slot: RewindBodySlot.divider) => _sep,
-    RewindSlotItem(slot: RewindBodySlot.loading) => const SizedBox(height: 24),
-    RewindSlotItem(slot: RewindBodySlot.noFiles) => _body(
+    RewindBodySlot.divider => _sep,
+    RewindBodySlot.loading => const SizedBox(height: 24),
+    RewindBodySlot.noFiles => _body(
       l.t(L10nKey.rewindNoFileChanges),
       t.inkMuted,
     ),
-    RewindTurnItem(:final entry) => _buildTurnRow(t, l, entry),
-    RewindFileItem(:final file) => _buildFileCard(t, l, file),
+    final RewindTurnEntry entry => _buildTurnRow(t, l, entry),
+    final EngineRewindFilePreview file => _buildFileCard(t, l, file),
+    _ => const SizedBox.shrink(),
   };
 
   Widget _buildTurnRow(
@@ -435,10 +432,10 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     Widget act(
       String key,
       L10nKey lbl,
-      EngineRewindMode m, {
+      EngineRewindMode m, [
       bool prim = false,
       bool on = true,
-    }) => _btn(
+    ]) => _btn(
       l.t(lbl),
       canAct && on ? () => unawaited(_confirm(m)) : null,
       key: key,
@@ -455,7 +452,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 'rewind_confirm_code_only',
                 L10nKey.rewindRestoreCode,
                 EngineRewindMode.codeOnly,
-                prim: true,
+                true,
               ),
             ]
           : [
@@ -468,13 +465,14 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 'rewind_action_code_only',
                 L10nKey.rewindRestoreCode,
                 EngineRewindMode.codeOnly,
-                on: files.isNotEmpty,
+                false,
+                files.isNotEmpty,
               ),
               act(
                 'rewind_action_both',
                 L10nKey.rewindRestoreBoth,
                 EngineRewindMode.codeAndConversation,
-                prim: true,
+                true,
               ),
             ],
     );

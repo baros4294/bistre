@@ -183,8 +183,9 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final dur = l10n.formatDuration(_seconds * 1000);
     return bistrePanel(
       theme.bgElevated,
       radius: BistreRadius.surface,
@@ -200,11 +201,9 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
               children: [
                 InkText.caption(
                   widget.attempt == null
-                      ? l10n.t(L10nKey.chatBackoffNotice, {
-                          'duration': l10n.formatDuration(_seconds * 1000),
-                        })
+                      ? l10n.t(L10nKey.chatBackoffNotice, {'duration': dur})
                       : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
-                          'duration': l10n.formatDuration(_seconds * 1000),
+                          'duration': dur,
                           'attempt': widget.attempt,
                         }),
                   color: theme.inkSecondary,
@@ -238,59 +237,24 @@ void runComposerSlashCommand({
   required BistreLocalizationController l10n,
   required bool Function() isMounted,
 }) {
-  void setText(String s) => textController.value = TextEditingValue(
-    text: s,
-    selection: TextSelection.collapsed(offset: s.length),
-  );
-  textController.clear();
-  switch (token) {
-    case '/plan':
-      unawaited(ctrl.setActiveThreadMode('plan'));
-    case '/act' || '/build':
-      unawaited(ctrl.setActiveThreadMode('act'));
-    case '/compact':
-      unawaited(ctrl.compactActiveThread());
-    case '/tree':
-      ctrl.openSessionTree();
-    case '/clear':
-      unawaited(ctrl.createNewFolio());
-    case '/rewind':
-      ctrl.openRewindMenu();
-    // These take the rest of the line: the command waits in the field for it.
-    case '/goal' || '/btw' || '/guide' || '/draft':
-      setText('$token ');
-    case '/continue':
-      final lastAssistant = ctrl.lastVisibleByRole('assistant');
-      unawaited(
-        lastAssistant != null
-            ? ctrl.continueTurn(lastAssistant)
-            : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
-      );
-    case '/summarize':
-      unawaited(ctrl.summarizeIntoNewChat());
-    default:
-      final skillName = token.substring(1);
-      final skill = ctrl.discoveredSkills
-          .where((s) => s.name == skillName)
-          .firstOrNull;
-      if (skill != null) {
-        final targetThreadId = ctrl.activeThread?.id;
-        final targetEpoch = ctrl.draftEpoch;
-        unawaited(() async {
-          final body = await ctrl.loadSkillBody(skill.path);
-          if (body.trim().isEmpty ||
-              !canApplyAsyncComposerInsert(
-                ctrl,
-                textController,
-                isMounted,
-                targetThreadId,
-                targetEpoch,
-              )) {
-            return;
-          }
-          setText('$body\n');
-        }());
-      }
+  // These take the rest of the line: the command waits in the field for it.
+  if (const {'/goal', '/btw', '/guide', '/draft'}.contains(token)) {
+    final typed = '$token ';
+    textController.value = TextEditingValue(
+      text: typed,
+      selection: TextSelection.collapsed(offset: typed.length),
+    );
+  } else {
+    unawaited(
+      runComposerArgumentCommand(
+        text: token,
+        ctrl: ctrl,
+        textController: textController,
+        l10n: l10n,
+        clearSentText: (_) => textController.clear(),
+        isMounted: isMounted,
+      ),
+    );
   }
   focusNode.requestFocus();
 }
@@ -338,17 +302,13 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
   required FolioController ctrl,
 }) {
   final q = query.toLowerCase();
-  ComposerTriggerItem entry(
-    String token,
-    L10nKey desc,
-    BistreUiIcon icon, {
-    String? label,
-  }) => ComposerTriggerItem(
-    token: token,
-    label: label ?? token,
-    description: l10n.t(desc),
-    icon: icon,
-  );
+  ComposerTriggerItem entry(String token, L10nKey desc, BistreUiIcon icon) =>
+      ComposerTriggerItem(
+        token: token,
+        label: token.trimRight(),
+        description: l10n.t(desc),
+        icon: icon,
+      );
   final items = <ComposerTriggerItem>[
     if (prefix == '/') ...[
       for (final (tok, desc, icon) in [
@@ -378,6 +338,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
               L10nKey.composerSlashSummarizeDesc,
               BistreUiIcon.newChat,
             ),
+            ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
           ],
         ],
       ])
@@ -400,7 +361,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
         ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
         ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
       ])
-        entry(tok, desc, icon, label: tok.trimRight()),
+        entry(tok, desc, icon),
       for (final (name, isDir) in ctrl.workspaceEntries)
         ComposerTriggerItem(
           token: '@file $name ',

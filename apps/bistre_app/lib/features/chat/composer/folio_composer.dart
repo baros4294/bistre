@@ -49,14 +49,12 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
-  final TextEditingController _textController = TextEditingController();
-  final GlobalKey<ComposerPromptHostState> _promptHostKey =
-      GlobalKey<ComposerPromptHostState>();
-  late final ContentInsertionConfiguration _contentInsertion =
-      ContentInsertionConfiguration(
-        allowedMimeTypes: kComposerInsertedImageMimeTypes,
-        onContentInserted: _onKeyboardContentInserted,
-      );
+  final _textController = TextEditingController();
+  final _promptHostKey = GlobalKey<ComposerPromptHostState>();
+  late final _contentInsertion = ContentInsertionConfiguration(
+    allowedMimeTypes: kComposerInsertedImageMimeTypes,
+    onContentInserted: _onKeyboardContentInserted,
+  );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '';
@@ -138,10 +136,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
-    setState(() {
-      _triggerPrefix = _triggerQuery = '';
-      _triggerSelectedIndex = 0;
-    });
+    _clearTriggerMenu();
     if (token == '@mount') {
       _setComposerText(
         _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
@@ -221,6 +216,7 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
   /// stays, and the field is never edited during IME composition unless [armStaleGuard] flushes.
   void _clearSentText(String sent, {bool armStaleGuard = false}) {
+    _clearTriggerMenu();
     final value = _textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
       _sentWhileComposing = sent;
@@ -241,8 +237,8 @@ class _FolioComposerState extends State<FolioComposer> {
     if (spoken == null || !mounted || isImeComposing(_textController.value)) {
       return;
     }
-    final cur = _textController.text;
-    final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
+    final cur = _textController.text,
+        next = cur.trim().isEmpty ? spoken : '$cur $spoken';
     _setComposerText(next);
     _handleTextChanged(next);
   }
@@ -250,8 +246,7 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Sends the typed text into the reply in progress right away.
   Future<void> _steerNow() async {
     final flushed = flushImeComposition(_textController);
-    final raw = _textController.text;
-    final text = raw.trim();
+    final raw = _textController.text, text = raw.trim();
     if (text.isEmpty) return;
     final ok = await widget.controller.steerActiveRunNow(text);
     if (ok && mounted) {
@@ -282,8 +277,17 @@ class _FolioComposerState extends State<FolioComposer> {
     ctrl: ctrl,
   );
 
+  void _clearTriggerMenu() {
+    if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
+    setState(() {
+      _triggerPrefix = _triggerQuery = '';
+      _triggerSelectedIndex = 0;
+    });
+  }
+
   Future<void> _submit({bool fromSendButton = false}) async {
     final flushed = fromSendButton && flushImeComposition(_textController);
+    final l10n = BistreLocalizations.of(context);
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
@@ -292,10 +296,7 @@ class _FolioComposerState extends State<FolioComposer> {
           _imeGuard.recentlyEndedComposing()) {
         return;
       }
-      final items = _buildTriggerItems(
-        BistreLocalizations.of(context),
-        widget.controller,
-      );
+      final items = _buildTriggerItems(l10n, widget.controller);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -308,6 +309,7 @@ class _FolioComposerState extends State<FolioComposer> {
       text: text,
       ctrl: widget.controller,
       textController: _textController,
+      l10n: l10n,
       clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
     ))
@@ -336,7 +338,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (items.isEmpty) return KeyEventResult.ignored;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape:
-        setState(() => _triggerPrefix = _triggerQuery = '');
+        _clearTriggerMenu();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
         final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1;
@@ -361,18 +363,17 @@ class _FolioComposerState extends State<FolioComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final quote = ctrl.quotedExcerpt;
-    final assistant = ctrl.activeAssistant;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller, quote = ctrl.quotedExcerpt;
+    final assistant = ctrl.activeAssistant, info = ctrl.activeModelInfo;
     final readingWidth = theme.typography.readingWidthPx.clamp(
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
     final needsShorten =
         ctrl.lastDiagnosticKey == 'diag.provider.context_overflow';
-    final scale = textScaleOf(context);
+    final scale = textScaleOf(context), compact = isCompactViewport(context);
     Widget gaugeFor(bool compact) => buildComposerContextGauge(
       ctrl,
       compact: compact,
@@ -393,7 +394,6 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final info = ctrl.activeModelInfo;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
     Widget attachButton() => BistreIconButton(
       icon: BistreUiIcon.paperclip,
@@ -441,8 +441,6 @@ class _FolioComposerState extends State<FolioComposer> {
     // Compact viewports (phones and short landscape screens) keep one row: a + that opens a
     // tray of occasional controls, the conversation ring, the field, and one send / voice / stop
     // action at the end (DESIGN §1.2).
-    final compact = isCompactViewport(context);
-
     final composerPlaceholder = ctrl.isStreaming
         ? l10n.t(L10nKey.composerSteerPlaceholder)
         : assistant != null &&
@@ -510,7 +508,7 @@ class _FolioComposerState extends State<FolioComposer> {
             ComposerQuoteBanner(quote: quote, onClear: ctrl.clearQuote),
           if (_triggerPrefix.isNotEmpty) _buildTriggerBanner(l10n, ctrl),
           if (ctrl.attachments.isNotEmpty) ...[
-            BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
+            BistreSpacing.steb(12, 8, 12, 6).pad(
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -533,10 +531,10 @@ class _FolioComposerState extends State<FolioComposer> {
             const FolioDivider(),
           ],
           BistreSpacing.steb(
-            compact ? 10 : BistreSpacing.s16,
+            compact ? 10 : 16,
             compact ? 8 : 12,
-            compact ? 10 : BistreSpacing.s16,
-            compact ? 8 : BistreSpacing.s8,
+            compact ? 10 : 16,
+            8,
           ).pad(
             compact
                 ? _buildCompactFieldRow(
@@ -579,38 +577,32 @@ class _FolioComposerState extends State<FolioComposer> {
       textController: _textController,
       focusNode: widget.focusNode,
       onTextInserted: _handleTextChanged,
-      child:
-          BistreSpacing.steb(
-                BistreSpacing.s24,
-                compactH ? BistreSpacing.s4 : BistreSpacing.s8,
-                BistreSpacing.s24,
-                compactH ? BistreSpacing.s8 : BistreSpacing.s16,
-              )
-              .pad(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final banner in <Widget>[
-                      if (ctrl.backoffRetryAt != null)
-                        ComposerBackoffNotice(
-                          retryAt: ctrl.backoffRetryAt!,
-                          attempt: ctrl.backoffAttempt,
-                          reasonDetail: ctrl.retryReasonDetail,
-                          onRetryNow: () => unawaited(ctrl.retryNow()),
-                        ),
-                      if (ComposerAsides.shows(ctrl))
-                        ComposerAsides(controller: ctrl),
-                      if (ComposerNotice.shows(ctrl))
-                        ComposerNotice(controller: ctrl),
-                    ])
-                      BistreSpacing.only(b: BistreSpacing.s8).pad(banner),
-                    card,
-                  ],
-                ),
-              )
-              .constrain(maxWidth: readingWidth)
-              .centered,
+      child: BistreSpacing.steb(24, compactH ? 4 : 8, 24, compactH ? 8 : 16)
+          .pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final banner in <Widget>[
+                  if (ctrl.backoffRetryAt != null)
+                    ComposerBackoffNotice(
+                      retryAt: ctrl.backoffRetryAt!,
+                      attempt: ctrl.backoffAttempt,
+                      reasonDetail: ctrl.retryReasonDetail,
+                      onRetryNow: () => unawaited(ctrl.retryNow()),
+                    ),
+                  if (ComposerAsides.shows(ctrl))
+                    ComposerAsides(controller: ctrl),
+                  if (ComposerNotice.shows(ctrl))
+                    ComposerNotice(controller: ctrl),
+                ])
+                  BistreSpacing.only(b: BistreSpacing.s8).pad(banner),
+                card,
+              ],
+            ),
+          )
+          .constrain(maxWidth: readingWidth)
+          .centered,
     );
   }
 
@@ -705,8 +697,7 @@ class _FolioComposerState extends State<FolioComposer> {
     Widget composerField,
     Widget Function(bool) gaugeFor,
   ) {
-    final info = ctrl.activeModelInfo;
-    final breakdown = ctrl.contextBreakdown.value;
+    final info = ctrl.activeModelInfo, breakdown = ctrl.contextBreakdown.value;
     final limit = breakdown.limitTokens ?? ctrl.activeContextLimitOrFetch;
     final frac = (limit == null || limit <= 0)
         ? 0.0
@@ -798,10 +789,10 @@ class _FolioComposerState extends State<FolioComposer> {
                   ComposerFolderButton(controller: ctrl),
                   if (BistreDesktopHost.canCaptureMic) liveButton(),
                   BistreSpacing.sym(2).pad(
-                    SizedBox(
+                    Container(
                       width: 1,
                       height: 16,
-                      child: ColoredBox(color: theme.borderHairline),
+                      color: theme.borderHairline,
                     ),
                   ),
                   ComposerToolsControl(controller: ctrl, compact: true),
