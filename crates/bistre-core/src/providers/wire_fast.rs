@@ -153,7 +153,11 @@ fn parse_openai_or_chat_fast(payload: &str, allow_responses: bool) -> Option<Fas
         return None;
     }
     let delta = choice.delta?;
-    let thinking = non_empty(delta.reasoning_content).or_else(|| non_empty(delta.reasoning));
+    let thinking = non_empty(delta.reasoning_content)
+        .filter(|s| !crate::reasoning_details::is_placeholder(s))
+        .or_else(|| {
+            non_empty(delta.reasoning).filter(|s| !crate::reasoning_details::is_placeholder(s))
+        });
     let text = non_empty(delta.content);
     (text.is_some() || thinking.is_some()).then_some(FastSseDelta {
         text,

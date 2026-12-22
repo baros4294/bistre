@@ -25,7 +25,6 @@ export 'engine_spend_records.dart';
 export 'engine_sync_records.dart';
 export 'engine_usage.dart';
 
-typedef FrbEngineGateway = FrbBistreEngineGateway;
 typedef _J = Map<String, Object?>;
 
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and

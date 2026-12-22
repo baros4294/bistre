@@ -49,7 +49,7 @@ class _FolioComposerState extends State<FolioComposer> {
   static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
 
   /// Phone: the tray of occasional controls under the field is open.
-  bool _trayOpen = false;
+  bool _trayOpen = false, _focused = false;
 
   final _textController = TextEditingController();
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
@@ -67,7 +67,6 @@ class _FolioComposerState extends State<FolioComposer> {
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
-  bool _focused = false;
   String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
@@ -239,8 +238,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final raw = _textController.text;
     final text = raw.trim();
     if (text.isEmpty) return;
-    final ok = await widget.controller.steerActiveRunNow(text);
-    if (ok && mounted) {
+    if (await widget.controller.steerActiveRunNow(text) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(raw, armStaleGuard: flushed);
     }
@@ -284,9 +282,8 @@ class _FolioComposerState extends State<FolioComposer> {
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
       // Never pick while the IME is composing or just confirmed a candidate.
       if (isImeComposing(_textController.value) ||
-          _imeGuard.recentlyEndedComposing()) {
+          _imeGuard.recentlyEndedComposing())
         return;
-      }
       final items = _buildTriggerItems(l10n, widget.controller);
       if (items.isNotEmpty) {
         _applyTriggerOption(
@@ -305,8 +302,7 @@ class _FolioComposerState extends State<FolioComposer> {
       isMounted: () => mounted,
     ))
       return;
-    final ok = await widget.controller.submitPassage(text);
-    if (ok && mounted) {
+    if (await widget.controller.submitPassage(text) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(text, armStaleGuard: flushed);
     }
@@ -664,12 +660,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                             width: BistreSpacing.s4,
                                           ),
                                           ListenableBuilder(
-                                            listenable: Listenable.merge(
-                                              <Listenable>[
-                                                _textController,
-                                                ctrl.voiceState,
-                                              ],
-                                            ),
+                                            listenable: Listenable.merge([
+                                              _textController,
+                                              ctrl.voiceState,
+                                            ]),
                                             builder: (context, _) {
                                               final hasText =
                                                   _textController.text
