@@ -12,9 +12,7 @@ use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, parse_node_attachments,
     read_attachment_as_text_block, read_attachment_base64,
 };
-use crate::context::parsed_history::{
-    WireHistoryPrep, assistant_text_with_handoff_and_plain_calls,
-};
+use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
     ParsedTurnWireMeta, ReasoningBlock, ReplayContext, can_replay_gemini_thought,
     gemini_function_call_signature, safe_reasoning_blocks_for_target,
@@ -149,7 +147,7 @@ fn push_gemini_interactions_assistant_steps(
             }
         }
     }
-    let text = assistant_text_with_handoff_and_plain_calls(
+    let text = assistant_text_with_calls(
         &node.content,
         meta,
         replay_ctx,
@@ -515,7 +513,7 @@ fn build_gemini_generate_assistant_turn(
             }
         }
     }
-    let text = assistant_text_with_handoff_and_plain_calls(
+    let text = assistant_text_with_calls(
         &node.content,
         meta,
         replay_ctx,

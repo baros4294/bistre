@@ -71,7 +71,7 @@ struct WireTool {
 
 /// Normalizes, sanitizes, bounds (`MAX_MCP_TOOLS_PER_SERVER`), and deterministically sorts raw
 /// MCP tool entries (`D1-04`, `D2-2`, `A-135`).
-pub(crate) fn normalize_and_sort_tools_bounded(
+pub(crate) fn canonicalize_tools_bounded(
     server_id: &str,
     raw_tools: &[Value],
     cache: ListCache,

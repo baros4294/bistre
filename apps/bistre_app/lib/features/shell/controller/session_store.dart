@@ -312,7 +312,7 @@ class SessionStore extends ChangeNotifier {
   static List<EngineAgentRun> mergeActiveAndRecentRuns(
     List<EngineAgentRun> active,
     List<EngineAgentRun> recent,
-  ) => mergeActiveAndRecentAgentRuns(active, recent);
+  ) => mergeAgentRuns(active, recent);
 
   void syncLiveRunsFromAgentRuns(List<EngineAgentRun> runs) =>
       syncLiveRunMapsFromAgentRuns(runs, liveRunsByRunId, parentRunIdByRunId);
@@ -321,7 +321,7 @@ class SessionStore extends ChangeNotifier {
     List<EngineAgentRun> active,
     List<EngineAgentRun> recent,
   ) {
-    agentRuns = mergeActiveAndRecentAgentRuns(active, recent);
+    agentRuns = mergeAgentRuns(active, recent);
     syncLiveRunsFromAgentRuns(agentRuns);
   }
 

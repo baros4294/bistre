@@ -157,7 +157,7 @@ pub(crate) fn commit_assistant_reply(
         )
     } else {
         args.storage
-            .commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
+            .commit_assistant_node(bistre_storage::AtomicAssistantCommit {
                 run_id: args.run_id.to_owned(),
                 thread_id: args.thread_id.to_owned(),
                 parent_id: Some(args.parent_id.to_owned()),

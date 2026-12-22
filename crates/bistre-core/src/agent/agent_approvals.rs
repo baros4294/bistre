@@ -56,7 +56,7 @@ pub(crate) fn invalidate_all_approvals(
 }
 
 /// Invalidates permits and chat grants when `key` mutates workspace or tool policy (`A-055`).
-pub(crate) fn invalidate_policy_and_approvals(
+pub(crate) fn invalidate_approvals(
     broker: &crate::approval::ToolApprovalBroker,
     approvals: &ThreadAutoApprovals,
     key: &str,
@@ -98,7 +98,7 @@ pub(crate) fn resolve_hook_roots_for_call(
     for key in path_keys {
         if let Some(raw) = args.get(*key).and_then(Value::as_str)
             && let Some((resolved_root, _)) =
-                crate::agent_context::resolve_root_and_path(roots, raw)
+                crate::agent_context::resolve_workspace_path(roots, raw)
             && !out.iter().any(|existing| existing == resolved_root)
         {
             out.push(resolved_root.to_path_buf());

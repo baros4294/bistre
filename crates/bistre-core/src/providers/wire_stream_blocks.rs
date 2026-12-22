@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::wire_stream::{
-    AnthropicBlockAcc, OpenAiToolAcc, StreamState, json_index, validate_and_normalize_tool_args,
+    AnthropicBlockAcc, OpenAiToolAcc, StreamState, json_index, normalize_tool_args,
 };
 use crate::replay_policy::ReasoningBlock;
 
@@ -97,7 +97,7 @@ impl StreamState {
         thought_signature: Option<String>,
         is_summary_replay: bool,
     ) {
-        if let Some(valid) = validate_and_normalize_tool_args(raw_args) {
+        if let Some(valid) = normalize_tool_args(raw_args) {
             self.push_tool_call_ex(call_id, name, valid, thought_signature, is_summary_replay);
         } else {
             self.out.dropped_incomplete_tool_calls = true;

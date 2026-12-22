@@ -1,9 +1,9 @@
-# ADR-0019: One Media Protocol for Image, Audio, and Video Input and Output
+# ADR-0019: Unified Media I/O Protocol (Image, Audio, Video)
 
 - Status: Accepted
 - Deciders: Bistre owner
 
-## Context & Live-Verified Evidence
+## Context
 - Bistre sent images (and, on Gemini, audio and video) but kept only text from replies. A model that draws, speaks, or films had no route, and a media-only model was sent to a chat endpoint it does not serve.
 - The catalog fetched `OpenRouter`'s bare `/api/v1/models`, which lists text models only: 477 entries against 741 with `?output_modalities=all`, 264 of them media-only. models.dev holds per-token costs only.
 - A model's own catalog entry names what it reads and writes (`OpenRouter` `architecture.input_modalities|output_modalities`, `LiteLLM` `mode`, `supported_modalities`, `supported_output_modalities`) and its media units (`LiteLLM` `output_cost_per_image`, `output_cost_per_second*`, `input_cost_per_character`; `OpenRouter` `/api/v1/videos/models` `pricing_skus`).

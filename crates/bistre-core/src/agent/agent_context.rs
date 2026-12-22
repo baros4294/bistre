@@ -49,7 +49,7 @@ pub(crate) fn load_workspace_roots(storage: &StorageHandle) -> Vec<PathBuf> {
 /// Resolves the target workspace root and relative path for a workspace file tool when
 /// multiple folders are mounted. If `rel_path` starts with `<root_name>/` matching a secondary
 /// root's folder name, routes inside that root; otherwise uses the primary root.
-pub(crate) fn resolve_root_and_path<'a>(
+pub(crate) fn resolve_workspace_path<'a>(
     roots: &'a [PathBuf],
     raw_path: &'a str,
 ) -> Option<(&'a Path, &'a str)> {
@@ -505,7 +505,7 @@ pub(crate) fn run_workspace_file_tool(
     match tool_name {
         "read" => {
             let raw_rel = req_str(args, "path")?;
-            let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
+            let (root, rel) = resolve_workspace_path(roots, raw_rel).unwrap_or((primary, raw_rel));
             let (start, end) = (opt_usize(args, "start_line"), opt_usize(args, "end_line"));
             let out = crate::tools::tool_read_with_media(root, rel, start, end, data_dir)?;
             if out.media_attachments.is_empty()
@@ -520,7 +520,7 @@ pub(crate) fn run_workspace_file_tool(
                 return run_fs("fs_multi_edit");
             }
             let raw_rel = req_str(args, "path")?;
-            let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
+            let (root, rel) = resolve_workspace_path(roots, raw_rel).unwrap_or((primary, raw_rel));
             crate::tools::run_workspace_edit(
                 storage,
                 read_ledger,
@@ -537,7 +537,7 @@ pub(crate) fn run_workspace_file_tool(
         "grep" => {
             let pattern = req_str(args, "pattern")?;
             if let Some(sub) = args.get("subpath").and_then(Value::as_str) {
-                let (root, rel) = resolve_root_and_path(roots, sub).unwrap_or((primary, sub));
+                let (root, rel) = resolve_workspace_path(roots, sub).unwrap_or((primary, sub));
                 tool_grep(root, pattern, Some(rel))
             } else {
                 tool_grep(primary, pattern, None)
@@ -545,7 +545,7 @@ pub(crate) fn run_workspace_file_tool(
         }
         "glob" => {
             let pattern = req_str(args, "pattern")?;
-            let (root, pat) = resolve_root_and_path(roots, pattern).unwrap_or((primary, pattern));
+            let (root, pat) = resolve_workspace_path(roots, pattern).unwrap_or((primary, pattern));
             tool_glob(root, pat)
         }
         name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name),

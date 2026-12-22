@@ -11,9 +11,7 @@ use bistre_protocol::{
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
-use super::media_gen_http::{
-    MediaHttpConfig, build_media_url_and_headers, fail, key_attempt_slots,
-};
+use super::media_gen_http::{MediaHttpConfig, build_media_request, fail, key_attempt_slots};
 use crate::credentials::{KeyRing, is_key_failover_status};
 
 /// Per-attempt timeout for STT HTTP requests (`/audio/transcriptions` or Gemini audio).
@@ -77,7 +75,7 @@ async fn send_stt_with_rotation_and_retry(
         for (idx, key) in slots.iter().enumerate() {
             let mut headers = HeaderMap::new();
             headers.insert(CONTENT_TYPE, payload.content_type.clone());
-            let target = build_media_url_and_headers(payload.url, cfg, *key, &mut headers)?;
+            let target = build_media_request(payload.url, cfg, *key, &mut headers)?;
             let resp = match client
                 .post(target)
                 .headers(headers)

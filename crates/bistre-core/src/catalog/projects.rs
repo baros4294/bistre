@@ -105,7 +105,7 @@ impl InProcessEngine {
 
     /// Revokes permits and chat grants when `key` changes workspace or tool policy (`A-055`).
     pub(crate) fn revoke_approvals_for_key(&self, key: &str) {
-        crate::agent_approvals::invalidate_policy_and_approvals(
+        crate::agent_approvals::invalidate_approvals(
             &self.broker,
             &self.thread_auto_approvals,
             key,

@@ -20,7 +20,7 @@ use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
 };
 use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_and_settle_daemon,
+    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_daemon_health,
     wait_until_daemon_ready,
 };
 use crate::pool::{IpcMuxPool, MuxCallError};
@@ -78,7 +78,7 @@ impl IpcRawClient {
         let endpoint = daemon_ipc_endpoint(&dir);
         let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-        let mut initial_health = probe_and_settle_daemon(&endpoint).await?;
+        let mut initial_health = probe_daemon_health(&endpoint).await?;
         let relaunch = if let Some(exe) = daemon_exe {
             if initial_health.is_none() {
                 match bistre_crypto::containment::spawn_detached_daemon(&exe, &dir) {

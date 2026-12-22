@@ -254,7 +254,7 @@ void runRefreshSkillsState(FolioControllerBase ctrl) {
 }
 
 /// Refreshes memory entries, cron jobs, skill states, and workspace skills.
-Future<void> runRefreshMemorySkillsAndCron(
+Future<void> refreshAgentWorkspace(
   FolioControllerBase ctrl, {
   String? workspaceRootPath,
 }) async {

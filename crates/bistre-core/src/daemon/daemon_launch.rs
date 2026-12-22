@@ -10,7 +10,7 @@ pub use bistre_ipc_client::locks::{
     DAEMON_START_WAIT, StartupLock, WriterLock, bundled_daemon_exe,
 };
 use bistre_ipc_client::locks::{
-    detached_daemon_relauncher, probe_and_settle_daemon, wait_until_daemon_ready,
+    detached_daemon_relauncher, probe_daemon_health, wait_until_daemon_ready,
 };
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
 
@@ -63,7 +63,7 @@ pub async fn open_desktop_engine(
     // Serialize cold-start daemon launches across processes to prevent WriterLock races (`A-083`).
     let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-    let mut initial_health = probe_and_settle_daemon(&endpoint).await?;
+    let mut initial_health = probe_daemon_health(&endpoint).await?;
     if let Some(exe) = daemon_exe {
         if initial_health.is_none() {
             match bistre_crypto::containment::spawn_detached_daemon(&exe, &dir) {

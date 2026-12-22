@@ -317,7 +317,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
   Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
-      runRefreshMemorySkillsAndCron(this, workspaceRootPath: workspaceRootPath);
+      refreshAgentWorkspace(this, workspaceRootPath: workspaceRootPath);
 
   Future<void> setSkillEnabled({
     required String slug,

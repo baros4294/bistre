@@ -1,9 +1,9 @@
-# ADR-0003: Unified `EngineClient` Trait & Resident Desktop Daemon
+# ADR-0003: Unified `EngineClient` Trait with Resident Desktop Daemon
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Keeping a hidden Flutter/Impeller window alive on desktop consumes 80–200 MB GPU/Dart RAM.
 - On Linux KDE Plasma 6 Wayland, `libayatana-appindicator` and legacy tray wrappers frequently fail to register with `StatusNotifierWatcher` or break Wayland window focus.
 

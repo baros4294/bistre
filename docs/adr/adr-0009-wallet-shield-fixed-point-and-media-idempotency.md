@@ -1,9 +1,9 @@
-# ADR-0009: Wallet Shield Fixed-Point `MoneyMicros` & WAL-Before-POST Media Idempotency
+# ADR-0009: Wallet Shield Fixed-Point `MoneyMicros` with WAL-Before-POST Media Idempotency
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Binary floating-point types (`f32`/`f64`) accumulate rounding drift in token/media billing ledgers.
 - Async media providers (`fal.ai` Queue API, OpenAPI media queues) bill per submitted job; if a mobile Wi-Fi→5G drop occurs after HTTP POST reaches the server but before the response `request_id` arrives, an automatic network retry double-bills the user.
 

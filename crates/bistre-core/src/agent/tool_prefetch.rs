@@ -158,7 +158,7 @@ fn prefetch_path_allowed(catalog: &ActiveToolCatalog, tool_name: &str, args: &Va
         return true;
     }
     let Some((_, rel)) =
-        crate::agent_context::resolve_root_and_path(&catalog.workspace_roots, raw_path)
+        crate::agent_context::resolve_workspace_path(&catalog.workspace_roots, raw_path)
     else {
         return false;
     };

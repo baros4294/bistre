@@ -9,7 +9,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn tools_sort_deterministically_and_skip_nameless_entries() {
-    let sorted = normalize_and_sort_tools(
+    let sorted = canonicalize_tools(
         "srv1",
         &[
             json!({"name": "z_tool", "description": "Z", "inputSchema": {"type": "object"}}),
@@ -46,7 +46,7 @@ fn the_list_cache_fields_come_from_every_page() {
         &mut tools,
         &mut cache,
     );
-    let listed = normalize_and_sort_tools("srv1", &tools, cache);
+    let listed = canonicalize_tools("srv1", &tools, cache);
     assert_eq!(listed.len(), 2);
     assert!(
         listed

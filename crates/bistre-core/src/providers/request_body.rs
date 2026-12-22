@@ -752,7 +752,7 @@ pub(crate) fn anthropic_cache_control(cache_1h: bool) -> Value {
 /// - Never clamps `max_tokens` upward past `model_max_output`.
 /// - Guarantees `budget_tokens < max_tokens` whenever a manual thinking budget is active.
 #[must_use]
-pub(crate) fn resolve_anthropic_max_tokens_and_budget(
+pub(crate) fn resolve_anthropic_token_budget(
     gen_params: &GenerationParams,
     thinking_active: bool,
     model_max_output: Option<u32>,
@@ -814,11 +814,8 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
         _ => true,
     };
-    let (max_tokens, effective_budget) = resolve_anthropic_max_tokens_and_budget(
-        gen_params,
-        thinking_active,
-        options.model_max_output,
-    );
+    let (max_tokens, effective_budget) =
+        resolve_anthropic_token_budget(gen_params, thinking_active, options.model_max_output);
     let cc = anthropic_cache_control(options.anthropic_cache_1h);
 
     let mut obj = serde_json::Map::new();

@@ -31,10 +31,7 @@ pub(crate) fn verify_parent_belongs_to_thread(
     Ok(())
 }
 
-pub(crate) fn insert_node_and_advance_head(
-    tx: &Transaction<'_>,
-    node: &NodeRecord,
-) -> BistreResult<()> {
+pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> BistreResult<()> {
     verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
     tx.execute(
         "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
@@ -115,7 +112,7 @@ fn load_manual_continue_source(
     Ok((source_row.0, source_row.2, has_children))
 }
 
-/// Owned payload for [`StorageHandle::commit_assistant_node_and_clear_wal`].
+/// Owned payload for [`StorageHandle::commit_assistant_node`].
 #[derive(Debug, Clone)]
 pub struct AtomicAssistantCommit {
     pub run_id: String,
@@ -129,10 +126,7 @@ pub struct AtomicAssistantCommit {
 impl StorageHandle {
     /// Atomically inserts an assistant node, advances `threads.active_head_node_id`/`updated_at_ms`,
     /// and clears staged `agent_run_chunks` for `run_id` inside ONE `BEGIN IMMEDIATE` transaction.
-    pub fn commit_assistant_node_and_clear_wal(
-        &self,
-        commit: AtomicAssistantCommit,
-    ) -> BistreResult<NodeRecord> {
+    pub fn commit_assistant_node(&self, commit: AtomicAssistantCommit) -> BistreResult<NodeRecord> {
         let node = NodeRecord {
             id: Uuid::now_v7().to_string(),
             thread_id: commit.thread_id,
@@ -143,7 +137,7 @@ impl StorageHandle {
             created_at_ms: commit.created_at_ms,
         };
         self.write_node_change_tx(move |tx| {
-            insert_node_and_advance_head(tx, &node)?;
+            append_thread_node(tx, &node)?;
             clear_run_stream_chunks(tx, &commit.run_id)?;
             Ok(node.clone())
         })
@@ -203,7 +197,7 @@ impl StorageHandle {
                 created_at_ms: rec_created,
             };
             if has_children {
-                insert_node_and_advance_head(tx, &committed)?;
+                append_thread_node(tx, &committed)?;
             }
 
             clear_run_stream_chunks(tx, &run_id)?;

@@ -244,7 +244,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
 /// Event-driven housekeeping: fires due cron jobs and exits an idle active-scoped daemon.
 /// Sleeps until the next cron deadline (at most [`MAX_SCHEDULE_SLEEP`]) and wakes early on
 /// engine events, cron schedule/resume notifications, or an app attaching or leaving.
-pub(crate) fn spawn_idle_and_cron_task(
+pub(crate) fn spawn_housekeeping_task(
     engine: Arc<InProcessEngine>,
     data_dir: PathBuf,
     shutdown: Arc<watch::Sender<bool>>,

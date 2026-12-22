@@ -277,7 +277,7 @@ fn swap_rename_failure_rolls_back_and_keeps_writer_operational()
     storage.backup_database(&backup_path)?;
     storage.create_thread(None, "Original Live State", ThreadMode::Act, None, None)?;
 
-    let staged = restore::stage_and_validate_backup(&backup_path, &db_path)?;
+    let staged = restore::stage_backup(&backup_path, &db_path)?;
     let quiesce = storage.read_pool.quiesce();
     storage.read_pool.drain_idle();
     let target_path = db_path.clone();
@@ -317,7 +317,7 @@ fn swap_and_rollback_failure_poisons_writer_and_fails_closed()
     storage.create_thread(None, "Before Poison", ThreadMode::Act, None, None)?;
     storage.backup_database(&backup_path)?;
 
-    let staged = restore::stage_and_validate_backup(&backup_path, &db_path)?;
+    let staged = restore::stage_backup(&backup_path, &db_path)?;
     let quiesce = storage.read_pool.quiesce();
     storage.read_pool.drain_idle();
     let target_path = db_path.clone();
@@ -363,7 +363,7 @@ fn swap_and_rollback_failure_poisons_writer_and_fails_closed()
     // Drop without shutdown() also exits cleanly when poisoned.
     let db_drop = dir.path().join("poison_drop.sqlite");
     let drop_storage = StorageHandle::open(&db_drop)?;
-    let staged_drop = restore::stage_and_validate_backup(&backup_path, &db_drop)?;
+    let staged_drop = restore::stage_backup(&backup_path, &db_drop)?;
     let quiesce_drop = drop_storage.read_pool.quiesce();
     drop_storage.read_pool.drain_idle();
     let drop_target = db_drop.clone();

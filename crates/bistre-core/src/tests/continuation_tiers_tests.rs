@@ -18,7 +18,7 @@ use crate::engine::continuation_plan::{
 };
 use crate::engine::continuation_segments::{
     expand_continuation_segments_with_skip, materialize_continuation_turns,
-    prune_segments_for_commit, record_hop_segment_and_stitch,
+    prune_segments_for_commit, record_hop_segment,
 };
 use crate::engine::stream_stitch::{
     HopLeadingEdgeBuffer, OpenFence, compute_stitch_trim_bytes, open_fence_at_end,
@@ -34,7 +34,7 @@ use crate::replay_policy::{
     ContinuationSegment, ReasoningBlock, ReplayContext, StoredToolCall, TurnOriginMeta,
     blake3_short_hash,
 };
-use crate::request_body::resolve_anthropic_max_tokens_and_budget;
+use crate::request_body::resolve_anthropic_token_budget;
 use crate::wire_history::build_anthropic_messages_with_opts;
 
 fn synthetic_origin(dialect: ProviderDialect, model: &str) -> TurnOriginMeta {
@@ -55,15 +55,15 @@ fn anthropic_thinking_default_max_tokens_and_budget_clamp() {
         ..GenerationParams::default()
     };
     assert_eq!(
-        resolve_anthropic_max_tokens_and_budget(&default_params, true, None),
+        resolve_anthropic_token_budget(&default_params, true, None),
         (32_000, None)
     );
     assert_eq!(
-        resolve_anthropic_max_tokens_and_budget(&default_params, true, Some(128_000)),
+        resolve_anthropic_token_budget(&default_params, true, Some(128_000)),
         (64_000, None)
     );
     assert_eq!(
-        resolve_anthropic_max_tokens_and_budget(&default_params, true, Some(16_384)),
+        resolve_anthropic_token_budget(&default_params, true, Some(16_384)),
         (16_384, None)
     );
 
@@ -73,7 +73,7 @@ fn anthropic_thinking_default_max_tokens_and_budget_clamp() {
         ..GenerationParams::default()
     };
     let (capped_max, clamped_budget) =
-        resolve_anthropic_max_tokens_and_budget(&manual_budget, true, Some(16_384));
+        resolve_anthropic_token_budget(&manual_budget, true, Some(16_384));
     assert_eq!(capped_max, 16_384);
     assert_eq!(clamped_budget, Some(16_383));
 
@@ -399,7 +399,7 @@ fn build_two_hop_anthropic_segments() -> (TurnOriginMeta, StreamOutcome) {
         ..StreamOutcome::default()
     };
     let mut acc_slot = None;
-    let first = record_hop_segment_and_stitch(&mut acc_slot, hop0, orig.clone(), false, None, 100);
+    let first = record_hop_segment(&mut acc_slot, hop0, orig.clone(), false, None, 100);
     acc_slot = Some(first);
     let plan1 = plan_continuation(&ContinuationInputs {
         dialect: ProviderDialect::Anthropic,
@@ -424,8 +424,7 @@ fn build_two_hop_anthropic_segments() -> (TurnOriginMeta, StreamOutcome) {
         finish: Some(FinishKind::Stop),
         ..StreamOutcome::default()
     };
-    let merged =
-        record_hop_segment_and_stitch(&mut acc_slot, hop1, orig.clone(), false, Some(&plan1), 200);
+    let merged = record_hop_segment(&mut acc_slot, hop1, orig.clone(), false, Some(&plan1), 200);
     (orig, merged)
 }
 

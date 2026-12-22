@@ -32,7 +32,7 @@ pub(crate) fn run_pending(data_dir: &Path) -> BistreResult<bool> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(io_err("erase_marker")(err)),
     }
-    crate::forensic_cleanup::purge_in_memory_and_caches_on_wipe(data_dir);
+    crate::forensic_cleanup::purge_runtime_caches_on_wipe(data_dir);
     let entries = std::fs::read_dir(data_dir).map_err(io_err("erase_list"))?;
     let mut left = 0_usize;
     for entry in entries {
@@ -78,7 +78,7 @@ impl InProcessEngine {
         let dir = self.data_dir.clone();
         let marker = self.data_dir.join(WIPE_MARKER);
         Box::pin(crate::off_worker::blocking(move || {
-            crate::forensic_cleanup::purge_in_memory_and_caches_on_wipe(&dir);
+            crate::forensic_cleanup::purge_runtime_caches_on_wipe(&dir);
             bistre_protocol::atomic_write_bytes(&marker, b"").map_err(io_err("erase_request"))
         }))
     }

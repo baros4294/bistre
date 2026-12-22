@@ -260,7 +260,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
           children: [
-            // Safety & Budget > Private requests wins over this switch.
+            // Safety > Private requests wins over this switch.
             SettingsToggleRow(
               key: const ValueKey('provider_store_server_row'),
               label: l10n.t(L10nKey.settingsProviderStoreServer),

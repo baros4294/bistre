@@ -69,13 +69,8 @@ pub(crate) fn estimate_request_cost(
         (PaidTools::default(), ServiceTier::Auto)
     };
     // `total_sent` already includes active tool schema tokens, so pass `schema_tokens = 0`.
-    let surcharge = crate::wallet::estimate_preflight_tool_and_tier_surcharge(
-        rates,
-        total_sent,
-        0,
-        paid_tools,
-        service_tier,
-    );
+    let surcharge =
+        crate::wallet::estimate_preflight_surcharge(rates, total_sent, 0, paid_tools, service_tier);
     Ok(Some(
         MoneyMicros::from_micros(base_cost.max(0)).saturating_add(surcharge),
     ))

@@ -1,4 +1,4 @@
-# Spec 07: Secrets & OS Security Model
+# Spec 07: Secrets / OS Security Model
 
 ## 1. Execution-Node Secret Isolation (`SecretVault`)
 API keys never leave the device and are wrapped in `Zeroizing<Vec<u8>>` in memory with a global tracing redaction layer blocking secret patterns (`sk-`, `AIza`, `sk-ant-`).
@@ -7,7 +7,7 @@ API keys never leave the device and are wrapped in `Zeroizing<Vec<u8>>` in memor
 - Windows (implemented): DPAPI (`CryptProtectData` `CurrentUser`) encrypted entries in `bistre_vault.dpapi.json` inside the data directory.
 - Linux: `bistre_core::vault_key::resolve_vault_key` uses `BISTRE_VAULT_PASSPHRASE` when set (Argon2id, library defaults 19 MiB / t = 2 / p = 1, per-data-directory salt in `bistre_vault.salt`), otherwise the `oo7` Secret Service (item `application=bistre`, `purpose=vault-key`, `data_dir=<path>`, created on first use and read back so concurrent first starts converge). Every D-Bus Secret Service call (including `delete_vault_key` during wipe) is bounded by per-operation and overall timeout budgets well below `DAEMON_START_WAIT`, mapping timeouts to `diag.crypto.vault_unavailable` (`secret_service_timeout`) so the vault enters read-only mode cleanly instead of stalling cold start. `bistre-daemon` resolves the vault key before taking `WriterLock`. Headless or non-GNOME hosts without Secret Service activation set the passphrase (for example via a systemd credential).
 
-## 2. Child-Process Environment Isolation, Privacy & Crash Hygiene
+## 2. Child-Process Isolation, Privacy, Crash Hygiene
 - Two-Stage Child-Process Env Scrub (`crates/bistre-core/src/platform/{process_util.rs,path_policy.rs}`): Untrusted children (`no_window_command`: agent shell, hooks, MCP stdio, subagents) clear inherited variables to a minimal OS baseline allowlist and strip secret-bearing environment patterns; trusted desktop helpers (`desktop_host_command`) preserve session/GUI variables (`XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`, `HOME`) while scrubbing Bistre and provider secrets.
 - Fail-Closed ZDR & UI Masking (`privacy_policy.rs`, `settings.rs`): OpenRouter requests carry `provider.zdr: true` fail-closed under Private requests (refusing silent fallback on HTTP 400/422 and preventing `extra_body_fields` from clearing `store: false` or `provider.zdr`); `mask_window_title_and_notifications` hides chat titles from OS taskbars and notifications.
 - Operational & Crash Hygiene (`crash_recorder.dart`, `diag_log.rs`, `crates/bistre-ipc-client/src/locks.rs`): Crash logs and panic hooks redact API keys, Bearer tokens, share codes, and file-path PII; desktop single-instance locks key on `hash(data_dir)` so separate data folders stay isolated; stored workspace/attachment references remain relocatable across `data_dir` moves.

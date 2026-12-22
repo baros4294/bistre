@@ -19,7 +19,7 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'spend_breakdown_section.dart';
 
-/// Safety & Budget Studio:
+/// Safety Studio:
 /// - Explicit Unlimited spending toggle (`walletDailyCeilingMicros == null`)
 /// - Validated USD daily spending limit (`A-047`) + quick chips
 /// - Live today's Wallet Shield spend readout & progress bar

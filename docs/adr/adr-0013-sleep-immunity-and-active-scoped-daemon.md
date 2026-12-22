@@ -1,4 +1,4 @@
-# ADR-0013: Sleep Immunity, Durable Run Journaling & Active-Scoped Desktop Daemon
+# ADR-0013: Sleep Immunity, Durable Run Journaling, Active-Scoped Desktop Daemon
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

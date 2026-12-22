@@ -307,7 +307,7 @@ fn stamp_plan_on_prev_segment(seg: &mut ContinuationSegment, plan: Option<&Conti
 
 /// Records each hop's raw pre-stitched wire segment and bound provenance BEFORE calling
 /// `stitch_outcome`, preventing cross-prefix signature concatenation on hops `k >= 2`.
-pub(crate) fn record_hop_segment_and_stitch(
+pub(crate) fn record_hop_segment(
     acc_slot: &mut Option<StreamOutcome>,
     mut res: StreamOutcome,
     hop_origin: TurnOriginMeta,

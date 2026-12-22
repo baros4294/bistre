@@ -588,15 +588,14 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
     let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
 
-    let committed =
-        storage.commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
-            run_id: run_id.clone(),
-            thread_id: thread_id.clone(),
-            parent_id: Some(user_id.clone()),
-            content: "partial answer".to_owned(),
-            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
-            created_at_ms: 1_000,
-        })?;
+    let committed = storage.commit_assistant_node(bistre_storage::AtomicAssistantCommit {
+        run_id: run_id.clone(),
+        thread_id: thread_id.clone(),
+        parent_id: Some(user_id.clone()),
+        content: "partial answer".to_owned(),
+        provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+        created_at_ms: 1_000,
+    })?;
     assert_eq!(
         storage
             .get_thread(&thread_id)?
@@ -643,15 +642,14 @@ fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_branch.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
-    let committed =
-        storage.commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
-            run_id: run_id.clone(),
-            thread_id: thread_id.clone(),
-            parent_id: Some(user_id.clone()),
-            content: "partial answer".to_owned(),
-            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
-            created_at_ms: 1_000,
-        })?;
+    let committed = storage.commit_assistant_node(bistre_storage::AtomicAssistantCommit {
+        run_id: run_id.clone(),
+        thread_id: thread_id.clone(),
+        parent_id: Some(user_id.clone()),
+        content: "partial answer".to_owned(),
+        provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+        created_at_ms: 1_000,
+    })?;
     let _child = storage.append_node(
         thread_id.clone(),
         Some(committed.id.clone()),

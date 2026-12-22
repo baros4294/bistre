@@ -38,7 +38,7 @@ use bistre_core::daemon_serve::AttachedApps;
 use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
 use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
-use housekeeping::spawn_idle_and_cron_task;
+use housekeeping::spawn_housekeeping_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::watch;
 
@@ -345,7 +345,7 @@ async fn spawn_resident_tasks(
         Arc::clone(&apps),
         Arc::clone(&tray_stop),
     );
-    let idle_task = spawn_idle_and_cron_task(
+    let idle_task = spawn_housekeeping_task(
         Arc::clone(engine),
         cli.data_dir.clone(),
         Arc::clone(shutdown_tx),

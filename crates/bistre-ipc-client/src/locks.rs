@@ -179,7 +179,7 @@ pub fn detached_daemon_relauncher(exe: PathBuf, data_dir: PathBuf) -> DaemonRela
 /// Single-connection startup probe combining liveness, protocol/version settling (`A-082`), and
 /// initial health fetch: returns `Ok(Some(health))` when a compatible daemon is already running,
 /// or `Ok(None)` when absent or after an outdated daemon shuts down cleanly.
-pub async fn probe_and_settle_daemon(endpoint: &str) -> BistreResult<Option<AppHealthSnapshot>> {
+pub async fn probe_daemon_health(endpoint: &str) -> BistreResult<Option<AppHealthSnapshot>> {
     let handshake = match probe_handshake(endpoint).await {
         Ok(handshake) => handshake,
         Err(err)

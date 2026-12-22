@@ -7,7 +7,7 @@ use super::engine_runs::{DurableRun, PreparedStep, StreamOkOutcome};
 use crate::continuation::{IncompleteReason, MAX_AUTO_CONTINUATIONS, classify_incomplete};
 use crate::engine::background_resume::{BackgroundResumeCtx, cancel_background_server_job};
 use crate::engine::continuation_plan::{ContinuationInputs, ContinuationTier, plan_continuation};
-use crate::engine::continuation_segments::record_hop_segment_and_stitch;
+use crate::engine::continuation_segments::record_hop_segment;
 use crate::engine::stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };
@@ -34,7 +34,7 @@ impl DurableRun<'_> {
             system_hash: step.replay_ctx.system_hash.clone(),
             tools_hash: step.replay_ctx.tools_hash.clone(),
         };
-        let mut combined = record_hop_segment_and_stitch(
+        let mut combined = record_hop_segment(
             &mut self.accumulated_res,
             res,
             hop_origin,
@@ -141,7 +141,7 @@ impl DurableRun<'_> {
         self.retry_attempt = 0;
         self.retry_started = None;
         step.extra_reservations.clear();
-        crate::turn_context::finalize_step_usage_and_heals(
+        crate::turn_context::finalize_step_metrics(
             self.storage,
             self.services,
             self.events_tx,

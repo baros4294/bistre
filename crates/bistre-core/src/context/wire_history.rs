@@ -17,9 +17,7 @@ use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, parse_node_attachments,
     read_attachment_as_text_block, read_attachment_base64, read_attachment_base64_for_dialect,
 };
-use crate::context::parsed_history::{
-    WireHistoryPrep, assistant_text_with_handoff_and_plain_calls,
-};
+use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
     ParsedTurnWireMeta, ReasoningBlock, ReplayContext, StoredToolCall, StoredToolResult,
     safe_reasoning_blocks_for_target,
@@ -325,7 +323,7 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                         }
                     }
                 }
-                let content = assistant_text_with_handoff_and_plain_calls(
+                let content = assistant_text_with_calls(
                     &node.content,
                     meta,
                     replay_ctx,
@@ -563,7 +561,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                         }
                     }
                 }
-                let text = assistant_text_with_handoff_and_plain_calls(
+                let text = assistant_text_with_calls(
                     &node.content,
                     meta,
                     replay_ctx,
@@ -744,7 +742,7 @@ fn build_compat_assistant_message(
     has_tools: bool,
 ) -> Option<Value> {
     let (node, meta) = prep.turn(idx)?;
-    let text = assistant_text_with_handoff_and_plain_calls(
+    let text = assistant_text_with_calls(
         &node.content,
         meta,
         replay_ctx,

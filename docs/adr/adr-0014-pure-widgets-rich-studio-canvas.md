@@ -1,4 +1,4 @@
-# ADR-0014: Pure-Widgets Rich Studio Canvas (Tables, Math, Mermaid, Session Tree & Reasoning)
+# ADR-0014: Pure-Widgets Rich Studio Canvas (Tables, Math, Mermaid, Session Tree, Reasoning)
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

@@ -1,9 +1,9 @@
-# ADR-0008: Two-Track `minisign`-Signed Silent OTA & Direct GitHub Distribution
+# ADR-0008: Two-Track `minisign`-Signed Silent OTA Distribution
 
 - Status: Accepted (Amended: Direct GitHub Distribution Only)
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Bistre distributes exclusively via direct GitHub Releases (no Google Play or F-Droid store builds), eliminating multi-flavor store packaging overhead while retaining full cryptographic offline signature verification.
 - Generic .NET/third-party desktop updater frameworks often omit built-in Ed25519 manifest signature verification and add heavy release toolchain dependencies.
 - Overwriting running Windows `.exe`/`.dll` or Explorer-held `.lnk` shortcuts causes AV lock contention and vanishing icons. Linux Flatpak/Snap/distro packages break if an app attempts self-mutation.

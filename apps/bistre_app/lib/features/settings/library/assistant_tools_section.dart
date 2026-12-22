@@ -10,7 +10,7 @@ import '../../chat/composer/composer_tools_control.dart'
 import '../../shell/controller/assistant_tool_config.dart';
 import '../shell/settings_rows.dart';
 
-/// Per-assistant `Tools & Agent` override section inside `AssistantsSettingsView`.
+/// Per-assistant `Agent tools` override section inside `AssistantsSettingsView`.
 /// When custom overrides are off, the assistant inherits global tool settings.
 class AssistantToolsSection extends StatelessWidget {
   const AssistantToolsSection({

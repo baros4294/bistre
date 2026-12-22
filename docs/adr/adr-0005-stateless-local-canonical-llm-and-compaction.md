@@ -1,9 +1,9 @@
-# ADR-0005: Stateless Local-Canonical LLM Defaults & Reversible Branch-Safe Compaction
+# ADR-0005: Stateless Local-Canonical LLM Defaults with Reversible Branch-Safe Compaction
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Live API verification (Nov 2026):
   - Gemini Interactions API (`/v1beta/interactions`, GA June 2026) stores interactions by default (`store=true`: 55 days paid / 1 day free); `store=false` disables `previous_interaction_id` & `background=true`; explicit caching (`cachedContents`) is not yet available in Interactions.
   - OpenAI Responses API (`/v1/responses`) defaults `store: true` (30d TTL) and returns opaque encrypted compaction items (`not intended to be human-interpretable`).

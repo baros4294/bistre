@@ -339,7 +339,7 @@ impl StorageHandle {
             created_at_ms: now_unix_ms(),
         };
         self.write_node_change_tx(move |tx| {
-            crate::thread_commit::insert_node_and_advance_head(tx, &node)?;
+            crate::thread_commit::append_thread_node(tx, &node)?;
             Ok(node.clone())
         })
     }
