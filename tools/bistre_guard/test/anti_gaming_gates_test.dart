@@ -272,6 +272,27 @@ Run `just guard` and `just phantom-recipe`.
     return jsonDecode(res.stdout as String) as Map<String, dynamic>;
   }
 
+  test('ci_planner.py routes tools/bistre-lint-ast edits to rust-linux without FFI or packaging', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_planner_ast_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final astEdit = runCiPlanner(tmp, 'pull_request', <String>[
+      'tools/bistre-lint-ast/src/guard/gates/i18n_icu.rs',
+    ]);
+    final plan = astEdit['plan'] as Map<String, dynamic>;
+    final outputs = astEdit['outputs'] as Map<String, dynamic>;
+
+    expect(outputs['rust_linux'], 'true');
+    expect(outputs['rust_windows'], 'false');
+    expect(outputs['rust_os_matrix'], '["ubuntu-24.04"]');
+    expect(outputs['ffi_roundtrip'], 'false');
+    expect(outputs['android'], 'false');
+    expect(outputs['desktop_linux'], 'false');
+    expect(outputs['desktop_windows'], 'false');
+    expect(outputs['packaging'], 'false');
+    expect(plan['impacted_crates'], contains('bistre-lint-ast'));
+  });
+
   test(
     'ci_planner.py routes ci.yml, nextest config, and non-CI github metadata',
     () {
