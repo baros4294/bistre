@@ -243,7 +243,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                   radius: BistreRadius.chip,
                   borderColor: focused
                       ? theme.accentBrass
-                      : theme.borderHairline,
+                      : theme.borderControl,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
