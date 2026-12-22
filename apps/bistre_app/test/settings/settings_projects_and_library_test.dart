@@ -105,7 +105,7 @@ void main() {
 
         c.closeInlineEditor(project: true);
         await t.pumpAndSettle();
-        final appFolder = c.appWorkspaceRootPath;
+        final appFolder = c.threadStore.workspaceRootPath;
         const desktopHostChannel = MethodChannel('bistre/desktop_host');
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(
@@ -125,10 +125,10 @@ void main() {
         await t.pumpAndSettle();
         expect(c.settingsOpen, isFalse);
         expect(c.workspaceRootPath, '/books/novel-v2');
-        expect(c.appWorkspaceRootPath, appFolder);
+        expect(c.threadStore.workspaceRootPath, appFolder);
         await c.selectThread(loose.id);
         await t.pumpAndSettle();
-        expect(c.workspaceRootPath, c.appWorkspaceRootPath);
+        expect(c.workspaceRootPath, c.threadStore.workspaceRootPath);
       });
     },
   );
