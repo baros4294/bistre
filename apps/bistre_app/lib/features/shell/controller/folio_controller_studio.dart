@@ -13,8 +13,7 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
-import 'stores/thread_workspace_helpers.dart'
-    show persistShellPrefixAllowlistUpdate, reloadShellPrefixAllowlist;
+import 'stores/thread_workspace_helpers.dart';
 
 mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
@@ -313,25 +312,22 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineSkillIndex> get discoveredSkills => catalog.discoveredSkills;
 
+  List<EngineSkillStateEntry> get skillsState => catalog.skillsState;
+
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() => nonFatalVoid(
-    'memory_cron_skills_refresh',
-    () async {
-      final workspaceRoot = threadStore.workspaceRootPath;
-      final (memories, jobs, skills) = await (
-        gateway.listMemoryEntries(),
-        gateway.listCronJobs(),
-        workspaceRoot.isNotEmpty
-            ? gateway.discoverWorkspaceSkills(workspaceRoot)
-            : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
-      ).wait;
-      if (session.disposed) return;
-      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(memories);
-      catalog.cronJobs = catalog.pendingDeletes.filterCron(jobs);
-      catalog.discoveredSkills = skills;
-      notify(StoreMask.catalog);
-    },
+  Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
+      runRefreshMemorySkillsAndCron(this, workspaceRootPath: workspaceRootPath);
+
+  Future<void> setSkillEnabled({
+    required String slug,
+    required bool enabled,
+    String? threadId,
+  }) => runSetSkillEnabled(
+    this,
+    slug: slug,
+    enabled: enabled,
+    threadId: threadId,
   );
 
   Future<void> _mutateCatalog(
@@ -350,6 +346,7 @@ mixin FolioStudioMixin on FolioControllerBase {
       );
     }
     if (toast != null) showToast(toast);
+    invalidateContextUsage();
     notify(StoreMask.catalog);
   });
 
@@ -441,43 +438,27 @@ mixin FolioStudioMixin on FolioControllerBase {
   void recordToolActivity(ToolActivityEntry entry) =>
       recordToolActivityFor(entry);
 
-  static const Duration _kApprovalTimeout = Duration(seconds: 15);
-
   /// Answers the paused call [callId] with `approve_once`, `approve_for_thread`, `deny`, or
   /// `stop`, addressed to the exact chat and run that asked (never the active chat).
   Future<void> respondToolApproval(
     String callId,
     String decision, {
+    String? threadId,
+    String? runId,
+    bool scoped = false,
     String? feedback,
     bool saveAllowlist = false,
-  }) async {
-    final idx = toolActivities.indexWhere((e) => e.id == callId);
-    if (idx < 0) return;
-    final entry = toolActivities[idx];
-    if (entry.threadId.isEmpty || entry.runId.isEmpty) return;
-    final fb = feedback?.trim() ?? '';
-    try {
-      await gateway
-          .respondToolApproval(
-            threadId: entry.threadId,
-            runId: entry.runId,
-            callId: callId,
-            decision: decision,
-            feedback: fb.isEmpty ? null : fb,
-            saveAllowlist: saveAllowlist,
-          )
-          .timeout(_kApprovalTimeout);
-      if (session.disposed) return;
-      session.markApprovalResolved(entry.runId, callId);
-      final refused = decision == 'deny' || decision == 'stop';
-      recordToolActivity(entry.withStatus(refused ? 'failed' : 'running'));
-      if (saveAllowlist) await reloadShellPrefixAllowlist(this);
-    } on TimeoutException {
-      fail(StateError('diag.daemon.unavailable'), threadId: entry.threadId);
-    } catch (e) {
-      fail(e, threadId: entry.threadId);
-    }
-  }
+  }) => runRespondToolApproval(
+    this,
+    callId: callId,
+    decision: decision,
+    recordActivity: recordToolActivity,
+    threadId: threadId,
+    runId: runId,
+    scoped: scoped,
+    feedback: feedback,
+    saveAllowlist: saveAllowlist,
+  );
 
   // --- Next Request Inspector & Draft Reply ---
 

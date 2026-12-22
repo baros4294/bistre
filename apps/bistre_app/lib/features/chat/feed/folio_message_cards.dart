@@ -219,6 +219,11 @@ class StreamingPassageCard extends StatelessWidget {
     this.onOpenLink,
     this.onQuoteThinking,
     this.onToolApproval,
+    this.onApproveScoped,
+    this.onApproveToolOnce,
+    this.onApproveToolChat,
+    this.onDenyTool,
+    this.onStopTool,
     this.onRewindCheckpoint,
   });
 
@@ -234,6 +239,11 @@ class StreamingPassageCard extends StatelessWidget {
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onOpenLink, onQuoteThinking;
   final ToolApprovalResponder? onToolApproval;
+  final ScopedToolApprovalCallback? onApproveScoped;
+  final FutureOr<void> Function(String)? onApproveToolOnce,
+      onApproveToolChat,
+      onDenyTool,
+      onStopTool;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -310,6 +320,11 @@ class StreamingPassageCard extends StatelessWidget {
               onCopyCode: onCopyCode,
               onQuoteThinking: onQuoteThinking,
               onToolApproval: onToolApproval,
+              onApproveScoped: onApproveScoped,
+              onApproveOnce: onApproveToolOnce,
+              onApproveChat: onApproveToolChat,
+              onDeny: onDenyTool,
+              onStop: onStopTool,
               onRewindCheckpoint: onRewindCheckpoint,
               onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,

@@ -23,8 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart';
 import 'gallery_spend_fixture.dart';
-import 'support/fake_context.dart'
-    show kTestChatModel, kTestLocalModel, kTestMiniModel;
+import 'support/fake_context.dart' show kTestChatModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 
@@ -206,6 +205,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
     'shell-tabs-runs-dock-wide',
     size: GallerySize.wide,
     theme: 'night_blue',
+    fixtures: seedSubagentRuns,
     prepare: (s) async {
       await s.ctrl.selectThread('t-2');
       await s.ctrl.selectThread('t-rich');
@@ -238,21 +238,24 @@ Future<void> _shootPopovers(GalleryShooter g) async {
   await g.shoot(
     'popover-model-picker-desktop-200',
     textScale: 2.0,
-    fixtures: _seedExtraProviders,
+    fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
   );
   await g.shoot(
     'popover-model-picker-phone-200',
     size: GallerySize.phone,
     textScale: 2.0,
-    fixtures: _seedExtraProviders,
+    fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
   );
   await g.shoot(
     'popover-thinking-context-deep-sepia-200',
     theme: 'deep_sepia',
     textScale: 2.0,
-    prepare: (s) => s.tap(find.byType(ContextGaugeRing)),
+    fixtures: seedContextAndSkills,
+    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
+      (_) => s.tap(find.byType(ContextGaugeRing)),
+    ),
   );
   await g.shoot(
     'overlay-command-palette-desktop',
@@ -311,8 +314,12 @@ Future<void> _shootSettings(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-agent',
+    fixtures: seedContextAndSkills,
     prepare: (s) async {
-      await s.ctrl.setWorkspaceRootPath('/workspace/bistre');
+      await (
+        s.ctrl.setWorkspaceRootPath('/workspace/bistre'),
+        s.ctrl.ensureLibraryLoaded(),
+      ).wait;
       await s.ctrl.refreshMemorySkillsAndCron();
       await _openTab(s, SettingsTab.agent);
     },
@@ -583,62 +590,6 @@ Future<void> _prepareStreamingQueue(GalleryScene s) async {
     ),
     SteeringQueueChangedEvent(threadId: 't-1', pendingCount: 2),
   ]);
-}
-
-void _seedExtraProviders(GalleryGateway gw) {
-  const extras =
-      <(String, String, String, String, String, String, String, int)>[
-        (
-          'openrouter',
-          'OpenRouter',
-          'openrouter',
-          'https://openrouter.ai/api/v1',
-          kTestChatModel,
-          '••••or01',
-          'openrouter',
-          5,
-        ),
-        (
-          'ollama',
-          'Ollama Local',
-          'custom_openai',
-          'http://127.0.0.1:11434/v1',
-          kTestLocalModel,
-          '',
-          'ollama',
-          6,
-        ),
-        (
-          'mistral',
-          'Mistral',
-          'custom_openai',
-          'https://api.mistral.ai/v1',
-          kTestMiniModel,
-          '••••ms02',
-          'mistral',
-          7,
-        ),
-      ];
-  for (final (id, name, dialect, url, model, hint, icon, ts) in extras) {
-    if (gw.providers.any((e) => e.id == id)) continue;
-    gw.addSeedProvider(
-      EngineProvider(
-        id: id,
-        name: name,
-        dialect: dialect,
-        baseUrl: url,
-        defaultModel: model,
-        keyHint: hint,
-        hasApiKey: hint.isNotEmpty,
-        isEnabled: true,
-        isBuiltin: false,
-        useServerStateCache: false,
-        iconSlug: icon,
-        createdAtMs: ts,
-        updatedAtMs: ts,
-      ),
-    );
-  }
 }
 
 Widget _buildIconsAndDiffSheet() => Column(

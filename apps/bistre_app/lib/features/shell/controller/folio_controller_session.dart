@@ -8,6 +8,7 @@ import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'session_store.dart';
+import 'stores/thread_workspace_helpers.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
 /// [FolioController].
@@ -193,6 +194,8 @@ mixin FolioSessionMixin on FolioControllerBase {
       case ContextStateInvalidatedEvent():
         if (event.threadId == null ||
             event.threadId == threadStore.activeThread?.id) {
+          invalidateContextUsage();
+          if (event.domain == 'skills') runRefreshSkillsState(this);
           notify(StoreMask.threadCtx);
         }
       case UnknownEngineEvent():
@@ -226,11 +229,22 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> _refreshAfterRun(String threadId) => guardVoid(() async {
     final active = threadStore.activeThread?.id == threadId;
-    final (threads, spend, health, stats, runs, power, steer, _) = await (
+    final (
+      threads,
+      spend,
+      health,
+      stats,
+      activeRuns,
+      recentRuns,
+      power,
+      steer,
+      _,
+    ) = await (
       gateway.listThreads(),
       gateway.getWalletDailySpendMicros(),
       gateway.getHealth(),
       gateway.getStorageStats(),
+      gateway.listAgentRuns(onlyActive: true),
       gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
       gateway.powerGuardStatus(),
       active
@@ -244,7 +258,11 @@ mixin FolioSessionMixin on FolioControllerBase {
     catalog.walletDailySpendMicros = spend;
     session.health = health;
     catalog.storageStats = stats;
-    session.agentRuns = runs;
+    session.agentRuns = SessionStore.mergeActiveAndRecentRuns(
+      activeRuns,
+      recentRuns,
+    );
+    session.syncLiveRunsFromAgentRuns(session.agentRuns);
     session.powerStatus = power;
     if (steer != null) session.setPendingSteeringFor(threadId, steer);
     notify(
@@ -256,12 +274,17 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> refreshRunsAndPower() =>
       nonFatalVoid('runs_power_refresh', () async {
-        final (runs, power) = await (
+        final (activeRuns, recentRuns, power) = await (
+          gateway.listAgentRuns(onlyActive: true),
           gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
           gateway.powerGuardStatus(),
         ).wait;
         if (session.disposed) return;
-        session.agentRuns = runs;
+        session.agentRuns = SessionStore.mergeActiveAndRecentRuns(
+          activeRuns,
+          recentRuns,
+        );
+        session.syncLiveRunsFromAgentRuns(session.agentRuns);
         session.fullAgentRunsLoaded = true;
         session.powerStatus = power;
         notify(StoreMask.session);

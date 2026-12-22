@@ -20,12 +20,14 @@
 #include "quick_ask_window.h"
 #include "win32_window.h"
 
-// Window property tagging Bistre's primary top-level HWND for single-instance activation.
-inline constexpr wchar_t kSingleInstanceWindowProp[] =
-    L"Bistre_SingleInstance_Window";
+// Returns empty string for the default data dir, or "_<16-hex>" for an isolated BISTRE_DATA_DIR.
+const std::wstring& GetSingleInstanceScopeSuffix() noexcept;
+
+// Scoped window property tagging Bistre's primary top-level HWND for single-instance activation.
+const std::wstring& GetSingleInstanceWindowProp() noexcept;
 
 // Registered custom Win32 message sent by a second launcher instance to focus and unhide
-// the existing Bistre window.
+// the existing Bistre window for the same BISTRE_DATA_DIR scope.
 UINT GetSingleInstanceActivateMessage() noexcept;
 
 // A window hosting the Flutter view plus Bistre's native Win32 desktop host channel

@@ -7,6 +7,7 @@ import '../fixtures/provider_presets_fixture.dart';
 import 'fake_context.dart';
 import 'recording_stub_gateway.dart';
 import 'stub_query_defaults.dart';
+import 'subagent_stub_defaults.dart';
 
 export 'fake_context.dart' show scheduleSimulatedReply;
 
@@ -32,6 +33,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
   'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
   'listCronJobs': _empty<EngineCronJob>,
@@ -57,6 +59,8 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'killBackgroundTask': _c(false),
   'cancelDataWipe': _c(false),
   'respondToolApproval': _c(true),
+  'respondToolApprovalScoped': _c(true),
+  'gcSubagentWorktrees': _c(0),
   'respondHostAction': _c(true),
   'deleteStorageFile': _c(true),
   'exportSettingsJson': _c('{}'),
@@ -196,7 +200,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'stageUpdate' ||
     'reinstallUpdate' => g(() => '.bistre-dev/updates/bistre-${c.arg(0)}.zip'),
     'shutdown' => g<void>(gw.closeEvents),
-    _ => g<Null>(() => null),
+    _ => dispatchSubagentStubDefault(gw, name, c) ?? g<Null>(() => null),
   };
 }
 

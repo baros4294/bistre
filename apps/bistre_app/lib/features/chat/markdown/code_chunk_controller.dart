@@ -158,6 +158,8 @@ final class CodeChunkController {
   final OpenTailHighlightCache _openTailCache = OpenTailHighlightCache();
 
   Object? _chunkStyleKey;
+  LiveTextRope? _lastRope;
+  int _lastRopeBase = -1;
   int _completeOffset = 0;
   String _completeHead = '', _completeTail = '';
   int lineCount = 1;
@@ -179,6 +181,8 @@ final class CodeChunkController {
   void reset() {
     _completedTexts.clear();
     completedChunks.clear();
+    _lastRope = null;
+    _lastRopeBase = -1;
     _completeOffset = 0;
     _completeHead = '';
     _completeTail = '';
@@ -303,7 +307,24 @@ final class CodeChunkController {
   }) {
     final len = end - base;
     _ensureStyle(theme, wrap, language);
-    if (len < _completeOffset) reset();
+    final prefixOk =
+        identical(_lastRope, rope) &&
+        _lastRopeBase == base &&
+        len >= _completeOffset &&
+        (_completeHead.isEmpty ||
+            rope.sliceRange(base, base + _completeHead.length) ==
+                _completeHead) &&
+        (_completeTail.isEmpty ||
+            rope.sliceRange(
+                  base + _completeOffset - _completeTail.length,
+                  base + _completeOffset,
+                ) ==
+                _completeTail);
+    if (completedChunks.isNotEmpty && !prefixOk) {
+      reset();
+    }
+    _lastRope = rope;
+    _lastRopeBase = base;
     final fresh = rope.sliceRange(base + _completeOffset, end);
     final (localStart, totalLines, appended) = _appendCompletedChunks(
       fresh,
@@ -316,6 +337,17 @@ final class CodeChunkController {
     );
     if (appended) completedVersion++;
     _completeOffset += localStart;
+    if (_completeOffset > 0) {
+      final sample = math.min(32, _completeOffset);
+      _completeHead = rope.sliceRange(base, base + sample);
+      _completeTail = rope.sliceRange(
+        base + _completeOffset - sample,
+        base + _completeOffset,
+      );
+    } else {
+      _completeHead = '';
+      _completeTail = '';
+    }
     final tail = localStart < fresh.length
         ? (localStart == 0 ? fresh : fresh.substring(localStart))
         : '';

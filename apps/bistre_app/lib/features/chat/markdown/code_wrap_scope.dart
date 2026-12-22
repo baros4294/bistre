@@ -265,28 +265,31 @@ class _CompletedCodeChunks extends StatefulWidget {
 class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
   final List<Widget> _frozenBuckets = [];
   List<Widget>? _lastCompletedRef;
-  int _lastCompletedLen = 0;
+  int _lastCompletedLen = 0, _lastCompletedVersion = -1;
+  TextScaler? _lastScaler;
 
   @override
   Widget build(BuildContext context) {
-    final completed = CodeBodyScope.of(
-      context,
-      CodeBodyAspect.completed,
-    ).completedChunks;
+    final scope = CodeBodyScope.of(context, CodeBodyAspect.completed);
+    final completed = scope.completedChunks;
+    final scaler = MediaQuery.textScalerOf(context);
     if (completed.isEmpty ||
         !identical(_lastCompletedRef, completed) ||
-        completed.length < _lastCompletedLen) {
+        completed.length < _lastCompletedLen ||
+        scope.completedVersion != _lastCompletedVersion ||
+        scaler != _lastScaler) {
       _frozenBuckets.clear();
     }
     _lastCompletedRef = completed;
     _lastCompletedLen = completed.length;
+    _lastCompletedVersion = scope.completedVersion;
+    _lastScaler = scaler;
     if (completed.isEmpty) return const SizedBox.shrink();
 
     final fullBuckets = completed.length ~/ _kChunksPerRepaintBucket;
     if (_frozenBuckets.length > fullBuckets) {
       _frozenBuckets.removeRange(fullBuckets, _frozenBuckets.length);
     }
-    final scaler = MediaQuery.textScalerOf(context);
     while (_frozenBuckets.length < fullBuckets) {
       final start = _frozenBuckets.length * _kChunksPerRepaintBucket;
       _frozenBuckets.add(

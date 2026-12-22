@@ -14,6 +14,7 @@ import '../../platform/power_guard_host.dart';
 import '../settings/shell/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
+import '../subagents/subagent_inspector_section.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
@@ -157,14 +158,16 @@ class _RunsDockPanelState extends State<RunsDockPanel>
                 unawaited(ctrl.setThreadGoal(objective, maxChecks: maxChecks)),
           ),
         ),
-      if (subagents.isNotEmpty)
-        padded(StudioSubagentsSection(subagents: subagents)),
       if (bgTasks.isNotEmpty)
         padded(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
             onKillTask: ctrl.killBackgroundTask,
           ),
+        ),
+      if (subagents.isNotEmpty)
+        padded(
+          SubagentInspectorSection(controller: ctrl, subagents: subagents),
         ),
       if (steering.isNotEmpty)
         CollapsibleStudioSection(

@@ -15,6 +15,7 @@ import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
 import 'tool_approval_controls.dart';
+import 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 import 'tool_timeline_view.dart';
 
 export 'disclosure_activity_rows.dart'
@@ -25,6 +26,7 @@ export 'disclosure_activity_rows.dart'
         GroupedActionRowState;
 export 'inline_sources_drawer.dart' show ActivityRowTap;
 export 'tool_approval_controls.dart' show ToolApprovalResponder;
+export 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 
 /// One borderless tool row along the guide rail.
 class ToolTimelineRow extends StatefulWidget {
@@ -33,6 +35,7 @@ class ToolTimelineRow extends StatefulWidget {
     required this.entry,
     this.isActiveApproval = true,
     this.onToolApproval,
+    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -44,6 +47,7 @@ class ToolTimelineRow extends StatefulWidget {
   final ToolActivityEntry entry;
   final bool isActiveApproval;
   final ToolApprovalResponder? onToolApproval;
+  final ScopedToolApprovalCallback? onApproveScoped;
   final FutureOr<void> Function(String)? onApproveOnce,
       onApproveChat,
       onDeny,
@@ -246,6 +250,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             entry: e,
             isActiveApproval: widget.isActiveApproval,
             onToolApproval: widget.onToolApproval,
+            onApproveScoped: widget.onApproveScoped,
             onApproveOnce: widget.onApproveOnce,
             onApproveChat: widget.onApproveChat,
             onDeny: widget.onDeny,

@@ -44,7 +44,18 @@ pub(crate) fn check_file_names(files: &[String], findings: &mut Vec<Finding>) {
     let Some(re) = RE_VALID_NAME.as_ref() else {
         return;
     };
+    let mut seen_lower: BTreeMap<String, &str> = BTreeMap::new();
     for rel in files {
+        let lower = rel.to_ascii_lowercase();
+        if let Some(prev) = seen_lower.insert(lower, rel.as_str()) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                "naming",
+                format!("NTFS case-collision: `{rel}` collides case-insensitively with `{prev}`."),
+                "Rename one of the colliding paths so every tracked path is unique case-insensitively.",
+            ));
+        }
         let segs: Vec<&str> = rel.split('/').collect();
         for (i, &name) in segs.iter().enumerate() {
             let is_file = i + 1 == segs.len();

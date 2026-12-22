@@ -1,6 +1,6 @@
 # Bistre Terminal Design System Specification
 
-Canonical language-neutral visual specification for all Bistre CLI tools (`bistre_guard`, `bistre_i18n`, `just` task wrappers, and the planned native Rust `bistre-guard` port). All colors, glyphs, layout caps, and environment variables live in `tools/cli_ui/tokens.json` and are mirrored 1:1 in `tools/bistre_i18n/lib/cli_ui.dart`.
+Canonical language-neutral visual specification for all Bistre CLI tools (`bistre_guard`, `bistre_i18n`, `just` task wrappers, and the native Rust `bistre-lint-ast` guard). All colors, glyphs, layout caps, and environment variables live in `tools/cli_ui/tokens.json` and are mirrored 1:1 in `tools/bistre_i18n/lib/cli_ui.dart` and `tools/bistre-lint-ast/src/guard/terminal_tokens.rs`.
 
 ## 1. Warm Editorial Bistre Palette
 

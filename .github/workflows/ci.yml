@@ -962,12 +962,12 @@ jobs:
           echo "$health_json"
           if [ "$rc" -ne 0 ] || ! echo "$health_json" | grep -q '"wal_mode_active":true' || ! echo "$health_json" | grep -q '"status_key":"diag.ok"'; then
             t1="$(date +%s)"
-            printf 'Daemon Health Smoke\tfail\t%s\tjust smoke\thealth check failed\n' "$((t1 - t0))" >> "$gates_tsv"
+            printf 'Daemon Health Smoke\tfail\t%s\tjust test-rust\thealth check failed\n' "$((t1 - t0))" >> "$gates_tsv"
             printf '%s\n' "$health_json" > "$fail_log"
             exit 1
           fi
           t1="$(date +%s)"
-          printf 'Daemon Health Smoke\tpass\t%s\tjust smoke\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
+          printf 'Daemon Health Smoke\tpass\t%s\tjust test-rust\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
       - name: Build desktop release bundle and enforce Spec 11 budgets
         shell: bash
         env:
@@ -1201,10 +1201,10 @@ jobs:
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc" -eq 0 ]; then
-            printf 'Build arm64-v8a Release APK\tpass\t%s\tjust build-android\tok\n' "$dur" >> "$gates_tsv"
+            printf 'Build arm64-v8a Release APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-arm64\tok\n' "$dur" >> "$gates_tsv"
             rm -f "$log_tmp"
           else
-            printf 'Build arm64-v8a Release APK\tfail\t%s\tjust build-android\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            printf 'Build arm64-v8a Release APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-arm64\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
             tail -n 60 "$log_tmp" > "$fail_log"
             rm -f "$log_tmp"
             exit "$rc"
@@ -1462,7 +1462,7 @@ jobs:
   prune-caches:
     name: Cache Hygiene
     needs: [ci-gate]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

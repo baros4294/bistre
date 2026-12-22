@@ -104,7 +104,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v5-windows-2025 cache; --locked build
           shared-key: flutter-desktop-v5-windows-2025
-          cache-workspace-crates: true
+          cache-workspace-crates: false
           save-if: false
           cache-bin: false
       - name: Ensure unzip shim on Windows runners
@@ -353,7 +353,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; Cargo.lock enforced with --locked
           shared-key: android-arm64-v3
-          cache-workspace-crates: true
+          cache-workspace-crates: false
           save-if: false
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -723,7 +723,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- unprivileged manifest assembly job (zero secrets); signed output is verified post-sign against pinned pubkey
           shared-key: rust-fortress-v3-ubuntu-24.04
-          cache-workspace-crates: true
+          cache-workspace-crates: false
           save-if: false
           cache-bin: false
       - name: Render release notes and build unsigned OTA manifest v2
@@ -756,11 +756,6 @@ jobs:
           name: ota-manifest-unsigned
           path: out/*
           retention-days: 1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ota-manifest-tool
-          path: target/debug/ota_manifest
-          retention-days: 1
 
   # Isolated release signing & publication job: NEVER restores caches or compiles/runs Cargo
   # while MINISIGN_SECRET_KEY / MINISIGN_PASSWORD / release.key are live.
@@ -789,10 +784,6 @@ jobs:
         with:
           name: ota-manifest-unsigned
           path: unsigned-manifest
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ota-manifest-tool
-          path: tool
       - name: Download and verify checksum-pinned minisign (secret-free)
         shell: bash
         run: |
@@ -832,9 +823,35 @@ jobs:
           set -euo pipefail
           pubkey="$(python3 -c "import pathlib, re; m = re.search(r'OFFICIAL_RELEASE_PUBKEY_B64[^\"]*\"([^\"]+)\"', pathlib.Path('crates/bistre-core/src/ota/updater.rs').read_text(encoding='utf-8'), re.S); print(m.group(1) if m else '')")"
           test -n "$pubkey"
-          jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
-          chmod 0755 tool/ota_manifest
-          ./tool/ota_manifest verify dist "$pubkey"
+          minisign_bin="${RUNNER_TEMP}/minisign/minisign-linux/x86_64/minisign"
+          "$minisign_bin" -V -P "$pubkey" -m dist/manifest.json -x dist/manifest.json.minisig
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+
+          dist = pathlib.Path("dist")
+          manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
+          notes = manifest.get("release_notes", "")
+          if not isinstance(notes, str) or not notes.strip():
+              raise SystemExit("ERROR: manifest.json missing non-empty release_notes")
+          platforms = manifest.get("platforms") or {}
+          if not isinstance(platforms, dict) or not platforms:
+              raise SystemExit("ERROR: manifest.json missing platforms map")
+          for target, entry in platforms.items():
+              url = entry.get("url", "")
+              expected_sha = (entry.get("sha256") or "").lower()
+              expected_size = entry.get("size_bytes")
+              fname = url.rsplit("/", 1)[-1]
+              fpath = dist / fname
+              if not fpath.is_file():
+                  raise SystemExit(f"ERROR: manifest asset missing for {target}: {fname}")
+              data = fpath.read_bytes()
+              actual_sha = hashlib.sha256(data).hexdigest().lower()
+              if actual_sha != expected_sha:
+                  raise SystemExit(f"ERROR: sha256 mismatch for {fname}: {actual_sha} != {expected_sha}")
+              if expected_size is not None and len(data) != expected_size:
+                  raise SystemExit(f"ERROR: size mismatch for {fname}: {len(data)} != {expected_size}")
+          print(f"Verified manifest.json signature and {len(platforms)} platform asset digest(s).")
+          PY
       - name: Create or update draft GitHub Release, upload assets, and verify uploaded sizes
         shell: bash
         env:

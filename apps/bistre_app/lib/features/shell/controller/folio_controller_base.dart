@@ -115,6 +115,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
     syncContextUsage();
   }
 
+  void invalidateContextUsage() {
+    threadStore.contextUsageKey = null;
+    syncContextUsage();
+  }
+
   void syncContextUsage() {
     if (session.bootState != BootState.ready ||
         session.postBootDeferred ||

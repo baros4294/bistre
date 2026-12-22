@@ -361,6 +361,114 @@ void seedStressFixtures(GalleryGateway gw) {
     );
 }
 
+/// Seeds active, awaiting-approval, and conflict-preserved subagents for gallery Runs Dock.
+void seedSubagentRuns(GalleryGateway gw) {
+  final now = galleryClock().millisecondsSinceEpoch;
+  final runs = <EngineAgentRun>[
+    EngineAgentRun(
+      id: 'sub-worker-1',
+      threadId: 't-1',
+      parentRunId: 'run-main',
+      subRunId: 'sub-worker-1',
+      mode: 'worker',
+      status: 'running',
+      stepIndex: 3,
+      maxSteps: 10,
+      unattendedPolicy: 'ask',
+      lastHeartbeatMs: now - 2000,
+      costMicros: 420000,
+      spawnDepth: 1,
+      heldBy: 'orchestrator',
+      createdAtMs: now - 42000,
+      updatedAtMs: now - 2000,
+    ),
+    EngineAgentRun(
+      id: 'sub-verify-2',
+      threadId: 't-1',
+      parentRunId: 'sub-worker-1',
+      subRunId: 'sub-verify-2',
+      mode: 'verifier',
+      status: 'conflict_preserved',
+      stepIndex: 4,
+      maxSteps: 8,
+      unattendedPolicy: 'ask',
+      worktreePath: '/tmp/bistre-wt-verify',
+      lastHeartbeatMs: now - 5000,
+      costMicros: 180000,
+      spawnDepth: 2,
+      heldBy: 'user',
+      createdAtMs: now - 30000,
+      updatedAtMs: now - 5000,
+    ),
+  ];
+  gw.on<List<EngineAgentRun>>('listAgentRuns', (c) {
+    final onlyActive = c.named['onlyActive'] == true;
+    return onlyActive ? runs.where((r) => r.isActive).toList() : runs;
+  });
+}
+
+/// Seeds skill states and context categories (skills, memory, rules, cache hit) for gallery.
+void seedContextAndSkills(GalleryGateway gw) {
+  const skills = <EngineSkillStateEntry>[
+    EngineSkillStateEntry(
+      slug: 'code-review',
+      name: 'Code Review',
+      description: 'Checks diffs for correctness and edge cases',
+      source: 'app',
+      enabledGlobal: true,
+      effectiveEnabled: true,
+      loaded: true,
+      notSent: false,
+      readOnly: false,
+      disableModelInvocation: false,
+    ),
+    EngineSkillStateEntry(
+      slug: 'release-notes',
+      name: 'Release Notes',
+      description: 'Drafts changelog summaries on demand',
+      source: 'app',
+      enabledGlobal: true,
+      effectiveEnabled: true,
+      loaded: false,
+      notSent: true,
+      readOnly: false,
+      disableModelInvocation: true,
+    ),
+  ];
+  gw.on<List<EngineSkillStateEntry>>('listSkillsState', (_) => skills);
+  gw.on<List<EngineSkillIndex>>(
+    'listAppSkills',
+    (_) => const <EngineSkillIndex>[
+      EngineSkillIndex(
+        name: 'Code Review',
+        description: 'Checks diffs for correctness and edge cases',
+        path: '/skills/code-review/SKILL.md',
+      ),
+      EngineSkillIndex(
+        name: 'Release Notes',
+        description: 'Drafts changelog summaries on demand',
+        path: '/skills/release-notes/SKILL.md',
+      ),
+    ],
+  );
+  gw.on<EngineContextBreakdown>(
+    'contextBreakdown',
+    (_) => const EngineContextBreakdown(
+      categories: <EngineContextCategory>[
+        EngineContextCategory(kind: 'system_prompt', tokens: 620),
+        EngineContextCategory(kind: 'skills_index', tokens: 340, count: 2),
+        EngineContextCategory(kind: 'loaded_skills', tokens: 580, count: 1),
+        EngineContextCategory(kind: 'saved_memory', tokens: 240, count: 3),
+        EngineContextCategory(kind: 'workspace_rules', tokens: 410, count: 1),
+        EngineContextCategory(kind: 'messages', tokens: 2150),
+      ],
+      totalSent: 4340,
+      limitTokens: 128000,
+      promptCacheHitPct: 82,
+    ),
+  );
+}
+
 /// The first few non-empty lines of a layout error, enough to name the broken widget.
 String _firstLines(Object error) {
   final lines = error

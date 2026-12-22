@@ -58,7 +58,7 @@ jobs:
           actions=false
           while IFS= read -r path; do
             case "$path" in
-              crates/*|Cargo.toml|Cargo.lock|.cargo/*) rust=true ;;
+              crates/*|tools/bistre-lint-ast/*|Cargo.toml|Cargo.lock|.cargo/*) rust=true ;;
               .github/*) actions=true ;;
               *) ;;
             esac

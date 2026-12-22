@@ -345,9 +345,12 @@ class FolioController extends FolioControllerBase
 
   @override
   Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
-    session.agentRuns = await gateway.listAgentRuns(
-      limit: SessionStore.kAgentRunsPageLimit,
-    );
+    final (active, recent) = await (
+      gateway.listAgentRuns(onlyActive: true),
+      gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+    ).wait;
+    session.agentRuns = SessionStore.mergeActiveAndRecentRuns(active, recent);
+    session.syncLiveRunsFromAgentRuns(session.agentRuns);
     return true;
   }, false);
 

@@ -290,7 +290,7 @@ void main() {
       for (final x in [
         app.t(L10nKey.studioSectionGoals),
         app.t(L10nKey.studioSectionBgTasks),
-        app.t(L10nKey.studioSectionSubagents),
+        app.t(L10nKey.subagentTitle),
         'Run verification suite',
         'Audit storage layer',
       ]) {
@@ -305,7 +305,7 @@ void main() {
         find.text(app.t(L10nKey.studioGoalStatusWaitingForTasks)),
         findsWidgets,
       );
-      await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)));
+      await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)).first);
       expect(ovGw.callsTo('killBackgroundTask'), hasLength(1));
       expect(
         c.backgroundTasks.firstWhere((x) => x.id == 'bg-1').status,

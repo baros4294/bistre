@@ -137,6 +137,23 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                         ),
                     ],
                   ).exp,
+                  BistreSwitch(
+                    value: ctrl.catalog.isSkillEnabled(sk.name),
+                    semanticsLabel: l10n.t(
+                      L10nKey.skillsToggleSemantics,
+                      <String, Object?>{'name': sk.name},
+                    ),
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onChanged: (enabled) => unawaited(
+                      ctrl.setSkillEnabled(
+                        slug:
+                            ctrl.catalog.skillStateFor(sk.name)?.slug ??
+                            sk.name,
+                        enabled: enabled,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   BistreTwoPressConfirmButton.icon(
                     key: ValueKey('skill_remove_${sk.path}'),
                     icon: BistreUiIcon.trash,

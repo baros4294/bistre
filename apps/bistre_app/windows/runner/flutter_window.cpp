@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cwctype>
 #include <optional>
 #include <string>
 #include <vector>
@@ -123,9 +124,51 @@ bool GetBoolArg(const flutter::EncodableMap& args, const char* key, bool fallbac
 
 }  // namespace
 
+const std::wstring& GetSingleInstanceScopeSuffix() noexcept {
+  static const std::wstring suffix = []() -> std::wstring {
+    const DWORD needed =
+        ::GetEnvironmentVariableW(L"BISTRE_DATA_DIR", nullptr, 0);
+    if (needed <= 1) return L"";
+    std::vector<wchar_t> raw(needed, L'\0');
+    const DWORD written =
+        ::GetEnvironmentVariableW(L"BISTRE_DATA_DIR", raw.data(), needed);
+    if (written == 0 || written >= needed) return L"";
+    std::wstring norm(raw.data(), written);
+    while (!norm.empty() && std::iswspace(norm.back())) norm.pop_back();
+    size_t start = 0;
+    while (start < norm.size() && std::iswspace(norm[start])) ++start;
+    norm.erase(0, start);
+    if (norm.empty()) return L"";
+    for (wchar_t& ch : norm) {
+      ch = (ch == L'/') ? L'\\' : static_cast<wchar_t>(std::towlower(ch));
+    }
+    while (norm.size() > 3 && norm.back() == L'\\') norm.pop_back();
+    uint64_t hash = 14695981039346656037ULL;
+    for (wchar_t ch : norm) {
+      hash ^= static_cast<uint64_t>(ch);
+      hash *= 1099511628211ULL;
+    }
+    constexpr wchar_t kHex[] = L"0123456789abcdef";
+    std::wstring hex(16, L'0');
+    for (int i = 15; i >= 0; --i) {
+      hex[static_cast<size_t>(i)] = kHex[hash & 0xFU];
+      hash >>= 4U;
+    }
+    return L"_" + hex;
+  }();
+  return suffix;
+}
+
+const std::wstring& GetSingleInstanceWindowProp() noexcept {
+  static const std::wstring prop =
+      L"Bistre_SingleInstance_Window" + GetSingleInstanceScopeSuffix();
+  return prop;
+}
+
 UINT GetSingleInstanceActivateMessage() noexcept {
-  static const UINT msg =
-      RegisterWindowMessageW(L"Bistre_ActivateExistingWindow");
+  static const UINT msg = RegisterWindowMessageW(
+      (L"Bistre_ActivateExistingWindow" + GetSingleInstanceScopeSuffix())
+          .c_str());
   return msg;
 }
 
@@ -179,7 +222,8 @@ bool FlutterWindow::OnCreate() {
   taskbar_created_msg_ = RegisterWindowMessageW(L"TaskbarCreated");
   activate_instance_msg_ = GetSingleInstanceActivateMessage();
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
-    SetPropW(hwnd, kSingleInstanceWindowProp, reinterpret_cast<HANDLE>(1));
+    SetPropW(hwnd, GetSingleInstanceWindowProp().c_str(),
+             reinterpret_cast<HANDLE>(1));
   }
   speech_ = std::make_unique<HostSpeech>(GetHandle(), kSpeechEventMsg,
                                          kDictationDoneMsg);
@@ -220,7 +264,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   shutting_down_ = true;
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
-    RemovePropW(hwnd, kSingleInstanceWindowProp);
+    RemovePropW(hwnd, GetSingleInstanceWindowProp().c_str());
   }
   StopMicCapture();
   StopPlayback();

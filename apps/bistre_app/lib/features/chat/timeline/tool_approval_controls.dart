@@ -9,6 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 import 'tool_timeline_view.dart';
 
 /// Unified approval decision responder matching [FolioController.respondToolApproval].
@@ -29,6 +30,7 @@ class ToolApprovalControls extends StatefulWidget {
     required this.entry,
     this.isActiveApproval = true,
     this.onToolApproval,
+    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -38,6 +40,7 @@ class ToolApprovalControls extends StatefulWidget {
   final ToolActivityEntry entry;
   final bool isActiveApproval;
   final ToolApprovalResponder? onToolApproval;
+  final ScopedToolApprovalCallback? onApproveScoped;
   final _StrCb? onApproveOnce, onApproveChat, onDeny, onStop;
 
   @override
@@ -100,7 +103,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     _ => null,
   };
 
-  bool _can(String d) => widget.onToolApproval != null || _fb(d) != null;
+  bool _can(String d) =>
+      widget.onToolApproval != null ||
+      widget.onApproveScoped != null ||
+      _fb(d) != null;
 
   bool _onKey(KeyEvent e) {
     final kb = HardwareKeyboard.instance;
@@ -148,9 +154,17 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         : BistreHaptics.confirm)();
     try {
       final r = widget.onToolApproval;
+      final scoped = widget.onApproveScoped;
       final clean = t == null || t.isEmpty ? null : t;
       await (r != null
           ? r(widget.entry.id, d, feedback: clean, saveAllowlist: save)
+          : scoped != null
+          ? scoped(
+              widget.entry.threadId,
+              widget.entry.runId,
+              widget.entry.id,
+              d,
+            )
           : _fb(d)?.call(widget.entry.id));
     } catch (err, st) {
       FlutterError.reportError(FlutterErrorDetails(exception: err, stack: st));

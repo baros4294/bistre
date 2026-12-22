@@ -240,7 +240,7 @@ class CiSummaryTests(unittest.TestCase):
         and_gates = self.tmp / "android_gates_fail.tsv"
         and_gates.write_text(
             "Android Rust Clippy\tpass\t5\tjust lint-rust\tok\n"
-            "Build arm64-v8a Release APK\tpass\t40\tjust build-android\tok\n"
+            "Build arm64-v8a Release APK\tpass\t40\tjust test-android\tok\n"
             "APK Budgets & 16 KiB ELF\tpass\t2\tbash .github/scripts/verify-android-apk.sh <apk>\tverified\n"
             "Android Kotlin Unit Tests\tfail\t18\tjust test-android\texit 1\n",
             encoding="utf-8",

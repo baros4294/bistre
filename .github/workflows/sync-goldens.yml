@@ -16,14 +16,16 @@ permissions: {}
 
 concurrency:
   group: sync-goldens-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
   sync:
     name: Sync Linux UI Gallery Goldens
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, 'Sync-Goldens: true')
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' ||
+        contains(github.event.head_commit.message, 'Sync-Goldens: true')
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -52,10 +54,10 @@ jobs:
           flutter-version: ${{ steps.toolchain.outputs.flutter_version }}
           channel: stable
           cache: false
-          pub-cache: true
-      - name: Restore cached Arabic fallback font
+          pub-cache: false
+      - name: Restore or save cached Arabic fallback font
         id: arabic-font-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
@@ -68,7 +70,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-core
           mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
           cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-      - name: Render and verify Linux UI gallery goldens
+      - name: Render, validate, and atomically promote Linux UI gallery goldens
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -78,9 +80,32 @@ jobs:
           mkdir -p .dart_tool
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
-          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
+          stage_dir="$(mktemp -d)"
+          trap 'rm -f .dart_tool/bistre_hook_mode.json; rm -rf "$stage_dir"' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
+          rm -rf build/ui_gallery
           env BISTRE_GOLDENS=write flutter test -P gallery test/gallery_test.dart
+          python3 - "$stage_dir" <<'PY'
+          import pathlib, shutil, struct, sys
+
+          src_dir = pathlib.Path("build/ui_gallery")
+          stage_dir = pathlib.Path(sys.argv[1])
+          pngs = sorted(src_dir.glob("*.png"))
+          if not (1 <= len(pngs) <= 40):
+              raise SystemExit(f"ERROR: expected 1..40 PNGs in {src_dir}, found {len(pngs)}")
+          for png in pngs:
+              data = png.read_bytes()
+              if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                  raise SystemExit(f"ERROR: invalid or empty PNG {png.name}")
+              width, height = struct.unpack(">II", data[16:24])
+              if width == 0 or height == 0:
+                  raise SystemExit(f"ERROR: zero-dimension PNG {png.name} ({width}x{height})")
+              shutil.copy2(png, stage_dir / png.name)
+          print(f"Validated {len(pngs)} PNG(s) in staging directory.")
+          PY
+          mkdir -p test/goldens/linux
+          rm -f test/goldens/linux/*.png
+          cp "$stage_dir"/*.png test/goldens/linux/
           env BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
       - name: Commit, push, and dispatch CI if baselines changed
         shell: bash
@@ -91,8 +116,8 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if ! [[ "$TARGET_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_BRANCH" == -* ]] || [[ "$TARGET_BRANCH" == *".."* ]]; then
-            echo "ERROR: invalid target branch: ${TARGET_BRANCH}"
+          if [ "$TARGET_BRANCH" != "main" ]; then
+            echo "ERROR: sync-goldens only pushes to main (got ${TARGET_BRANCH})"
             exit 1
           fi
           if ! [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -110,14 +135,15 @@ jobs:
           commit_title="chore(goldens): sync Linux UI gallery baselines (${changed_count} PNGs)"
           git commit -m "$commit_title"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-          if [ "$TARGET_BRANCH" = "main" ]; then
-            short_sha="${SOURCE_SHA:0:7}"
-            SYNC_BRANCH="chore/sync-linux-goldens-${short_sha}"
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
-              push --force origin "HEAD:refs/heads/${SYNC_BRANCH}"
-            existing_pr="$(gh pr list --repo "$REPO" --base main --head "$SYNC_BRANCH" --state open --json url --jq '.[0].url // empty')"
-            if [ -z "$existing_pr" ]; then
-              pr_body="$(cat <<EOF
+          short_sha="${SOURCE_SHA:0:7}"
+          SYNC_BRANCH="chore/sync-linux-goldens-${short_sha}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+            git push --force origin "HEAD:refs/heads/${SYNC_BRANCH}"
+          existing_pr="$(gh pr list --repo "$REPO" --base main --head "$SYNC_BRANCH" --state open --json url --jq '.[0].url // empty')"
+          if [ -z "$existing_pr" ]; then
+            pr_body="$(cat <<EOF
           Automated Linux UI gallery golden baseline sync for \`${SOURCE_SHA}\`.
 
           - Updated ${changed_count} PNG(s) under \`apps/bistre_app/test/goldens/linux/\`.
@@ -125,16 +151,10 @@ jobs:
           - Dispatched \`.github/workflows/ci.yml\` on \`${SYNC_BRANCH}\` so \`ci-gate\` runs on the synced commit.
           EOF
           )"
-              pr_url="$(gh pr create --repo "$REPO" --base main --head "$SYNC_BRANCH" --title "$commit_title" --body "$pr_body")"
-              echo "Opened pull request: ${pr_url}"
-            else
-              echo "Updated existing pull request: ${existing_pr}"
-            fi
-            gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"
-            echo "Synced ${changed_count} Linux golden PNG(s) to ${SYNC_BRANCH} and dispatched CI."
+            pr_url="$(gh pr create --repo "$REPO" --base main --head "$SYNC_BRANCH" --title "$commit_title" --body "$pr_body")"
+            echo "Opened pull request: ${pr_url}"
           else
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
-              push origin "HEAD:refs/heads/${TARGET_BRANCH}"
-            gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH"
-            echo "Synced ${changed_count} Linux golden PNG(s) to ${TARGET_BRANCH} and dispatched CI."
+            echo "Updated existing pull request: ${existing_pr}"
           fi
+          gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"
+          echo "Synced ${changed_count} Linux golden PNG(s) to ${SYNC_BRANCH} and dispatched CI."

@@ -19,6 +19,7 @@ import 'disclosure_activity_rows.dart'
     show ToolResultImages, TopPeekFadePainter;
 import 'turn_timeline.dart';
 
+export 'activity_timeline_rows.dart' show ScopedToolApprovalCallback;
 export 'disclosure_activity_rows.dart' show ToolResultImages;
 
 /// Borderless Thinking + Tool activity timeline (ADR-0022).
@@ -49,6 +50,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
     required this.onCopyCode,
     this.onQuoteThinking,
     this.onToolApproval,
+    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -75,6 +77,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuoteThinking, onRewindCheckpoint, onOpenLink;
   final ToolApprovalResponder? onToolApproval;
+  final ScopedToolApprovalCallback? onApproveScoped;
   final FutureOr<void> Function(String)? onApproveOnce,
       onApproveChat,
       onDeny,
@@ -589,6 +592,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               toolStep.entry.status == 'awaiting_approval' &&
               !rows.any((w) => w is ToolTimelineRow && w.isActiveApproval),
           onToolApproval: widget.onToolApproval,
+          onApproveScoped: widget.onApproveScoped,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,
           onDeny: widget.onDeny,

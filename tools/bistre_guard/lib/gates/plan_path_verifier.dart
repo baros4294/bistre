@@ -139,6 +139,38 @@ String _displayPath(Directory root, File file) {
   return filePath;
 }
 
+/// Verifies every `just <recipe>` command referenced in `AGENTS.md`, `.github/workflows/ci.yml`,
+/// and `.github/scripts/ci_summary.py` exists in `justfile`.
+List<String> verifyJustRecipeParity(Directory repoRoot) {
+  final validRecipes = _parseJustRecipes(repoRoot);
+  if (validRecipes.isEmpty) return const <String>[];
+  final errors = <String>[];
+  final cmdRe = RegExp(r'''(?:^|[\s`'"(\t])just\s+([a-z][a-z0-9_-]*)\b''');
+  const targets = <String>[
+    'AGENTS.md',
+    '.github/workflows/ci.yml',
+    '.github/scripts/ci_summary.py',
+  ];
+  for (final rel in targets) {
+    final file = File('${repoRoot.path}/$rel');
+    if (!file.existsSync()) continue;
+    final lines = file.readAsStringSync().split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trimLeft();
+      if (trimmed.startsWith('#') && rel != 'AGENTS.md') continue;
+      for (final m in cmdRe.allMatches(lines[i])) {
+        final recipe = m.group(1)!;
+        if (!validRecipes.contains(recipe)) {
+          errors.add(
+            '[just-parity] $rel:${i + 1} references nonexistent justfile recipe `just $recipe`.',
+          );
+        }
+      }
+    }
+  }
+  return errors;
+}
+
 /// CLI entrypoint for `bistre_guard verify-plan [plan.md ...]`.
 int runVerifyPlanCli(Directory repoRoot, List<String> args) {
   final paths = args.skip(1).where((a) => !a.startsWith('--')).toList();

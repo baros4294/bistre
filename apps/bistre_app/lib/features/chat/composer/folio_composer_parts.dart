@@ -400,13 +400,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
             ],
           ],
           for (final skill in ctrl.discoveredSkills)
-            ComposerTriggerItem(
-              token: '/${skill.name}',
-              label: '/${skill.name}',
-              description: skill.description,
-              icon: BistreUiIcon.think,
-              badge: l10n.t(L10nKey.settingsTabMemory),
-            ),
+            if (ctrl.catalog.isSkillEnabled(skill.name))
+              ComposerTriggerItem(
+                token: '/${skill.name}',
+                label: '/${skill.name}',
+                description: skill.description,
+                icon: BistreUiIcon.think,
+                badge: l10n.t(L10nKey.settingsTabMemory),
+              ),
         ]
       : <ComposerTriggerItem>[
           entry(
@@ -523,6 +524,7 @@ Widget buildComposerContextGauge(
     loadWithDraft: () => ctrl.contextBreakdownWithDraft(draftText()),
     onShorten: () => unawaited(ctrl.compactActiveThread()),
     onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
+    skillsState: ctrl.skillsState,
     onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
   ),
 );

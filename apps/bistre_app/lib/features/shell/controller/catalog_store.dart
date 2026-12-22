@@ -49,7 +49,21 @@ class CatalogStore extends ChangeNotifier {
   Map<String, List<String>> mcpCachedTools = const {};
   List<EngineMemoryEntry> memoryEntries = const [];
   List<EngineSkillIndex> discoveredSkills = const [];
+  List<EngineSkillStateEntry> skillsState = const [];
   List<EngineCronJob> cronJobs = const [];
+
+  EngineSkillStateEntry? skillStateFor(String nameOrSlug) {
+    final needle = nameOrSlug.trim().toLowerCase();
+    for (final s in skillsState) {
+      if (s.slug.toLowerCase() == needle || s.name.toLowerCase() == needle) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  bool isSkillEnabled(String nameOrSlug) =>
+      skillStateFor(nameOrSlug)?.effectiveEnabled ?? true;
 
   final CatalogPendingDeletes pendingDeletes = CatalogPendingDeletes();
   int providerKeysRevision = 0;

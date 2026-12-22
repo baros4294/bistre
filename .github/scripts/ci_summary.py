@@ -865,7 +865,7 @@ def _render_android(args: argparse.Namespace) -> Tuple[str, List[str]]:
     if is_failed_status(overall):
         failed_gates = [g for g in gates if is_failed_status(g.status)]
         gate_name = failed_gates[0].name if failed_gates else "Android arm64 & 16 KiB Check"
-        repro = failed_gates[0].repro if failed_gates and failed_gates[0].repro else "just build-android"
+        repro = failed_gates[0].repro if failed_gates and failed_gates[0].repro else "just test-android"
         bullets = [f"`{g.name}` failed ({g.detail or 'see excerpt'})." for g in failed_gates] or [
             "Android build or 16 KiB ELF check failed."
         ]

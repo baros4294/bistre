@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'context_breakdown_skills_section.dart';
 import 'context_mcp_page.dart';
 
 /// Whole percent, the same on the ring and in this panel (40 for 39.8). A share that is
@@ -39,6 +40,7 @@ class ContextBreakdownPanel extends StatefulWidget {
     required this.onClose,
     this.onShorten,
     this.onOpenPrices,
+    this.skillsState = const <EngineSkillStateEntry>[],
     this.onToggleMcpTool,
   });
 
@@ -47,6 +49,7 @@ class ContextBreakdownPanel extends StatefulWidget {
   final int sessionSpendMicros, uploadedFilesCount;
   final VoidCallback onClose;
   final VoidCallback? onShorten, onOpenPrices;
+  final List<EngineSkillStateEntry> skillsState;
   final ContextMcpToolToggle? onToggleMcpTool;
 
   @override
@@ -89,6 +92,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     'system_prompt' => L10nKey.chatContextCatSystemPrompt,
     'project_instructions' => L10nKey.chatContextCatProjectInstructions,
     'workspace_instructions' => L10nKey.chatContextCatWorkspaceInstructions,
+    'workspace_rules' => L10nKey.chatContextCatWorkspaceRules,
+    'skills_index' => L10nKey.chatContextCatSkillsIndex,
+    'loaded_skills' => L10nKey.chatContextCatLoadedSkills,
+    'saved_memory' => L10nKey.chatContextCatSavedMemory,
     'attachments' => L10nKey.chatContextCatAttachments,
     'draft' => L10nKey.chatContextCatDraft,
     'deferred_mcp_tools' => L10nKey.chatContextCatDeferredMcpTools,
@@ -101,6 +108,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     'mcp_tools' || 'attachments' => theme.accentWax,
     'system_prompt' => theme.accentBrass,
     'project_instructions' => theme.inkPrimary,
+    'workspace_instructions' || 'workspace_rules' => theme.inkMuted,
+    'skills_index' => theme.accentBrass,
+    'loaded_skills' => theme.statusOk,
+    'saved_memory' => theme.accentWax,
     'draft' => theme.statusOk,
     _ => theme.inkMuted,
   };
@@ -250,12 +261,16 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ),
         const SizedBox(height: 4),
         InkText.caption(
-          limit == null
-              ? _tokensLabel(l10n, used)
-              : l10n.t(L10nKey.chatContextGaugeOfLimit, {
-                  'used': l10n.compactCount(used),
-                  'limit': l10n.compactCount(limit),
-                }),
+          l10n.joinMeta([
+            limit == null
+                ? _tokensLabel(l10n, used)
+                : l10n.t(L10nKey.chatContextGaugeOfLimit, {
+                    'used': l10n.compactCount(used),
+                    'limit': l10n.compactCount(limit),
+                  }),
+            if (b.promptCacheHitPct case final hitPct?)
+              l10n.t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
+          ]),
         ),
         const SizedBox(height: BistreSpacing.s8),
         LayoutBuilder(
@@ -285,6 +300,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             );
           },
         ),
+        if (widget.skillsState.isNotEmpty)
+          ContextNotSentSkillsSection(skillsState: widget.skillsState),
         if (widget.uploadedFilesCount > 0)
           BistreSpacing.symV(3).pad(
             InkText.caption(

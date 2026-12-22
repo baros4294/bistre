@@ -36,6 +36,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.onToggleMcpTool,
     this.showLabel = true,
     this.overLimit = false,
+    this.skillsState = const <EngineSkillStateEntry>[],
   });
 
   /// The provider said this chat is over its limit: the ring is full and red whatever the
@@ -57,6 +58,7 @@ class ContextGaugeRing extends StatefulWidget {
   final int uploadedFilesCount;
   final Future<EngineContextBreakdown> Function()? loadWithDraft;
   final VoidCallback? onShorten, onOpenPrices;
+  final List<EngineSkillStateEntry> skillsState;
   final ContextMcpToolToggle? onToggleMcpTool;
 
   @override
@@ -229,6 +231,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
       onClose: _hidePopover,
       onShorten: widget.onShorten,
       onOpenPrices: widget.onOpenPrices,
+      skillsState: widget.skillsState,
       onToggleMcpTool: widget.onToggleMcpTool == null
           ? null
           : _handleToggleMcpTool,
