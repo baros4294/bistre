@@ -55,16 +55,11 @@ pub fn is_windows_reserved_device_name(segment: &str) -> bool {
     let cleaned = before_ads.trim().trim_end_matches(['.', ' ']);
     let stem = cleaned.split('.').next().unwrap_or(cleaned);
     let upper = stem.to_ascii_uppercase();
-    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
-        return true;
-    }
-    if let Some(rest) = upper
-        .strip_prefix("COM")
-        .or_else(|| upper.strip_prefix("LPT"))
-    {
-        return rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit());
-    }
-    false
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || upper
+            .strip_prefix("COM")
+            .or_else(|| upper.strip_prefix("LPT"))
+            .is_some_and(|rest| rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Returns `true` when a Windows-normalized segment is an 8.3 short-name alias (`NAME~1`) whose
@@ -75,11 +70,10 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
     let Some((prefix, digits)) = base.split_once('~') else {
         return false;
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
     let clean_prefix = prefix.trim_start_matches('.');
-    clean_prefix.len() >= 3
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && clean_prefix.len() >= 3
         && FORBIDDEN_SHORT_NAME_PREFIXES
             .iter()
             .any(|p| p.starts_with(clean_prefix) || clean_prefix.starts_with(p))
@@ -90,12 +84,13 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
 /// (`A-176`).
 #[must_use]
 pub fn normalize_rel(rel_path: &str) -> String {
-    let normalized = rel_path.trim().replace('\\', "/");
-    let parts: Vec<&str> = normalized
+    let joined = rel_path
+        .trim()
+        .replace('\\', "/")
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != ".")
-        .collect();
-    let joined = parts.join("/");
+        .collect::<Vec<_>>()
+        .join("/");
     if cfg!(windows) {
         joined.to_ascii_lowercase()
     } else {
@@ -113,22 +108,18 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     }
     if trimmed.contains('\0')
         || crate::net::is_windows_unc_path(trimmed)
-        || trimmed.starts_with('/')
-        || trimmed.starts_with('\\')
+        || trimmed.starts_with(['/', '\\'])
         || Path::new(trimmed).is_absolute()
+        || Path::new(trimmed).components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
     {
         return true;
     }
-    for comp in Path::new(trimmed).components() {
-        if matches!(
-            comp,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        ) {
-            return true;
-        }
-    }
     let slash_norm = trimmed.replace('\\', "/");
-    let mut clean_segments: Vec<String> = Vec::new();
     for seg in slash_norm.split('/') {
         if seg.is_empty() || seg == "." {
             continue;
@@ -137,20 +128,11 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
             return true;
         }
         let win_clean = seg.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-        if win_clean.is_empty() || win_clean == ".." {
+        if win_clean.is_empty() || win_clean == ".." || is_forbidden_secret_segment(&win_clean) {
             return true;
         }
-        if is_suspicious_short_name(&win_clean)
-            || FORBIDDEN_SECRET_DIRS.contains(&win_clean.as_str())
-        {
-            return true;
-        }
-        clean_segments.push(win_clean);
     }
-    if clean_segments.is_empty() {
-        return false;
-    }
-    clean_segments.iter().any(|s| is_forbidden_filename(s))
+    false
 }
 
 /// Returns `true` when any path-bearing argument (including `rel_path` and `skill_resource`
@@ -171,8 +153,10 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
                 .any(is_forbidden_secret_path))
 }
 
-fn is_forbidden_filename(win_clean_lower: &str) -> bool {
-    if FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
+fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
+    if is_suspicious_short_name(win_clean_lower)
+        || FORBIDDEN_SECRET_DIRS.contains(&win_clean_lower)
+        || FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
         || win_clean_lower.starts_with(".env.")
         || win_clean_lower.starts_with(".envrc.")
         || win_clean_lower.starts_with("bistre_vault")
@@ -189,6 +173,46 @@ fn is_forbidden_filename(win_clean_lower: &str) -> bool {
 
 fn err(key: DiagnosticKey, detail: &'static str) -> BistreError {
     BistreError::with_detail(key, detail)
+}
+
+fn has_forbidden_secret_segment(raw: &str) -> bool {
+    raw.trim().replace('\\', "/").split('/').any(|seg| {
+        let before_ads = seg.split(':').next().unwrap_or(seg);
+        let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        !matches!(seg, "" | "." | "..") && !clean.is_empty() && is_forbidden_secret_segment(&clean)
+    })
+}
+
+/// Returns `true` when shell command `cmd` references a blocked credential store substring or
+/// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
+#[must_use]
+pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
+    const BLOCKED_SUBSTRS: &[&str] = &[
+        "bistre_vault",
+        "bistre.sqlite",
+        "vault.bin",
+        "id_rsa",
+        "id_ed25519",
+        "cryptunprotectdata",
+    ];
+    let lower = cmd.to_ascii_lowercase();
+    BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle))
+        || cmd
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+            .any(|raw_tok| {
+                let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
+                let eq_val = tok
+                    .split_once('=')
+                    .map(|(_, v)| v.trim_matches(['\'', '"']));
+                let f_val = tok
+                    .strip_prefix("-f")
+                    .map(|r| r.trim_matches(['\'', '"']))
+                    .filter(|r| !r.is_empty());
+                [Some(tok), eq_val, f_val]
+                    .into_iter()
+                    .flatten()
+                    .any(has_forbidden_secret_segment)
+            })
 }
 
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.

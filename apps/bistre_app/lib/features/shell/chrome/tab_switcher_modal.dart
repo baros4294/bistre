@@ -140,13 +140,12 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s12,
             children: [
               // Keep the close button pinned to the top-end corner at every width.
               Row(
-                spacing: BistreSpacing.s8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+                  const SizedBox(width: BistreSpacing.s8),
                   InkText(
                     l10n.joinMeta(headingParts),
                     role: InkTextRole.titleMedium,
@@ -154,7 +153,15 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     overflow: TextOverflow.ellipsis,
                     isHeader: true,
                   ).exp,
-                  if (inlineActions) ...[?closeEmptyButton, newTabButton],
+                  if (inlineActions) ...[
+                    const SizedBox(width: BistreSpacing.s8),
+                    if (closeEmptyButton != null) ...[
+                      closeEmptyButton,
+                      const SizedBox(width: BistreSpacing.s4),
+                    ],
+                    newTabButton,
+                    const SizedBox(width: BistreSpacing.s4),
+                  ],
                   bistreCloseButton(
                     l10n.t(L10nKey.shellTabsCloseOverview),
                     widget.onClose,
@@ -163,14 +170,17 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   ),
                 ],
               ),
-              if (!inlineActions)
+              if (!inlineActions) ...[
+                const SizedBox(height: BistreSpacing.s8),
                 Wrap(
                   spacing: BistreSpacing.s8,
                   runSpacing: BistreSpacing.s8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [newTabButton, ?closeEmptyButton],
                 ),
-              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
+              ],
+              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty) ...[
+                const SizedBox(height: BistreSpacing.s12),
                 QuillInput(
                   controller: _filterCtrl,
                   focusNode: _filterFocus,
@@ -188,7 +198,10 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   },
                   onChanged: (_) => setState(() {}),
                 ),
+              ],
+              const SizedBox(height: BistreSpacing.s12),
               const FolioDivider(),
+              const SizedBox(height: BistreSpacing.s12),
               if (filtered.isEmpty)
                 BistreLiveStatus.text(
                   l10n.t(L10nKey.shellTabsNoMatches),
@@ -282,7 +295,6 @@ Widget _tabCard(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
-                  spacing: BistreSpacing.s4,
                   children: [
                     BistreSpacing.only(e: 30).pad(
                       InkText.label(
@@ -292,18 +304,22 @@ Widget _tabCard(
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(height: BistreSpacing.s4),
                     InkText.caption(
                       assistantName,
                       color: theme.accentBrass,
                       singleLine: true,
                     ),
-                    if (modelLabel.isNotEmpty)
+                    if (modelLabel.isNotEmpty) ...[
+                      const SizedBox(height: 2),
                       InkText.caption(
                         modelLabel,
                         color: theme.inkMuted,
                         singleLine: true,
                       ),
-                    if (streaming)
+                    ],
+                    if (streaming) ...[
+                      const SizedBox(height: BistreSpacing.s8),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         spacing: 6,
@@ -319,6 +335,7 @@ Widget _tabCard(
                           ).flexible,
                         ],
                       ),
+                    ],
                   ],
                 ),
               ),

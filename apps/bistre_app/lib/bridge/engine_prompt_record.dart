@@ -1,5 +1,5 @@
-import 'engine_rewind_records.dart' show frbRpcList, frbRpcRaw;
 import 'engine_settings_record.dart';
+import 'engine_thread_records.dart' show frbRpcList, frbRpcRaw;
 
 /// Structured reusable prompt template stored in local SQLite (`prompt_templates`).
 class EnginePromptTemplate {

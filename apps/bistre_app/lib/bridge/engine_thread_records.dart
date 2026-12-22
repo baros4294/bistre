@@ -1,4 +1,6 @@
-import 'engine_rewind_records.dart' show frbRpcList;
+import 'dart:convert';
+
+import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -341,6 +343,34 @@ class EnginePowerGuardStatus {
         activeRunCount: jsonInt(m, 'active_run_count'),
       );
 }
+
+/// Shared JSON-RPC call helper for FRB gateway mixins.
+Future<Object?> frbRpcRaw(
+  String method, [
+  List<Object?> params = const [],
+]) async => jsonDecode(
+  await frb.rpcCall(
+    method: method,
+    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+  ),
+);
+
+/// Shared typed-object JSON-RPC call helper for FRB gateway mixins.
+Future<T> frbRpcObj<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
+
+/// Shared typed-list JSON-RPC call helper for FRB gateway mixins.
+Future<List<T>> frbRpcList<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => [
+  for (final e in (await frbRpcRaw(method, params))! as List<Object?>)
+    parse(e! as Map<String, Object?>),
+];
 
 /// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
 mixin FrbSearchRpcMixin {

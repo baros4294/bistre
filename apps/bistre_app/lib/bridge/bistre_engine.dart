@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 
-import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
@@ -14,6 +13,7 @@ import 'engine_records.dart';
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
+import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
 export 'engine_events.dart';
@@ -33,7 +33,8 @@ class FrbBistreEngineGateway
         FrbPromptRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
-        FrbSubagentRpcMixin
+        FrbSubagentRpcMixin,
+        FrbVaultRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -41,8 +42,6 @@ class FrbBistreEngineGateway
   final ExternalLibrary? _externalLibrary;
   bool _libInitialized = false;
 
-  Future<Object?> _raw(String m, [List<Object?> p = const []]) =>
-      frbRpcRaw(m, p);
   Future<void> _void(String m, [List<Object?> p = const []]) => frbRpcRaw(m, p);
   Future<bool> _bool(String m, [List<Object?> p = const []]) async =>
       (await frbRpcRaw(m, p))! as bool;
@@ -98,15 +97,7 @@ class FrbBistreEngineGateway
       await BistreRustLib.init(externalLibrary: _externalLibrary);
       _libInitialized = true;
     }
-    final key = await obtainAndroidVaultKey();
-    try {
-      return EngineHealth.fromJson(
-        jsonDecode(await frb.initRuntime(dataDir: dataDir, vaultKey: key))
-            as _J,
-      );
-    } finally {
-      wipeVaultKeyBytes(key);
-    }
+    return initRuntimeWithVaultKey(dataDir);
   }
 
   @override
@@ -540,7 +531,7 @@ class FrbBistreEngineGateway
       _void('save_draft', [id, text]);
   @override
   Future<String?> loadDraft(String id) async =>
-      ((await _raw('load_draft', [id])) as Map?)?['text'] as String?;
+      ((await frbRpcRaw('load_draft', [id])) as Map?)?['text'] as String?;
 
   @override
   Future<EngineSettings> loadSettings() => _settings('load_settings');
@@ -576,7 +567,7 @@ class FrbBistreEngineGateway
   Future<String?> pendingUpdateVersion() => _optStr('pending_update_version');
   @override
   Future<String> installStagedUpdate() async =>
-      ((await _raw('install_staged_update'))! as Map)['android_apk_path']
+      ((await frbRpcRaw('install_staged_update'))! as Map)['android_apk_path']
           as String? ??
       '';
 
@@ -671,7 +662,7 @@ class FrbBistreEngineGateway
   @override
   Future<List<EngineGroundingSource>> listThreadGrounding(String tid) async => [
     for (final r
-        in ((await _raw('list_thread_grounding', [tid]))! as List)
+        in ((await frbRpcRaw('list_thread_grounding', [tid]))! as List)
             .whereType<_J>())
       for (final s in (r['sources'] as List? ?? const []).whereType<_J>())
         EngineGroundingSource(

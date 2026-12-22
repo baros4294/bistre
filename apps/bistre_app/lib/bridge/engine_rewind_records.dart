@@ -1,7 +1,5 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
+import 'engine_thread_records.dart' show frbRpcObj, frbRpcRaw;
 
 enum EngineRewindMode {
   codeAndConversation('code_and_conversation'),
@@ -110,32 +108,6 @@ abstract interface class EngineRewindGateway {
   });
 }
 
-/// Shared FRB JSON-RPC transport helpers reused across gateway mixins.
-Future<Object?> frbRpcRaw(
-  String method, [
-  List<Object?> params = const [],
-]) async => jsonDecode(
-  await frb.rpcCall(
-    method: method,
-    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-  ),
-);
-
-Future<T> frbRpcObj<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
-
-Future<List<T>> frbRpcList<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => [
-  for (final e in (await frbRpcRaw(method, params))! as List<Object?>)
-    parse(e! as Map<String, Object?>),
-];
-
 mixin FrbRewindRpcMixin {
   Future<String> rewindCheckpoint({
     required String workspaceRoot,
@@ -153,7 +125,6 @@ mixin FrbRewindRpcMixin {
     workspaceRoot,
     target.toJson(),
   ]);
-
   Future<String?> getCheckpointDiff({
     required String workspaceRoot,
     required String checkpointId,
