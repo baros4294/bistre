@@ -180,11 +180,13 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     VoidCallback tap, [
     String? hint,
     int st = 0,
+    bool? exp,
   ]) => EngravedButton(
     label: lbl,
     primary: st == 1,
     destructive: st == 2,
     compact: true,
+    expanded: exp,
     trailing: widget.isActiveApproval && hint != null
         ? bistrePanel(
             t.bgSurface,
@@ -236,7 +238,14 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                 l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
                 () => go('approve_once', true),
               ),
-            k(L10nKey.toolComment, _toggleComment, 'Tab'),
+            _actionBtn(
+              t,
+              l.t(L10nKey.toolComment),
+              _toggleComment,
+              'Tab',
+              0,
+              _commentOpen,
+            ),
             if (_can('deny'))
               k(
                 _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny,
