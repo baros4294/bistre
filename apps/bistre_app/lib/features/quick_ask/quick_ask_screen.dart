@@ -132,6 +132,11 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     }
   }
 
+  void _setPromptText(String next) => _textController.value = TextEditingValue(
+    text: next,
+    selection: TextSelection.collapsed(offset: next.length),
+  );
+
   Future<void> _attachFromClipboard() => _runAttachmentAction(() async {
     final ctrl = widget.controller;
     final media =
@@ -154,11 +159,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       final trimmed = text?.trim() ?? '';
       if (trimmed.isNotEmpty) {
         final existing = _textController.text;
-        final next = existing.isEmpty ? trimmed : '$existing\n$trimmed';
-        _textController.value = TextEditingValue(
-          text: next,
-          selection: TextSelection.collapsed(offset: next.length),
-        );
+        _setPromptText(existing.isEmpty ? trimmed : '$existing\n$trimmed');
         attached = true;
       }
     }
@@ -193,14 +194,14 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   void _insertQuote(String passage) {
     final clean = passage.trim();
     if (clean.isEmpty) return;
-    final prefix = '> ${clean.replaceAll('\n', '\n> ')}\n\n';
-    final next = '$prefix${_textController.text}';
-    _textController.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
+    _setPromptText(
+      '> ${clean.replaceAll('\n', '\n> ')}\n\n${_textController.text}',
     );
     _composerFocus.requestFocus();
   }
+
+  VoidCallback? _guard(Future<void> Function() fn) =>
+      _busyAttachment ? null : () => unawaited(fn());
 
   @override
   Widget build(BuildContext context) {
@@ -241,17 +242,11 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                     controller: ctrl,
                     textController: _textController,
                     focusNode: _composerFocus,
-                    onPickLocalFile: _busyAttachment
-                        ? null
-                        : () => unawaited(
-                            _pickLocalFile(l10n.t(L10nKey.composerAttachFile)),
-                          ),
-                    onAttachClipboard: _busyAttachment
-                        ? null
-                        : () => unawaited(_attachFromClipboard()),
-                    onCaptureScreenshot: _busyAttachment
-                        ? null
-                        : () => unawaited(_captureScreenshot()),
+                    onPickLocalFile: _guard(
+                      () => _pickLocalFile(l10n.t(L10nKey.composerAttachFile)),
+                    ),
+                    onAttachClipboard: _guard(_attachFromClipboard),
+                    onCaptureScreenshot: _guard(_captureScreenshot),
                     onSubmit: () => unawaited(_submit()),
                   ),
                 ],

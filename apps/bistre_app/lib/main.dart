@@ -3,15 +3,13 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'app/app_appearance.dart';
+import 'app/bistre_root_app_shell.dart';
 import 'app/perf_probe.dart';
 import 'bridge/bistre_engine.dart';
 import 'design/primitives/ink_primitives.dart';
-import 'design/theme/bistre_theme.dart';
 import 'features/chat/markdown/code_syntax_highlighter.dart';
 import 'features/chat/markdown/markdown_folio_view.dart';
 import 'features/chat/timeline/tool_timeline_view.dart'
@@ -243,9 +241,6 @@ class BistreApp extends StatefulWidget {
 }
 
 class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
-  BistreThemeData? _lastSyncedDesktopTheme;
-  bool? _lastSyncedAndroidDark;
-  Color? _lastSyncedAndroidNavBg;
   bool _appResumed = true;
 
   static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
@@ -270,15 +265,11 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _syncSystemBrightness();
     _followLanguage();
     widget.l10nController.addListener(_followLanguage);
     if (_isDesktop) {
-      BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
       BistreDesktopHost.attachWindowBoundsListener(_onWindowBoundsChanged);
       BistreDesktopHost.attachHostPasteListener(_onHostPaste);
-      widget.folioController.addListener(_syncWindowTitle);
-      _syncWindowTitle();
     }
     BistreDesktopHost.attachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
@@ -289,10 +280,8 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.l10nController.removeListener(_followLanguage);
     if (_isDesktop) {
-      BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
       BistreDesktopHost.detachWindowBoundsListener(_onWindowBoundsChanged);
       BistreDesktopHost.detachHostPasteListener(_onHostPaste);
-      widget.folioController.removeListener(_syncWindowTitle);
     }
     BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
@@ -326,14 +315,6 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
 
   void _onWindowBoundsChanged(DesktopWindowBounds bounds) =>
       unawaited(widget.folioController.persistWindowBounds(bounds));
-
-  void _syncWindowTitle() {
-    if (!_isDesktop) return;
-    _scheduleWindowTitle(_windowTitle(widget.folioController));
-  }
-
-  @override
-  void didChangePlatformBrightness() => _syncSystemBrightness();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -374,27 +355,6 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     return AppExitResponse.exit;
   }
 
-  void _syncSystemBrightness() =>
-      syncAppSystemBrightness(widget.folioController);
-
-  String? _lastWindowTitle;
-  (AppAppearance, bool)? _themeKey;
-  BistreThemeData? _theme;
-
-  @override
-  void didChangeAccessibilityFeatures() {
-    if (mounted) setState(() {});
-  }
-
-  /// Theme resolution runs contrast adjustment; reuse it until the appearance changes.
-  BistreThemeData _themeFor(AppAppearance look, {required bool highContrast}) {
-    final cached = _theme;
-    final key = (look, highContrast);
-    if (cached != null && _themeKey == key) return cached;
-    _themeKey = key;
-    return _theme = look.resolveTheme(highContrast: highContrast);
-  }
-
   /// `<chat title> - Bistre`, `Settings - Bistre`, or a live `Replying · …` caption.
   String _windowTitle(FolioController ctrl) {
     final l10n = widget.l10nController;
@@ -409,70 +369,17 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     );
   }
 
-  void _scheduleWindowTitle(String title) {
-    if (_lastWindowTitle == title) return;
-    _lastWindowTitle = title;
-    unawaited(BistreDesktopHost.setWindowTitle(title));
-  }
-
-  void _scheduleDesktopThemeSync(BistreThemeData theme) {
-    if (Platform.isAndroid) {
-      if (_lastSyncedAndroidDark == theme.isDark &&
-          _lastSyncedAndroidNavBg == theme.bgCanvas) {
-        return;
-      }
-      _lastSyncedAndroidDark = theme.isDark;
-      _lastSyncedAndroidNavBg = theme.bgCanvas;
-      final iconBrightness = theme.isDark ? Brightness.light : Brightness.dark;
-      SystemChrome.setSystemUIOverlayStyle(
-        SystemUiOverlayStyle(
-          statusBarColor: theme.bgCanvas.withValues(alpha: 0),
-          statusBarIconBrightness: iconBrightness,
-          systemNavigationBarColor: theme.bgCanvas.withValues(alpha: 0),
-          systemNavigationBarContrastEnforced: false,
-          systemNavigationBarIconBrightness: iconBrightness,
-        ),
-      );
-      return;
-    }
-    if (!_isDesktop || _lastSyncedDesktopTheme == theme) return;
-    _lastSyncedDesktopTheme = theme;
-    syncDesktopWindowTheme(theme);
-  }
-
   @override
   Widget build(BuildContext context) {
-    return BistreLocalizations(
-      controller: widget.l10nController,
-      // Rebuild the app only for appearance or locale changes; the shell listens to the
-      // controller itself.
-      child: ListenableBuilder(
-        listenable: Listenable.merge(<Listenable>[
-          widget.l10nController,
-          widget.folioController.appearance,
-        ]),
-        builder: (context, _) {
-          final ctrl = widget.folioController;
-          final look = ctrl.appearance.value;
-          final themeData = _themeFor(
-            look,
-            highContrast: resolveAppHighContrast(context),
-          );
-          _scheduleDesktopThemeSync(themeData);
-          _syncWindowTitle();
-
-          return TickerMode(
-            enabled: _appResumed,
-            child: buildBistreAppShell(
-              l10n: widget.l10nController,
-              look: look,
-              theme: themeData,
-              title: widget.l10nController.t(L10nKey.appTitle),
-              home: FolioShellScreen(controller: ctrl),
-            ),
-          );
-        },
-      ),
+    return BistreRootAppShell(
+      l10nController: widget.l10nController,
+      folioController: widget.folioController,
+      appTitle: () => widget.l10nController.t(L10nKey.appTitle),
+      windowTitle: () => _windowTitle(widget.folioController),
+      windowTitleListenable: widget.folioController,
+      tickersEnabled: _appResumed,
+      syncAndroidSystemUi: true,
+      home: FolioShellScreen(controller: widget.folioController),
     );
   }
 }

@@ -1,7 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -20,18 +16,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'quick_ask_capture_cases.dart';
 import 'support/shell_harness.dart';
 import 'support/test_helpers.dart';
 
-// Minimal valid 1x1 transparent PNG.
-final Uint8List _kTinyPng = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-);
-
-Finder _qaIconBtn(BistreUiIcon icon) =>
+Finder qaIconBtn(BistreUiIcon icon) =>
     find.byWidgetPredicate((w) => w is BistreIconButton && w.icon == icon);
 
-Future<void> _pumpQuickAsk(
+Future<void> pumpQuickAsk(
   WidgetTester tester, {
   required BistreLocalizationController l10n,
   required FolioController ctrl,
@@ -83,7 +75,7 @@ Future<
     FolioController ctrl,
   })
 >
-_bootQuickAskCtrl({String dataDir = 'memory'}) async {
+bootQuickAskCtrl({String dataDir = 'memory'}) async {
   final gw = RecordingStubGateway(seedConnectedOpenAi: true);
   final l10n = loadShellCatalogs();
   final ctrl = FolioController(
@@ -91,7 +83,10 @@ _bootQuickAskCtrl({String dataDir = 'memory'}) async {
     defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
     translateKey: l10n.t,
   );
-  addTearDown(ctrl.dispose);
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
   await ctrl.bootstrap(dataDir);
   return (gw: gw, l10n: l10n, ctrl: ctrl);
 }
@@ -113,8 +108,8 @@ void registerQuickAskTests() {
       final hostCalls = _recordHostCalls();
       var clipboardReads = 0;
       String? clipText = 'Snippet from clipboard';
-      final (:gw, :l10n, :ctrl) = await _bootQuickAskCtrl();
-      await _pumpQuickAsk(
+      final (:gw, :l10n, :ctrl) = await bootQuickAskCtrl();
+      await pumpQuickAsk(
         tester,
         l10n: l10n,
         ctrl: ctrl,
@@ -126,7 +121,7 @@ void registerQuickAskTests() {
       );
 
       expect(clipboardReads, 0);
-      await tester.tap(_qaIconBtn(BistreUiIcon.copy));
+      await tester.tap(qaIconBtn(BistreUiIcon.copy));
       await tester.pumpAndSettle();
       expect(clipboardReads, 1);
       expect(
@@ -134,7 +129,7 @@ void registerQuickAskTests() {
         'Snippet from clipboard',
       );
       clipText = '';
-      await tester.tap(_qaIconBtn(BistreUiIcon.copy));
+      await tester.tap(qaIconBtn(BistreUiIcon.copy));
       await tester.pumpAndSettle();
       expect(clipboardReads, 2);
       expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
@@ -144,7 +139,7 @@ void registerQuickAskTests() {
       expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
       hostCalls.clear();
 
-      await tester.tap(_qaIconBtn(BistreUiIcon.pin));
+      await tester.tap(qaIconBtn(BistreUiIcon.pin));
       await tester.pump();
       expect(
         hostCalls.any(
@@ -157,7 +152,7 @@ void registerQuickAskTests() {
       await tester.pump();
       expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
 
-      await tester.tap(_qaIconBtn(BistreUiIcon.exportIcon));
+      await tester.tap(qaIconBtn(BistreUiIcon.exportIcon));
       await tester.pump();
       expect(
         hostCalls.any(
@@ -189,11 +184,11 @@ void registerQuickAskTests() {
           null,
         ),
       );
-      final (:gw, :l10n, :ctrl) = await _bootQuickAskCtrl();
+      final (:gw, :l10n, :ctrl) = await bootQuickAskCtrl();
       final tid = ctrl.activeThread!.id;
       gw.seedNode(threadId: tid, role: 'user', content: 'Check error');
       await ctrl.selectThread(tid);
-      await _pumpQuickAsk(
+      await pumpQuickAsk(
         tester,
         l10n: l10n,
         ctrl: ctrl,
@@ -249,9 +244,9 @@ void registerQuickAskTests() {
     'QuickAskScreen ComposerNotice hands off Settings and Studio fix links to main window',
     (tester) async {
       final hostCalls = _recordHostCalls();
-      final (:gw, :l10n, :ctrl) = await _bootQuickAskCtrl();
+      final (:gw, :l10n, :ctrl) = await bootQuickAskCtrl();
       final tid = ctrl.activeThread!.id;
-      await _pumpQuickAsk(tester, l10n: l10n, ctrl: ctrl);
+      await pumpQuickAsk(tester, l10n: l10n, ctrl: ctrl);
 
       gw.emit(
         DiagnosticRaisedEvent(threadId: tid, key: 'diag.provider.auth_failed'),
@@ -293,118 +288,7 @@ void registerQuickAskTests() {
     },
   );
 
-  testWidgets(
-    'QuickAskScreen attaches picked files and screenshots and reports capture failure',
-    (tester) async {
-      final tmpDir = Directory.systemTemp.createTempSync('bistre_qa_test_');
-      addTearDown(() => tmpDir.deleteSync(recursive: true));
-      final sampleFile = File('${tmpDir.path}/notes.txt')
-        ..writeAsStringSync('log content');
-      Uint8List? nextScreenshot = _kTinyPng;
-      final (:l10n, :ctrl, gw: _) = await _bootQuickAskCtrl(
-        dataDir: tmpDir.path,
-      );
-      await _pumpQuickAsk(
-        tester,
-        l10n: l10n,
-        ctrl: ctrl,
-        onPickLocalFile: () async => ctrl.attachLocalFile(sampleFile.path),
-        onCaptureScreenshot: () async => nextScreenshot,
-      );
-
-      await tester.tap(_qaIconBtn(BistreUiIcon.paperclip));
-      await tester.pumpAndSettle();
-      expect(ctrl.attachments.length, 1);
-      expect(find.text('notes.txt'), findsOneWidget);
-
-      final screenshotAttached = Completer<void>();
-      void onCtrlChange() {
-        if (ctrl.attachments.length >= 2 && !screenshotAttached.isCompleted) {
-          screenshotAttached.complete();
-        }
-      }
-
-      ctrl.addListener(onCtrlChange);
-      addTearDown(() => ctrl.removeListener(onCtrlChange));
-
-      await tester.tap(_qaIconBtn(BistreUiIcon.eye));
-      for (var i = 0; i < 50 && !screenshotAttached.isCompleted; i++) {
-        await tester.pump();
-        await tester.runAsync(
-          () => screenshotAttached.future.timeout(
-            const Duration(milliseconds: 10),
-            onTimeout: () {},
-          ),
-        );
-      }
-      await tester.pumpAndSettle();
-      expect(ctrl.toast.value?.key, isNull);
-      expect(ctrl.attachments.length, 2);
-      expect(
-        ctrl.attachments.any((a) => a.name.startsWith('screenshot_')),
-        isTrue,
-      );
-
-      nextScreenshot = null;
-      await tester.tap(_qaIconBtn(BistreUiIcon.eye));
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10n.t(L10nKey.quickAskScreenshotFailed)),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets(
-    'BistreQuickAskApp attaches dropped files and decodes screenshot payloads',
-    (tester) async {
-      final tmpDir = Directory.systemTemp.createTempSync('bistre_qa_drop_');
-      addTearDown(() => tmpDir.deleteSync(recursive: true));
-      final dropped = File('${tmpDir.path}/report.log')
-        ..writeAsStringSync('trace');
-      final (:l10n, :ctrl, gw: _) = await _bootQuickAskCtrl();
-      tester.view.physicalSize = const Size(420, 380);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        BistreQuickAskApp(l10nController: l10n, folioController: ctrl),
-      );
-      await tester.pumpAndSettle();
-
-      const codec = StandardMethodCodec();
-      final msg = codec.encodeMethodCall(
-        MethodCall('onFilesDropped', <String>[dropped.path]),
-      );
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'bistre/desktop_host',
-        msg,
-        (_) {},
-      );
-      await tester.pumpAndSettle();
-
-      expect(ctrl.attachments.length, 1);
-      expect(find.text('report.log'), findsOneWidget);
-      expect(
-        BistreQuickAskHost.decodeScreenshotPayload(_kTinyPng),
-        equals(_kTinyPng),
-      );
-      expect(
-        BistreQuickAskHost.decodeScreenshotPayload(base64Encode(_kTinyPng)),
-        equals(_kTinyPng),
-      );
-      expect(
-        BistreQuickAskHost.decodeScreenshotPayload('not-valid-base64!!!'),
-        isNull,
-      );
-      expect(
-        BistreQuickAskHost.decodeScreenshotPayload(
-          Uint8List(kMaxPastedImageBytes + 1),
-        ),
-        isNull,
-      );
-    },
-  );
+  registerQuickAskCaptureTests();
 
   test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
     const winBounds = QuickAskWindowBounds(
@@ -502,6 +386,47 @@ void registerQuickAskTests() {
         expect(ctrl.settingsOpen, isFalse);
         expect(ctrl.activeThread?.id, quickThread.id);
       });
+    },
+  );
+
+  testWidgets(
+    'BistreQuickAskApp applies reduceMotion, rebuilds on OS high contrast, and caches resolved theme',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 440);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final (:l10n, :ctrl, gw: _) = await bootQuickAskCtrl();
+
+      await tester.pumpWidget(
+        BistreQuickAskApp(l10nController: l10n, folioController: ctrl),
+      );
+      await tester.pumpAndSettle();
+
+      BuildContext screenContext() =>
+          tester.element(find.byType(QuickAskScreen));
+      expect(MediaQuery.of(screenContext()).disableAnimations, isFalse);
+
+      final initialTheme = BistreTheme.of(screenContext());
+      l10n.setLocale('vi');
+      await tester.pump();
+      expect(identical(BistreTheme.of(screenContext()), initialTheme), isTrue);
+
+      await ctrl.updateSettings(
+        ctrl.settings.copyWith(reduceMotionOverride: true),
+      );
+      await tester.pump();
+      expect(MediaQuery.of(screenContext()).disableAnimations, isTrue);
+
+      final beforeHighContrast = BistreTheme.of(screenContext());
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+      await tester.pump();
+      final highContrastTheme = BistreTheme.of(screenContext());
+      expect(identical(highContrastTheme, beforeHighContrast), isFalse);
+      expect(highContrastTheme.borderHairline.a, greaterThanOrEqualTo(0.65));
     },
   );
 }
