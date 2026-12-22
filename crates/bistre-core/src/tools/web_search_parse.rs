@@ -35,14 +35,11 @@ fn extract_jsonrpc_value(body: &[u8]) -> Option<Value> {
     if let Ok(val) = serde_json::from_slice::<Value>(body) {
         return Some(val);
     }
-    let text = String::from_utf8_lossy(body);
-    text.lines()
+    String::from_utf8_lossy(body)
+        .lines()
         .rev()
         .filter_map(|line| line.trim().strip_prefix("data:"))
-        .find_map(|rest| match serde_json::from_str::<Value>(rest.trim()) {
-            Ok(v) => Some(v),
-            Err(_) => None,
-        })
+        .find_map(|rest| crate::ok_opt(serde_json::from_str::<Value>(rest.trim())))
 }
 
 pub(crate) fn parse_exa_mcp_response(body: &[u8], limit: usize) -> ExaParseResult {
@@ -201,39 +198,36 @@ pub(crate) fn parse_searx_directory(body: &[u8]) -> Vec<String> {
     let Some(Value::Object(instances)) = root.get("instances") else {
         return Vec::new();
     };
-    let mut ranked: Vec<(u64, String)> = Vec::new();
-    for (url, meta) in instances {
-        if !url.starts_with("https://") || url.contains('@') {
-            continue;
-        }
-        let normal = meta
-            .get("network_type")
-            .and_then(Value::as_str)
-            .unwrap_or("normal")
-            == "normal";
-        let status = meta
-            .pointer("/http/status_code")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let has_err = meta.pointer("/http/error").is_some_and(|v| !v.is_null());
-        if !normal || status != 200 || has_err {
-            continue;
-        }
-        let latency_ms = meta
-            .pointer("/timing/search/all/median")
-            .and_then(Value::as_f64)
-            .filter(|s| s.is_finite() && *s > 0.0 && *s < 5.0)
-            .map_or(9_999, |secs| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "Bounded positive finite latency in (0.0, 5.0) seconds."
-                )]
-                let ms = (secs * 1000.0) as u64;
-                ms
-            });
-        ranked.push((latency_ms, url.trim_end_matches('/').to_owned()));
-    }
+    let mut ranked: Vec<(u64, String)> = instances
+        .iter()
+        .filter(|(url, meta)| {
+            url.starts_with("https://")
+                && !url.contains('@')
+                && meta
+                    .get("network_type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("normal")
+                    == "normal"
+                && meta.pointer("/http/status_code").and_then(Value::as_u64) == Some(200)
+                && meta.pointer("/http/error").is_none_or(Value::is_null)
+        })
+        .map(|(url, meta)| {
+            let latency_ms = meta
+                .pointer("/timing/search/all/median")
+                .and_then(Value::as_f64)
+                .filter(|s| s.is_finite() && *s > 0.0 && *s < 5.0)
+                .map_or(9_999, |secs| {
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "Bounded positive finite latency in (0.0, 5.0) seconds."
+                    )]
+                    let ms = (secs * 1000.0) as u64;
+                    ms
+                });
+            (latency_ms, url.trim_end_matches('/').to_owned())
+        })
+        .collect();
     ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     ranked
         .into_iter()

@@ -45,7 +45,6 @@ pub(crate) const fn peer_identity_allowed(
     same_user && !is_app_container && peer_il >= min_il
 }
 
-#[cfg(windows)]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 #[cfg(windows)]
@@ -56,10 +55,10 @@ fn denied(detail: &'static str) -> BistreError {
 /// A self-relative security descriptor granting the pipe to the current user and `SYSTEM`.
 #[cfg(windows)]
 pub struct OwnerOnlyPipeSecurity {
-    /// `PSECURITY_DESCRIPTOR` from `LocalAlloc`, freed exactly once in `Drop`.
-    descriptor: usize,
     /// Boxed so the pointer handed to the kernel stays stable for this value's lifetime.
     attributes: Box<windows_sys::Win32::Security::SECURITY_ATTRIBUTES>,
+    /// Owned `PSECURITY_DESCRIPTOR` freed in `OwnerOnlySecurityDescriptor::drop`.
+    _descriptor: bistre_protocol::win32_acl::OwnerOnlySecurityDescriptor,
 }
 
 #[cfg(windows)]
@@ -76,78 +75,36 @@ impl core::fmt::Debug for OwnerOnlyPipeSecurity {
     reason = "Audited: the owned security descriptor is immutable and freed once (R29)."
 )]
 // SAFETY: the descriptor is an immutable heap block owned by this value and only read by the
-// kernel; it is freed once, in `Drop`.
+// kernel; it is freed once, in `OwnerOnlySecurityDescriptor::drop`.
 unsafe impl Send for OwnerOnlyPipeSecurity {}
 
 #[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited Win32 token/SDDL FFI for owner-only daemon pipes (R29, ADR-0003)."
-)]
 impl OwnerOnlyPipeSecurity {
-    /// Builds `D:P(A;;GA;;;<current user SID>)(A;;GA;;;SY)S:(ML;;NW;;;ME)` for named pipes.
+    /// Builds `D:P(A;;GA;;;<current user SID>)(A;;GA;;;SY)S:(ML;;NW;;;ME)` for owner-only daemon pipes.
     pub fn new() -> BistreResult<Self> {
-        Self::build("", true)
-    }
-
-    pub(crate) fn from_sddl_flags(ace_flags: &str) -> BistreResult<Self> {
-        Self::build(ace_flags, false)
-    }
-
-    fn build(ace_flags: &str, include_medium_sacl: bool) -> BistreResult<Self> {
-        use windows_sys::Win32::Security::Authorization::{
-            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-        };
         use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
-        let sid = current_user_sid_string()?;
-        let sddl: Vec<u16> = owner_only_pipe_sddl(&sid, ace_flags, include_medium_sacl)
-            .encode_utf16()
-            .chain(core::iter::once(0))
-            .collect();
-        let mut descriptor: *mut core::ffi::c_void = core::ptr::null_mut();
-        // SAFETY: `sddl` is a NUL-terminated UTF-16 string that outlives the call; the
-        // descriptor out-pointer is valid and the size out-pointer may be null.
-        let ok = unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                SDDL_REVISION_1,
-                &raw mut descriptor,
-                core::ptr::null_mut(),
-            )
-        };
-        if ok == 0 || descriptor.is_null() {
-            return Err(denied("pipe_security_descriptor"));
-        }
+        let sid = bistre_protocol::win32_acl::current_user_sid_string()
+            .map_err(|_| denied("pipe_sid_string"))?;
+        let sddl = owner_only_pipe_sddl(&sid, "", true);
+        let descriptor = bistre_protocol::win32_acl::OwnerOnlySecurityDescriptor::from_sddl(&sddl)
+            .map_err(|_| denied("pipe_security_descriptor"))?;
         let len = u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
             .map_err(|_| denied("pipe_security_descriptor"))?;
+        let raw_sd = descriptor.as_raw_ptr();
         Ok(Self {
-            descriptor: descriptor as usize,
             attributes: Box::new(SECURITY_ATTRIBUTES {
                 nLength: len,
-                lpSecurityDescriptor: descriptor,
+                lpSecurityDescriptor: raw_sd,
                 bInheritHandle: 0,
             }),
+            _descriptor: descriptor,
         })
     }
 
     /// The `SECURITY_ATTRIBUTES*` for `CreateNamedPipeW`, valid while `self` lives.
     pub fn as_raw_attributes(&mut self) -> *mut core::ffi::c_void {
         (&raw mut *self.attributes).cast()
-    }
-}
-
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited: frees the LocalAlloc'd security descriptor exactly once (R29)."
-)]
-impl Drop for OwnerOnlyPipeSecurity {
-    fn drop(&mut self) {
-        use windows_sys::Win32::Foundation::LocalFree;
-        // SAFETY: `descriptor` came from ConvertStringSecurityDescriptorToSecurityDescriptorW
-        // (LocalAlloc) and is freed only here.
-        unsafe { LocalFree(self.descriptor as *mut core::ffi::c_void) };
     }
 }
 
@@ -292,50 +249,10 @@ fn token_integrity_rid(token: windows_sys::Win32::Foundation::HANDLE) -> BistreR
     Ok(unsafe { *rid_ptr })
 }
 
-/// The `TOKEN_USER` of `process`'s primary token, in an 8-byte-aligned buffer.
-#[cfg(windows)]
-fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> BistreResult<Vec<u64>> {
-    use windows_sys::Win32::Security::TokenUser;
-    let token = open_process_token(process)?;
-    query_token_info(token.0, TokenUser)
-}
-
-/// The current user's SID in string form (`S-1-5-21-...`).
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited Win32 SID-to-string FFI for the owner-only pipe DACL (R29)."
-)]
-fn current_user_sid_string() -> BistreResult<String> {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-    use windows_sys::Win32::Security::TOKEN_USER;
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-
-    // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
-    let aligned = token_user(unsafe { GetCurrentProcess() })?;
-    // SAFETY: the buffer holds a TOKEN_USER written by GetTokenInformation and is aligned.
-    let user = unsafe { &*aligned.as_ptr().cast::<TOKEN_USER>() };
-    let mut wide: *mut u16 = core::ptr::null_mut();
-    // SAFETY: `user.User.Sid` points into `aligned`, which is alive; `wide` is a valid out-pointer.
-    if unsafe { ConvertSidToStringSidW(user.User.Sid, &raw mut wide) } == 0 || wide.is_null() {
-        return Err(denied("pipe_sid_string"));
-    }
-    let mut len = 0_usize;
-    // SAFETY: ConvertSidToStringSidW returns a NUL-terminated UTF-16 string.
-    while unsafe { *wide.add(len) } != 0 && len < 256 {
-        len += 1;
-    }
-    // SAFETY: `len` UTF-16 units starting at `wide` were just walked and are initialized.
-    let text = String::from_utf16(unsafe { core::slice::from_raw_parts(wide, len) })
-        .map_err(|_| denied("pipe_sid_string"));
-    // SAFETY: the string was allocated by ConvertSidToStringSidW with LocalAlloc.
-    unsafe { LocalFree(wide.cast()) };
-    text
-}
-
 /// Verifies that `peer_pid` runs as the current user, is not an `AppContainer`, and holds
 /// at least `SECURITY_MANDATORY_MEDIUM_RID` integrity (allowing Medium-vs-High elevation pairs).
+///
+/// Fails closed: any lookup error is an `Err`, which the caller treats as "do not talk".
 #[cfg(windows)]
 #[expect(
     unsafe_code,
@@ -428,42 +345,28 @@ pub fn pipe_client_is_current_user(
     peer_pid_is_trusted_current_user(client_pid)
 }
 
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited Win32 handle-based owner-only DACL hardening (SetSecurityInfo, CreateFileW, GetFileInformationByHandle) (R2-E2)."
-)]
-#[path = "pipe_identity_win32.rs"]
-mod win32;
-
-#[cfg(windows)]
-pub(crate) use win32::restrict_handle_owner_only;
-#[cfg(windows)]
-pub use win32::restrict_path_owner_only;
-
-/// Enforces `0o700` (directories) or `0o600` (files) on Unix, rejecting symlinks (`A-049`, `R2-E2`).
-#[cfg(unix)]
-pub fn restrict_path_owner_only(path: &std::path::Path) -> bistre_protocol::BistreResult<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let meta = std::fs::symlink_metadata(path).map_err(|_| {
-        bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InternalError,
-            "acl_stat",
-        )
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InternalError,
-            "acl_symlink_rejected",
-        ));
+/// Enforces owner-only permissions (`0o700`/`0o600` on Unix, protected DACL on Windows),
+/// rejecting symlinks and NTFS reparse points (`A-049`, `R2-E2`).
+pub fn restrict_path_owner_only(path: &std::path::Path) -> BistreResult<()> {
+    #[cfg(windows)]
+    {
+        bistre_protocol::win32_acl::restrict_path_owner_only(path).map_err(|_| denied("acl_apply"))
     }
-    let mode = if meta.is_dir() { 0o700 } else { 0o600 };
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|_| {
-        bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InternalError,
-            "acl_apply",
-        )
-    })
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_stat"))?;
+        if meta.file_type().is_symlink() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "acl_symlink_rejected",
+            ));
+        }
+        let mode = if meta.is_dir() { 0o700 } else { 0o600 };
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_apply"))
+    }
 }
 
 /// The calling process's real user id (Unix), for comparing a socket peer's credentials.
@@ -493,7 +396,8 @@ mod win32_tests {
     fn owner_only_pipe_security_contains_medium_integrity_sacl() -> BistreResult<()> {
         use windows_sys::Win32::Security::{ACL, GetSecurityDescriptorSacl};
 
-        let sid = current_user_sid_string()?;
+        let sid = bistre_protocol::win32_acl::current_user_sid_string()
+            .map_err(|_| denied("pipe_sid_string"))?;
         assert!(sid.starts_with("S-1-"), "{sid}");
         let mut security = OwnerOnlyPipeSecurity::new()?;
         assert!(!security.as_raw_attributes().is_null());
@@ -501,10 +405,10 @@ mod win32_tests {
         let mut sacl_present = 0_i32;
         let mut sacl_defaulted = 0_i32;
         let mut sacl: *mut ACL = core::ptr::null_mut();
-        // SAFETY: `security.descriptor` is a valid security descriptor owned by `security`.
+        // SAFETY: `security.attributes.lpSecurityDescriptor` is a valid security descriptor owned by `security`.
         let ok = unsafe {
             GetSecurityDescriptorSacl(
-                security.descriptor as *mut core::ffi::c_void,
+                security.attributes.lpSecurityDescriptor,
                 &raw mut sacl_present,
                 &raw mut sacl,
                 &raw mut sacl_defaulted,
