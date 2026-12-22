@@ -205,6 +205,7 @@ impl StorageHandle {
         ensure_default_workspace(&writer_conn)?;
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
+        schema_v21::purge_legacy_builtin_prompts(&writer_conn)?;
         // Rebuild any stale FTS5 index BEFORE enabling `secure-delete = 1` so the rebuild never
         // resets `secure-delete` back to default (`R2-S5`).
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);

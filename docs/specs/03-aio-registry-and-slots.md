@@ -1,15 +1,15 @@
 # Spec 03: Synthesized AIO Model Registry & Task Slots
 
 ## 1. Zero Hardcoded Models
-Bistre ships zero hardcoded model IDs or pricing tables in application binaries. The registry synthesizer in `crates/bistre-core` merges live and signed Track-A catalog layers deterministically:
-1. Signed Baseline Catalog Pack (Track A): Offline `minisign`-verified snapshot shipped/updated independently of app binaries.
-2. Upstream Catalog Sources (every output kind, not text only):
+Bistre ships zero hardcoded model IDs or pricing tables in application binaries. Live catalog loading in `crates/bistre-core/src/catalog/registry.rs` uses the four upstream `PRICING_SOURCES` entries (`openrouter`, `openrouter_images`, `openrouter_videos`, `litellm`) plus user overrides; the target layered model is:
+1. Signed Baseline Catalog Pack (Track A) `[Planned / unimplemented]`: Offline `minisign`-verified snapshot shipped/updated independently of app binaries (not yet implemented in `crates/`).
+2. Upstream Catalog Sources (implemented via `PRICING_SOURCES` in `crates/bistre-core/src/catalog/registry.rs`, every output kind, not text only):
    - OpenRouter (`/api/v1/models?output_modalities=all`, `/api/v1/images/models`, `/api/v1/videos/models`): modalities, limits, token, image, and video prices, voices, format choices
    - LiteLLM (`model_prices_and_context_window.json`): each provider's own entries, token prices, and per-image, per-second, and per-character media prices
-3. Local Endpoint Probes ($0 Priority):
-   - Ollama (`/api/tags` + `/api/show`)
-   - llama.cpp server (`/v1/models` + `/props`)
-   - ComfyUI (`/object_info`)
+3. Local Endpoint Probes ($0 Priority) `[Planned / unimplemented]`:
+   - Ollama (`/api/tags` + `/api/show`) `[Planned / unimplemented]`
+   - llama.cpp server (`/v1/models` + `/props`) `[Planned / unimplemented]`
+   - ComfyUI (`/object_info`) `[Planned / unimplemented]`
 4. User Overrides: Explicit per-model aliases, custom pricing (`MoneyMicros`), context limits, and endpoint overrides stored locally in SQLite.
 
 ## 2. Deterministic Merge Precedence
@@ -31,7 +31,7 @@ Settings > Default models holds one app-wide choice for chats and one per backgr
 
 ## Pricing Refresh Policy
 - Public lists (`PRICING_SOURCES`) are fetched at most once per 24 h: at engine start when `AppSettings.pricing_auto_refresh` is on (default), or when the user presses Update prices now (Settings → Safety & Budget). A run never starts a fetch.
-- The merged table, its voices and format choices, and the namespace list are cached in `<data_dir>/pricing_cache.json` with `PRICE_CACHE_FORMAT` (8); a cache from another format version is ignored and rebuilt, and a fresh cache counts as the last successful sync. Writes are atomic (temp → `sync_all` → rename).
+- The merged table, its voices and format choices, and the namespace list are cached in `<data_dir>/pricing_cache.json` with `PRICE_CACHE_FORMAT` (10); a cache from another format version is ignored and rebuilt, and a fresh cache counts as the last successful sync. Writes are atomic (temp → `sync_all` → rename).
 - With automatic updates off and no cache, unknown prices show the quiet "price unavailable" info; while a spending cap is active such a request is blocked until the user allows it once (Spec 06 "Unknown prices").
 - `EngineClient::model_context_tokens(provider_id, model)` serves the composer ring: a saved per-model override, else the scoped catalog window.
 
