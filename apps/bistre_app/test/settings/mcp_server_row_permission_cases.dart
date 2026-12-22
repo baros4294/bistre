@@ -34,7 +34,9 @@ void registerMcpServerRowPermissionTests() {
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(c.dispose);
     await c.loadAgentWorkspaceConfig();
-    String eff(String n) => effectiveMcpToolPermissionFor(c, 'srv1', n);
+    String eff(String n) =>
+        c.threadStore.toolPermissions[mcpToolPermissionKey('srv1', n)] ??
+        effectiveMcpServerPermissionFor(c, 'srv1');
     expect(cachedMcpToolsFor(c, 'srv1'), ['create_issue', 'read_issue']);
     expect(eff('read_issue'), 'ask');
     final w = AnimatedBuilder(
