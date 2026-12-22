@@ -201,18 +201,15 @@ async fn serve_windows_named_pipe(
             drop(slot);
             break;
         };
-        let slot = match res {
-            Ok(()) => {
-                backoff.failures = 0;
-                Some(slot)
+        let slot = if res.is_ok() {
+            backoff.failures = 0;
+            Some(slot)
+        } else {
+            drop(slot);
+            if !backoff.wait_or_stop(&mut stop_rx).await {
+                break;
             }
-            Err(_) => {
-                drop(slot);
-                if !backoff.wait_or_stop(&mut stop_rx).await {
-                    break;
-                }
-                None
-            }
+            None
         };
         let Some(next) = create_owner_only_pipe_with_retry(
             &options,

@@ -128,9 +128,12 @@ impl PowerGuardBackend for Win32PowerGuard {
 
         // SAFETY: `handle` was just returned valid by `PowerCreateRequest`.
         let sys_ok = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } != 0;
+        // SAFETY: `handle` was just returned valid by `PowerCreateRequest`.
         let exec_ok = unsafe { PowerSetRequest(handle, PowerRequestExecutionRequired) } != 0;
-        let display_held = policy.windows_keep_awake_on_battery
-            && unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired) } != 0;
+        let display_held = policy.windows_keep_awake_on_battery && {
+            // SAFETY: `handle` was just returned valid by `PowerCreateRequest`.
+            unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired) != 0 }
+        };
         if !sys_ok && !exec_ok {
             // SAFETY: Close unused handle on total failure.
             if unsafe { CloseHandle(handle) } == 0 {
