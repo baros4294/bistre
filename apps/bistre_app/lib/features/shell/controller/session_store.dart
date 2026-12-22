@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
@@ -8,6 +7,8 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'stores/session_run_helpers.dart';
+
+export 'stores/session_run_helpers.dart' show approvalSummary;
 
 /// Mutable O(T) background-thread delta accumulator (avoids O(T^2) string concatenation
 /// while streaming runs execute in non-active threads).
@@ -235,6 +236,11 @@ class SessionStore extends ChangeNotifier {
   /// Narrow notifier for composer-relevant session state (streaming, backoff, diagnostics, steering).
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
 
+  /// Scoped revision notifier for subagent transcript/mailbox updates (`subRunId == null` means wildcard resync).
+  final ValueNotifier<({String? subRunId, int rev})>
+  subagentTranscriptRevision = ValueNotifier((subRunId: null, rev: 0));
+  int _subagentRev = 0;
+
   // --- A-039: Monotonic Event Watermark & Dead-Approval Guard ---
 
   /// Returns false for stale/duplicate sequenced events within the same daemon epoch.
@@ -273,6 +279,7 @@ class SessionStore extends ChangeNotifier {
     eventStreamDisconnected = false;
     eventResubscribesLeft = kMaxEventResubscribes;
     clearDisconnectDiagnostic();
+    bumpSubagentTranscriptRevision();
   }
 
   void applyDiagnosticEvent(
@@ -309,6 +316,14 @@ class SessionStore extends ChangeNotifier {
 
   void syncLiveRunsFromAgentRuns(List<EngineAgentRun> runs) =>
       syncLiveRunMapsFromAgentRuns(runs, liveRunsByRunId, parentRunIdByRunId);
+
+  void updateAgentRuns(
+    List<EngineAgentRun> active,
+    List<EngineAgentRun> recent,
+  ) {
+    agentRuns = mergeActiveAndRecentAgentRuns(active, recent);
+    syncLiveRunsFromAgentRuns(agentRuns);
+  }
 
   bool isSubagentRun(String runId) =>
       isSubagentRunId(runId, parentRunIdByRunId, agentRuns);
@@ -491,6 +506,14 @@ class SessionStore extends ChangeNotifier {
     if (!disposed) composerRevision.value++;
   }
 
+  void bumpSubagentTranscriptRevision([String? subRunId]) {
+    if (disposed) return;
+    subagentTranscriptRevision.value = (
+      subRunId: (subRunId != null && subRunId.isNotEmpty) ? subRunId : null,
+      rev: ++_subagentRev,
+    );
+  }
+
   void notify() {
     if (!disposed) notifyListeners();
   }
@@ -502,41 +525,9 @@ class SessionStore extends ChangeNotifier {
     feedRevision.dispose();
     sidebarRunRevision.dispose();
     composerRevision.dispose();
+    subagentTranscriptRevision.dispose();
     eventReconnectTimer?.cancel();
     unawaited(eventSub?.cancel());
     super.dispose();
   }
-}
-
-/// Argument names that say what a tool acts on, in the order they are tried.
-const List<String> _approvalTargetKeys = <String>[
-  'path',
-  'file',
-  'file_path',
-  'url',
-  'command',
-  'query',
-  'pattern',
-  'name',
-];
-
-/// One-line title of a tool waiting for approval: the tool and what it acts on
-/// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
-/// arguments name no target or are not a JSON object.
-String approvalSummary(String toolName, String argumentsJson) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(argumentsJson);
-  } on FormatException {
-    return toolName;
-  }
-  if (decoded is! Map<String, Object?>) return toolName;
-  for (final key in _approvalTargetKeys) {
-    final value = decoded[key];
-    if (value is String && value.trim().isNotEmpty) {
-      final target = value.trim().split('\n').first;
-      return '$toolName $target';
-    }
-  }
-  return toolName;
 }
