@@ -329,7 +329,10 @@ fn bench_sse_and_tokenizer() -> TestResult {
         })
         .collect();
     let gemini_slices: Vec<&[u8]> = gemini_chunks.iter().map(String::as_bytes).collect();
-    let custom_slices: Vec<&[u8]> = vec![sse_chunk.as_slice(); 1_000];
+    let gemini_gen_chunk = b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"sepia ink token \"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"test-chat-model\"}\n\n";
+    let gemini_gen_slices: Vec<&[u8]> = vec![gemini_gen_chunk.as_slice(); 1_000];
+    let custom_chunk = b"data: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"sepia ink token \"},\"finish_reason\":null}],\"usage\":null}\n\n";
+    let custom_slices: Vec<&[u8]> = vec![custom_chunk.as_slice(); 1_000];
 
     for (name, dialect, slices) in [
         (
@@ -346,6 +349,11 @@ fn bench_sse_and_tokenizer() -> TestResult {
             "sse_stream_gemini_1000",
             ProviderDialect::GoogleGemini,
             gemini_slices.as_slice(),
+        ),
+        (
+            "sse_stream_gemini_generate_content_1000",
+            ProviderDialect::GoogleGemini,
+            gemini_gen_slices.as_slice(),
         ),
         (
             "sse_stream_custom_openai_1000",

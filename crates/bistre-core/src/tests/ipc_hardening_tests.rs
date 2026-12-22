@@ -574,3 +574,46 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
     tokio::time::timeout(Duration::from_secs(1), notified).await?;
     Ok(())
 }
+
+/// Protocol-agnostic `daemon_version_probe` answers across protocol skew without resetting the
+/// daemon's idle activity timer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn version_probe_answers_across_protocol_skew_without_touching_idle_timer() -> TestResult {
+    let dir = tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let apps = Arc::new(AttachedApps::default());
+
+    let (mut client, server) = tokio::io::duplex(4096);
+    let eng_srv = Arc::clone(&engine);
+    let apps_srv = Arc::clone(&apps);
+    let srv_task = tokio::spawn(async move {
+        serve_ipc_connection(eng_srv.as_ref(), server, &apps_srv).await;
+    });
+    let probe_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION.saturating_add(99),
+        request_id: 77,
+        method: crate::ipc_client::DAEMON_VERSION_PROBE.to_owned(),
+        params: serde_json::Value::Null,
+    };
+    write_ipc_frame(&mut client, &probe_req).await?;
+    let resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
+    srv_task.await?;
+
+    assert!(resp.error.is_none());
+    assert_eq!(resp.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(
+        resp.payload
+            .get("protocol_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(u64::from(IPC_PROTOCOL_VERSION))
+    );
+    assert_eq!(
+        resp.payload
+            .get("core_version")
+            .and_then(serde_json::Value::as_str),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert!(resp.payload.get("health").is_some_and(|v| !v.is_null()));
+    assert_eq!(apps.last_activity_ms(), 0);
+    Ok(())
+}
