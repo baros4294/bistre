@@ -27,6 +27,14 @@ class PassageBranchPager extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    Widget navBtn(BistreUiIcon icon, L10nKey labelKey, int delta, bool canGo) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 22,
+          semanticsLabel: l10n.t(labelKey),
+          onPressed: canGo ? () => onDelta(delta) : null,
+        );
     return bistrePanel(
       theme.bgSurface,
       radius: BistreRadius.full,
@@ -35,12 +43,11 @@ class PassageBranchPager extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIconButton(
-              icon: BistreUiIcon.chevronStart,
-              size: 12,
-              dimension: 22,
-              semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
-              onPressed: index > 0 ? () => onDelta(-1) : null,
+            navBtn(
+              BistreUiIcon.chevronStart,
+              L10nKey.chatBranchPrev,
+              -1,
+              index > 0,
             ),
             BistreSpacing.sym(3).pad(
               InkText.caption(
@@ -51,12 +58,11 @@ class PassageBranchPager extends StatelessWidget {
                 color: theme.accentBrass,
               ),
             ),
-            BistreIconButton(
-              icon: BistreUiIcon.chevronEnd,
-              size: 12,
-              dimension: 22,
-              semanticsLabel: l10n.t(L10nKey.chatBranchNext),
-              onPressed: index + 1 < total ? () => onDelta(1) : null,
+            navBtn(
+              BistreUiIcon.chevronEnd,
+              L10nKey.chatBranchNext,
+              1,
+              index + 1 < total,
             ),
           ],
         ),

@@ -3,37 +3,31 @@
 //! Pure data types, Markdown parsing/rendering, normalization, and deduplication live in
 //! [`bistre_protocol::stage_handoff`].
 
-use bistre_protocol::NodeRecord;
 pub(crate) use bistre_protocol::stage_handoff::{
     STAGE_HANDOFF_META_KEY, StageHandoffLedgers, apply_ledgers_to_summary_body,
     collect_branch_ledgers, format_subagent_task_prompt,
 };
+use bistre_protocol::{BistreResult, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
 /// Loads the active branch's stage-handoff ledgers for `thread_id`, respecting any context pin.
-#[must_use]
-pub(crate) fn load_thread_ledgers(storage: &StorageHandle, thread_id: &str) -> StageHandoffLedgers {
-    let loaded = (|| -> bistre_protocol::BistreResult<StageHandoffLedgers> {
-        let Some(head_id) = storage
-            .get_thread(thread_id)?
-            .and_then(|t| t.active_head_node_id)
-        else {
-            return Ok(StageHandoffLedgers::default());
-        };
-        let branch = storage.list_branch(thread_id, &head_id)?;
-        let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-        let slice = super::from_pin(&branch, pin.as_deref());
-        Ok(collect_branch_ledgers(slice))
-    })();
-    loaded.unwrap_or_else(|err| {
-        tracing::warn!(
-            key = err.key.as_key(),
-            thread_id,
-            "failed to load stage handoff ledgers"
-        );
-        StageHandoffLedgers::default()
-    })
+fn load_thread_ledgers(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<StageHandoffLedgers> {
+    let Some(head_id) = storage
+        .get_thread(thread_id)?
+        .and_then(|t| t.active_head_node_id)
+    else {
+        return Ok(StageHandoffLedgers::default());
+    };
+    let branch = storage.list_branch(thread_id, &head_id)?;
+    let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+    Ok(collect_branch_ledgers(super::from_pin(
+        &branch,
+        pin.as_deref(),
+    )))
 }
 
 /// Prepares subagent tasks and effective handoff ledgers (omitting ledgers for `blind_verifier`).
@@ -52,7 +46,14 @@ pub(crate) fn prepare_subagent_handoff(
             .collect();
         return (sanitized, StageHandoffLedgers::default());
     }
-    let mut ledgers = load_thread_ledgers(storage, thread_id);
+    let mut ledgers = load_thread_ledgers(storage, thread_id).unwrap_or_else(|err| {
+        tracing::warn!(
+            key = err.key.as_key(),
+            thread_id,
+            "failed to load stage handoff ledgers"
+        );
+        StageHandoffLedgers::default()
+    });
     ledgers.merge_from(&StageHandoffLedgers::from_tool_args(args));
     (tasks, ledgers)
 }

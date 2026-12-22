@@ -189,6 +189,8 @@ Widget buildRewindFileCard(
                     label: l.t(lbl),
                     compact: true,
                     primary: prim,
+                    selected: prim,
+                    inMutuallyExclusiveGroup: true,
                     onPressed: () => onToggle(add),
                   ),
               ],

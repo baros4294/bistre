@@ -34,7 +34,8 @@ class PinnedContextBanner extends StatelessWidget {
       Row(
         spacing: 6,
         children: [
-          const FolioDivider().exp,
+          const Expanded(child: FolioDivider()),
+          const SizedBox(width: 4),
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
           InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
@@ -46,7 +47,8 @@ class PinnedContextBanner extends StatelessWidget {
             size: 11,
             dimension: 24,
           ),
-          const FolioDivider().exp,
+          const SizedBox(width: 4),
+          const Expanded(child: FolioDivider()),
         ],
       ),
     );
@@ -215,10 +217,6 @@ class StreamingPassageCard extends StatelessWidget {
     this.onQuoteThinking,
     this.onToolApproval,
     this.onApproveScoped,
-    this.onApproveToolOnce,
-    this.onApproveToolChat,
-    this.onDenyTool,
-    this.onStopTool,
     this.onRewindCheckpoint,
   });
 
@@ -235,10 +233,6 @@ class StreamingPassageCard extends StatelessWidget {
   final ValueChanged<String>? onOpenLink, onQuoteThinking;
   final ToolApprovalResponder? onToolApproval;
   final ScopedToolApprovalCallback? onApproveScoped;
-  final FutureOr<void> Function(String)? onApproveToolOnce,
-      onApproveToolChat,
-      onDenyTool,
-      onStopTool;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -297,9 +291,7 @@ class StreamingPassageCard extends StatelessWidget {
               steps: combinedSteps,
               liveThinking: liveThinking,
               liveThinkingRope: liveThinkingRope,
-              liveThinkingVersion: hasLiveThinking
-                  ? (turn?.thinkingVersion ?? 0)
-                  : 0,
+              liveThinkingVersion: hasLiveThinking ? turn!.thinkingVersion : 0,
               liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
               totalDurationMs: committedDurationMs,
               isStreaming: true,
@@ -316,10 +308,6 @@ class StreamingPassageCard extends StatelessWidget {
               onQuoteThinking: onQuoteThinking,
               onToolApproval: onToolApproval,
               onApproveScoped: onApproveScoped,
-              onApproveOnce: onApproveToolOnce,
-              onApproveChat: onApproveToolChat,
-              onDeny: onDenyTool,
-              onStop: onStopTool,
               onRewindCheckpoint: onRewindCheckpoint,
               onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,
