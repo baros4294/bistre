@@ -4,13 +4,14 @@
 use bistre_protocol::{
     MoneyMicros, NodeRole, RunStatus, SpendPurpose, ThreadMode, UnattendedPolicy,
 };
-use bistre_storage::failpoints::{FailAction, FailpointScope};
+use bistre_storage::failpoints::{FailAction, FailpointScope, check_bail, check_hit};
 use bistre_storage::wal_maintenance::{
     ChunkKind, StagedChunkWrite, StreamingWalCheckpointer, WAL_FLUSH_BYTES_HARD,
 };
 use bistre_storage::{
-    AtomicAssistantCommit, AtomicManualContinueCommit, AtomicRunCompletion, AtomicTurnFinalization,
-    AtomicWalletSettlement, CreateAgentRunParams, StorageHandle,
+    AgentRunUpdate, AtomicAssistantCommit, AtomicManualContinueCommit, AtomicRunCompletion,
+    AtomicTurnFinalization, AtomicWalletSettlement, CURRENT_SCHEMA_VERSION, CreateAgentRunParams,
+    StorageHandle, build_legacy_schema_fixture,
 };
 use tempfile::tempdir;
 
@@ -121,6 +122,13 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("after_commit.sqlite"))?;
     let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
+    storage.update_agent_run(
+        run_id.clone(),
+        AgentRunUpdate {
+            partial_text_buffer: Some("stale-buffer".to_owned()),
+            ..AgentRunUpdate::default()
+        },
+    )?;
 
     {
         let mut fp = FailpointScope::new();
@@ -160,6 +168,7 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
 
     let run = storage.get_agent_run(&run_id)?.ok_or("missing run")?;
     assert_eq!(run.status, RunStatus::Completed);
+    assert_eq!(run.step_index, 1);
     assert_eq!(run.partial_text_buffer, "");
     assert_eq!(run.cost_micros, MoneyMicros::from_micros(2_500));
     assert_eq!(
@@ -222,6 +231,7 @@ fn manual_continue_atomic_commit_unifies_run_status_and_wallet_settlement() -> T
         committed.run.as_ref().map(|r| r.status),
         Some(RunStatus::Completed)
     );
+    assert_eq!(committed.run.as_ref().map(|r| r.step_index), Some(2));
     assert_eq!(
         storage
             .recover_interrupted_runs_atomic(&[])?
@@ -296,5 +306,45 @@ fn wal_backpressure_restages_and_recovers_100_percent_without_sequence_gaps() ->
         assert_eq!(*seq, i64::try_from(idx)?);
     }
     let _stats = storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn failpoint_scope_skip_count_and_drop_cleanup() {
+    {
+        let mut fp = FailpointScope::new();
+        fp.arm_once("fp_skip", FailAction::Hit, 1);
+        assert!(!check_hit("fp_skip"));
+        assert!(check_hit("fp_skip"));
+        assert!(!check_hit("fp_skip"));
+        assert_eq!(fp.hit_count("fp_skip"), 1);
+
+        fp.arm("fp_drop", FailAction::Hit, 0, None);
+        assert!(check_hit("fp_drop"));
+    }
+    assert!(!check_hit("fp_drop"));
+    assert!(check_bail("fp_drop").is_ok());
+}
+
+#[test]
+fn legacy_schema_fixture_validates_version_bounds() -> TestResult {
+    let dir = tempdir()?;
+    assert!(build_legacy_schema_fixture(&dir.path().join("v0.sqlite"), 0).is_err());
+    assert!(
+        build_legacy_schema_fixture(&dir.path().join("vcur.sqlite"), CURRENT_SCHEMA_VERSION)
+            .is_err()
+    );
+
+    let v1_path = dir.path().join("v1.sqlite");
+    build_legacy_schema_fixture(&v1_path, 1)?;
+    let v1_conn = rusqlite::Connection::open(&v1_path)?;
+    let v1_ver: u32 = v1_conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    assert_eq!(v1_ver, 1);
+
+    let v3_path = dir.path().join("v3.sqlite");
+    build_legacy_schema_fixture(&v3_path, 3)?;
+    let v3_conn = rusqlite::Connection::open(&v3_path)?;
+    let v3_ver: u32 = v3_conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    assert_eq!(v3_ver, 3);
     Ok(())
 }

@@ -75,7 +75,6 @@ mod imp {
     #[derive(Debug)]
     pub struct FailpointScope {
         _lock: MutexGuard<'static, ()>,
-        armed: Vec<String>,
     }
 
     impl FailpointScope {
@@ -84,10 +83,7 @@ mod imp {
         pub fn new() -> Self {
             let lock = lock_or_recover(TEST_LOCK.get_or_init(|| Mutex::new(())), "failpoint_lock");
             lock_or_recover(registry(), "failpoint_registry").clear();
-            Self {
-                _lock: lock,
-                armed: Vec::new(),
-            }
+            Self { _lock: lock }
         }
 
         /// Arms `name` to fire once with `action` after skipping `skip` hits.
@@ -107,15 +103,6 @@ mod imp {
                     hits: 0,
                 },
             );
-            if !self.armed.iter().any(|n| n == name) {
-                self.armed.push(name.to_owned());
-            }
-        }
-
-        /// Disarms a specific failpoint immediately.
-        pub fn disarm(&mut self, name: &str) {
-            lock_or_recover(registry(), "failpoint_registry").remove(name);
-            self.armed.retain(|n| n != name);
         }
 
         /// Returns how many times `name` has fired in this scope.
@@ -135,10 +122,7 @@ mod imp {
 
     impl Drop for FailpointScope {
         fn drop(&mut self) {
-            let mut map = lock_or_recover(registry(), "failpoint_registry");
-            for name in &self.armed {
-                map.remove(name);
-            }
+            lock_or_recover(registry(), "failpoint_registry").clear();
         }
     }
 

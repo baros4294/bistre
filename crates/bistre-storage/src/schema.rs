@@ -380,12 +380,6 @@ pub fn build_legacy_schema_fixture(db_path: &Path, target_version: u32) -> Bistr
         .map_err(map_sqlite_err)?;
     tx.commit().map_err(map_sqlite_err)?;
     ensure_default_workspace(&conn)?;
-    if target_version >= 2 {
-        ensure_default_assistant_if_empty(&conn)?;
-    }
-    if target_version >= 3 {
-        seed_builtin_providers_once(&conn)?;
-    }
     Ok(())
 }
 
