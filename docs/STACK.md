@@ -46,7 +46,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 
 ## 7. Research, Audit, and Optimization Workflows
 
-- High-stakes audits (specs, harnesses, security leads, major PRs): follow `.agents/skills/open-peer-review/SKILL.md` (4 parallel lenses, blind fresh-context verification, severity triage, and dismissed ledger).
-- Open-ended architecture exploration: follow `.agents/skills/open-hypothesis-lab/SKILL.md` (hard invariant floors, dual-track `in_contract` vs `paradigm_shift` generation, randomized pairwise tournament, lineage-tracked evolution).
-- Baseline verification before optimization: follow `.agents/skills/open-result-reproduction/SKILL.md` (SHA-256 read-only input lock, pre-registered tolerances, blind deterministic runs, zero leakage, strict reproduction verdicts).
-- Algorithmic/hot-path optimization (compaction, scheduling, parsing, rendering): follow `.agents/skills/open-evo-code/SKILL.md` (profile first, bounded `EVOLVE-BLOCK`s, immutable subprocess evaluator with deterministic work counters and `0.0` broken-mutant gate, disjoint frozen `holdout_eval`, `N`/`2N`/`4N` scaling audit, and differential Rust/Dart equivalence tests + release AOT re-benchmarking).
+- Audits (specs, harnesses, security, major PRs): `.agents/skills/open-peer-review/SKILL.md` (4 parallel lenses, blind fresh-context verification, dismissed ledger).
+- Open-ended exploration: `.agents/skills/open-hypothesis-lab/SKILL.md` (invariant floors, `in_contract` vs `paradigm_shift` tracks, randomized pairwise tournament, lineage evolution).
+- Baseline verification: `.agents/skills/open-result-reproduction/SKILL.md` (SHA-256 read-only input lock, pre-registered tolerances, blind deterministic runs, strict verdicts).
+- Algorithmic/hot-path optimization: `.agents/skills/open-evo-code/SKILL.md` (profile first, bounded `EVOLVE-BLOCK`s, immutable subprocess evaluator + `0.0` mutant gate, frozen `holdout_eval`, `N`/`2N`/`4N` scaling, Rust/Dart equivalence + release AOT benchmarks).
