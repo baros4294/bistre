@@ -204,6 +204,13 @@ pub(crate) fn resolve_shell_approval_context(
     }
 }
 
+fn bounded_feedback(feedback: Option<&str>) -> Option<String> {
+    feedback
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|fb| fb.chars().take(2000).collect())
+}
+
 /// Formats a tool rejection message, appending trimmed/bounded user steering feedback when allowed.
 #[must_use]
 pub(crate) fn format_rejection_with_feedback(
@@ -211,16 +218,23 @@ pub(crate) fn format_rejection_with_feedback(
     feedback: Option<&str>,
     allow_feedback: bool,
 ) -> String {
-    if !allow_feedback {
-        return base.to_owned();
+    if allow_feedback && let Some(fb) = bounded_feedback(feedback) {
+        return format!("{base} User feedback: {fb}");
     }
-    match feedback.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(fb) => {
-            let bounded: String = fb.chars().take(2000).collect();
-            format!("{base} User feedback: {bounded}")
+    base.to_owned()
+}
+
+/// Appends a clearly delimited, bounded user steering note to an approved tool result.
+#[must_use]
+pub(crate) fn append_approval_feedback(mut output: String, feedback: Option<&str>) -> String {
+    if let Some(fb) = bounded_feedback(feedback) {
+        if !output.is_empty() {
+            output.push_str("\n\n");
         }
-        None => base.to_owned(),
+        output.push_str("[User steering note]\n");
+        output.push_str(&fb);
     }
+    output
 }
 
 /// Persists a saved shell prefix allowlist entry and/or records a thread-scoped grant after approval.

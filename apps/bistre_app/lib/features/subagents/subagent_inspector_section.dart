@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_approval_controls.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
@@ -73,10 +76,11 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     overlay.insert(_drawerEntry!);
   }
 
+  String _subId(EngineAgentRun r) =>
+      (r.subRunId?.isNotEmpty ?? false) ? r.subRunId! : r.id;
+
   Future<void> _openConflictSheet(EngineAgentRun run) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = _subId(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
@@ -142,9 +146,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = _subId(run);
     if (!_busyIds.add(subRunId)) return;
     if (mounted) setState(() {});
     try {
@@ -161,9 +163,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
-    final subId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subId = _subId(run);
     final rows =
         widget.controller.session.toolActivitiesByThread[run.threadId] ??
         const <ToolActivityEntry>[];
@@ -229,26 +229,21 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final approvals = _pendingApprovalsFor(run);
     final profileLabel = l10n.t(subagentProfileKey(run));
 
-    return Padding(
-      padding: EdgeInsetsDirectional.only(
-        start: (node.depth * 12.0).clamp(0.0, 36.0),
-        bottom: 10,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(10),
-          child: Column(
+    return BistreSpacing.only(
+      s: (node.depth * 12.0).clamp(0.0, 36.0),
+      b: 10,
+    ).pad(
+      bistrePanel(
+        theme.bgSurface,
+        border: theme.borderHairline,
+        child: BistreSpacing.xy(10, 10).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
               _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
               for (final ap in approvals)
-                _buildApprovalCard(theme, l10n, profileLabel, ap),
+                _buildApprovalCard(theme, l10n, run, profileLabel, ap),
               const SizedBox(height: 8),
               _buildRowActions(l10n, run, busy),
             ],
@@ -267,14 +262,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   ) {
     final rtl = l10n.textDirection == TextDirection.rtl;
     final heldByKey = subagentHeldByKey(run.heldBy);
-    final elapsed = formatSubagentElapsed(run, widget.controller.now());
     final costStr = formatMicrosUsd(
       run.costMicros,
       showSubCent: true,
       isolateLtr: rtl,
     );
     final costLabel = ceilingMicros > 0
-        ? l10n.t(L10nKey.subagentCostOfCeiling, <String, Object?>{
+        ? l10n.t(L10nKey.subagentCostOfCeiling, {
             'cost': costStr,
             'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
           })
@@ -283,34 +277,37 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         ? run.partialThinkingBuffer.trim()
         : run.partialTextBuffer.trim();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (preview.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          InkText.compact(
-            preview,
-            color: theme.inkSecondary,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+    return BistreSpacing.only(t: 4).pad(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          if (preview.isNotEmpty)
+            InkText.compact(
+              preview,
+              color: theme.inkSecondary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              InkText.caption(
+                l10n.t(subagentStatusKey(run.status)),
+                color: statusColor,
+              ),
+              if (heldByKey != null)
+                InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
+              InkText.caption(
+                formatSubagentElapsed(run, widget.controller.now()),
+                color: theme.inkMuted,
+              ),
+              InkText.caption(costLabel, color: theme.inkSecondary),
+            ],
           ),
         ],
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 2,
-          children: [
-            InkText.caption(
-              l10n.t(subagentStatusKey(run.status)),
-              color: statusColor,
-            ),
-            if (heldByKey != null)
-              InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
-            InkText.caption(elapsed, color: theme.inkMuted),
-            InkText.caption(costLabel, color: theme.inkSecondary),
-          ],
-        ),
-      ],
+      ),
     );
   }
 
@@ -321,15 +318,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     String profileLabel,
     Color statusColor,
   ) => Row(
+    spacing: 8,
     children: [
       Container(
         width: 8,
         height: 8,
         decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
       ),
-      const SizedBox(width: 8),
-      Expanded(child: InkText.label(profileLabel, singleLine: true)),
-      const SizedBox(width: 6),
+      InkText.label(profileLabel, singleLine: true).exp,
       InkText.caption(
         l10n.t(L10nKey.subagentDepthBadge, <String, Object?>{
           'depth': node.run.spawnDepth > 0
@@ -344,58 +340,71 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   Widget _buildApprovalCard(
     BistreThemeData theme,
     BistreLocalizationController l10n,
+    EngineAgentRun run,
     String profileLabel,
     ToolActivityEntry ap,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(top: 8),
-    child: Semantics(
+  ) => BistreSpacing.only(t: 8).pad(
+    Semantics(
       liveRegion: true,
       container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.tiny,
-          border: Border.all(color: theme.statusWarn),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.tiny,
+        border: theme.statusWarn,
+        child: BistreSpacing.xy(8, 8).pad(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
-              InkText.caption(
-                l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
-                  'name': profileLabel,
-                  'tool': bidiIsolateLtr(ap.toolName),
-                }),
-                color: theme.inkPrimary,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
+              Row(
                 spacing: 6,
-                runSpacing: 6,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (key, decision, primary, destructive) in [
-                    (L10nKey.toolApproveOnce, 'approve_once', true, false),
-                    (L10nKey.toolDeny, 'deny', false, false),
-                    (L10nKey.toolStop, 'stop', false, true),
-                  ])
-                    EngravedButton(
-                      label: l10n.t(key),
-                      compact: true,
-                      primary: primary,
-                      destructive: destructive,
-                      onPressed: () => unawaited(
-                        widget.controller.respondToolApproval(
-                          ap.id,
-                          decision,
-                          threadId: ap.threadId,
-                          runId: ap.runId,
-                          scoped: true,
-                        ),
-                      ),
-                    ),
+                  BistreUiIcon.shield.glyph(12, theme.statusWarn),
+                  InkText.caption(
+                    l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
+                      'name': profileLabel,
+                      'tool': bidiIsolateLtr(ap.toolName),
+                    }),
+                    color: theme.inkPrimary,
+                  ).exp,
                 ],
               ),
+              ToolApprovalPreview(
+                entry: ap,
+                diffMaxHeight: 140,
+                shellMaxHeight: 96,
+                argsMaxHeight: 110,
+              ),
+              ToolApprovalControls(
+                entry: ap,
+                isActiveApproval: false,
+                onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
+                    widget.controller.respondToolApproval(
+                      id,
+                      d,
+                      threadId: ap.threadId,
+                      runId: ap.runId,
+                      scoped: true,
+                      feedback: feedback,
+                      saveAllowlist: saveAllowlist,
+                    ),
+              ),
+              PressableArea(
+                label: l10n.t(L10nKey.subagentActionInspect),
+                onPressed: () => _openDrawer(run),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    InkText.caption(
+                      l10n.t(L10nKey.subagentActionInspect),
+                      color: theme.accentWax,
+                    ),
+                    BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
+                  ],
+                ),
+              ).align(AlignmentDirectional.centerEnd),
             ],
           ),
         ),
@@ -407,37 +416,36 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     EngineAgentRun run,
     bool busy,
-  ) => Wrap(
-    spacing: 6,
-    runSpacing: 6,
-    children: [
-      EngravedButton(
-        label: l10n.t(L10nKey.subagentActionInspect),
-        compact: true,
-        onPressed: () => _openDrawer(run),
-      ),
-      if (run.isActive)
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionStop),
-          compact: true,
-          destructive: true,
-          onPressed: busy ? null : () => unawaited(_quickControl(run, 'stop')),
-        )
-      else
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionContinue),
-          compact: true,
-          onPressed: busy
-              ? null
-              : () => unawaited(_quickControl(run, 'continue')),
-        ),
-      if (run.isConflictPreserved)
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictOpen),
-          compact: true,
-          primary: true,
-          onPressed: () => unawaited(_openConflictSheet(run)),
-        ),
-    ],
-  );
+  ) {
+    Widget btn(L10nKey k, VoidCallback? tap, [int st = 0]) => EngravedButton(
+      label: l10n.t(k),
+      compact: true,
+      primary: st == 1,
+      destructive: st == 2,
+      onPressed: tap,
+    );
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        btn(L10nKey.subagentActionInspect, () => _openDrawer(run)),
+        run.isActive
+            ? btn(
+                L10nKey.subagentActionStop,
+                busy ? null : () => unawaited(_quickControl(run, 'stop')),
+                2,
+              )
+            : btn(
+                L10nKey.subagentActionContinue,
+                busy ? null : () => unawaited(_quickControl(run, 'continue')),
+              ),
+        if (run.isConflictPreserved)
+          btn(
+            L10nKey.subagentConflictOpen,
+            () => unawaited(_openConflictSheet(run)),
+            1,
+          ),
+      ],
+    );
+  }
 }

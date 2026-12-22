@@ -1,11 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -16,7 +13,6 @@ import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
 import 'tool_approval_controls.dart';
-import 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 import 'tool_timeline_view.dart';
 
 export 'disclosure_activity_rows.dart'
@@ -26,7 +22,8 @@ export 'disclosure_activity_rows.dart'
         GroupedActionRow,
         GroupedActionRowState;
 export 'inline_sources_drawer.dart' show ActivityRowTap;
-export 'tool_approval_controls.dart' show ToolApprovalResponder;
+export 'tool_approval_controls.dart'
+    show ToolApprovalPreview, ToolApprovalResponder, synthesizePendingEditDiff;
 export 'tool_args_cache.dart' show ScopedToolApprovalCallback;
 
 /// One borderless tool row along the guide rail.
@@ -36,7 +33,6 @@ class ToolTimelineRow extends StatefulWidget {
     required this.entry,
     this.isActiveApproval = true,
     this.onToolApproval,
-    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -48,7 +44,6 @@ class ToolTimelineRow extends StatefulWidget {
   final ToolActivityEntry entry;
   final bool isActiveApproval;
   final ToolApprovalResponder? onToolApproval;
-  final ScopedToolApprovalCallback? onApproveScoped;
   final FutureOr<void> Function(String)? onApproveOnce,
       onApproveChat,
       onDeny,
@@ -142,6 +137,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   expanded: canExpand ? _expanded : null,
                   onPressed: rowTap,
                   child: Row(
+                    spacing: 6,
                     children: [
                       (failed
                               ? BistreUiIcon.info
@@ -149,11 +145,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                               ? BistreUiIcon.shield
                               : toolIconFor(e.toolName))
                           .glyph(12, iconColor),
-                      const SizedBox(width: 6),
-                      if (mcpNs != null) ...[
-                        _compactPill(theme, mcpNs),
-                        const SizedBox(width: 5),
-                      ],
+                      if (mcpNs != null) _compactPill(theme, mcpNs),
                       Row(
                         spacing: 6,
                         children: [
@@ -176,8 +168,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                         ],
                       ).exp,
-                      if (matchCount != null) ...[
-                        const SizedBox(width: 6),
+                      if (matchCount != null)
                         _compactPill(
                           theme,
                           l10n.t(
@@ -187,23 +178,17 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             {'count': matchCount},
                           ),
                         ),
-                      ],
-                      if (isWebSearch && searchHits.isNotEmpty) ...[
-                        const SizedBox(width: 6),
+                      if (isWebSearch && searchHits.isNotEmpty)
                         _compactPill(
                           theme,
                           l10n.t(L10nKey.chatActivityResultsCount, {
                             'count': searchHits.length,
                           }),
                         ),
-                      ],
                       if (diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
-                        const SizedBox(width: 6),
+                          (diffCounts.added > 0 || diffCounts.removed > 0))
                         _diffCountBadges(theme, l10n, diffCounts),
-                      ],
-                      if (e.durationMs > 0) ...[
-                        const SizedBox(width: 6),
+                      if (e.durationMs > 0)
                         InkText.caption(
                           l10n.formatDuration(
                             e.durationMs,
@@ -211,15 +196,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           ),
                           color: theme.inkMuted,
                         ),
-                      ],
-                      if (canExpand &&
-                          (!running || fullShellCmd.isNotEmpty)) ...[
-                        const SizedBox(width: 4),
+                      if (canExpand && (!running || fullShellCmd.isNotEmpty))
                         (_expanded
                                 ? BistreUiIcon.chevronDown
                                 : BistreUiIcon.chevronEnd)
                             .glyph(11, theme.inkMuted),
-                      ],
                     ],
                   ),
                 ).exp,
@@ -236,23 +217,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
         if (awaiting) ...[
           const SizedBox(height: 6),
-          if (hasDiff)
-            ToolDiffViewer(
-              diffText: effectiveDiff,
-              callId: e.id,
-              maxHeight: 210,
-            )
-          else if (fullShellCmd.isNotEmpty)
-            _shellCommandBox(theme, l10n, fullShellCmd)
-          else if (cleanOutput.isNotEmpty)
-            _monoScrollBox(theme, clipText(cleanOutput, 1200)),
-          if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
-            const SizedBox(height: 8),
+          ToolApprovalPreview(entry: e),
+          const SizedBox(height: 8),
           ToolApprovalControls(
             entry: e,
             isActiveApproval: widget.isActiveApproval,
             onToolApproval: widget.onToolApproval,
-            onApproveScoped: widget.onApproveScoped,
             onApproveOnce: widget.onApproveOnce,
             onApproveChat: widget.onApproveChat,
             onDeny: widget.onDeny,
@@ -264,7 +234,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             _buildWebSearchDropdown(theme, l10n, searchHits)
           else ...[
             if (fullShellCmd.isNotEmpty) ...[
-              _shellCommandBox(theme, l10n, fullShellCmd),
+              toolShellCommandBox(theme, l10n, fullShellCmd),
               if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
             ],
             if (hasDiff)
@@ -274,7 +244,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 maxHeight: 220,
               )
             else if (cleanOutput.isNotEmpty)
-              _monoScrollBox(theme, clipText(cleanOutput, 2400)),
+              toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),
           ],
         ],
       ],
@@ -293,28 +263,27 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return BistreSpacing.only(s: 16, t: 2, b: 2).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final hit in shown)
             PressableArea(
-              label: shown[i].title,
-              onPressed: () => widget.onOpenLink?.call(shown[i].url),
+              label: hit.title,
+              onPressed: () => widget.onOpenLink?.call(hit.url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(
+                  spacing: 6,
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
-                    const SizedBox(width: 6),
                     OwnDirection(
-                      text: shown[i].title,
+                      text: hit.title,
                       child: InkText.caption(
-                        shown[i].title,
+                        hit.title,
                         color: theme.inkPrimary,
                         singleLine: true,
                       ),
                     ).exp,
-                    const SizedBox(width: 8),
                     InkText.caption(
-                      shown[i].host,
+                      hit.host,
                       singleLine: true,
                       textDirection: TextDirection.ltr,
                     ),
@@ -322,19 +291,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 ),
               ),
             ),
-          ],
           if (remaining > 0)
-            BistreSpacing.only(t: 4)
-                .pad(
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActivityShowMore, {
-                      'count': remaining,
-                    }),
-                    compact: true,
-                    onPressed: () => setState(() => _showAllSearchHits = true),
-                  ),
-                )
-                .align(AlignmentDirectional.centerStart),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
+              compact: true,
+              onPressed: () => setState(() => _showAllSearchHits = true),
+            ).align(AlignmentDirectional.centerStart),
         ],
       ),
     );
@@ -349,135 +311,18 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   Widget _diffCountBadges(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    ({int added, int removed}) counts,
-  ) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (counts.added > 0)
-        InkText.caption(
-          l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
-          color: theme.statusOk,
-          singleLine: true,
-        ),
-      if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
-      if (counts.removed > 0)
-        InkText.caption(
-          l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
-          color: theme.statusErr,
-          singleLine: true,
-        ),
-    ],
-  );
-
-  Widget _shellCommandBox(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String command,
-  ) => _monoScrollBox(
-    theme,
-    command,
-    maxHeight: 110,
-    color: theme.inkPrimary,
-    padding: BistreSpacing.steb(10, 6, 4, 6),
-    trailing: BistreIconButton(
-      icon: BistreUiIcon.copy,
-      size: 12,
-      dimension: 26,
-      semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
-      onPressed: () {
-        BistreHaptics.confirm();
-        unawaited(Clipboard.setData(ClipboardData(text: command)));
-      },
-    ),
-  );
-
-  Widget _monoScrollBox(
-    BistreThemeData theme,
-    String text, {
-    double maxHeight = 132,
-    Color? color,
-    EdgeInsetsDirectional padding = const EdgeInsetsDirectional.all(8),
-    Widget? trailing,
-  }) {
-    final content = ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgCanvas,
-      child: InkText(
-        text,
-        role: InkTextRole.codeBlock,
-        color: color ?? theme.inkSecondary,
-      ),
-    ).constrain(maxHeight: maxHeight);
-    return bistrePanel(
-      theme.bgCanvas,
-      radius: BistreRadius.chip,
-      child: padding.pad(
-        trailing == null
-            ? content
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [content.exp, trailing],
-              ),
-      ),
+    ({int added, int removed}) c,
+  ) {
+    Widget tag(L10nKey k, int n, Color col) =>
+        InkText.caption(l10n.t(k, {'count': n}), color: col, singleLine: true);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        if (c.added > 0) tag(L10nKey.toolDiffAdded, c.added, theme.statusOk),
+        if (c.removed > 0)
+          tag(L10nKey.toolDiffRemoved, c.removed, theme.statusErr),
+      ],
     );
   }
-}
-
-/// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
-/// tool call when core has not emitted `diffText` yet (prevents raw JSON dumps on approval).
-String? synthesizePendingEditDiff(
-  String toolName,
-  Map<String, Object?> args,
-  BistreLocalizationController l10n,
-) {
-  final lower = toolName.toLowerCase();
-  if (!isEditTool(lower)) return null;
-  final path = (args['path'] as String? ?? '').trim();
-  final buf = StringBuffer();
-  if (path.isNotEmpty) {
-    buf
-      ..writeln('--- $path')
-      ..writeln('+++ $path');
-  }
-  void writeLines(String prefix, String text) {
-    final lines = text.split('\n');
-    for (final line in lines.take(80)) {
-      buf.writeln('$prefix$line');
-    }
-    if (lines.length > 80) {
-      buf.writeln(
-        l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
-      );
-    }
-  }
-
-  bool writePair(Map<String, Object?> m, {bool includeContent = false}) {
-    final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
-        .toString();
-    final newStr =
-        (m['new_string'] ??
-                m['new_text'] ??
-                m['new'] ??
-                (includeContent ? m['content'] : null) ??
-                '')
-            .toString();
-    if (oldStr.isNotEmpty) writeLines('-', oldStr);
-    if (newStr.isNotEmpty) writeLines('+', newStr);
-    return oldStr.isNotEmpty || newStr.isNotEmpty;
-  }
-
-  if (lower == 'fs_multi_edit' || args['edits'] is List) {
-    final edits = args['edits'];
-    if (edits is List && edits.isNotEmpty) {
-      for (var i = 0; i < edits.length; i++) {
-        final item = edits[i];
-        if (item is! Map<String, Object?>) continue;
-        buf.writeln('@@ edit ${i + 1} @@');
-        writePair(item);
-      }
-      return buf.toString().trimRight();
-    }
-  }
-
-  if (!writePair(args, includeContent: true)) return null;
-  return buf.toString().trimRight();
 }

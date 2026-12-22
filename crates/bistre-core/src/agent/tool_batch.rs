@@ -1,7 +1,8 @@
 //! Runs one assistant turn's tool calls: approval, permits, hooks, and paired tool results (split out of `agent_tools.rs`).
 
 use crate::agent::shell_prefix_allowlist::{
-    format_rejection_with_feedback, record_approval_grants, resolve_shell_approval_context,
+    append_approval_feedback, format_rejection_with_feedback, record_approval_grants,
+    resolve_shell_approval_context,
 };
 use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
@@ -165,28 +166,36 @@ pub(crate) async fn execute_tool_batch(
         calls,
     )
     .await;
-    let commit_rejected =
-        |parent_id: &str, call: &StoredToolCall, risk_tier: ToolRiskTier, output_text: &str| {
-            finish_tool_post_dispatch(
-                storage,
-                events_tx,
-                PostDispatchCommit {
-                    thread_id,
-                    run_id,
-                    parent_id,
-                    call,
-                    risk_tier,
-                    intent_state: None,
-                    step: ToolStepSettlement::Skip,
-                    output_text,
-                    is_error: true,
-                    media_attachments: Vec::new(),
-                    diff_text: None,
-                    checkpoint_id: None,
-                    duration_ms: 0,
-                },
-            )
-        };
+    let commit_failed = |parent_id: &str,
+                         call: &StoredToolCall,
+                         risk_tier: ToolRiskTier,
+                         intent_state: Option<ToolIntentState>,
+                         step: ToolStepSettlement,
+                         output_text: &str,
+                         duration_ms: i64| {
+        finish_tool_post_dispatch(
+            storage,
+            events_tx,
+            PostDispatchCommit {
+                thread_id,
+                run_id,
+                parent_id,
+                call,
+                risk_tier,
+                intent_state,
+                step,
+                output_text,
+                is_error: true,
+                media_attachments: Vec::new(),
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms,
+            },
+        )
+    };
+    let commit_rejected = |p: &str, c: &StoredToolCall, r: ToolRiskTier, out: &str| {
+        commit_failed(p, c, r, None, ToolStepSettlement::Skip, out, 0)
+    };
     let last_idx = calls.len().saturating_sub(1);
 
     for (call_idx, call) in calls.iter().enumerate() {
@@ -298,9 +307,12 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let permit =
+        let (permit, approval_feedback) =
             if shell_ctx.auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
-                services.broker.issue(thread_id, tool_name, &parsed_args)
+                (
+                    services.broker.issue(thread_id, tool_name, &parsed_args),
+                    None,
+                )
             } else {
                 // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
                 let key = ApprovalKey {
@@ -377,7 +389,10 @@ pub(crate) async fn execute_tool_batch(
                             shell_ctx.eligible_allowlist_prefix.as_deref(),
                             &response,
                         );
-                        services.broker.issue(thread_id, tool_name, &parsed_args)
+                        (
+                            services.broker.issue(thread_id, tool_name, &parsed_args),
+                            response.feedback,
+                        )
                     }
                     ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
                         let is_stop = response.decision == ToolApprovalDecision::Stop;
@@ -470,32 +485,22 @@ pub(crate) async fn execute_tool_batch(
         if let Some(msg) = hook_blocked {
             let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
             emit_simple_update("failed", msg.clone(), msg.clone(), hook_duration_ms);
-            parent_id = finish_tool_post_dispatch(
-                storage,
-                events_tx,
-                PostDispatchCommit {
-                    thread_id,
-                    run_id,
-                    parent_id: &parent_id,
-                    call,
+            parent_id = commit_failed(
+                &parent_id,
+                call,
+                risk,
+                None,
+                ToolStepSettlement::InsertFailed {
+                    step_index: *run_step_seq,
+                    tool_name: call.name.clone(),
                     risk_tier: risk,
-                    intent_state: None,
-                    step: ToolStepSettlement::InsertFailed {
-                        step_index: *run_step_seq,
-                        tool_name: call.name.clone(),
-                        risk_tier: risk,
-                        idempotency_key: format!("{run_id}:tool:{}", call.call_id),
-                        input_json: call.arguments_json.clone(),
-                        output_json: json!({ "blocked": msg }).to_string(),
-                        duration_ms: hook_duration_ms,
-                    },
-                    output_text: &msg,
-                    is_error: true,
-                    media_attachments: Vec::new(),
-                    diff_text: None,
-                    checkpoint_id: None,
+                    idempotency_key: format!("{run_id}:tool:{}", call.call_id),
+                    input_json: call.arguments_json.clone(),
+                    output_json: json!({ "blocked": msg }).to_string(),
                     duration_ms: hook_duration_ms,
                 },
+                &msg,
+                hook_duration_ms,
             );
             continue;
         }
@@ -570,7 +575,10 @@ pub(crate) async fn execute_tool_batch(
                     &out.output_text,
                 )
                 .await;
-                let committed_text = append_meter(spilled.clone());
+                let committed_text = append_meter(append_approval_feedback(
+                    spilled.clone(),
+                    approval_feedback.as_deref(),
+                ));
                 if out.ok {
                     any_succeeded = true;
                     all_failed = false;
@@ -579,11 +587,10 @@ pub(crate) async fn execute_tool_batch(
                 for ws in &hook_roots {
                     run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
                 }
-                let step_status = if out.ok { "completed" } else { "failed" };
-                let intent_state = if out.ok {
-                    ToolIntentState::Completed
+                let (step_status, intent_state) = if out.ok {
+                    ("completed", ToolIntentState::Completed)
                 } else {
-                    ToolIntentState::Failed
+                    ("failed", ToolIntentState::Failed)
                 };
                 let step = step_id.map_or(ToolStepSettlement::Skip, |id| {
                     ToolStepSettlement::UpdateExisting {
@@ -636,17 +643,20 @@ pub(crate) async fn execute_tool_batch(
                 } else {
                     ToolIntentState::Failed
                 };
+                let err_detail = err.detail_code.as_deref().unwrap_or("");
                 crate::diag_log::record(
                     "warn",
                     "tool",
                     &format!(
-                        "name={} err={} detail={} duration_ms={duration_ms}",
+                        "name={} err={} detail={err_detail} duration_ms={duration_ms}",
                         call.name,
-                        err.key.as_key(),
-                        err.detail_code.as_deref().unwrap_or("")
+                        err.key.as_key()
                     ),
                 );
-                let err_text = format!("Tool `{}` failed: {err}", call.name);
+                let err_text = append_approval_feedback(
+                    format!("Tool `{}` failed: {err}", call.name),
+                    approval_feedback.as_deref(),
+                );
                 let step = step_id.map_or(ToolStepSettlement::Skip, |id| {
                     ToolStepSettlement::UpdateExisting {
                         step_id: id,
@@ -658,24 +668,14 @@ pub(crate) async fn execute_tool_batch(
                     }
                 });
                 emit_simple_update("failed", err_text.clone(), err_text.clone(), duration_ms);
-                parent_id = finish_tool_post_dispatch(
-                    storage,
-                    events_tx,
-                    PostDispatchCommit {
-                        thread_id,
-                        run_id,
-                        parent_id: &parent_id,
-                        call,
-                        risk_tier: risk,
-                        intent_state: Some(end_state),
-                        step,
-                        output_text: &err_text,
-                        is_error: true,
-                        media_attachments: Vec::new(),
-                        diff_text: None,
-                        checkpoint_id: None,
-                        duration_ms,
-                    },
+                parent_id = commit_failed(
+                    &parent_id,
+                    call,
+                    risk,
+                    Some(end_state),
+                    step,
+                    &err_text,
+                    duration_ms,
                 );
             }
         }

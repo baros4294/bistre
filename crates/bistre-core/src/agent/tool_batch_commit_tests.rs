@@ -277,3 +277,140 @@ async fn hook_blocked_tool_records_single_failed_step_and_result_atomically()
     assert_eq!(intents, []);
     Ok(())
 }
+
+async fn run_interactive_edit_with_decision(
+    decision_payload: serde_json::Value,
+    call_id: &str,
+) -> Result<(crate::agent::tool_batch::ToolBatchOutcome, String), Box<dyn std::error::Error>> {
+    let fx = BatchFixture::open()?;
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let keys = KeyRing::default();
+    let mut rx = fx.engine.events_tx.subscribe();
+    let engine = Arc::clone(&fx.engine);
+    let responder = tokio::spawn(async move {
+        while let Ok(ev) = rx.recv().await {
+            if let EngineEvent::ToolApprovalRequested {
+                thread_id,
+                run_id,
+                call_id,
+                ..
+            } = ev
+            {
+                let res = crate::engine::engine_rpc::dispatch_engine_rpc(
+                    engine.as_ref(),
+                    "respond_tool_approval_scoped",
+                    json!([thread_id, run_id, call_id, decision_payload]),
+                )
+                .await;
+                return res;
+            }
+        }
+        Err(bistre_protocol::BistreError::new(
+            bistre_protocol::DiagnosticKey::InternalError,
+        ))
+    });
+    let calls = vec![StoredToolCall {
+        call_id: call_id.to_owned(),
+        name: "write".to_owned(),
+        arguments_json: json!({
+            "path": format!("{call_id}.txt"),
+            "content": "updated file content\n"
+        })
+        .to_string(),
+        thought_signature: None,
+    }];
+    let mut step_seq = 0_u32;
+    let outcome = execute_tool_batch(
+        &fx.engine.storage,
+        &services,
+        &fx.engine.events_tx,
+        &cancel_flag,
+        &fx.catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        &fx.assistant_node_id,
+        &mut step_seq,
+        &calls,
+        &HelperContext {
+            provider: &fx.provider,
+            keys: &keys,
+            model: "test-chat-model",
+            cancel_flag: &cancel_flag,
+        },
+        &RunApprovalPolicy::INTERACTIVE,
+        None,
+    )
+    .await;
+    assert_eq!(responder.await??, json!(true));
+    let tool_content = fx
+        .engine
+        .storage
+        .list_nodes(&fx.thread_id)?
+        .into_iter()
+        .find(|n| n.role == NodeRole::Tool)
+        .map(|n| n.content)
+        .ok_or("missing committed tool node")?;
+    Ok((outcome, tool_content))
+}
+
+#[tokio::test]
+async fn approval_feedback_is_delivered_on_approve_once_and_approve_for_thread()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (decision, note) in [
+        ("approve_once", "Check edge cases next"),
+        ("approve_for_thread", "Keep tests minimal"),
+    ] {
+        let (outcome, content) = run_interactive_edit_with_decision(
+            json!({
+                "decision": decision,
+                "feedback": format!("  {note}  "),
+                "save_allowlist": false
+            }),
+            &format!("call_{decision}"),
+        )
+        .await?;
+        assert!(outcome.any_succeeded);
+        assert!(content.contains("[User steering note]\n"));
+        assert!(content.contains(note));
+    }
+    let (legacy_outcome, legacy_content) =
+        run_interactive_edit_with_decision(json!("approve_once"), "call_legacy").await?;
+    assert!(legacy_outcome.any_succeeded);
+    assert!(!legacy_content.contains("[User steering note]"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejection_feedback_is_delivered_on_deny_and_stop() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (deny_out, deny_content) = run_interactive_edit_with_decision(
+        json!({
+            "decision": "deny",
+            "feedback": "Use a smaller diff instead",
+            "save_allowlist": false
+        }),
+        "call_deny",
+    )
+    .await?;
+    assert!(deny_out.all_failed);
+    assert!(!deny_out.cancelled);
+    assert!(deny_content.contains("Tool execution denied by user."));
+    assert!(deny_content.contains("User feedback: Use a smaller diff instead"));
+
+    let (stop_out, stop_content) = run_interactive_edit_with_decision(
+        json!({
+            "decision": "stop",
+            "feedback": "Pausing to review manually",
+            "save_allowlist": false
+        }),
+        "call_stop",
+    )
+    .await?;
+    assert!(stop_out.all_failed);
+    assert!(stop_out.cancelled);
+    assert!(stop_content.contains("Run stopped by user at this tool call."));
+    assert!(stop_content.contains("User feedback: Pausing to review manually"));
+    Ok(())
+}

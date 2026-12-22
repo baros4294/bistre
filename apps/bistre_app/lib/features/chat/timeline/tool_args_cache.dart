@@ -6,8 +6,10 @@ typedef ScopedToolApprovalCallback = FutureOr<void> Function(
   String threadId,
   String runId,
   String callId,
-  String decision,
-);
+  String decision, {
+  String? feedback,
+  bool saveAllowlist,
+});
 
 const int _kToolArgsCacheLimit = 128;
 final Map<String, Map<String, Object?>> _toolArgsCache =

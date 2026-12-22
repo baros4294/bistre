@@ -1,15 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/overlay_focus_trap.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'tool_args_cache.dart' show ScopedToolApprovalCallback;
+import '../feed/plain_preview.dart';
+import 'activity_timeline_helpers.dart';
 import 'tool_timeline_view.dart';
 
 /// Unified approval decision responder matching [FolioController.respondToolApproval].
@@ -30,7 +34,6 @@ class ToolApprovalControls extends StatefulWidget {
     required this.entry,
     this.isActiveApproval = true,
     this.onToolApproval,
-    this.onApproveScoped,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -40,7 +43,6 @@ class ToolApprovalControls extends StatefulWidget {
   final ToolActivityEntry entry;
   final bool isActiveApproval;
   final ToolApprovalResponder? onToolApproval;
-  final ScopedToolApprovalCallback? onApproveScoped;
   final _StrCb? onApproveOnce, onApproveChat, onDeny, onStop;
 
   @override
@@ -50,11 +52,12 @@ class ToolApprovalControls extends StatefulWidget {
 class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   final _fbCtrl = TextEditingController();
   final _fbFocus = FocusNode();
-  bool _commentOpen = false, _busy = false, _keys = false;
+  bool _commentOpen = false, _hasNote = false, _busy = false, _keys = false;
 
   @override
   void initState() {
     super.initState();
+    _fbCtrl.addListener(_onFbChanged);
     _syncKeys();
   }
 
@@ -70,9 +73,16 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   @override
   void dispose() {
     if (_keys) HardwareKeyboard.instance.removeHandler(_onKey);
-    _fbCtrl.dispose();
+    _fbCtrl
+      ..removeListener(_onFbChanged)
+      ..dispose();
     _fbFocus.dispose();
     super.dispose();
+  }
+
+  void _onFbChanged() {
+    final has = _fbCtrl.text.trim().isNotEmpty;
+    if (has != _hasNote && mounted) setState(() => _hasNote = has);
   }
 
   void _syncKeys() {
@@ -103,10 +113,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     _ => null,
   };
 
-  bool _can(String d) =>
-      widget.onToolApproval != null ||
-      widget.onApproveScoped != null ||
-      _fb(d) != null;
+  bool _can(String d) => widget.onToolApproval != null || _fb(d) != null;
 
   bool _onKey(KeyEvent e) {
     final kb = HardwareKeyboard.instance;
@@ -120,11 +127,11 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final enter =
         k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
     if (enter && !sh && _can('approve_once')) {
-      unawaited(_send('approve_once'));
+      unawaited(_send('approve_once', _fbCtrl.text));
     } else if (k == LogicalKeyboardKey.tab &&
         sh &&
         _can('approve_for_thread')) {
-      unawaited(_send('approve_for_thread'));
+      unawaited(_send('approve_for_thread', _fbCtrl.text));
     } else if (k == LogicalKeyboardKey.tab && !sh) {
       _toggleComment();
     } else if (k == LogicalKeyboardKey.escape && _can('deny')) {
@@ -154,17 +161,9 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         : BistreHaptics.confirm)();
     try {
       final r = widget.onToolApproval;
-      final scoped = widget.onApproveScoped;
       final clean = t == null || t.isEmpty ? null : t;
       await (r != null
           ? r(widget.entry.id, d, feedback: clean, saveAllowlist: save)
-          : scoped != null
-          ? scoped(
-              widget.entry.threadId,
-              widget.entry.runId,
-              widget.entry.id,
-              d,
-            )
           : _fb(d)?.call(widget.entry.id));
     } catch (err, st) {
       FlutterError.reportError(FlutterErrorDetails(exception: err, stack: st));
@@ -175,34 +174,44 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   void _deny() => unawaited(_send('deny', _fbCtrl.text));
 
+  Widget _actionBtn(
+    BistreThemeData t,
+    String lbl,
+    VoidCallback tap, [
+    String? hint,
+    int st = 0,
+  ]) => EngravedButton(
+    label: lbl,
+    primary: st == 1,
+    destructive: st == 2,
+    compact: true,
+    trailing: widget.isActiveApproval && hint != null
+        ? bistrePanel(
+            t.bgSurface,
+            radius: BistreRadius.chip,
+            border: t.borderHairline,
+            child: BistreSpacing.xy(
+              4,
+              1,
+            ).pad(InkText.caption(hint, color: t.inkMuted)),
+          )
+        : null,
+    onPressed: _busy ? null : tap,
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
-    void go(String d, [bool save = false]) => unawaited(_send(d, null, save));
-    Widget b(String lbl, VoidCallback tap, [String? h, int st = 0]) =>
-        EngravedButton(
-          label: lbl,
-          primary: st == 1,
-          destructive: st == 2,
-          compact: true,
-          trailing: widget.isActiveApproval && h != null
-              ? DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.bgSurface,
-                    borderRadius: BistreRadius.chip,
-                    border: Border.all(color: t.borderHairline, width: 0.75),
-                  ),
-                  child: BistreSpacing.xy(
-                    4,
-                    1,
-                  ).pad(InkText.caption(h, color: t.inkMuted)),
-                )
-              : null,
-          onPressed: _busy ? null : tap,
-        );
+    void go(String d, [bool save = false]) =>
+        unawaited(_send(d, _fbCtrl.text, save));
     Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
-        b(l.t(key), tap, h, s);
+        _actionBtn(t, l.t(key), tap, h, s);
+    final approveKey = _hasNote
+        ? L10nKey.toolApproveWithNote
+        : L10nKey.toolApproveOnce;
+    final denyKey = _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
+    final stopKey = _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -212,21 +221,22 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           runSpacing: 6,
           children: [
             if (_can('approve_once'))
-              k(L10nKey.toolApproveOnce, () => go('approve_once'), 'Enter', 1),
+              k(approveKey, () => go('approve_once'), 'Enter', 1),
             if (_can('approve_for_thread'))
               k(
                 L10nKey.toolApproveChat,
                 () => go('approve_for_thread'),
                 'Shift+Tab',
               ),
-            if (px.isNotEmpty && widget.onToolApproval != null)
-              b(
+            if (px.isNotEmpty && _can('approve_once'))
+              _actionBtn(
+                t,
                 l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
                 () => go('approve_once', true),
               ),
             k(L10nKey.toolComment, _toggleComment, 'Tab'),
-            if (_can('deny')) k(L10nKey.toolDeny, _deny, 'Esc'),
-            if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
+            if (_can('deny')) k(denyKey, _deny, 'Esc'),
+            if (_can('stop')) k(stopKey, () => go('stop'), null, 2),
           ],
         ),
         if (_commentOpen) ...[
@@ -236,11 +246,179 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             focusNode: _fbFocus,
             placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
             semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
-            maxLines: 2,
-            onSubmitted: _deny,
+            minLines: 2,
+            maxLines: 3,
+            submitOnEnter: false,
+            onSubmitted: () {},
           ),
+          const SizedBox(height: 4),
+          InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
         ],
       ],
     );
   }
+}
+
+/// Shared bounded payload preview for pending main-chat and subagent tool approvals.
+class ToolApprovalPreview extends StatelessWidget {
+  const ToolApprovalPreview({
+    super.key,
+    required this.entry,
+    this.diffMaxHeight = 210,
+    this.shellMaxHeight = 110,
+    this.argsMaxHeight = 132,
+  });
+
+  final ToolActivityEntry entry;
+  final double diffMaxHeight, shellMaxHeight, argsMaxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final raw = entry.argumentsJson.trim().isNotEmpty
+        ? entry.argumentsJson
+        : entry.outputText;
+    final args = memoizedDecodeToolArgs(entry.id, raw);
+    final rawDiff = entry.diffText?.trim() ?? '';
+    final diff = rawDiff.isNotEmpty
+        ? rawDiff
+        : synthesizePendingEditDiff(entry.toolName, args, l10n);
+    final cmd = isShellTool(entry.toolName.toLowerCase())
+        ? (args['command'] as String? ?? args['cmd'] as String? ?? '').trim()
+        : '';
+    final fallbackText = args.isNotEmpty
+        ? clipText(const JsonEncoder.withIndent('  ').convert(args), 1200)
+        : clipText(entry.outputText.trim(), 1200);
+    if (diff != null && diff.isNotEmpty)
+      return ToolDiffViewer(
+        diffText: diff,
+        callId: entry.id,
+        maxHeight: diffMaxHeight,
+      );
+    if (cmd.isNotEmpty)
+      return toolShellCommandBox(theme, l10n, cmd, maxHeight: shellMaxHeight);
+    if (fallbackText.isNotEmpty)
+      return toolMonoScrollBox(theme, fallbackText, maxHeight: argsMaxHeight);
+    return const SizedBox.shrink();
+  }
+}
+
+/// Compact monospace shell command preview with a copy-to-clipboard action.
+Widget toolShellCommandBox(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  String command, {
+  double maxHeight = 110,
+}) => toolMonoScrollBox(
+  theme,
+  command,
+  maxHeight: maxHeight,
+  color: theme.inkPrimary,
+  padding: BistreSpacing.steb(10, 6, 4, 6),
+  trailing: BistreIconButton(
+    icon: BistreUiIcon.copy,
+    size: 12,
+    dimension: 26,
+    semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+    onPressed: () {
+      BistreHaptics.confirm();
+      unawaited(Clipboard.setData(ClipboardData(text: command)));
+    },
+  ),
+);
+
+/// Bounded scrollable monospace code box used for shell commands, arguments, and tool output.
+Widget toolMonoScrollBox(
+  BistreThemeData theme,
+  String text, {
+  double maxHeight = 132,
+  Color? color,
+  EdgeInsetsDirectional padding = const EdgeInsetsDirectional.all(8),
+  Widget? trailing,
+}) {
+  final content = ScrollEdgeFade.singleChild(
+    fadeColor: theme.bgCanvas,
+    child: InkText(
+      text,
+      role: InkTextRole.codeBlock,
+      color: color ?? theme.inkSecondary,
+    ),
+  ).constrain(maxHeight: maxHeight);
+  return bistrePanel(
+    theme.bgCanvas,
+    radius: BistreRadius.chip,
+    child: padding.pad(
+      trailing == null
+          ? content
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [content.exp, trailing],
+            ),
+    ),
+  );
+}
+
+void _writeDiffLines(
+  StringBuffer buf,
+  String prefix,
+  String text,
+  BistreLocalizationController l10n,
+) {
+  final lines = text.split('\n');
+  for (final line in lines.take(80)) buf.writeln('$prefix$line');
+  if (lines.length > 80) {
+    buf.writeln(
+      l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
+    );
+  }
+}
+
+bool _writeDiffPair(
+  StringBuffer buf,
+  Map<String, Object?> m,
+  BistreLocalizationController l10n, {
+  bool includeContent = false,
+}) {
+  final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
+      .toString();
+  final newStr =
+      (m['new_string'] ??
+              m['new_text'] ??
+              m['new'] ??
+              (includeContent ? m['content'] : null) ??
+              '')
+          .toString();
+  if (oldStr.isNotEmpty) _writeDiffLines(buf, '-', oldStr, l10n);
+  if (newStr.isNotEmpty) _writeDiffLines(buf, '+', newStr, l10n);
+  return oldStr.isNotEmpty || newStr.isNotEmpty;
+}
+
+/// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
+/// tool call when core has not emitted `diffText` yet (prevents raw JSON dumps on approval).
+String? synthesizePendingEditDiff(
+  String toolName,
+  Map<String, Object?> args,
+  BistreLocalizationController l10n,
+) {
+  final lower = toolName.toLowerCase();
+  if (!isEditTool(lower)) return null;
+  final path = (args['path'] as String? ?? '').trim();
+  final buf = StringBuffer();
+  if (path.isNotEmpty)
+    buf
+      ..writeln('--- $path')
+      ..writeln('+++ $path');
+  if (args['edits'] case final List<Object?> edits when edits.isNotEmpty) {
+    for (var i = 0; i < edits.length; i++) {
+      if (edits[i] case final Map<String, Object?> item) {
+        buf.writeln('@@ edit ${i + 1} @@');
+        _writeDiffPair(buf, item, l10n);
+      }
+    }
+    return buf.toString().trimRight();
+  }
+  return _writeDiffPair(buf, args, l10n, includeContent: true)
+      ? buf.toString().trimRight()
+      : null;
 }
