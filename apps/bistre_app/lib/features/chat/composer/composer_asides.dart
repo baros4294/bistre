@@ -263,38 +263,18 @@ class _SideAnswerCard extends StatelessWidget {
     ],
   );
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final answer = ctrl.sideAnswer;
-    final height = MediaQuery.sizeOf(context).height;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final padV = MediaQuery.paddingOf(context).vertical;
-    final viewportCap = math.min(
-      420.0,
-      math.max(0.0, height - insetB - padV) * 0.38,
-    );
-    final maxBodyHeight = math.min(
-      MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
-      viewportCap,
-    );
-    final compact = viewportCap < 96.0;
-    final answerView = answer == null
-        ? InkText.compact(
-            l10n.t(L10nKey.composerSideAnswering),
-            color: theme.inkMuted,
-          )
-        : MarkdownFolioView(
-            markdown: answer,
-            onCopyCode: ctrl.copyCode,
-            onOpenLink: ctrl.openLink,
-            renderMath: ctrl.uiPrefs.renderMathFormulas,
-          );
+  Widget _buildBody({
+    required BistreThemeData theme,
+    required Widget headerRow,
+    required Widget questionText,
+    required Widget answerView,
+    required bool hasAnswer,
+    required double maxBodyHeight,
+    required bool compact,
+  }) {
     final liveAnswer = Semantics(
       liveRegion: true,
-      child: compact || answer == null
+      child: compact || !hasAnswer
           ? answerView
           : ScrollEdgeFade.singleChild(
               fadeColor: theme.bgElevated,
@@ -305,33 +285,74 @@ class _SideAnswerCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildHeader(theme, l10n, answer),
-        InkText.caption(
-          ctrl.sideQuestion,
-          color: theme.inkSecondary,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        headerRow,
+        questionText,
         const SizedBox(height: BistreSpacing.s8),
         if (compact) liveAnswer else liveAnswer.flexible,
       ],
     );
+    if (!compact) return content;
+    return ScrollEdgeFade.singleChild(
+      fadeColor: theme.bgElevated,
+      child: content,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final answer = controller.sideAnswer;
+    final availH = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).vertical,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(1.0);
+    final viewportCap = math.min(
+      scale > 1.0 ? 480.0 : 420.0,
+      availH * math.min(0.62, 0.38 + math.max(0.0, scale - 1.0) * 0.24),
+    );
+    final compactViewport = viewportCap < 96.0;
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 11,
       boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(
         BistreSpacing.s12,
-        compact ? 4 : 8,
+        compactViewport ? 4 : 8,
         6,
-        compact ? 4 : 10,
+        compactViewport ? 4 : 10,
       ),
-      child: compact
-          ? ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: content,
-            )
-          : content,
+      child: _buildBody(
+        theme: theme,
+        headerRow: _buildHeader(theme, l10n, answer),
+        questionText: InkText.caption(
+          controller.sideQuestion,
+          color: theme.inkSecondary,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        answerView: answer == null
+            ? InkText.compact(
+                l10n.t(L10nKey.composerSideAnswering),
+                color: theme.inkMuted,
+              )
+            : MarkdownFolioView(
+                markdown: answer,
+                onCopyCode: controller.copyCode,
+                onOpenLink: controller.openLink,
+                renderMath: controller.uiPrefs.renderMathFormulas,
+              ),
+        hasAnswer: answer != null,
+        maxBodyHeight: math.min(
+          scaler.scale(kSideAnswerMaxHeight),
+          viewportCap,
+        ),
+        compact: compactViewport,
+      ),
     ).constrain(maxHeight: viewportCap);
   }
 }
