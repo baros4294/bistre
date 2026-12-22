@@ -61,6 +61,8 @@ fn map_mailbox_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SubagentMailboxM
     })
 }
 
+const MAILBOX_SELECT: &str = "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox";
+
 impl StorageHandle {
     /// Appends one child subagent message to `subagent_transcript_nodes` (isolated from `nodes`).
     pub fn append_subagent_transcript_node(
@@ -189,11 +191,9 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             let Some(mut msg) = query_opt(
                 tx,
-                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-                 FROM subagent_mailbox
-                 WHERE sub_run_id = ?1 AND consumed_at IS NULL
-                 ORDER BY seq ASC
-                 LIMIT 1",
+                &format!(
+                    "{MAILBOX_SELECT} WHERE sub_run_id = ?1 AND consumed_at IS NULL ORDER BY seq ASC LIMIT 1"
+                ),
                 [&sub_run_id],
                 map_mailbox_row,
             )?
@@ -202,9 +202,7 @@ impl StorageHandle {
             };
             exec_cached(
                 tx,
-                "UPDATE subagent_mailbox
-                 SET consumed_at = ?2, consumed_by_step = ?3
-                 WHERE id = ?1",
+                "UPDATE subagent_mailbox SET consumed_at = ?2, consumed_by_step = ?3 WHERE id = ?1",
                 params![msg.id, now, step_index],
             )?;
             msg.consumed_at = Some(now);
@@ -212,6 +210,7 @@ impl StorageHandle {
             Ok(Some(msg))
         })
     }
+
     /// Lists durable FIFO steering mailbox messages for `sub_run_id` in monotonic sequence order.
     pub fn list_subagent_mailbox(
         &self,
@@ -219,17 +218,16 @@ impl StorageHandle {
         only_unconsumed: bool,
     ) -> BistreResult<Vec<SubagentMailboxMessage>> {
         let conn = self.open_reader()?;
-        let sql = if only_unconsumed {
-            "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-             FROM subagent_mailbox
-             WHERE sub_run_id = ?1 AND consumed_at IS NULL
-             ORDER BY seq ASC"
+        let filter = if only_unconsumed {
+            " AND consumed_at IS NULL"
         } else {
-            "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-             FROM subagent_mailbox
-             WHERE sub_run_id = ?1
-             ORDER BY seq ASC"
+            ""
         };
-        query_all(&conn, sql, [sub_run_id], map_mailbox_row)
+        query_all(
+            &conn,
+            &format!("{MAILBOX_SELECT} WHERE sub_run_id = ?1{filter} ORDER BY seq ASC"),
+            [sub_run_id],
+            map_mailbox_row,
+        )
     }
 }

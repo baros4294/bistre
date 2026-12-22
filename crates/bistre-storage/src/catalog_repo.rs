@@ -106,14 +106,8 @@ impl StorageHandle {
         icon_slug: &str,
         custom_icon_path: &str,
     ) -> BistreResult<ProviderProfile> {
-        let clean_name = name.trim().to_owned();
+        let clean_name = trim_non_empty(name, "empty_provider_name")?;
         let clean_url = normalize_base_url(base_url)?;
-        if clean_name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_provider_name",
-            ));
-        }
         let clean_model = default_model.trim().to_owned();
         let resolved_slug = if icon_slug.trim().is_empty() {
             dialect.default_icon_slug().to_owned()
@@ -224,51 +218,24 @@ impl StorageHandle {
         default_mode: ThreadMode,
         badge_code: &str,
     ) -> BistreResult<AssistantRecord> {
-        let clean_name = name.trim().to_owned();
-        if clean_name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_assistant_name",
-            ));
-        }
-        let clean_subtitle = role_subtitle.trim().to_owned();
-        let clean_prompt = system_prompt.trim().to_owned();
-        let clean_badge = normalize_badge(badge_code, &clean_name);
-        let id = format!("custom_{}", Uuid::now_v7());
         let now = now_unix_ms();
-
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', '', '', NULL, NULL, NULL, 0, ?7)",
-                params![
-                    id,
-                    clean_name,
-                    clean_subtitle,
-                    clean_prompt,
-                    default_mode.as_str(),
-                    clean_badge,
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-
-            Ok(AssistantRecord {
-                id,
-                name: clean_name,
-                role_subtitle: clean_subtitle,
-                system_prompt: clean_prompt,
-                default_mode,
-                badge_code: clean_badge,
-                icon_slug: String::new(),
-                default_provider_id: String::new(),
-                default_model_id: String::new(),
-                temperature_milli: None,
-                max_output_tokens: None,
-                top_p_milli: None,
-                is_builtin: false,
-                created_at_ms: now,
-            })
-        })
+        let draft = AssistantRecord {
+            id: format!("custom_{}", Uuid::now_v7()),
+            name: name.to_owned(),
+            role_subtitle: role_subtitle.to_owned(),
+            system_prompt: system_prompt.to_owned(),
+            default_mode,
+            badge_code: badge_code.to_owned(),
+            icon_slug: String::new(),
+            default_provider_id: String::new(),
+            default_model_id: String::new(),
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            is_builtin: false,
+            created_at_ms: now,
+        };
+        self.write(move |conn| upsert_assistant_on(conn, &draft, now))
     }
 
     /// Updates mutable fields of an assistant persisted in SQLite.
@@ -287,25 +254,7 @@ impl StorageHandle {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let updated = apply_assistant_patch(existing, patch)?;
-            tx.execute(
-                "UPDATE assistants SET name = ?1, role_subtitle = ?2, system_prompt = ?3, default_mode = ?4, badge_code = ?5, icon_slug = ?6, default_provider_id = ?7, default_model_id = ?8, temperature_milli = ?9, max_output_tokens = ?10, top_p_milli = ?11 WHERE id = ?12",
-                params![
-                    updated.name,
-                    updated.role_subtitle,
-                    updated.system_prompt,
-                    updated.default_mode.as_str(),
-                    updated.badge_code,
-                    updated.icon_slug,
-                    updated.default_provider_id,
-                    updated.default_model_id,
-                    updated.temperature_milli.map(i64::from),
-                    updated.max_output_tokens.map(i64::from),
-                    updated.top_p_milli.map(i64::from),
-                    assistant_id
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(updated)
+            upsert_assistant_on(tx, &updated, updated.created_at_ms)
         })
     }
 
@@ -463,25 +412,20 @@ pub(crate) fn normalize_base_url(raw: &str) -> BistreResult<String> {
 }
 
 pub(crate) fn map_assistant_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssistantRecord> {
-    let mode_raw: String = row.get(4)?;
-    let temp: Option<i64> = row.get(9)?;
-    let max_tok: Option<i64> = row.get(10)?;
-    let top_p: Option<i64> = row.get(11)?;
-    let builtin_int: i64 = row.get(12)?;
     Ok(AssistantRecord {
         id: row.get(0)?,
         name: row.get(1)?,
         role_subtitle: row.get(2)?,
         system_prompt: row.get(3)?,
-        default_mode: ThreadMode::parse(&mode_raw),
+        default_mode: ThreadMode::parse(&row.get::<_, String>(4)?),
         badge_code: row.get(5)?,
         icon_slug: row.get(6)?,
         default_provider_id: row.get(7)?,
         default_model_id: row.get(8)?,
-        temperature_milli: opt_i64_to_u32(temp),
-        max_output_tokens: opt_i64_to_u32(max_tok),
-        top_p_milli: opt_i64_to_u32(top_p),
-        is_builtin: builtin_int != 0,
+        temperature_milli: opt_i64_to_u32(row.get(9)?),
+        max_output_tokens: opt_i64_to_u32(row.get(10)?),
+        top_p_milli: opt_i64_to_u32(row.get(11)?),
+        is_builtin: row.get::<_, i64>(12)? != 0,
         created_at_ms: row.get(13)?,
     })
 }

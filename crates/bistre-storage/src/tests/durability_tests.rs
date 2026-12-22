@@ -174,8 +174,8 @@ fn v3_to_v4_migration_handles_pk_collision_and_fk_children() -> TestResult {
     let assistants = storage.list_assistants()?;
     assert_eq!(assistants.len(), 1);
     assert_eq!(
-        assistants.first().map(|a| a.id.as_str()),
-        Some(DEFAULT_ASSISTANT_ID)
+        assistants.first().map(|a| (a.id.as_str(), a.is_builtin)),
+        Some((DEFAULT_ASSISTANT_ID, true))
     );
     let t1 = storage.get_thread("t1")?.ok_or("missing t1")?;
     let t2 = storage.get_thread("t2")?.ok_or("missing t2")?;

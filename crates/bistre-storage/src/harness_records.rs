@@ -233,13 +233,10 @@ impl StorageHandle {
         access: Option<&MemoryAccessScope<'_>>,
         mut entry: MemoryEntryRecord,
     ) -> BistreResult<MemoryEntryRecord> {
-        if let Some(guard) = access
-            && !guard.allows(&entry.scope, &entry.scope_id)
-        {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolPathDenied,
-                "memory_scope_denied",
-            ));
+        let denied =
+            || BistreError::with_detail(DiagnosticKey::ToolPathDenied, "memory_scope_denied");
+        if access.is_some_and(|g| !g.allows(&entry.scope, &entry.scope_id)) {
+            return Err(denied());
         }
         let caller_id = (!entry.id.trim().is_empty()).then(|| entry.id.trim().to_owned());
         entry.id = caller_id
@@ -259,13 +256,8 @@ impl StorageHandle {
                     .optional()
                     .map_err(map_sqlite_err)?;
                 let guard = MemoryAccessScope::new(tid, pid.as_deref());
-                if let Some((ex_scope, ex_id)) = existing
-                    && !guard.allows(&ex_scope, &ex_id)
-                {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ToolPathDenied,
-                        "memory_scope_denied",
-                    ));
+                if existing.is_some_and(|(s, id)| !guard.allows(&s, &id)) {
+                    return Err(denied());
                 }
             }
             upsert_memory_entry_on(

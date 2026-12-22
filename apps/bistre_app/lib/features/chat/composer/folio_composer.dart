@@ -50,8 +50,7 @@ class _FolioComposerState extends State<FolioComposer> {
   bool _trayOpen = false;
 
   final TextEditingController _textController = TextEditingController();
-  final GlobalKey<ComposerPromptHostState> _promptHostKey =
-      GlobalKey<ComposerPromptHostState>();
+  final _promptHostKey = GlobalKey<ComposerPromptHostState>();
   late final ContentInsertionConfiguration _contentInsertion =
       ContentInsertionConfiguration(
         allowedMimeTypes: kComposerInsertedImageMimeTypes,

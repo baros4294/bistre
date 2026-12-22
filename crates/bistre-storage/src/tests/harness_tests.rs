@@ -181,6 +181,26 @@ fn scoped_memory_list_and_search_isolate_threads_projects_and_unassigned() -> Te
     Ok(())
 }
 
+fn mk_mem(
+    id: &str,
+    scope: &str,
+    scope_id: &str,
+    key: &str,
+    content: &str,
+    pinned: bool,
+) -> MemoryEntryRecord {
+    MemoryEntryRecord {
+        id: id.into(),
+        scope: scope.into(),
+        scope_id: scope_id.into(),
+        key: key.into(),
+        content: content.into(),
+        source_thread_id: None,
+        pinned,
+        updated_at_ms: 0,
+    }
+}
+
 #[test]
 fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -203,24 +223,11 @@ fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
     )?;
     let scope_b = crate::MemoryAccessScope::new("thread-b", Some("project-beta"));
 
-    let mk = |id: &str, scope: &str, scope_id: &str, key: &str, content: &str, pinned: bool| {
-        MemoryEntryRecord {
-            id: id.into(),
-            scope: scope.into(),
-            scope_id: scope_id.into(),
-            key: key.into(),
-            content: content.into(),
-            source_thread_id: None,
-            pinned,
-            updated_at_ms: 0,
-        }
-    };
-
     // Cross-thread overwrite by existing ID fails even when targeting global scope.
     let err_hijack = storage
         .upsert_memory_entry_scoped(
             &scope_b,
-            mk(
+            mk_mem(
                 &thread_entry.id,
                 "global",
                 "default",
@@ -237,32 +244,36 @@ fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
     let err_proj = storage
         .upsert_memory_entry_scoped(
             &scope_b,
-            mk("", "project", "project-alpha", "inject", "POISON", false),
+            mk_mem("", "project", "project-alpha", "inject", "POISON", false),
         )
         .err()
         .map(|e| e.key);
     assert_eq!(err_proj, Some(DiagnosticKey::ToolPathDenied));
 
     // Cross-thread and cross-project deletes fail with StorageNotFound.
-    let del_thread = storage
-        .delete_memory_entry_scoped(thread_entry.id.clone(), &scope_b)
-        .err()
-        .map(|e| e.key);
-    assert_eq!(del_thread, Some(DiagnosticKey::StorageNotFound));
-    let del_proj = storage
-        .delete_memory_entry_scoped(project_entry.id.clone(), &scope_b)
-        .err()
-        .map(|e| e.key);
-    assert_eq!(del_proj, Some(DiagnosticKey::StorageNotFound));
+    assert_eq!(
+        storage
+            .delete_memory_entry_scoped(thread_entry.id.clone(), &scope_b)
+            .err()
+            .map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
+    assert_eq!(
+        storage
+            .delete_memory_entry_scoped(project_entry.id.clone(), &scope_b)
+            .err()
+            .map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
 
     // Original rows remain intact; owned entries can still be created, updated, and deleted.
     let owned = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk("", "thread", "thread-b", "own_note", "v1", false),
+        mk_mem("", "thread", "thread-b", "own_note", "v1", false),
     )?;
     let updated = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk(&owned.id, "thread", "thread-b", "own_note", "v2", true),
+        mk_mem(&owned.id, "thread", "thread-b", "own_note", "v2", true),
     )?;
     assert_eq!(updated.content, "v2");
     storage.delete_memory_entry_scoped(owned.id, &scope_b)?;
@@ -299,21 +310,14 @@ fn memory_access_scope_allows_and_scoped_upsert_permit_global_and_own_project() 
 
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_allow.sqlite"))?;
-    let mk = |scope: &str, scope_id: &str, key: &str, content: &str| MemoryEntryRecord {
-        id: String::new(),
-        scope: scope.into(),
-        scope_id: scope_id.into(),
-        key: key.into(),
-        content: content.into(),
-        source_thread_id: None,
-        pinned: false,
-        updated_at_ms: 0,
-    };
-
-    let global_entry =
-        storage.upsert_memory_entry_scoped(&scope_b, mk("global", "default", "g_ok", "global"))?;
-    let project_entry = storage
-        .upsert_memory_entry_scoped(&scope_b, mk("project", "project-beta", "p_ok", "project"))?;
+    let global_entry = storage.upsert_memory_entry_scoped(
+        &scope_b,
+        mk_mem("", "global", "default", "g_ok", "global", false),
+    )?;
+    let project_entry = storage.upsert_memory_entry_scoped(
+        &scope_b,
+        mk_mem("", "project", "project-beta", "p_ok", "project", false),
+    )?;
     assert_eq!(global_entry.scope, "global");
     assert_eq!(project_entry.scope, "project");
     assert_eq!(project_entry.scope_id, "project-beta");

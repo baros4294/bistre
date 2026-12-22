@@ -373,12 +373,7 @@ fn query_micros<P: rusqlite::Params>(
     sql: &str,
     p: P,
 ) -> BistreResult<MoneyMicros> {
-    let total: i64 = conn
-        .prepare_cached(sql)
-        .map_err(map_sqlite_err)?
-        .query_row(p, |row| row.get(0))
-        .map_err(map_sqlite_err)?;
-    Ok(MoneyMicros::from_micros(total))
+    crate::query_one(conn, sql, p, |row| row.get(0)).map(MoneyMicros::from_micros)
 }
 
 pub(crate) fn thread_spend_micros_on(

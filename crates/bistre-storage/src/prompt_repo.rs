@@ -1,9 +1,8 @@
 //! Local prompt library repository (`impl StorageHandle`) backed by `prompt_templates`.
 
 use bistre_protocol::{PromptScope, PromptTemplateRecord};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
-use super::durability::immediate_tx;
 use super::{
     BistreError, BistreResult, DiagnosticKey, StorageHandle, Uuid, map_sqlite_err, now_unix_ms,
 };
@@ -36,18 +35,12 @@ fn encode_tags(tags: &[String]) -> BistreResult<String> {
 }
 
 fn query_is_builtin(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<Option<i64>> {
-    tx.query_row(
+    crate::query_opt(
+        tx,
         "SELECT is_builtin FROM prompt_templates WHERE id = ?1",
         params![id],
         |r| r.get(0),
     )
-    .optional()
-    .map_err(map_sqlite_err)
-}
-
-fn select_prompt(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<PromptTemplateRecord> {
-    tx.query_row(PROMPT_SELECT_BY_ID, params![id], read_prompt_template)
-        .map_err(map_sqlite_err)
 }
 
 impl StorageHandle {
@@ -78,10 +71,12 @@ impl StorageHandle {
         }
         record.updated_at_ms = now;
         let tags_json = encode_tags(&record.tags)?;
-        self.write(move |conn| {
-            let tx = immediate_tx(conn)?;
-            if query_is_builtin(&tx, &record.id)? == Some(1) {
-                return Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "builtin_prompt_read_only"));
+        self.write_tx(move |tx| {
+            if query_is_builtin(tx, &record.id)? == Some(1) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "builtin_prompt_read_only",
+                ));
             }
             let created_ms = if record.created_at_ms > 0 { record.created_at_ms } else { now };
             let usage_i64 = i64::try_from(record.usage_count).unwrap_or(i64::MAX);
@@ -89,17 +84,14 @@ impl StorageHandle {
                 "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9) ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, is_hidden = excluded.is_hidden, updated_at_ms = excluded.updated_at_ms",
                 params![record.id, record.title, record.body, tags_json, record.scope.as_str(), i64::from(record.is_hidden), usage_i64, created_ms, record.updated_at_ms],
             ).map_err(map_sqlite_err)?;
-            let saved = select_prompt(&tx, &record.id)?;
-            tx.commit().map_err(map_sqlite_err)?;
-            Ok(saved)
+            crate::query_one(tx, PROMPT_SELECT_BY_ID, params![record.id], read_prompt_template)
         })
     }
 
     /// Deletes a custom prompt template. Built-in templates cannot be deleted (use hide instead).
     pub fn delete_prompt_template(&self, id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            let tx = immediate_tx(conn)?;
-            match query_is_builtin(&tx, &id)? {
+        self.write_tx(move |tx| {
+            match query_is_builtin(tx, &id)? {
                 None => return Err(BistreError::new(DiagnosticKey::StorageNotFound)),
                 Some(1) => {
                     return Err(BistreError::with_detail(
@@ -111,7 +103,7 @@ impl StorageHandle {
             }
             tx.execute("DELETE FROM prompt_templates WHERE id = ?1", params![id])
                 .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)
+            Ok(())
         })
     }
 
@@ -122,8 +114,7 @@ impl StorageHandle {
         is_hidden: bool,
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = immediate_tx(conn)?;
+        self.write_tx(move |tx| {
             let updated = tx
                 .execute(
                     "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1",
@@ -133,9 +124,7 @@ impl StorageHandle {
             if updated == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            let saved = select_prompt(&tx, &id)?;
-            tx.commit().map_err(map_sqlite_err)?;
-            Ok(saved)
+            crate::query_one(tx, PROMPT_SELECT_BY_ID, params![id], read_prompt_template)
         })
     }
 
@@ -158,11 +147,10 @@ impl StorageHandle {
             .into_iter()
             .map(|r| Ok((r.clone(), encode_tags(&r.tags)?)))
             .collect::<BistreResult<_>>()?;
-        self.write(move |conn| {
-            let tx = immediate_tx(conn)?;
+        self.write_tx(move |tx| {
             let mut imported = 0_u32;
             for (mut rec, tags_json) in encoded {
-                if rec.id.trim().is_empty() || query_is_builtin(&tx, &rec.id)? == Some(1) {
+                if rec.id.trim().is_empty() || query_is_builtin(tx, &rec.id)? == Some(1) {
                     rec.id = Uuid::now_v7().to_string();
                 }
                 let (created_ms, updated_ms) = (
@@ -175,7 +163,6 @@ impl StorageHandle {
                 ).map_err(map_sqlite_err)?;
                 imported = imported.saturating_add(1);
             }
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(imported)
         })
     }

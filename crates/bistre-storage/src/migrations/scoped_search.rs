@@ -197,25 +197,19 @@ pub(crate) fn append_memory_access(
         &format!(" AND {p}scope = ?"),
         scope.map(|s| Value::Text(s.into())),
     );
-    let tid = Value::Text(access.thread_id.to_owned());
+    q.bind(
+        &format!(" AND ({p}scope = 'global' OR ({p}scope = 'thread' AND {p}scope_id = ?"),
+        Value::Text(access.thread_id.to_owned()),
+        ")",
+    );
     if let Some(pid) = access.project_id.map(str::trim).filter(|s| !s.is_empty()) {
         q.bind(
-            &format!(" AND ({p}scope = 'global' OR ({p}scope = 'thread' AND {p}scope_id = ?"),
-            tid,
-            "",
-        );
-        q.bind(
-            &format!(") OR ({p}scope = 'project' AND {p}scope_id = ?"),
+            &format!(" OR ({p}scope = 'project' AND {p}scope_id = ?"),
             Value::Text(pid.to_owned()),
-            "))",
-        );
-    } else {
-        q.bind(
-            &format!(" AND ({p}scope = 'global' OR ({p}scope = 'thread' AND {p}scope_id = ?"),
-            tid,
-            "))",
+            ")",
         );
     }
+    q.sql.push(')');
 }
 
 pub(crate) fn append_memory_filter(q: &mut SqlQuery, p: &str, filter: MemoryScopeFilter<'_>) {
