@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -18,8 +19,10 @@ Widget _promptDialogFrame(
   required VoidCallback? onPrimary,
   required bool reduceMotionOverride,
   required List<Widget> fields,
+  String? footerHint,
 }) {
   final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context);
   return BistreModalDialog(
     key: key,
     title: title,
@@ -41,19 +44,34 @@ Widget _promptDialogFrame(
         ).flexible,
         const SizedBox(height: BistreSpacing.s16),
         Wrap(
-          alignment: WrapAlignment.end,
-          spacing: BistreSpacing.s8,
+          alignment: footerHint == null
+              ? WrapAlignment.end
+              : WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: BistreSpacing.s12,
           runSpacing: BistreSpacing.s8,
           children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              onPressed: onCancel,
-            ),
-            EngravedButton(
-              key: primaryKey,
-              label: primaryLabel,
-              primary: true,
-              onPressed: onPrimary,
+            if (footerHint != null)
+              InkText.caption(
+                footerHint,
+                key: const Key('prompt_dialog_keyboard_hint'),
+                color: theme.inkMuted,
+              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: BistreSpacing.s8,
+              children: [
+                EngravedButton(
+                  label: l10n.t(L10nKey.threadCancel),
+                  onPressed: onCancel,
+                ),
+                EngravedButton(
+                  key: primaryKey,
+                  label: primaryLabel,
+                  primary: true,
+                  onPressed: onPrimary,
+                ),
+              ],
             ),
           ],
         ),
@@ -282,6 +300,17 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
 
   void _confirm() => widget.onInsert(_resolved());
 
+  void _handleFieldSubmit(int index) {
+    final keys = HardwareKeyboard.instance;
+    if (index >= widget.variables.length - 1 ||
+        keys.isControlPressed ||
+        keys.isMetaPressed) {
+      _confirm();
+      return;
+    }
+    _focusNodes[index + 1].requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context),
@@ -297,6 +326,11 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
       primaryLabel: l10n.t(L10nKey.composerPromptsInsert),
       onPrimary: _confirm,
       reduceMotionOverride: widget.reduceMotionOverride,
+      footerHint: l10n.t(
+        widget.variables.length > 1
+            ? L10nKey.composerPromptsFillHintMulti
+            : L10nKey.composerPromptsFillHintSingle,
+      ),
       fields: [
         for (var i = 0; i < widget.variables.length; i++)
           ..._labeledField(
@@ -309,7 +343,7 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
             controller: _controllers[i],
             focusNode: _focusNodes[i],
             onChanged: (_) => setState(() {}),
-            onSubmitted: _confirm,
+            onSubmitted: () => _handleFieldSubmit(i),
           ),
         InkText.caption(
           l10n.t(L10nKey.composerPromptsPreview),

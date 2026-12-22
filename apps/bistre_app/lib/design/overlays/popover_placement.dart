@@ -320,12 +320,14 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     }
   }
 
-  void _restoreFocus() {
+  void _restoreFocus({bool onlyIfUnclaimed = false}) {
     if (_restored) return;
     _restored = true;
     final back = _returnFocus;
     _returnFocus = null;
-    if (back != null) restoreFocusNextFrame(back);
+    if (back != null) {
+      restoreFocusNextFrame(back, onlyIfUnclaimed: onlyIfUnclaimed);
+    }
   }
 
   void _dismiss() {
@@ -339,7 +341,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   void dispose() {
     _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
-    _restoreFocus();
+    _restoreFocus(onlyIfUnclaimed: true);
     _scope.dispose();
     super.dispose();
   }

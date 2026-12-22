@@ -35,11 +35,10 @@ class ComposerAsides extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
+      spacing: BistreSpacing.s8,
       children: [
         if (goal != null)
           _goalStrip(context, goal, () => unawaited(ctrl.setThreadGoal(''))),
-        if (goal != null && ctrl.sideQuestion.isNotEmpty)
-          const SizedBox(height: BistreSpacing.s8),
         if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(controller: ctrl),
       ],
     );
@@ -72,12 +71,12 @@ Widget _goalStrip(
     borderRadius: 11,
     padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
     child: Row(
+      spacing: BistreSpacing.s8,
       children: [
         (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
           13,
           completed ? theme.statusOk : theme.accentBrass,
         ),
-        const SizedBox(width: BistreSpacing.s8),
         Semantics(
           liveRegion: true,
           child: Column(
@@ -138,9 +137,9 @@ class ComposerQuoteBanner extends StatelessWidget {
           radius: const BorderRadius.vertical(top: Radius.circular(15)),
           child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
             Row(
+              spacing: BistreSpacing.s8,
               children: [
                 const BistreIcon.accent(BistreUiIcon.reply, size: 13),
-                const SizedBox(width: BistreSpacing.s8),
                 InkText.caption(
                   l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
                   color: theme.inkSecondary,
@@ -171,9 +170,9 @@ class _SideAnswerCard extends StatelessWidget {
     BistreLocalizationController l10n,
     String? answer,
   ) => Row(
+    spacing: BistreSpacing.s8,
     children: [
       const BistreIcon.accent(BistreUiIcon.chat, size: 13),
-      const SizedBox(width: BistreSpacing.s8),
       InkText.label(l10n.t(L10nKey.composerSideTitle)).exp,
       if (answer != null)
         BistreIconButton(
@@ -189,41 +188,6 @@ class _SideAnswerCard extends StatelessWidget {
       ),
     ],
   );
-
-  Widget _buildBody({
-    required BistreThemeData theme,
-    required Widget headerRow,
-    required Widget questionText,
-    required Widget answerView,
-    required bool hasAnswer,
-    required double maxBodyHeight,
-    required bool compact,
-  }) {
-    final liveAnswer = Semantics(
-      liveRegion: true,
-      child: compact || !hasAnswer
-          ? answerView
-          : ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: answerView,
-            ).constrain(maxHeight: maxBodyHeight),
-    );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        headerRow,
-        questionText,
-        const SizedBox(height: BistreSpacing.s8),
-        if (compact) liveAnswer else liveAnswer.flexible,
-      ],
-    );
-    if (!compact) return content;
-    return ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgElevated,
-      child: content,
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -242,13 +206,7 @@ class _SideAnswerCard extends StatelessWidget {
       MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
       viewportCap,
     );
-    final headerRow = _buildHeader(theme, l10n, answer);
-    final questionText = InkText.caption(
-      ctrl.sideQuestion,
-      color: theme.inkSecondary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
+    final compact = viewportCap < 96.0;
     final answerView = answer == null
         ? InkText.compact(
             l10n.t(L10nKey.composerSideAnswering),
@@ -260,26 +218,46 @@ class _SideAnswerCard extends StatelessWidget {
             onOpenLink: ctrl.openLink,
             renderMath: ctrl.uiPrefs.renderMathFormulas,
           );
-    final compactViewport = viewportCap < 96.0;
+    final liveAnswer = Semantics(
+      liveRegion: true,
+      child: compact || answer == null
+          ? answerView
+          : ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: answerView,
+            ).constrain(maxHeight: maxBodyHeight),
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildHeader(theme, l10n, answer),
+        InkText.caption(
+          ctrl.sideQuestion,
+          color: theme.inkSecondary,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        if (compact) liveAnswer else liveAnswer.flexible,
+      ],
+    );
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 11,
       boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(
         BistreSpacing.s12,
-        compactViewport ? 4 : 8,
+        compact ? 4 : 8,
         6,
-        compactViewport ? 4 : 10,
+        compact ? 4 : 10,
       ),
-      child: _buildBody(
-        theme: theme,
-        headerRow: headerRow,
-        questionText: questionText,
-        answerView: answerView,
-        hasAnswer: answer != null,
-        maxBodyHeight: maxBodyHeight,
-        compact: compactViewport,
-      ),
+      child: compact
+          ? ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: content,
+            )
+          : content,
     ).constrain(maxHeight: viewportCap);
   }
 }
@@ -297,6 +275,7 @@ Widget buildComposerAttachmentChip(
   child: BistreSpacing.steb(0, 0, 4, 0).pad(
     Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 4,
       children: [
         TapTargetExpander(
           minSize: minTapTarget,
@@ -306,9 +285,9 @@ Widget buildComposerAttachmentChip(
             child: BistreSpacing.steb(8, 3, 0, 3).pad(
               Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 5,
                 children: [
                   BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
-                  const SizedBox(width: 5),
                   InkText.caption(
                     att.name,
                     color: theme.inkPrimary,
@@ -319,7 +298,6 @@ Widget buildComposerAttachmentChip(
             ),
           ).constrain(minWidth: 24, minHeight: 24),
         ).flexible,
-        const SizedBox(width: 4),
         bistreCloseButton(
           l10n.t(L10nKey.shellRemove),
           () => ctrl.removeAttachment(att.id),

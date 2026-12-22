@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -47,8 +48,41 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   final LayerLink _link = LayerLink();
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final Map<int, GlobalKey> _rowKeys = {};
   String? _selectedTag;
   bool _showHidden = false;
+  int _highlightedIndex = 0;
+
+  void _selectPrompt(EnginePromptTemplate prompt) {
+    _popover.hide();
+    widget.onSelectPrompt(prompt);
+  }
+
+  void _moveHighlight(int next) {
+    setState(() => _highlightedIndex = next);
+    BistreListboxScroll.revealKeyedItem(
+      context,
+      _rowKeys[next],
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
+  }
+
+  void _setFilter(VoidCallback fn) => setState(() {
+    fn();
+    _highlightedIndex = 0;
+  });
+
+  KeyEventResult _handlePopoverKey(KeyEvent event, int itemCount, int safeIdx) {
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: safeIdx,
+      itemCount: itemCount,
+      composingValue: _searchCtrl.value,
+    );
+    if (next == null) return KeyEventResult.ignored;
+    _moveHighlight(next);
+    return KeyEventResult.handled;
+  }
 
   @override
   void dispose() {
@@ -136,8 +170,15 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         expanded: isOpen,
         semanticsLabel: l10n.t(L10nKey.composerPromptsButton),
         onPressed: () {
+          final opening = !_popover.isShowing;
           unawaited(widget.controller.ensurePromptsLoaded());
           _popover.toggle();
+          if (opening) {
+            setState(() => _highlightedIndex = 0);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _popover.isShowing) _searchFocus.requestFocus();
+            });
+          }
         },
       ),
     );
@@ -158,52 +199,76 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
             promptMatchesQuery(p, query))
           p,
     ];
-    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
+    final safeIdx = filtered.isEmpty
+        ? 0
+        : _highlightedIndex.clamp(0, filtered.length - 1);
 
-    return Column(
-      key: const Key('composer_prompts_popover'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            QuillInput(
-              key: const Key('composer_prompts_search_input'),
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              maxLines: 1,
-              semanticsLabel: searchLabel,
-              placeholder: searchLabel,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: () {},
-            ).exp,
-            const SizedBox(width: BistreSpacing.s8),
-            _compactBtn(
-              'composer_prompts_new_btn',
-              l10n.t(L10nKey.composerPromptsNew),
-              () {
-                _popover.hide();
-                widget.onOpenEditor();
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        if (tags.isNotEmpty || hasHidden) ...[
-          _buildTagBar(l10n, tags, activeTag, hasHidden),
-          const SizedBox(height: BistreSpacing.s8),
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, e) => _handlePopoverKey(e, filtered.length, safeIdx),
+      child: Column(
+        key: const Key('composer_prompts_popover'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s8,
+        children: [
+          _buildSearchRow(l10n, filtered, safeIdx),
+          if (tags.isNotEmpty || hasHidden)
+            _buildTagBar(l10n, tags, activeTag, hasHidden),
+          const FolioDivider(),
+          BistreListboxLiveAnnouncement(
+            announcement: filtered.isEmpty ? '' : filtered[safeIdx].title,
+          ),
+          _buildPromptList(
+            context,
+            l10n,
+            ctrl,
+            filtered,
+            safeIdx,
+            allUser.isEmpty,
+          ).flexible,
+          const FolioDivider(),
+          _buildFooter(l10n, draft),
+          InkText.caption(
+            l10n.t(L10nKey.composerPromptsNavHint),
+            key: const Key('composer_prompts_nav_hint'),
+            color: BistreTheme.of(context).inkMuted,
+          ),
         ],
-        const FolioDivider(),
-        _buildPromptList(
-          context,
-          l10n,
-          ctrl,
-          filtered,
-          allUser.isEmpty,
-        ).flexible,
-        const FolioDivider(),
-        const SizedBox(height: BistreSpacing.s8),
-        _buildFooter(l10n, draft),
+      ),
+    );
+  }
+
+  Widget _buildSearchRow(
+    BistreLocalizationController l10n,
+    List<EnginePromptTemplate> filtered,
+    int safeIdx,
+  ) {
+    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
+    return Row(
+      spacing: BistreSpacing.s8,
+      children: [
+        QuillInput(
+          key: const Key('composer_prompts_search_input'),
+          controller: _searchCtrl,
+          focusNode: _searchFocus,
+          maxLines: 1,
+          semanticsLabel: searchLabel,
+          placeholder: searchLabel,
+          onChanged: (_) => _setFilter(() {}),
+          onSubmitted: () {
+            if (filtered.isNotEmpty) _selectPrompt(filtered[safeIdx]);
+          },
+        ).exp,
+        _compactBtn(
+          'composer_prompts_new_btn',
+          l10n.t(L10nKey.composerPromptsNew),
+          () {
+            _popover.hide();
+            widget.onOpenEditor();
+          },
+        ),
       ],
     );
   }
@@ -220,20 +285,20 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       InkChip(
         label: l10n.t(L10nKey.composerPromptsAllTags),
         selected: activeTag == null,
-        onSelected: () => setState(() => _selectedTag = null),
+        onSelected: () => _setFilter(() => _selectedTag = null),
       ),
       for (final tag in tags)
         InkChip(
           label: tag,
           selected: activeTag == tag,
           onSelected: () =>
-              setState(() => _selectedTag = activeTag == tag ? null : tag),
+              _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
         ),
       if (hasHidden)
         InkChip(
           label: l10n.t(L10nKey.composerPromptsShowHidden),
           selected: _showHidden,
-          onSelected: () => setState(() => _showHidden = !_showHidden),
+          onSelected: () => _setFilter(() => _showHidden = !_showHidden),
         ),
     ],
   );
@@ -272,6 +337,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     BistreLocalizationController l10n,
     FolioController ctrl,
     List<EnginePromptTemplate> filtered,
+    int safeIdx,
     bool libraryEmpty,
   ) {
     if (filtered.isEmpty) {
@@ -289,8 +355,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final prompt in filtered)
-              _buildRow(context, l10n, ctrl, prompt),
+            for (var i = 0; i < filtered.length; i++)
+              _buildRow(context, l10n, ctrl, filtered[i], i, i == safeIdx),
           ],
         ),
       ),
@@ -315,52 +381,64 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     BistreLocalizationController l10n,
     FolioController ctrl,
     EnginePromptTemplate prompt,
+    int index,
+    bool highlighted,
   ) {
     final theme = BistreTheme.of(context);
     final varCount = extractPromptVariables(prompt.body).length;
     final subtitle = prompt.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     return Row(
+      key: _rowKeys.putIfAbsent(index, GlobalKey.new),
       children: [
         BistreInteractive(
-          onTap: () {
-            _popover.hide();
-            widget.onSelectPrompt(prompt);
-          },
+          onTap: () => _selectPrompt(prompt),
+          selected: highlighted,
           semanticsLabel: prompt.title,
-          builder: (_, hovered, _) => bistrePanel(
-            hovered ? theme.hoverTint : null,
-            radius: BistreRadius.control,
-            child: BistreSpacing.sym(8, 6).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      InkText.label(
-                        prompt.title,
-                        color: prompt.isHidden
-                            ? theme.inkMuted
-                            : theme.inkPrimary,
-                        singleLine: true,
-                      ).exp,
-                      if (varCount > 0)
-                        InkText.caption(
-                          l10n.t(L10nKey.composerPromptsVarsBadge, {
-                            'count': varCount,
-                          }),
-                          color: theme.accentBrass,
-                        ),
-                    ],
-                  ),
-                  if (subtitle.isNotEmpty)
-                    InkText.caption(
-                      subtitle,
-                      color: theme.inkMuted,
-                      singleLine: true,
+          builder: (_, hovered, _) => ClipRRect(
+            borderRadius: BistreRadius.control,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: highlighted
+                    ? theme.selectionFill
+                    : (hovered ? theme.hoverTint : null),
+                border: highlighted
+                    ? BorderDirectional(
+                        start: BorderSide(color: theme.accentBrass, width: 3),
+                      )
+                    : null,
+              ),
+              child: BistreSpacing.sym(8, 6).pad(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      spacing: 6,
+                      children: [
+                        InkText.label(
+                          prompt.title,
+                          color: prompt.isHidden
+                              ? theme.inkMuted
+                              : theme.inkPrimary,
+                          singleLine: true,
+                        ).exp,
+                        if (varCount > 0)
+                          InkText.caption(
+                            l10n.t(L10nKey.composerPromptsVarsBadge, {
+                              'count': varCount,
+                            }),
+                            color: theme.accentBrass,
+                          ),
+                      ],
                     ),
-                ],
+                    if (subtitle.isNotEmpty)
+                      InkText.caption(
+                        subtitle,
+                        color: theme.inkMuted,
+                        singleLine: true,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -386,23 +464,24 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         _popover.hide();
         widget.onOpenEditor(editing: prompt);
       }),
-    if (prompt.isBuiltin)
-      _rowAction(
-        l10n,
-        prompt.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-        prompt.isHidden
-            ? L10nKey.composerPromptsUnhide
-            : L10nKey.composerPromptsHide,
-        () => unawaited(
-          ctrl.setPromptTemplateHidden(prompt.id, isHidden: !prompt.isHidden),
-        ),
-      )
-    else
-      _rowAction(
-        l10n,
-        BistreUiIcon.trash,
-        L10nKey.threadDelete,
-        () => unawaited(ctrl.deletePromptTemplate(prompt.id)),
+    _rowAction(
+      l10n,
+      prompt.isBuiltin
+          ? (prompt.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff)
+          : BistreUiIcon.trash,
+      prompt.isBuiltin
+          ? (prompt.isHidden
+                ? L10nKey.composerPromptsUnhide
+                : L10nKey.composerPromptsHide)
+          : L10nKey.threadDelete,
+      () => unawaited(
+        prompt.isBuiltin
+            ? ctrl.setPromptTemplateHidden(
+                prompt.id,
+                isHidden: !prompt.isHidden,
+              )
+            : ctrl.deletePromptTemplate(prompt.id),
       ),
+    ),
   ];
 }

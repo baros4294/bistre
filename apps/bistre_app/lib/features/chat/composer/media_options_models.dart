@@ -5,6 +5,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 final RegExp _kTrailingZeros = RegExp(r'0+$');
+const Object _keep = Object();
+T? _pick<T>(Object? next, T? current) =>
+    identical(next, _keep) ? current : next as T?;
 
 String? _optStr(Object? v) {
   if (v is! String) return null;
@@ -56,48 +59,34 @@ class ImageMediaOptions {
   bool get isEmpty => toJson().isEmpty;
 
   ImageMediaOptions copyWith({
-    String? aspectRatio,
-    bool clearAspectRatio = false,
-    String? resolution,
-    bool clearResolution = false,
-    String? quality,
-    bool clearQuality = false,
-    String? outputFormat,
-    bool clearOutputFormat = false,
-    String? background,
-    bool clearBackground = false,
-    int? count,
-    bool clearCount = false,
-    int? seed,
-    bool clearSeed = false,
-    String? negativePrompt,
-    bool clearNegativePrompt = false,
-    bool? watermark,
-    bool clearWatermark = false,
-    String? moderation,
-    bool clearModeration = false,
+    Object? aspectRatio = _keep,
+    Object? resolution = _keep,
+    Object? quality = _keep,
+    Object? outputFormat = _keep,
+    Object? background = _keep,
+    Object? count = _keep,
+    Object? seed = _keep,
+    Object? negativePrompt = _keep,
+    Object? watermark = _keep,
+    Object? moderation = _keep,
   }) {
-    final nextBg = clearBackground ? null : (background ?? this.background);
-    var nextFmt = clearOutputFormat
-        ? null
-        : (outputFormat ?? this.outputFormat);
+    final nextBg = _pick<String>(background, this.background);
+    var nextFmt = _pick<String>(outputFormat, this.outputFormat);
     // Transparent background requires an alpha-capable format (PNG or WebP).
     if (nextBg == 'transparent' && (nextFmt == 'jpeg' || nextFmt == 'jpg')) {
       nextFmt = 'png';
     }
     return ImageMediaOptions(
-      aspectRatio: clearAspectRatio ? null : (aspectRatio ?? this.aspectRatio),
-      resolution: clearResolution ? null : (resolution ?? this.resolution),
-      quality: clearQuality ? null : (quality ?? this.quality),
+      aspectRatio: _pick<String>(aspectRatio, this.aspectRatio),
+      resolution: _pick<String>(resolution, this.resolution),
+      quality: _pick<String>(quality, this.quality),
       outputFormat: nextFmt,
       background: nextBg,
-      count: clearCount ? null : (count ?? this.count)?.clamp(1, 10),
-      seed: clearSeed ? null : (seed ?? this.seed),
-      negativePrompt: clearNegativePrompt
-          ? null
-          : (negativePrompt ?? this.negativePrompt),
-      watermark: clearWatermark ? null : (watermark ?? this.watermark),
-      moderation: clearModeration ? null : (moderation ?? this.moderation),
+      count: _pick<int>(count, this.count)?.clamp(1, 10),
+      seed: _pick<int>(seed, this.seed),
+      negativePrompt: _pick<String>(negativePrompt, this.negativePrompt),
+      watermark: _pick<bool>(watermark, this.watermark),
+      moderation: _pick<String>(moderation, this.moderation),
     );
   }
 
@@ -150,40 +139,25 @@ class VideoMediaOptions {
   bool get isEmpty => toJson().isEmpty;
 
   VideoMediaOptions copyWith({
-    String? aspectRatio,
-    bool clearAspectRatio = false,
-    String? resolution,
-    bool clearResolution = false,
-    int? durationS,
-    bool clearDurationS = false,
-    bool? generateAudio,
-    bool clearGenerateAudio = false,
-    bool? cameraFixed,
-    bool clearCameraFixed = false,
-    int? fps,
-    bool clearFps = false,
-    int? seed,
-    bool clearSeed = false,
-    String? negativePrompt,
-    bool clearNegativePrompt = false,
-    bool? watermark,
-    bool clearWatermark = false,
+    Object? aspectRatio = _keep,
+    Object? resolution = _keep,
+    Object? durationS = _keep,
+    Object? generateAudio = _keep,
+    Object? cameraFixed = _keep,
+    Object? fps = _keep,
+    Object? seed = _keep,
+    Object? negativePrompt = _keep,
+    Object? watermark = _keep,
   }) => VideoMediaOptions(
-    aspectRatio: clearAspectRatio ? null : (aspectRatio ?? this.aspectRatio),
-    resolution: clearResolution ? null : (resolution ?? this.resolution),
-    durationS: clearDurationS
-        ? null
-        : (durationS ?? this.durationS)?.clamp(1, 120),
-    generateAudio: clearGenerateAudio
-        ? null
-        : (generateAudio ?? this.generateAudio),
-    cameraFixed: clearCameraFixed ? null : (cameraFixed ?? this.cameraFixed),
-    fps: clearFps ? null : (fps ?? this.fps)?.clamp(1, 120),
-    seed: clearSeed ? null : (seed ?? this.seed),
-    negativePrompt: clearNegativePrompt
-        ? null
-        : (negativePrompt ?? this.negativePrompt),
-    watermark: clearWatermark ? null : (watermark ?? this.watermark),
+    aspectRatio: _pick<String>(aspectRatio, this.aspectRatio),
+    resolution: _pick<String>(resolution, this.resolution),
+    durationS: _pick<int>(durationS, this.durationS)?.clamp(1, 120),
+    generateAudio: _pick<bool>(generateAudio, this.generateAudio),
+    cameraFixed: _pick<bool>(cameraFixed, this.cameraFixed),
+    fps: _pick<int>(fps, this.fps)?.clamp(1, 120),
+    seed: _pick<int>(seed, this.seed),
+    negativePrompt: _pick<String>(negativePrompt, this.negativePrompt),
+    watermark: _pick<bool>(watermark, this.watermark),
   );
 
   Map<String, Object?> toJson() => {
@@ -226,30 +200,17 @@ class AudioMediaOptions {
   bool get isEmpty => toJson().isEmpty;
 
   AudioMediaOptions copyWith({
-    String? voice,
-    bool clearVoice = false,
-    int? speedMilli,
-    bool clearSpeedMilli = false,
-    String? outputFormat,
-    bool clearOutputFormat = false,
-    String? instructions,
-    bool clearInstructions = false,
-    int? durationS,
-    bool clearDurationS = false,
+    Object? voice = _keep,
+    Object? speedMilli = _keep,
+    Object? outputFormat = _keep,
+    Object? instructions = _keep,
+    Object? durationS = _keep,
   }) => AudioMediaOptions(
-    voice: clearVoice ? null : (voice ?? this.voice),
-    speedMilli: clearSpeedMilli
-        ? null
-        : (speedMilli ?? this.speedMilli)?.clamp(250, 4000),
-    outputFormat: clearOutputFormat
-        ? null
-        : (outputFormat ?? this.outputFormat),
-    instructions: clearInstructions
-        ? null
-        : (instructions ?? this.instructions),
-    durationS: clearDurationS
-        ? null
-        : (durationS ?? this.durationS)?.clamp(1, 300),
+    voice: _pick<String>(voice, this.voice),
+    speedMilli: _pick<int>(speedMilli, this.speedMilli)?.clamp(250, 4000),
+    outputFormat: _pick<String>(outputFormat, this.outputFormat),
+    instructions: _pick<String>(instructions, this.instructions),
+    durationS: _pick<int>(durationS, this.durationS)?.clamp(1, 300),
   );
 
   Map<String, Object?> toJson() => {
@@ -287,18 +248,18 @@ class MediaOptions {
   });
 
   factory MediaOptions.fromJson(Map<String, Object?> json) {
-    final rawImg = json['image'];
-    final rawVid = json['video'];
-    final rawAud = json['audio'];
-    var img = rawImg is Map<String, Object?>
-        ? ImageMediaOptions.fromJson(rawImg)
-        : const ImageMediaOptions();
-    var vid = rawVid is Map<String, Object?>
-        ? VideoMediaOptions.fromJson(rawVid)
-        : const VideoMediaOptions();
-    final aud = rawAud is Map<String, Object?>
-        ? AudioMediaOptions.fromJson(rawAud)
-        : const AudioMediaOptions();
+    var img = switch (json['image']) {
+      final Map<String, Object?> m => ImageMediaOptions.fromJson(m),
+      _ => const ImageMediaOptions(),
+    };
+    var vid = switch (json['video']) {
+      final Map<String, Object?> m => VideoMediaOptions.fromJson(m),
+      _ => const VideoMediaOptions(),
+    };
+    final aud = switch (json['audio']) {
+      final Map<String, Object?> m => AudioMediaOptions.fromJson(m),
+      _ => const AudioMediaOptions(),
+    };
     // Migrate legacy flat keys when scoped keys are absent.
     final legacyRatio = _optStr(json['aspect_ratio']);
     final legacyRes = _optStr(json['resolution']);

@@ -3787,6 +3787,20 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "composer.prompts.fill_hint_multi": {
+      "message": "Enter ô tiếp · Enter ô cuối hoặc Ctrl+Enter để chèn",
+      "context": "Keyboard hint in variable-fill dialog when multiple fields exist",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "composer.prompts.fill_hint_single": {
+      "message": "Enter hoặc Ctrl+Enter để chèn",
+      "context": "Keyboard hint in variable-fill dialog when one field exists",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "composer.prompts.fill_title": {
       "message": "Điền mẫu: {title}",
       "context": "Dialog title when filling template variables before inserting into composer",
@@ -3825,6 +3839,13 @@
       "context": "File picker filter label for prompt library JSON import/export",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.nav_hint": {
+      "message": "Lên/Xuống chọn · Enter chèn · Esc đóng",
+      "context": "Compact keyboard navigation hint in the prompt library popover footer",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "composer.prompts.new": {

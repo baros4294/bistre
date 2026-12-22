@@ -7,6 +7,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'media_options_control.dart';
+import 'thinking_control.dart';
 
 final _kDefaultImageRatios = '1:1 16:9 9:16 4:3 3:4 3:2 2:3 21:9'.split(' ');
 final _kDefaultImageSizes = '1K 2K 4K 1024x1024 1536x1024 1024x1536'.split(' ');
@@ -110,9 +111,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         _syncField(_MediaField.voice, v.audio.voice ?? '');
         _syncField(
           _MediaField.speed,
-          v.audio.speedMilli != null
-              ? (v.audio.speedMilli! / 1000.0).toString()
-              : '',
+          v.audio.speedMilli == null ? '' : '${v.audio.speedMilli! / 1000.0}',
         );
         _syncField(_MediaField.instr, v.audio.instructions ?? '');
         _syncField(_MediaField.duration, v.audio.durationS?.toString() ?? '');
@@ -136,9 +135,13 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
   });
 
-  Widget _col(List<Widget> children) => Column(
+  List<T> _orDefault<T>(List<T> values, List<T> fallback) =>
+      values.isNotEmpty ? values : fallback;
+
+  Widget _col(List<Widget> children, {double spacing = 0}) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: spacing,
     children: children,
   );
 
@@ -240,34 +243,26 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     BistreLocalizationController l10n,
   ) {
     final img = widget.value.image;
-    final ratios = widget.info.aspectRatios.isNotEmpty
-        ? widget.info.aspectRatios
-        : _kDefaultImageRatios;
-    final sizes = widget.info.resolutions.isNotEmpty
-        ? widget.info.resolutions
-        : _kDefaultImageSizes;
     void emit(ImageMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(image: next));
 
     return _col([
       ..._buildShapeAndSizeGroups(
         l10n,
-        ratios: ratios,
-        sizes: sizes,
+        ratios: _orDefault(widget.info.aspectRatios, _kDefaultImageRatios),
+        sizes: _orDefault(widget.info.resolutions, _kDefaultImageSizes),
         aspectRatio: img.aspectRatio,
         resolution: img.resolution,
-        onAspectRatio: (c) =>
-            emit(img.copyWith(aspectRatio: c, clearAspectRatio: c == null)),
-        onResolution: (c) =>
-            emit(img.copyWith(resolution: c, clearResolution: c == null)),
+        onAspectRatio: (c) => emit(img.copyWith(aspectRatio: c)),
+        onResolution: (c) => emit(img.copyWith(resolution: c)),
       ),
       _chipGroup<String>(
         l10n,
         L10nKey.chatMediaQuality,
         const <String>['low', 'medium', 'high', 'xhigh', 'max'],
         img.quality,
-        (c) => _qualityLabel(l10n, c),
-        (c) => emit(img.copyWith(quality: c, clearQuality: c == null)),
+        (c) => thinkingDisplayLabel(l10n, c),
+        (c) => emit(img.copyWith(quality: c)),
       ),
       _chipGroup<String>(
         l10n,
@@ -275,8 +270,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         _kImageFormats,
         img.outputFormat,
         (c) => c.toUpperCase(),
-        (c) =>
-            emit(img.copyWith(outputFormat: c, clearOutputFormat: c == null)),
+        (c) => emit(img.copyWith(outputFormat: c)),
       ),
       _moreDisclosure(l10n, [
         _chipGroup<String>(
@@ -289,7 +283,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
                 ? L10nKey.chatMediaBgTransparent
                 : L10nKey.chatMediaBgOpaque,
           ),
-          (c) => emit(img.copyWith(background: c, clearBackground: c == null)),
+          (c) => emit(img.copyWith(background: c)),
         ),
         if (img.background == 'transparent')
           BistreSpacing.only(b: BistreSpacing.s8).pad(
@@ -307,13 +301,13 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           _MediaField.count,
           L10nKey.chatMediaCount,
           10,
-          (n) => emit(img.copyWith(count: n, clearCount: n == null)),
+          (n) => emit(img.copyWith(count: n)),
         ),
         _triBoolGroup(
           l10n,
           L10nKey.chatMediaWatermark,
           img.watermark,
-          (v) => emit(img.copyWith(watermark: v, clearWatermark: v == null)),
+          (v) => emit(img.copyWith(watermark: v)),
         ),
         _chipGroup<String>(
           l10n,
@@ -321,14 +315,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           const <String>['low'],
           img.moderation,
           (c) => l10n.t(L10nKey.chatEffortLow),
-          (c) => emit(img.copyWith(moderation: c, clearModeration: c == null)),
+          (c) => emit(img.copyWith(moderation: c)),
         ),
         ..._buildSeedAndNegativeFields(
           l10n,
-          onSeed: (v) => emit(img.copyWith(seed: v, clearSeed: v == null)),
-          onNegativePrompt: (v) => emit(
-            img.copyWith(negativePrompt: v, clearNegativePrompt: v == null),
-          ),
+          onSeed: (v) => emit(img.copyWith(seed: v)),
+          onNegativePrompt: (v) => emit(img.copyWith(negativePrompt: v)),
         ),
       ]),
     ]);
@@ -336,55 +328,42 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
 
   Widget _buildVideoControls(BistreLocalizationController l10n) {
     final vid = widget.value.video;
-    final ratios = widget.info.aspectRatios.isNotEmpty
-        ? widget.info.aspectRatios
-        : _kDefaultVideoRatios;
-    final sizes = widget.info.resolutions.isNotEmpty
-        ? widget.info.resolutions
-        : _kDefaultVideoSizes;
-    final durations = widget.info.durationsS.isNotEmpty
-        ? widget.info.durationsS
-        : _kDefaultVideoDurations;
     void emit(VideoMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(video: next));
 
     return _col([
       ..._buildShapeAndSizeGroups(
         l10n,
-        ratios: ratios,
-        sizes: sizes,
+        ratios: _orDefault(widget.info.aspectRatios, _kDefaultVideoRatios),
+        sizes: _orDefault(widget.info.resolutions, _kDefaultVideoSizes),
         aspectRatio: vid.aspectRatio,
         resolution: vid.resolution,
-        onAspectRatio: (c) =>
-            emit(vid.copyWith(aspectRatio: c, clearAspectRatio: c == null)),
-        onResolution: (c) =>
-            emit(vid.copyWith(resolution: c, clearResolution: c == null)),
+        onAspectRatio: (c) => emit(vid.copyWith(aspectRatio: c)),
+        onResolution: (c) => emit(vid.copyWith(resolution: c)),
       ),
       _clampedIntGroup(
         l10n,
         L10nKey.chatMediaLength,
-        durations,
+        _orDefault(widget.info.durationsS, _kDefaultVideoDurations),
         vid.durationS,
         (c) => l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$c'}),
         _MediaField.duration,
         L10nKey.chatMediaCustomLengthPlaceholder,
         120,
-        (n) => emit(vid.copyWith(durationS: n, clearDurationS: n == null)),
+        (n) => emit(vid.copyWith(durationS: n)),
       ),
       _triBoolGroup(
         l10n,
         L10nKey.chatMediaGenerateAudio,
         vid.generateAudio,
-        (v) =>
-            emit(vid.copyWith(generateAudio: v, clearGenerateAudio: v == null)),
+        (v) => emit(vid.copyWith(generateAudio: v)),
       ),
       _moreDisclosure(l10n, [
         _triBoolGroup(
           l10n,
           L10nKey.chatMediaCameraFixed,
           vid.cameraFixed,
-          (v) =>
-              emit(vid.copyWith(cameraFixed: v, clearCameraFixed: v == null)),
+          (v) => emit(vid.copyWith(cameraFixed: v)),
         ),
         _clampedIntGroup(
           l10n,
@@ -395,20 +374,18 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           _MediaField.fps,
           L10nKey.chatMediaFps,
           120,
-          (n) => emit(vid.copyWith(fps: n, clearFps: n == null)),
+          (n) => emit(vid.copyWith(fps: n)),
         ),
         _triBoolGroup(
           l10n,
           L10nKey.chatMediaWatermark,
           vid.watermark,
-          (v) => emit(vid.copyWith(watermark: v, clearWatermark: v == null)),
+          (v) => emit(vid.copyWith(watermark: v)),
         ),
         ..._buildSeedAndNegativeFields(
           l10n,
-          onSeed: (v) => emit(vid.copyWith(seed: v, clearSeed: v == null)),
-          onNegativePrompt: (v) => emit(
-            vid.copyWith(negativePrompt: v, clearNegativePrompt: v == null),
-          ),
+          onSeed: (v) => emit(vid.copyWith(seed: v)),
+          onNegativePrompt: (v) => emit(vid.copyWith(negativePrompt: v)),
         ),
       ]),
     ]);
@@ -425,7 +402,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         L10nKey.chatMediaVoice,
         _MediaField.voice,
         L10nKey.chatMediaVoicePlaceholder,
-        (s) => emit(aud.copyWith(voice: s, clearVoice: s.isEmpty)),
+        (s) => emit(aud.copyWith(voice: s.isEmpty ? null : s)),
       ),
       _chipGroup<String>(
         l10n,
@@ -433,8 +410,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         _kAudioFormats,
         aud.outputFormat,
         (c) => c.toUpperCase(),
-        (c) =>
-            emit(aud.copyWith(outputFormat: c, clearOutputFormat: c == null)),
+        (c) => emit(aud.copyWith(outputFormat: c)),
       ),
       _chipGroup<int>(
         l10n,
@@ -442,17 +418,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         _kSpeedPresetsMilli,
         aud.speedMilli,
         formatSpeedMilli,
-        (c) => emit(aud.copyWith(speedMilli: c, clearSpeedMilli: c == null)),
+        (c) => emit(aud.copyWith(speedMilli: c)),
         customRow: _customApplyRow(
           l10n,
           _MediaField.speed,
           L10nKey.chatMediaSpeed,
-          (s) {
-            final milli = parseAudioSpeedMilli(s);
-            emit(
-              aud.copyWith(speedMilli: milli, clearSpeedMilli: milli == null),
-            );
-          },
+          (s) => emit(aud.copyWith(speedMilli: parseAudioSpeedMilli(s))),
         ),
       ),
       _moreDisclosure(l10n, [
@@ -461,8 +432,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           L10nKey.chatMediaInstructions,
           _MediaField.instr,
           L10nKey.chatMediaInstructionsPlaceholder,
-          (s) =>
-              emit(aud.copyWith(instructions: s, clearInstructions: s.isEmpty)),
+          (s) => emit(aud.copyWith(instructions: s.isEmpty ? null : s)),
           maxLines: 2,
         ),
         _labeledCustomField(
@@ -470,24 +440,11 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           L10nKey.chatMediaLength,
           _MediaField.duration,
           L10nKey.chatMediaCustomLengthPlaceholder,
-          (s) {
-            final n = _parsePositiveClamped(s, 300);
-            emit(aud.copyWith(durationS: n, clearDurationS: n == null));
-          },
+          (s) => emit(aud.copyWith(durationS: _parsePositiveClamped(s, 300))),
         ),
       ]),
     ]);
   }
-
-  String _qualityLabel(BistreLocalizationController l10n, String key) =>
-      switch (key) {
-        'low' => l10n.t(L10nKey.chatEffortLow),
-        'medium' => l10n.t(L10nKey.chatEffortMedium),
-        'high' => l10n.t(L10nKey.chatEffortHigh),
-        'xhigh' => l10n.t(L10nKey.chatEffortExtra),
-        'max' => l10n.t(L10nKey.chatEffortMax),
-        _ => key,
-      };
 
   Widget _moreDisclosure(
     BistreLocalizationController l10n,
@@ -555,40 +512,38 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     Widget? customRow,
   }) {
     final optionLabel = l10n.t(title);
-    return _col([
-      InkText.label(optionLabel),
-      const SizedBox(height: BistreSpacing.s4),
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          InkChip(
-            label: l10n.t(L10nKey.chatMediaDefault),
-            tooltip: l10n.t(L10nKey.chatMediaDefaultHint, {
-              'option': optionLabel,
-            }),
-            selected: chosen == null,
-            onSelected: () => onSelect(null),
-          ),
-          for (final c in choices)
+    return BistreSpacing.only(b: BistreSpacing.s12).pad(
+      _col([
+        InkText.label(optionLabel),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
             InkChip(
-              label: label(c),
-              tooltip: l10n.t(L10nKey.chatMediaChoiceHint, {
+              label: l10n.t(L10nKey.chatMediaDefault),
+              tooltip: l10n.t(L10nKey.chatMediaDefaultHint, {
                 'option': optionLabel,
-                'value': label(c),
               }),
-              leading: leading?.call(c),
-              selected: c == chosen,
-              onSelected: () => onSelect(c),
+              selected: chosen == null,
+              onSelected: () => onSelect(null),
             ),
-        ],
-      ),
-      if (customRow != null) ...[
-        const SizedBox(height: BistreSpacing.s8),
-        customRow,
-      ],
-      const SizedBox(height: BistreSpacing.s12),
-    ]);
+            for (final c in choices)
+              InkChip(
+                label: label(c),
+                tooltip: l10n.t(L10nKey.chatMediaChoiceHint, {
+                  'option': optionLabel,
+                  'value': label(c),
+                }),
+                leading: leading?.call(c),
+                selected: c == chosen,
+                onSelected: () => onSelect(c),
+              ),
+          ],
+        ),
+        if (customRow != null)
+          BistreSpacing.only(t: BistreSpacing.s4).pad(customRow),
+      ], spacing: BistreSpacing.s4),
+    );
   }
 
   Widget _customApplyRow(
@@ -600,6 +555,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final (ctrl, focus) = _fields[field]!;
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
         QuillInput(
           controller: ctrl,
@@ -611,7 +567,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           submitOnEnter: maxLines == 1,
           onSubmitted: () => onApply(ctrl.text.trim()),
         ).exp,
-        const SizedBox(width: BistreSpacing.s8),
         EngravedButton(
           label: l10n.t(L10nKey.chatThinkingCustomApply),
           compact: true,
@@ -628,10 +583,10 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     L10nKey placeholderKey,
     ValueChanged<String> onApply, {
     int maxLines = 1,
-  }) => _col([
-    InkText.label(l10n.t(title)),
-    const SizedBox(height: BistreSpacing.s4),
-    _customApplyRow(l10n, field, placeholderKey, onApply, maxLines: maxLines),
-    const SizedBox(height: BistreSpacing.s12),
-  ]);
+  }) => BistreSpacing.only(b: BistreSpacing.s12).pad(
+    _col([
+      InkText.label(l10n.t(title)),
+      _customApplyRow(l10n, field, placeholderKey, onApply, maxLines: maxLines),
+    ], spacing: BistreSpacing.s4),
+  );
 }
