@@ -1,0 +1,4 @@
+event: error
+id: err_502
+data: {"message":"Upstream gateway bad gateway","code":502}
+

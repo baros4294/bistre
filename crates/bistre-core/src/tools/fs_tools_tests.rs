@@ -1,0 +1,305 @@
+use super::*;
+use crate::tools::tool_rewind_checkpoint;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The temp root, its database, the workspace folder, and a thread id.
+type Setup = (
+    tempfile::TempDir,
+    std::sync::Arc<StorageHandle>,
+    PathBuf,
+    String,
+);
+
+fn setup() -> Result<Setup, Box<dyn std::error::Error>> {
+    let tmp = tempfile::tempdir()?;
+    let storage = StorageHandle::open(tmp.path().join("db.sqlite3"))?;
+    let thread =
+        storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Act, None, None)?;
+    let ws = tmp.path().join("ws");
+    std::fs::create_dir_all(ws.join("src"))?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/a.txt"), b"one\ntwo\nthree\n")?;
+    bistre_protocol::atomic_write_bytes(&ws.join(".env"), b"SECRET=1")?;
+    Ok((tmp, storage, ws, thread.id))
+}
+
+fn call(
+    storage: &StorageHandle,
+    ledger: &ReadLedger,
+    ws: &Path,
+    thread: &str,
+    name: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    run(
+        storage,
+        ledger,
+        &[ws.to_path_buf()],
+        (thread, Some("run"), None),
+        name,
+        args,
+    )
+}
+
+#[test]
+fn fs_list_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let top = call(&storage, &ledger, &ws, &thread, "fs_list", &json!({}))?;
+    assert_eq!(top.output_text, "src/");
+    let src = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_list",
+        &json!({ "path": "src" }),
+    )?;
+    assert_eq!(src.output_text, "a.txt\t14 bytes");
+    let escape = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_list",
+        &json!({ "path": ".." }),
+    );
+    assert!(escape.is_err());
+    Ok(())
+}
+
+/// A file past the read cap is never loaded: deleting or moving it is refused and the
+/// file stays; a multi-edit result carries its own tool name.
+#[test]
+fn fs_tools_refuse_files_past_the_read_cap() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let big = std::fs::File::create(ws.join("big.bin"))?;
+    big.set_len(MAX_READ_FILE_BYTES + 1)?;
+    drop(big);
+    for (name, args) in [
+        ("fs_delete", json!({ "path": "big.bin" })),
+        ("fs_move", json!({ "from": "big.bin", "to": "moved.bin" })),
+    ] {
+        let refused = call(&storage, &ledger, &ws, &thread, name, &args);
+        assert_eq!(
+            refused.err().and_then(|e| e.detail_code).as_deref(),
+            Some("file_too_large"),
+            "{name}"
+        );
+    }
+    assert!(std::fs::symlink_metadata(ws.join("big.bin")).is_ok());
+    assert!(std::fs::symlink_metadata(ws.join("moved.bin")).is_err());
+
+    let edited = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_multi_edit",
+        &json!({ "path": "src/a.txt", "edits": [{ "target": "two", "replacement": "2" }] }),
+    )?;
+    assert_eq!(edited.tool_name, "fs_multi_edit");
+    Ok(())
+}
+
+#[test]
+fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let made = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_write",
+        &json!({ "path": "new/b.txt", "content": "hello\n" }),
+    )?;
+    assert_eq!(std::fs::read_to_string(ws.join("new/b.txt"))?, "hello\n");
+    let cp = made.checkpoint_id.ok_or("checkpoint")?;
+    tool_rewind_checkpoint(&storage, &ws, &cp)?;
+    assert!(std::fs::symlink_metadata(ws.join("new/b.txt")).is_err());
+
+    let blind = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_write",
+        &json!({ "path": "src/a.txt", "content": "gone\n" }),
+    );
+    assert_eq!(
+        blind.err().and_then(|e| e.detail_code).as_deref(),
+        Some("read_before_overwrite")
+    );
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "one\ntwo\nthree\n"
+    );
+
+    ledger.record(
+        &thread,
+        "src/a.txt",
+        &crate::tools::file_digest(&ws, "src/a.txt")?,
+    );
+    let replaced = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_write",
+        &json!({ "path": "src/a.txt", "content": "new\n" }),
+    )?;
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "new\n");
+    tool_rewind_checkpoint(&storage, &ws, &replaced.checkpoint_id.ok_or("checkpoint")?)?;
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "one\ntwo\nthree\n"
+    );
+
+    let secret = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_write",
+        &json!({ "path": ".env", "content": "x" }),
+    );
+    assert!(secret.is_err());
+    Ok(())
+}
+
+#[test]
+fn fs_multi_edit_applies_all_edits_or_none() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let failed = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_multi_edit",
+        &json!({
+            "path": "src/a.txt",
+            "edits": [
+                { "target": "one", "replacement": "1" },
+                { "target": "missing", "replacement": "x" }
+            ]
+        }),
+    );
+    assert!(
+        failed
+            .err()
+            .and_then(|e| e.detail_code)
+            .is_some_and(|d| d.starts_with("edit=1;"))
+    );
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "one\ntwo\nthree\n"
+    );
+    call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_multi_edit",
+        &json!({
+            "path": "src/a.txt",
+            "edits": [
+                { "target": "one", "replacement": "1" },
+                { "target": "three", "replacement": "3" }
+            ]
+        }),
+    )?;
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "1\ntwo\n3\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn fs_move_never_replaces_and_fs_delete_rewinds() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"keep")?;
+    let clash = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_move",
+        &json!({ "from": "src/a.txt", "to": "src/b.txt" }),
+    );
+    assert_eq!(
+        clash.err().and_then(|e| e.detail_code).as_deref(),
+        Some("move_target_exists")
+    );
+    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
+
+    let moved = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_move",
+        &json!({ "from": "src/a.txt", "to": "docs/a.txt" }),
+    )?;
+    assert!(std::fs::symlink_metadata(ws.join("src/a.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(ws.join("docs/a.txt"))?,
+        "one\ntwo\nthree\n"
+    );
+    tool_rewind_checkpoint(&storage, &ws, &moved.checkpoint_id.ok_or("checkpoint")?)?;
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "one\ntwo\nthree\n"
+    );
+
+    let folder = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_delete",
+        &json!({ "path": "src" }),
+    );
+    assert_eq!(
+        folder.err().and_then(|e| e.detail_code).as_deref(),
+        Some("delete_not_a_file")
+    );
+    let deleted = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_delete",
+        &json!({ "path": "src/b.txt" }),
+    )?;
+    assert!(std::fs::symlink_metadata(ws.join("src/b.txt")).is_err());
+    tool_rewind_checkpoint(&storage, &ws, &deleted.checkpoint_id.ok_or("checkpoint")?)?;
+    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
+    Ok(())
+}
+
+#[test]
+fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let made = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_write",
+        &json!({ "path": "c.txt", "content": "first" }),
+    )?;
+    bistre_protocol::atomic_write_bytes(&ws.join("c.txt"), b"the user changed this")?;
+    let rewind = tool_rewind_checkpoint(&storage, &ws, &made.checkpoint_id.ok_or("checkpoint")?);
+    assert!(rewind.is_err());
+    assert_eq!(
+        std::fs::read_to_string(ws.join("c.txt"))?,
+        "the user changed this"
+    );
+    Ok(())
+}

@@ -247,22 +247,17 @@ pub(crate) async fn execute_search(
     }
 
     let (source_label, hits, raw_fallback) = match backend {
-        WebSearchBackend::Auto => run_free_cascade(web, clean_query, &encoded, limit).await,
+        WebSearchBackend::Auto => run_cascade(web, clean_query, &encoded, limit, false).await,
+        WebSearchBackend::DuckDuckGo => run_cascade(web, clean_query, &encoded, limit, true).await,
         WebSearchBackend::Searxng(base) => {
             let url = build_searxng_url(&base, &encoded);
-            let fetched = fetch_public_or_loopback(web, &url, &json_headers()).await?;
-            let body_str = String::from_utf8_lossy(&fetched.body);
-            check_endpoint_status(fetched.status, &body_str)?;
+            let fetched = fetch_checked_endpoint(web, &url).await?;
             ("searxng", parse_searxng_json(&fetched.body, limit), None)
-        }
-        WebSearchBackend::DuckDuckGo => {
-            run_ddg_with_free_fallback(web, clean_query, &encoded, limit).await
         }
         WebSearchBackend::Custom(template) => {
             let url = crate::agent_context::build_web_search_url(&template, &encoded)?;
-            let fetched = fetch_public_or_loopback(web, &url, &json_headers()).await?;
+            let fetched = fetch_checked_endpoint(web, &url).await?;
             let body_str = String::from_utf8_lossy(&fetched.body);
-            check_endpoint_status(fetched.status, &body_str)?;
             let mut hits = parse_custom_json(&fetched.body, limit);
             if hits.is_empty() {
                 hits = parse_ddg_html(&body_str, limit);
@@ -291,6 +286,12 @@ pub(crate) async fn execute_search(
     };
     let summary = format!("search `{clean_query}` ({count} results via {source_label})");
     Ok(search_output(ok, summary, output_text, started))
+}
+
+async fn fetch_checked_endpoint(web: &PublicWebTransport, url: &str) -> BistreResult<PublicFetch> {
+    let fetched = fetch_public_or_loopback(web, url, &json_headers()).await?;
+    check_endpoint_status(fetched.status, &String::from_utf8_lossy(&fetched.body))?;
+    Ok(fetched)
 }
 
 fn check_endpoint_status(status: u16, body: &str) -> BistreResult<()> {
@@ -331,38 +332,62 @@ async fn run_keyless_non_ddg(
     (!searx_hits.is_empty()).then_some(("searxng", searx_hits))
 }
 
-async fn run_free_cascade(
+async fn run_cascade(
     web: &PublicWebTransport,
     clean_query: &str,
     encoded_query: &str,
     limit: usize,
+    ddg_first: bool,
 ) -> (&'static str, Vec<SearchHit>, Option<String>) {
+    if ddg_first
+        && let Some(hits) = query_ddg_paced(web, encoded_query, limit).await
+        && !hits.is_empty()
+    {
+        return ("duckduckgo", hits, None);
+    }
     if let Some((src, hits)) = run_keyless_non_ddg(web, clean_query, encoded_query, limit).await {
         return (src, hits, None);
     }
-    if let Some(ddg_hits) = query_ddg_paced(web, encoded_query, limit).await
-        && !ddg_hits.is_empty()
+    if !ddg_first
+        && let Some(hits) = query_ddg_paced(web, encoded_query, limit).await
+        && !hits.is_empty()
     {
-        return ("duckduckgo", ddg_hits, None);
+        return ("duckduckgo", hits, None);
     }
-    ("free", Vec::new(), None)
+    (
+        if ddg_first { "duckduckgo" } else { "free" },
+        Vec::new(),
+        None,
+    )
 }
 
-async fn run_ddg_with_free_fallback(
+async fn post_keyless_json(
     web: &PublicWebTransport,
-    clean_query: &str,
-    encoded_query: &str,
-    limit: usize,
-) -> (&'static str, Vec<SearchHit>, Option<String>) {
-    if let Some(ddg_hits) = query_ddg_paced(web, encoded_query, limit).await
-        && !ddg_hits.is_empty()
-    {
-        return ("duckduckgo", ddg_hits, None);
+    provider: &'static str,
+    url: &str,
+    headers: HeaderMap,
+    payload: &serde_json::Value,
+) -> Option<Vec<u8>> {
+    let req = web.send_json(
+        Method::POST,
+        url,
+        headers,
+        payload,
+        SEARCH_RESPONSE_MAX_BYTES,
+    );
+    let Ok(Ok((status, resp_headers, body))) =
+        tokio::time::timeout(PROVIDER_REQUEST_TIMEOUT, req).await
+    else {
+        return None;
+    };
+    if !status.is_success() {
+        mark_provider_cooldown(
+            provider,
+            cooldown_for_status(status.as_u16(), &resp_headers),
+        );
+        return None;
     }
-    if let Some((src, hits)) = run_keyless_non_ddg(web, clean_query, encoded_query, limit).await {
-        return (src, hits, None);
-    }
-    ("duckduckgo", Vec::new(), None)
+    Some(body)
 }
 
 async fn query_exa_mcp(
@@ -382,22 +407,9 @@ async fn query_exa_mcp(
             "arguments": { "query": clean_query, "numResults": limit }
         }
     });
-    let req = web.send_json(
-        Method::POST,
-        EXA_MCP_URL,
-        headers,
-        &payload,
-        SEARCH_RESPONSE_MAX_BYTES,
-    );
-    let Ok(Ok((status, resp_headers, body))) =
-        tokio::time::timeout(PROVIDER_REQUEST_TIMEOUT, req).await
-    else {
+    let Some(body) = post_keyless_json(web, "exa", EXA_MCP_URL, headers, &payload).await else {
         return Vec::new();
     };
-    if !status.is_success() {
-        mark_provider_cooldown("exa", cooldown_for_status(status.as_u16(), &resp_headers));
-        return Vec::new();
-    }
     match parse_exa_mcp_response(&body, limit) {
         ExaParseResult::Hits(hits) => hits,
         ExaParseResult::Error => {
@@ -416,26 +428,9 @@ async fn query_tavily_keyless(
     let mut headers = json_headers();
     headers.insert("X-Tavily-Access-Mode", HeaderValue::from_static("keyless"));
     let payload = json!({ "query": clean_query, "max_results": limit });
-    let req = web.send_json(
-        Method::POST,
-        TAVILY_SEARCH_URL,
-        headers,
-        &payload,
-        SEARCH_RESPONSE_MAX_BYTES,
-    );
-    let Ok(Ok((status, resp_headers, body))) =
-        tokio::time::timeout(PROVIDER_REQUEST_TIMEOUT, req).await
-    else {
-        return Vec::new();
-    };
-    if !status.is_success() {
-        mark_provider_cooldown(
-            "tavily",
-            cooldown_for_status(status.as_u16(), &resp_headers),
-        );
-        return Vec::new();
-    }
-    parse_tavily_json(&body, limit)
+    post_keyless_json(web, "tavily", TAVILY_SEARCH_URL, headers, &payload)
+        .await
+        .map_or_else(Vec::new, |body| parse_tavily_json(&body, limit))
 }
 
 async fn probe_one_searx(
