@@ -138,11 +138,8 @@ pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResu
         let to = dst.join(&name);
         if meta.is_dir() {
             copy_dir_filtered(&from, &to, depth.saturating_add(1))?;
-        } else if meta.is_file() {
+        } else if meta.is_file() && !crate::tools::is_forbidden_secret_path(&name_str) {
             // Never copy secret files into scratch sandboxes.
-            if crate::tools::is_forbidden_secret_path(&name_str) {
-                continue;
-            }
             std::fs::copy(&from, &to).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_copy")
             })?;
