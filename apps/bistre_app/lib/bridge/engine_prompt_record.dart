@@ -1,7 +1,5 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
+import 'engine_thread_records.dart' show frbRpcRaw;
 
 /// Structured reusable prompt template stored in local SQLite (`prompt_templates`).
 class EnginePromptTemplate {
@@ -100,13 +98,8 @@ abstract interface class EnginePromptGateway {
 
 /// Mixin implementing prompt library RPCs on [FrbBistreEngineGateway].
 mixin FrbPromptRpcMixin {
-  Future<Object?> _promptRpc(String method, List<Object?> params) async =>
-      jsonDecode(
-        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
-      );
-
   Future<Map<String, Object?>> _promptCmd(Map<String, Object?> cmd) async =>
-      (await _promptRpc('prompt_library_command', [cmd]))!
+      (await frbRpcRaw('prompt_library_command', [cmd]))!
           as Map<String, Object?>;
 
   Future<EnginePromptTemplate> _promptSaved(Map<String, Object?> cmd) =>
@@ -120,7 +113,7 @@ mixin FrbPromptRpcMixin {
     bool includeHidden = false,
   }) async => [
     for (final e
-        in (await _promptRpc('list_prompt_templates', [scope, includeHidden]))!
+        in (await frbRpcRaw('list_prompt_templates', [scope, includeHidden]))!
             as List<Object?>)
       EnginePromptTemplate.fromJson(e! as Map<String, Object?>),
   ];

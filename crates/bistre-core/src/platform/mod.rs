@@ -1,6 +1,6 @@
 pub(crate) mod archive_validate;
 pub(crate) mod civil_date;
-pub(crate) mod data_wipe;
+pub mod data_wipe;
 pub mod desktop_helpers;
 pub(crate) mod diag_log;
 pub(crate) mod forensic_cleanup;
@@ -12,3 +12,4 @@ pub(crate) mod ssrf;
 pub(crate) mod storage_files;
 pub(crate) mod storage_gc;
 pub mod vault_key;
+pub(crate) mod vault_rpc;

@@ -108,19 +108,150 @@ fn plaintext_entries_from_older_versions_are_encrypted_on_open() -> TestResult {
 }
 
 #[test]
-fn a_changed_key_sets_the_old_vault_aside_instead_of_failing() -> TestResult {
+fn key_mismatch_preserves_vault_until_explicit_archive_and_reset() -> TestResult {
     let dir = tempdir()?;
     sealed_vault(dir.path(), &[1_u8; 32])?.put("provider:openai", b"sk-old")?;
 
-    let second = sealed_vault(dir.path(), &[2_u8; 32])?;
-    assert_eq!(second.get("provider:openai")?, None);
-    let set_aside = std::fs::read_dir(dir.path()).map(|entries| {
-        entries
-            .flatten()
-            .any(|e| e.file_name().to_string_lossy().contains(".key-mismatch-"))
-    });
-    assert!(set_aside.is_ok_and(|found| found));
-    second.put("provider:openai", b"sk-new")?;
+    let mismatched = sealed_vault(dir.path(), &[2_u8; 32])?;
+    assert_eq!(mismatched.state(), VaultState::KeyMismatch);
+    assert!(!mismatched.contains("provider:openai")?);
+    assert_eq!(
+        mismatched
+            .get("provider:openai")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_key_mismatch".to_owned())
+    );
+    assert_eq!(
+        mismatched
+            .delete("provider:openai")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_key_mismatch".to_owned())
+    );
+    assert!(mismatched.put("provider:openai", b"sk-new").is_err());
+    let silently_renamed = std::fs::read_dir(dir.path())?
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().contains(".key-mismatch-"));
+    assert!(!silently_renamed);
+
+    let reset_state = mismatched.archive_and_reset(Some(VaultKey::from_slice(&[2_u8; 32])?))?;
+    assert_eq!(reset_state, VaultState::Unlocked);
+    let archived = std::fs::read_dir(dir.path())?
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().contains(".key-mismatch-"));
+    assert!(archived);
+    mismatched.put("provider:openai", b"sk-new")?;
+    assert_eq!(
+        mismatched
+            .get("provider:openai")?
+            .as_deref()
+            .map(Vec::as_slice),
+        Some(b"sk-new".as_slice())
+    );
+
+    // Archiving when no vault file exists yet is a clean no-op (NotFound -> Ok).
+    let fresh_dir = tempdir()?;
+    let fresh = LocalSecretVault::open(fresh_dir.path(), None)?;
+    assert_eq!(
+        fresh.archive_and_reset(Some(VaultKey::from_slice(&[8_u8; 32])?))?,
+        VaultState::Unlocked
+    );
+    Ok(())
+}
+
+#[test]
+fn locked_vault_hides_sealed_entries_in_contains_and_unlocks_at_runtime() -> TestResult {
+    let dir = tempdir()?;
+    let key = [5_u8; 32];
+    sealed_vault(dir.path(), &key)?.put("provider:openai", b"sk-runtime")?;
+
+    #[cfg(not(windows))]
+    let locked = LocalSecretVault::open(dir.path(), None)?;
+    #[cfg(windows)]
+    let locked = LocalSecretVault::with_protection(
+        dir.path(),
+        VaultProtection::Locked {
+            reason: Some("no_vault_key".to_owned()),
+        },
+    )?;
+    assert_eq!(locked.state(), VaultState::Locked);
+    assert!(!locked.contains("provider:openai")?);
+    assert_eq!(
+        locked
+            .get("provider:openai")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("no_vault_key".to_owned())
+    );
+
+    assert_eq!(
+        locked.unlock(VaultKey::from_slice(&key)?)?,
+        VaultState::Unlocked
+    );
+    assert!(locked.contains("provider:openai")?);
+    assert_eq!(
+        locked.get("provider:openai")?.as_deref().map(Vec::as_slice),
+        Some(b"sk-runtime".as_slice())
+    );
+
+    // Unlocked vault distinguishes legacy hex (readable), x1: (sealed), and x2: (unsupported).
+    let mixed = format!(
+        "{{\"provider:legacy\":\"{}\",\"provider:future\":\"x2:deadbeef\"}}",
+        hex::encode(b"sk-legacy-hex")
+    );
+    bistre_protocol::atomic_io::atomic_write_bytes(
+        &dir.path().join(LOCAL_VAULT_FILE),
+        mixed.as_bytes(),
+    )?;
+    assert!(locked.contains("provider:legacy")?);
+    assert!(!locked.contains("provider:future")?);
+    assert_eq!(
+        locked.get("provider:legacy")?.as_deref().map(Vec::as_slice),
+        Some(b"sk-legacy-hex".as_slice())
+    );
+    assert_eq!(
+        locked
+            .get("provider:future")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_unsupported_version".to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn corrupt_json_and_future_sealed_prefix_do_not_abort_open() -> TestResult {
+    let dir_json = tempdir()?;
+    bistre_protocol::atomic_io::atomic_write_bytes(
+        &dir_json.path().join(LOCAL_VAULT_FILE),
+        b"{not-valid-json",
+    )?;
+    let corrupt = sealed_vault(dir_json.path(), &[3_u8; 32])?;
+    assert_eq!(corrupt.state(), VaultState::Corrupt);
+    assert!(!corrupt.contains("provider:openai")?);
+    assert!(corrupt.put("provider:openai", b"sk-x").is_err());
+    assert_eq!(
+        corrupt.archive_and_reset(Some(VaultKey::from_slice(&[3_u8; 32])?))?,
+        VaultState::Unlocked
+    );
+    let quarantined = std::fs::read_dir(dir_json.path())?
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
+    assert!(quarantined);
+
+    let dir_ver = tempdir()?;
+    bistre_protocol::atomic_io::atomic_write_bytes(
+        &dir_ver.path().join(LOCAL_VAULT_FILE),
+        br#"{"provider:openai":"x2:deadbeef"}"#,
+    )?;
+    let future = sealed_vault(dir_ver.path(), &[4_u8; 32])?;
+    assert_eq!(future.state(), VaultState::Corrupt);
+    assert_eq!(
+        future.state_detail().1.as_deref(),
+        Some("vault_unsupported_version")
+    );
+    assert!(!future.contains("provider:openai")?);
     Ok(())
 }
 

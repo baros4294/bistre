@@ -9,23 +9,36 @@
 pub mod containment;
 #[cfg(not(target_os = "android"))]
 mod daemon_env;
+pub mod dpapi;
 pub mod env_scrub;
 pub mod fs_confinement;
 pub mod pipe_identity;
 pub mod sealed;
 pub mod snapshot_cipher;
 
-use bistre_protocol::lock_or_recover;
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::path::Path;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
 use zeroize::Zeroizing;
 
+pub use bistre_protocol::VaultState;
+pub use dpapi::DPAPI_PREFIX;
 pub use sealed::VaultKey;
+
+/// Filename of the local sealed secret vault inside `<data_dir>`.
+pub const LOCAL_VAULT_FILE: &str = "bistre_vault.local.json";
+
+/// Returns `true` when `bistre_vault.local.json` already exists in `data_dir` (or cannot be
+/// proven absent due to an I/O error, failing closed).
+pub fn local_vault_exists(data_dir: &Path) -> bool {
+    match std::fs::symlink_metadata(data_dir.join(LOCAL_VAULT_FILE)) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Ok(_) | Err(_) => true,
+    }
+}
 
 /// Computes lowercase hex-encoded SHA-256 digest of `payload`.
 pub fn sha256_hex(payload: &[u8]) -> String {
@@ -99,276 +112,14 @@ pub fn verify_minisign_bytes(
 }
 
 /// Reserved entry holding a sealed constant, used to detect that the vault key changed.
-const KEY_CHECK_ENTRY: &str = "__bistre_vault_check__";
-const KEY_CHECK_PLAIN: &[u8] = b"bistre-vault-check-v1";
-const RESERVED_PREFIX: &str = "__bistre_";
+pub(crate) const KEY_CHECK_ENTRY: &str = "__bistre_vault_check__";
+pub(crate) const KEY_CHECK_PLAIN: &[u8] = b"bistre-vault-check-v1";
+pub(crate) const RESERVED_PREFIX: &str = "__bistre_";
 
-/// How [`LocalSecretVault`] protects entries at rest.
-#[derive(Debug)]
-pub enum VaultProtection {
-    /// Windows DPAPI (`CryptProtectData` `CurrentUser`) per entry.
-    #[cfg(windows)]
-    Dpapi,
-    /// XChaCha20-Poly1305 per entry under a platform-held key (Linux/Android).
-    Sealed(VaultKey),
-    /// No key source is available (Linux/Android without Keystore, Secret Service, or
-    /// passphrase): existing plaintext entries from older versions stay readable so the app keeps
-    /// working until a key source appears, but no new secret is ever written unencrypted.
-    Unavailable,
-}
-
-/// Persistent node-local secret vault inside `<data_dir>` (ADR-0010).
-#[derive(Debug)]
-pub struct LocalSecretVault {
-    vault_path: PathBuf,
-    protection: VaultProtection,
-    lock: Mutex<()>,
-}
-
-impl LocalSecretVault {
-    /// Opens the vault in `data_dir`. With `key`, entries are sealed and any plaintext entries
-    /// left by older versions are encrypted in place. Without a key, Windows uses DPAPI and
-    /// Linux/Android open read-only for legacy entries ([`VaultProtection::Unavailable`]).
-    ///
-    /// If the vault was sealed under a different key (for example a reset keyring), the
-    /// unreadable file is set aside as `bistre_vault.local.json.key-mismatch-<unix-ms>` and a fresh
-    /// vault starts, so the app stays usable and the old file can still be recovered.
-    pub fn open(data_dir: impl AsRef<Path>, key: Option<VaultKey>) -> BistreResult<Self> {
-        let protection = match key {
-            Some(key) => VaultProtection::Sealed(key),
-            #[cfg(windows)]
-            None => VaultProtection::Dpapi,
-            #[cfg(not(windows))]
-            None => VaultProtection::Unavailable,
-        };
-        Self::with_protection(data_dir.as_ref(), protection)
-    }
-
-    fn with_protection(dir: &Path, protection: VaultProtection) -> BistreResult<Self> {
-        bistre_protocol::ensure_private_dir(dir)
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        pipe_identity::restrict_path_owner_only(dir)
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        let filename = match protection {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => "bistre_vault.dpapi.json",
-            VaultProtection::Sealed(_) | VaultProtection::Unavailable => "bistre_vault.local.json",
-        };
-        let vault = Self {
-            vault_path: dir.join(filename),
-            protection,
-            lock: Mutex::new(()),
-        };
-        if let VaultProtection::Sealed(key) = &vault.protection {
-            vault.migrate_and_check(key)?;
-        }
-        Ok(vault)
-    }
-
-    fn migrate_and_check(&self, key: &VaultKey) -> BistreResult<()> {
-        let mut map = self.read_map()?;
-        if let Some(check) = map.get(KEY_CHECK_ENTRY)
-            && sealed::unseal(key, KEY_CHECK_ENTRY, check).is_err()
-        {
-            self.set_aside_unreadable()?;
-            map.clear();
-        }
-        let mut changed = false;
-        for (name, value) in &mut map {
-            if name.starts_with(RESERVED_PREFIX) || value.starts_with(sealed::SEALED_PREFIX) {
-                continue;
-            }
-            let plain = Zeroizing::new(
-                hex::decode(value.as_str())
-                    .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?,
-            );
-            *value = sealed::seal(key, name, &plain)?;
-            changed = true;
-        }
-        if !map.contains_key(KEY_CHECK_ENTRY) {
-            map.insert(
-                KEY_CHECK_ENTRY.to_owned(),
-                sealed::seal(key, KEY_CHECK_ENTRY, KEY_CHECK_PLAIN)?,
-            );
-            changed = true;
-        }
-        if changed {
-            self.write_map(&map)?;
-        }
-        Ok(())
-    }
-
-    fn set_aside_unreadable(&self) -> BistreResult<()> {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis());
-        let mut aside = self.vault_path.clone().into_os_string();
-        aside.push(format!(".key-mismatch-{stamp}"));
-        std::fs::rename(&self.vault_path, PathBuf::from(aside)).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, "vault_set_aside")
-        })
-    }
-
-    fn read_map(&self) -> BistreResult<BTreeMap<String, String>> {
-        let raw = match std::fs::read_to_string(&self.vault_path) {
-            Ok(raw) => raw,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-            Err(_) => return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable)),
-        };
-        if raw.trim().is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        serde_json::from_str::<BTreeMap<String, String>>(&raw)
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))
-    }
-
-    fn write_map(&self, map: &BTreeMap<String, String>) -> BistreResult<()> {
-        let encoded = serde_json::to_string_pretty(map)
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        write_atomic_restricted(&self.vault_path, encoded.as_bytes())
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
-        lock_or_recover(&self.lock, "vault")
-    }
-}
-
-fn reject_reserved(key: &str) -> BistreResult<()> {
-    if key.starts_with(RESERVED_PREFIX) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "reserved_vault_key",
-        ));
-    }
-    Ok(())
-}
-
-/// Opaque sealed snapshot of a [`LocalSecretVault`] map for transactional rollback.
-#[derive(Debug, Clone)]
-pub struct VaultSnapshot(BTreeMap<String, String>);
-
-impl LocalSecretVault {
-    fn seal_entry(&self, key: &str, secret: &[u8]) -> BistreResult<String> {
-        match &self.protection {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => Ok(hex::encode(protect_bytes(secret)?)),
-            VaultProtection::Sealed(vault_key) => sealed::seal(vault_key, key, secret),
-            VaultProtection::Unavailable => Err(BistreError::with_detail(
-                DiagnosticKey::CryptoVaultUnavailable,
-                "no_vault_key",
-            )),
-        }
-    }
-
-    /// Verifies that the vault has an active write protection backend and can read its backing map.
-    pub fn ensure_writable(&self) -> BistreResult<()> {
-        if matches!(self.protection, VaultProtection::Unavailable) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::CryptoVaultUnavailable,
-                "no_vault_key",
-            ));
-        }
-        let _guard = self.lock();
-        self.read_map().map(|_| ())
-    }
-
-    /// Captures the current sealed vault map for rollback if a later multi-store commit step fails.
-    pub fn snapshot_raw(&self) -> BistreResult<VaultSnapshot> {
-        let _guard = self.lock();
-        Ok(VaultSnapshot(self.read_map()?))
-    }
-
-    /// Atomically restores the sealed vault map captured by [`Self::snapshot_raw`].
-    pub fn restore_snapshot(&self, snapshot: &VaultSnapshot) -> BistreResult<()> {
-        let _guard = self.lock();
-        self.write_map(&snapshot.0)
-    }
-
-    /// Stores `secret` under `key` using the active platform protection backend.
-    pub fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()> {
-        self.put_batch(&[(key, secret)])
-    }
-
-    /// Atomically seals and commits all `(key, secret)` entries in a single vault map write.
-    pub fn put_batch(&self, entries: &[(&str, &[u8])]) -> BistreResult<()> {
-        if entries.is_empty() {
-            return Ok(());
-        }
-        for (key, _) in entries {
-            reject_reserved(key)?;
-        }
-        let _guard = self.lock();
-        let mut map = self.read_map()?;
-        for (key, secret) in entries {
-            let value = self.seal_entry(key, secret)?;
-            map.insert((*key).to_owned(), value);
-        }
-        self.write_map(&map)
-    }
-
-    /// Lists all non-reserved vault keys matching any prefix in `prefixes`.
-    pub fn list_keys_with_prefixes(&self, prefixes: &[&str]) -> BistreResult<Vec<String>> {
-        let _guard = self.lock();
-        let map = self.read_map()?;
-        Ok(map
-            .keys()
-            .filter(|k| {
-                !k.starts_with(RESERVED_PREFIX) && prefixes.iter().any(|p| k.starts_with(p))
-            })
-            .cloned()
-            .collect())
-    }
-
-    /// Reads and unprotects `key` from the local vault.
-    pub fn get(&self, key: &str) -> BistreResult<Option<Zeroizing<Vec<u8>>>> {
-        reject_reserved(key)?;
-        let _guard = self.lock();
-        let map = self.read_map()?;
-        let Some(value) = map.get(key) else {
-            return Ok(None);
-        };
-        let plain = match &self.protection {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => unprotect_bytes(
-                &hex::decode(value)
-                    .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?,
-            )?,
-            VaultProtection::Sealed(vault_key) if value.starts_with(sealed::SEALED_PREFIX) => {
-                sealed::unseal(vault_key, key, value)?
-            }
-            VaultProtection::Unavailable if value.starts_with(sealed::SEALED_PREFIX) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    "no_vault_key",
-                ));
-            }
-            // Legacy plaintext written by an older version (migrated on the next keyed open).
-            VaultProtection::Sealed(_) | VaultProtection::Unavailable => Zeroizing::new(
-                hex::decode(value)
-                    .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?,
-            ),
-        };
-        Ok(Some(plain))
-    }
-
-    /// Removes `key` from the local vault.
-    pub fn delete(&self, key: &str) -> BistreResult<()> {
-        reject_reserved(key)?;
-        let _guard = self.lock();
-        let mut map = self.read_map()?;
-        if map.remove(key).is_some() {
-            self.write_map(&map)?;
-        }
-        Ok(())
-    }
-
-    /// Whether `key` is stored in the local vault.
-    pub fn contains(&self, key: &str) -> BistreResult<bool> {
-        reject_reserved(key)?;
-        let _guard = self.lock();
-        Ok(self.read_map()?.contains_key(key))
-    }
-}
+mod local_vault;
+mod local_vault_txn;
+pub use local_vault::{LocalSecretVault, VaultProtection};
+pub use local_vault_txn::VaultSnapshot;
 
 /// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix / owner-only DACL on
 /// Windows) temp file with random suffix (`create_new`), `sync_all`, drop-guard `.tmp` cleanup
@@ -384,7 +135,7 @@ pub(crate) fn write_atomic_restricted(path: &Path, bytes: &[u8]) -> BistreResult
     unsafe_code,
     reason = "Audited Win32 DPAPI FFI wrapper for CurrentUser secret protection (ADR-0010)."
 )]
-fn protect_bytes(plain: &[u8]) -> BistreResult<Vec<u8>> {
+pub(crate) fn dpapi_protect_bytes(plain: &[u8], entropy: Option<&[u8]>) -> BistreResult<Vec<u8>> {
     use core::ptr;
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
@@ -398,18 +149,27 @@ fn protect_bytes(plain: &[u8]) -> BistreResult<Vec<u8>> {
         cbData: len,
         pbData: input_buf.as_mut_ptr(),
     };
+    let mut entropy_buf = entropy.map(<[u8]>::to_vec);
+    let entropy_blob = match entropy_buf.as_mut() {
+        Some(buf) => Some(CRYPT_INTEGER_BLOB {
+            cbData: u32::try_from(buf.len())
+                .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?,
+            pbData: buf.as_mut_ptr(),
+        }),
+        None => None,
+    };
+    let entropy_ptr = entropy_blob.as_ref().map_or(ptr::null(), |b| &raw const *b);
     let mut out_blob = CRYPT_INTEGER_BLOB {
         cbData: 0,
         pbData: ptr::null_mut(),
     };
-
-    // SAFETY: `in_blob` points to valid memory for `len` bytes; `out_blob` is initialized
-    // and written by Windows DPAPI. Returned buffer is freed via `LocalFree` immediately after copy.
+    // SAFETY: `in_blob` and optional `entropy_blob` point to live buffers for their lengths;
+    // `out_blob` is populated by Windows DPAPI and freed via `LocalFree` after copy.
     let ok = unsafe {
         CryptProtectData(
             &raw const in_blob,
             ptr::null(),
-            ptr::null(),
+            entropy_ptr,
             ptr::null_mut(),
             ptr::null(),
             CRYPTPROTECT_UI_FORBIDDEN,
@@ -419,14 +179,11 @@ fn protect_bytes(plain: &[u8]) -> BistreResult<Vec<u8>> {
     if ok == 0 || out_blob.pbData.is_null() {
         return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable));
     }
-
     let out_len = usize::try_from(out_blob.cbData)
         .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-    // SAFETY: DPAPI returned success with `out_blob.pbData` valid for `out_len` bytes, allocated
-    // with `LocalAlloc`, which we copy into an owned Vec and immediately free with `LocalFree`.
+    // SAFETY: `out_blob.pbData` is valid for `out_len` bytes allocated by `LocalAlloc`.
     let result = unsafe {
-        let slice = core::slice::from_raw_parts(out_blob.pbData, out_len);
-        let vec = slice.to_vec();
+        let vec = core::slice::from_raw_parts(out_blob.pbData, out_len).to_vec();
         let freed = LocalFree(out_blob.pbData.cast());
         debug_assert!(freed.is_null(), "LocalFree failed for a DPAPI buffer");
         vec
@@ -439,7 +196,10 @@ fn protect_bytes(plain: &[u8]) -> BistreResult<Vec<u8>> {
     unsafe_code,
     reason = "Audited Win32 DPAPI FFI wrapper for CurrentUser secret unprotection (ADR-0010)."
 )]
-fn unprotect_bytes(cipher: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
+pub(crate) fn dpapi_unprotect_bytes(
+    cipher: &[u8],
+    entropy: Option<&[u8]>,
+) -> BistreResult<Zeroizing<Vec<u8>>> {
     use core::ptr;
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
@@ -453,18 +213,27 @@ fn unprotect_bytes(cipher: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
         cbData: len,
         pbData: cipher_buf.as_mut_ptr(),
     };
+    let mut entropy_buf = entropy.map(<[u8]>::to_vec);
+    let entropy_blob = match entropy_buf.as_mut() {
+        Some(buf) => Some(CRYPT_INTEGER_BLOB {
+            cbData: u32::try_from(buf.len())
+                .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?,
+            pbData: buf.as_mut_ptr(),
+        }),
+        None => None,
+    };
+    let entropy_ptr = entropy_blob.as_ref().map_or(ptr::null(), |b| &raw const *b);
     let mut out_blob = CRYPT_INTEGER_BLOB {
         cbData: 0,
         pbData: ptr::null_mut(),
     };
-
-    // SAFETY: `in_blob` points to valid memory for `len` bytes; `out_blob` is initialized
-    // and populated by Windows DPAPI. We zero and free the DPAPI plaintext buffer before returning.
+    // SAFETY: `in_blob` and optional `entropy_blob` point to live buffers for their lengths;
+    // `out_blob` is populated by Windows DPAPI, copied into `Zeroizing`, zeroed, and freed.
     let ok = unsafe {
         CryptUnprotectData(
             &raw const in_blob,
             ptr::null_mut(),
-            ptr::null(),
+            entropy_ptr,
             ptr::null_mut(),
             ptr::null(),
             CRYPTPROTECT_UI_FORBIDDEN,
@@ -474,11 +243,9 @@ fn unprotect_bytes(cipher: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
     if ok == 0 || out_blob.pbData.is_null() {
         return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable));
     }
-
     let out_len = usize::try_from(out_blob.cbData)
         .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-    // SAFETY: DPAPI returned success with `out_blob.pbData` valid for `out_len` bytes.
-    // We copy into `Zeroizing<Vec<u8>>`, zero the DPAPI buffer in place, and free via `LocalFree`.
+    // SAFETY: `out_blob.pbData` is valid for `out_len` bytes; zeroed in place and freed.
     let plain = unsafe {
         let slice = core::slice::from_raw_parts_mut(out_blob.pbData, out_len);
         let owned = Zeroizing::new(slice.to_vec());
@@ -491,4 +258,4 @@ fn unprotect_bytes(cipher: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
 }
 
 #[cfg(test)]
-mod tests;
+mod vault_tests;
