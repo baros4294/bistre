@@ -5,6 +5,40 @@ use reqwest::header::HeaderValue;
 use serde_json::json;
 use std::time::UNIX_EPOCH;
 
+pub(crate) fn apply_next_heal_for_dialect(
+    dialect: ProviderDialect,
+    body: &mut Value,
+    cursor: &mut usize,
+    error_body: &str,
+) -> Option<Http400Heal> {
+    let empty: HashMap<String, String> = HashMap::new();
+    apply_next_heal_with_extracted(dialect, body, cursor, error_body, &empty)
+}
+
+pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
+    wire: &mut WireRequest,
+    heal_cursor: &mut usize,
+    body_text: &str,
+    extracted_files: &HashMap<String, String, S>,
+    applied_heals: &mut Vec<String>,
+    notices: &mut Vec<(DiagnosticKey, String)>,
+) -> bool {
+    let mut speculative = None;
+    let applied = try_apply_wire_heal_step(
+        wire,
+        heal_cursor,
+        body_text,
+        extracted_files,
+        applied_heals,
+        &mut speculative,
+        notices,
+    );
+    if let Some(code) = speculative {
+        applied_heals.push(code);
+    }
+    applied
+}
+
 /// Only a 400 that says reasoning is unsupported marks the model as "no reasoning";
 /// a signature, adaptive/disabled syntax rejection, or unrelated 400 does not.
 #[test]
@@ -526,4 +560,73 @@ fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()
         "user-visible heal codes missing from composer_notice.dart: {missing:?}"
     );
     Ok(())
+}
+
+#[test]
+fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
+    use crate::capability_cache::CachedCapability;
+    use reqwest::header::{HeaderMap, HeaderValue};
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "anthropic-beta",
+        HeaderValue::from_static("context-management-2025-06-27,files-api-2025-04-14"),
+    );
+    let mut wire = WireRequest {
+        dialect: ProviderDialect::Anthropic,
+        method: reqwest::Method::POST,
+        url: "https://api.anthropic.com/v1/messages".to_owned(),
+        headers,
+        body: Some(json!({"model": "test-chat-model", "context_management": {"edits": []}})),
+        auth: crate::providers::AuthMode::Native,
+        allow_insecure_http: false,
+        fallback: None,
+    };
+    let mut heals = Vec::new();
+    assert!(try_heal_header_error(
+        &mut wire,
+        r#"{"error":{"message":"Unsupported beta header: files-api-2025-04-14"}}"#,
+        &mut heals,
+    ));
+    assert_eq!(heals, ["heal_strip_files_api_beta"]);
+    assert!(CachedCapability::from_heal_code("heal_strip_files_api_beta").is_none());
+    assert!(
+        wire.body
+            .as_ref()
+            .and_then(|b| b.get("context_management"))
+            .is_some()
+    );
+
+    // Toggle max_completion_tokens -> max_tokens must not cache UseMaxCompletionTokens.
+    let empty: HashMap<String, String> = HashMap::new();
+    let mut notices = Vec::new();
+    let mut cursor = 0;
+    let mut pending = None;
+    let mut wire_oai = WireRequest {
+        dialect: ProviderDialect::CustomOpenAi,
+        method: reqwest::Method::POST,
+        url: "https://example.invalid/v1/chat/completions".to_owned(),
+        headers: HeaderMap::new(),
+        body: Some(json!({"model": "test-chat-model", "max_completion_tokens": 512})),
+        auth: crate::providers::AuthMode::Native,
+        allow_insecure_http: false,
+        fallback: None,
+    };
+    let mut applied = Vec::new();
+    assert!(try_apply_wire_heal_step(
+        &mut wire_oai,
+        &mut cursor,
+        "bad request",
+        &empty,
+        &mut applied,
+        &mut pending,
+        &mut notices,
+    ));
+    assert_eq!(applied, Vec::<String>::new());
+    assert_eq!(pending.as_deref(), Some("heal_use_max_tokens"));
+    assert!(CachedCapability::from_heal_code("heal_use_max_tokens").is_none());
+    assert_eq!(
+        CachedCapability::from_heal_code("heal_use_max_completion_tokens"),
+        Some(CachedCapability::UseMaxCompletionTokens)
+    );
 }
