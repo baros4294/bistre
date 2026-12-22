@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::agent::subagent::{profiles, scheduler, worktree};
 use crate::agent_tools::ActiveToolCatalog;
+use crate::attachment_upload::join_all_ordered;
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::compaction::{
     StageHandoffLedgers, compact_subagent_history_summary, estimate_tokens_for_model,
@@ -34,7 +35,7 @@ use crate::provider_prefs::{
 };
 use crate::providers::{StreamRequestOptions, stream_completion_with_options};
 use crate::replay_policy::{ReplayContext, StoredToolCall, StoredToolResult};
-use crate::subagents::{cap_subagent_summary, format_helper_results, join_in_order};
+use crate::subagents::{cap_subagent_summary, format_helper_results};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -254,7 +255,7 @@ pub(crate) async fn run_helpers(
                 res
             }
         });
-    let results = join_in_order(runs).await;
+    let results = join_all_ordered(runs).await;
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));

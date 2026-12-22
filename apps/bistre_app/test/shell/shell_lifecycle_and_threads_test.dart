@@ -65,7 +65,7 @@ void main() {
         await _do(t, () => c.deleteThread(chat.id), false);
         expect(args('cancelActiveRun'), contains(chat.id));
         expect(
-          (c.threads.any((x) => x.id == chat.id), c.toastActionKey),
+          (c.threads.any((x) => x.id == chat.id), c.toast.value?.actionKey),
           (false, L10nKey.toastUndo),
         );
         final undo = _txt(s.t(L10nKey.toastUndo));

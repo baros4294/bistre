@@ -82,7 +82,6 @@ mixin FolioSearchMixin on FolioControllerBase {
   List<EngineSearchHit> get searchHits => threadStore.search.hits;
   List<InlineFindMatch> get searchMatches => threadStore.search.matches;
   int get activeSearchMatchIndex => threadStore.search.activeMatchIndex;
-  InlineFindMatch? get activeSearchMatch => threadStore.search.activeMatch;
 
   (List<InlineFindMatch>, int) _publishInlineMatches(
     String query, {
