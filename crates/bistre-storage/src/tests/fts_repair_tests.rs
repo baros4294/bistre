@@ -13,7 +13,7 @@ use tempfile::tempdir;
 
 use crate::durability::{
     FtsSecureDeleteStatus, enable_fts5_secure_delete, open_readonly_connection,
-    open_writer_connection, verify_fts5_integrity,
+    open_writer_connection,
 };
 use crate::maintenance::forensic_scrub::{
     KV_FORENSIC_SCRUB_PENDING_KEY, WriterTimerEvent, mark_forensic_scrub_pending, next_writer_wait,
@@ -93,9 +93,9 @@ fn post_boot_detects_missing_trigger_and_row_count_drift_and_repairs_automatical
              VALUES ('drifted_node', ?1, NULL, 'user', 'unindexed_drifted_token', 2)",
             [&thread_id],
         )?;
-        let Err(err) = verify_fts5_integrity(&conn) else {
+        let Err(err) = verify_fts5_read_only(&conn) else {
             return Err(
-                "missing triggers and row-count drift must fail verify_fts5_integrity".into(),
+                "missing triggers and row-count drift must fail verify_fts5_read_only".into(),
             );
         };
         assert_eq!(err.key, DiagnosticKey::StorageSearchIndexCorrupt);

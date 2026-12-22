@@ -409,12 +409,6 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
     Ok(())
 }
 
-/// Verifies FTS5 virtual table existence, all nine sync triggers, backing-table row-count parity,
-/// and `VALUES('integrity-check')` across every entry in the declarative FTS5 manifest.
-pub fn verify_fts5_integrity(conn: &Connection) -> BistreResult<()> {
-    crate::maintenance::fts_repair::verify_fts5_manifest(conn)
-}
-
 /// Volatile/provider-opaque metadata keys stripped during portable export/import (`A-070`, `A-127`).
 const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
     "server_state",

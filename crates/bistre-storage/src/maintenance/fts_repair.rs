@@ -211,12 +211,6 @@ pub(crate) fn verify_fts5_integrity_commands(conn: &Connection) -> BistreResult<
     Ok(())
 }
 
-/// Full FTS5 manifest verification: metadata/trigger/parity checks plus `VALUES('integrity-check')`.
-pub(crate) fn verify_fts5_manifest(conn: &Connection) -> BistreResult<()> {
-    verify_fts5_read_only(conn)?;
-    verify_fts5_integrity_commands(conn)
-}
-
 /// Rebuilds every manifest FTS5 index inside an active `BEGIN IMMEDIATE` transaction, falling back
 /// to `DROP TABLE IF EXISTS` + `CREATE VIRTUAL TABLE` when an index is missing or `rebuild` fails.
 pub(crate) fn rebuild_fts5_manifest_tx(tx: &mut Transaction<'_>) -> BistreResult<()> {

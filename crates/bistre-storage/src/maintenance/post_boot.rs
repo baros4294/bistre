@@ -56,17 +56,17 @@ pub(crate) enum PostBootSignal {
 }
 
 #[derive(Clone, Copy)]
-struct PostBootChecks {
-    deferred_integrity: bool,
-    fts_check: bool,
+pub(crate) struct PostBootChecks {
+    pub(crate) deferred_integrity: bool,
+    pub(crate) fts_check: bool,
 }
 
-struct IntegrityShared {
-    verified: AtomicBool,
-    fault: Mutex<Option<BistreError>>,
-    listener: Mutex<Option<IntegrityFaultListener>>,
-    event_ring: Arc<EventReplayRing>,
-    latest_cursor: Arc<AtomicU64>,
+pub(crate) struct IntegrityShared {
+    pub(crate) verified: AtomicBool,
+    pub(crate) fault: Mutex<Option<BistreError>>,
+    pub(crate) listener: Mutex<Option<IntegrityFaultListener>>,
+    pub(crate) event_ring: Arc<EventReplayRing>,
+    pub(crate) latest_cursor: Arc<AtomicU64>,
 }
 
 impl IntegrityShared {
@@ -310,7 +310,7 @@ fn is_cancelled(signal: &(Mutex<PostBootSignal>, Condvar)) -> bool {
     *lock_or_recover(&signal.0, "post_boot_signal") == PostBootSignal::Cancelled
 }
 
-fn run_post_boot_pass(
+pub(crate) fn run_post_boot_pass(
     signal: &(Mutex<PostBootSignal>, Condvar),
     db_path: &Path,
     checks: PostBootChecks,
