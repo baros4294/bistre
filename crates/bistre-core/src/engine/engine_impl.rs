@@ -122,21 +122,6 @@ impl InProcessEngine {
             Ok(draft)
         };
     }
-    pub fn health(&self) -> BoxFuture<'_, BistreResult<AppHealthSnapshot>> {
-        Box::pin(async move {
-            let h = self.storage.health()?;
-            Ok(AppHealthSnapshot {
-                core_version: CORE_VERSION.to_owned(),
-                schema_version: h.schema_version,
-                wal_mode_active: h.wal_mode_active,
-                thread_count: h.thread_count,
-                node_count: h.node_count,
-                active_runs: self.active_runs.load(Ordering::Relaxed),
-                status_key: DiagnosticKey::Ok,
-            })
-        })
-    }
-
     pub fn update_provider(
         &self,
         provider_id: String,

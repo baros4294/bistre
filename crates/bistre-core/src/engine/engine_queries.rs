@@ -226,6 +226,9 @@ impl InProcessEngine {
             diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis());
             CORE_VERSION.clone_into(&mut snap.health.core_version);
             snap.health.active_runs = self.active_runs.load(Ordering::Relaxed);
+            let (vault_state, vault_detail) = self.vault.state_detail();
+            snap.health.vault_state = vault_state;
+            snap.health.vault_detail = vault_detail;
             snap.providers = snap
                 .providers
                 .into_iter()
