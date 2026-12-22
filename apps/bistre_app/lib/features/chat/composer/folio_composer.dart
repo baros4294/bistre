@@ -389,8 +389,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final limit = bd.limitTokens ?? ctrl.activeContextLimitOrFetch;
     final showGauge =
         limit != null &&
-        limit > 0 &&
-        (bd.totalSent / limit >= 0.75 || bd.totalSent > limit);
+        (limit > 0 ? bd.totalSent / limit >= 0.75 : bd.totalSent > limit);
     final h = 36 * iconScaleOf(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -715,7 +714,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         border: Border.all(
                           color: _focused
                               ? theme.accentBrass
-                              : theme.borderHairline,
+                              : theme.borderControl,
                           width: _focused ? 1.5 : 1,
                         ),
                         boxShadow: theme.floatingShadow,
