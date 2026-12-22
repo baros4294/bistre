@@ -203,6 +203,7 @@ void main() {
         );
       }
       final tracker = _DelayedRpcTracker();
+      addTearDown(tracker.releaseAll);
       gw.on<String?>('getKvMeta', (call) {
         final key = call.arg(0) as String;
         return key.startsWith('provider.cached_models:')
@@ -227,10 +228,11 @@ void main() {
       );
       expect(tracker.inFlight, kMaxClientIpcConcurrency);
       expect(catalogNotifies, 0);
-      await t.pump(const Duration(milliseconds: 25));
+      tracker.releaseAll();
+      await t.pump();
       expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
       expect(catalogNotifies, 0);
-      await t.pump(const Duration(milliseconds: 25));
+      tracker.releaseAll();
       await t.pump();
       expect(tracker.totalCalls, 10);
       expect(catalogNotifies, 1);
@@ -240,7 +242,7 @@ void main() {
       expect(tracker.totalCalls, 10);
       c.catalog.modelsByProvider.remove('prov-0');
       final single = c.ensureCachedModelsLoaded('prov-0');
-      await t.pump(const Duration(milliseconds: 25));
+      expect(tracker.releaseNext(), isTrue);
       await single;
       expect(catalogNotifies, 2);
     },
@@ -258,6 +260,7 @@ void main() {
             const AssistantToolConfig(trustPreset: 'strict').toJsonString();
       }
       final tracker = _DelayedRpcTracker();
+      addTearDown(tracker.releaseAll);
       var trackActive = false;
       gw.on<String?>('getKvMeta', (call) {
         final key = call.arg(0) as String;
@@ -276,9 +279,12 @@ void main() {
         c.catalog.assistantTools.clear();
         trackActive = true;
         final loadFuture = c.loadAllAssistantTools();
-        await t.pump(const Duration(milliseconds: 25));
+        await t.pump();
         expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
-        await t.pump(const Duration(milliseconds: 25));
+        tracker.releaseAll();
+        await t.pump();
+        expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+        tracker.releaseAll();
         await loadFuture;
         expect(tracker.totalCalls, 12);
         expect(c.catalog.assistantTools.length, 11);
@@ -293,6 +299,7 @@ void main() {
     (t) async {
       final gw = RecordingStubGateway();
       final tracker = _DelayedRpcTracker();
+      addTearDown(tracker.releaseAll);
       gw.on<List<EngineMemoryEntry>>(
         'listMemoryEntries',
         (_) => tracker.run(
@@ -344,7 +351,7 @@ void main() {
         final refreshFuture = c.refreshMemorySkillsAndCron();
         await t.pump();
         expect(tracker.inFlight, 3);
-        await t.pump(const Duration(milliseconds: 25));
+        tracker.releaseAll();
         await refreshFuture;
         expect(catalogNotifies, 1);
         expect(c.memoryEntries.single.id, 'm1');
@@ -353,7 +360,8 @@ void main() {
 
         c.threadStore.workspaceRootPath = '';
         final emptyFuture = c.refreshMemorySkillsAndCron();
-        await t.pump(const Duration(milliseconds: 25));
+        await t.pump();
+        tracker.releaseAll();
         await emptyFuture;
         expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
         expect(c.discoveredSkills, isEmpty);
@@ -632,14 +640,14 @@ SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
 }
 
 class _DelayedRpcTracker {
-  static const Duration _kLatency = Duration(milliseconds: 25);
+  final List<void Function()> _pending = <void Function()>[];
   int inFlight = 0, peakInFlight = 0, totalCalls = 0;
 
   Future<T> run<T>(T Function() compute) {
     totalCalls++;
     if (++inFlight > peakInFlight) peakInFlight = inFlight;
     final completer = Completer<T>();
-    Timer(_kLatency, () {
+    _pending.add(() {
       inFlight--;
       try {
         completer.complete(compute());
@@ -648,6 +656,20 @@ class _DelayedRpcTracker {
       }
     });
     return completer.future;
+  }
+
+  bool releaseNext() {
+    if (_pending.isEmpty) return false;
+    _pending.removeAt(0)();
+    return true;
+  }
+
+  void releaseAll() {
+    final batch = List<void Function()>.of(_pending);
+    _pending.clear();
+    for (final release in batch) {
+      release();
+    }
   }
 }
 
