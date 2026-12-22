@@ -169,6 +169,31 @@ fn secret_service_key_creation_is_blocked_when_vault_exists_and_modes_have_disti
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn run_blocking_isolated_completes_timers_inside_current_thread_runtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let run_timer = || {
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&done);
+        run_blocking_isolated(move || async move {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        done.load(Ordering::SeqCst)
+    };
+    assert!(run_timer());
+    assert!(
+        std::thread::spawn(run_timer)
+            .join()
+            .map_err(|_| "outside thread panicked")?
+    );
+    Ok(())
+}
+
 #[test]
 fn emit_degraded_vault_diagnostic_only_emits_for_non_unlocked_vaults()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -182,15 +207,21 @@ fn emit_degraded_vault_diagnostic_only_emits_for_non_unlocked_vaults()
         "unlocked vault must not emit degraded diagnostic"
     );
 
-    let locked = bistre_crypto::LocalSecretVault::open(dir.path(), None)?;
-    crate::platform::vault_rpc::emit_degraded_vault_diagnostic(&locked, &tx);
+    let corrupt_dir = tempfile::tempdir()?;
+    bistre_protocol::atomic_write_bytes(
+        &corrupt_dir.path().join(bistre_crypto::LOCAL_VAULT_FILE),
+        b"{not valid json",
+    )?;
+    let corrupt =
+        bistre_crypto::LocalSecretVault::open(corrupt_dir.path(), Some(VaultKey::generate()?))?;
+    crate::platform::vault_rpc::emit_degraded_vault_diagnostic(&corrupt, &tx);
     let event = rx.try_recv()?;
     assert!(matches!(
         event,
         bistre_protocol::EngineEvent::DiagnosticRaised {
             key: DiagnosticKey::CryptoVaultUnavailable,
-            ..
-        }
+            detail_code: Some(ref code),
+        } if code == "vault_corrupt_json"
     ));
     Ok(())
 }

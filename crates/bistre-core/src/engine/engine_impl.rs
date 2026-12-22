@@ -290,79 +290,36 @@ impl InProcessEngine {
         Ok(())
     }
 
-    /// Regenerate whose reply follows `guidance` (at most `MAX_REPLY_GUIDANCE_CHARS`), sent
-    /// with this reply's instructions only; empty guidance is a plain Regenerate.
-    pub fn regenerate_reply_guided(
-        &self,
-        thread_id: String,
-        user_node_id: String,
-        guidance: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
+    async_methods! {
+        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String => {
             let guidance = guidance.trim();
             if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "guidance_length",
-                ));
+                return Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "guidance_length"));
             }
             let mut turn = self.prepare_thread_turn(&thread_id)?;
             if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             if !guidance.is_empty() {
-                turn.system_prompt
-                    .push_str("\n\n[Direction for this reply]\n");
+                turn.system_prompt.push_str("\n\n[Direction for this reply]\n");
                 turn.system_prompt.push_str(guidance);
             }
             self.stop_previous_run(&thread_id).await;
-            self.spawn_prepared_stream(
-                turn,
-                user_node_id,
-                crate::agent::RunApprovalPolicy::INTERACTIVE,
-                None,
-            )
-        })
-    }
-
-    /// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
-    /// Carries forward partial text or bounded planning notes when the prior turn stopped after thinking.
-    pub fn continue_turn(
-        &self,
-        thread_id: String,
-        assistant_node_id: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
+            self.spawn_prepared_stream(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE, None)
+        };
+        self.continue_turn(thread_id: String, assistant_node_id: String) -> String => {
             let turn = self.prepare_thread_turn(&thread_id)?;
-            let target = self
-                .storage
-                .get_node(&thread_id, &assistant_node_id)?
+            let target = self.storage.get_node(&thread_id, &assistant_node_id)?
                 .filter(|n| n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
             self.stop_previous_run(&thread_id).await;
-            self.spawn_prepared_stream(
-                turn,
-                parent_id,
-                crate::agent::RunApprovalPolicy::INTERACTIVE,
-                Some(seed),
-            )
-        })
-    }
-
-    pub fn edit_user_node_and_stream(
-        &self,
-        thread_id: String,
-        node_id: String,
-        new_content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            let original = self
-                .storage
-                .get_node(&thread_id, &node_id)?
+            self.spawn_prepared_stream(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE, Some(seed))
+        };
+        self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => {
+            let original = self.storage.get_node(&thread_id, &node_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let preserved =
-                crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());
+            let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());
             self.stop_previous_run(&thread_id).await;
             self.send_with_stored_attachments_inner(
                 thread_id,
@@ -371,7 +328,7 @@ impl InProcessEngine {
                 &preserved,
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
             )
-        })
+        };
     }
 
     pub fn check_for_updates(

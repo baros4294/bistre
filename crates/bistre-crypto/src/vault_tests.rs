@@ -166,7 +166,15 @@ fn locked_vault_hides_sealed_entries_in_contains_and_unlocks_at_runtime() -> Tes
     let key = [5_u8; 32];
     sealed_vault(dir.path(), &key)?.put("provider:openai", b"sk-runtime")?;
 
+    #[cfg(not(windows))]
     let locked = LocalSecretVault::open(dir.path(), None)?;
+    #[cfg(windows)]
+    let locked = LocalSecretVault::with_protection(
+        dir.path(),
+        VaultProtection::Locked {
+            reason: Some("no_vault_key".to_owned()),
+        },
+    )?;
     assert_eq!(locked.state(), VaultState::Locked);
     assert!(!locked.contains("provider:openai")?);
     assert_eq!(

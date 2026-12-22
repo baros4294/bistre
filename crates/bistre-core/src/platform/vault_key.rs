@@ -260,18 +260,35 @@ pub(crate) async fn delete_vault_key(data_dir: &Path) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn run_blocking_isolated<F, Fut>(f: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = ()>,
+{
+    let run = move || match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt.block_on(f()),
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to build isolated runtime for vault cleanup");
+        }
+    };
+    if tokio::runtime::Handle::try_current().is_ok() {
+        if std::thread::spawn(run).join().is_err() {
+            tracing::warn!("isolated vault cleanup thread panicked");
+        }
+    } else {
+        run();
+    }
+}
+
 /// Removes the Linux Secret Service key from synchronous wipe paths (`A-026`, `A-069`).
 #[cfg(target_os = "linux")]
 pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
     let dir = data_dir.to_path_buf();
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        let _join = std::thread::spawn(move || handle.block_on(delete_vault_key(&dir))).join();
-    } else if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        rt.block_on(delete_vault_key(&dir));
-    }
+    run_blocking_isolated(move || async move { delete_vault_key(&dir).await });
 }
 
 #[cfg(not(target_os = "linux"))]

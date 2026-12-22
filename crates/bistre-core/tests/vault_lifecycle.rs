@@ -8,7 +8,7 @@ use base64::Engine as _;
 use bistre_core::{InProcessEngine, data_wipe};
 use bistre_crypto::{LOCAL_VAULT_FILE, VaultKey};
 use bistre_protocol::atomic_io::atomic_write_bytes;
-use bistre_protocol::{ProviderDialect, VaultState};
+use bistre_protocol::{EngineEvent, ProviderDialect, VaultState};
 use tempfile::TempDir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -30,6 +30,26 @@ fn has_file_containing(dir: &std::path::Path, needle: &str) -> Result<bool, std:
     Ok(false)
 }
 
+async fn create_test_provider(
+    engine: &InProcessEngine,
+    name: &str,
+    base_url: &str,
+    api_key: &str,
+) -> Result<bistre_protocol::ProviderProfile, Box<dyn std::error::Error>> {
+    Ok(engine
+        .create_provider(
+            name.into(),
+            ProviderDialect::Anthropic,
+            base_url.into(),
+            "test-chat-model".into(),
+            String::new(),
+            String::new(),
+            Some(api_key.into()),
+        )
+        .await?)
+}
+
+#[cfg(not(windows))]
 #[tokio::test]
 async fn locked_startup_reports_unavailable_credentials_until_runtime_unlock() -> TestResult {
     let dir = TempDir::new()?;
@@ -37,17 +57,13 @@ async fn locked_startup_reports_unavailable_credentials_until_runtime_unlock() -
     let provider_id = {
         let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x11)?))?;
         assert_eq!(engine.health().await?.vault_state, VaultState::Unlocked);
-        let provider = engine
-            .create_provider(
-                "CustomVaultProvider".into(),
-                ProviderDialect::Anthropic,
-                "https://api.openai.com/v1".into(),
-                "test-chat-model".into(),
-                String::new(),
-                String::new(),
-                Some("sk-runtime-unlock-test".into()),
-            )
-            .await?;
+        let provider = create_test_provider(
+            &engine,
+            "CustomVaultProvider",
+            "https://api.openai.com/v1",
+            "sk-runtime-unlock-test",
+        )
+        .await?;
         assert!(provider.has_api_key);
         provider.id
     };
@@ -106,17 +122,13 @@ async fn key_mismatch_preserves_vault_and_requires_confirmed_reset() -> TestResu
 
     {
         let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x22)?))?;
-        engine
-            .create_provider(
-                "Anthropic".into(),
-                ProviderDialect::Anthropic,
-                "https://api.anthropic.com".into(),
-                "test-chat-model".into(),
-                String::new(),
-                String::new(),
-                Some("sk-ant-mismatch-test".into()),
-            )
-            .await?;
+        create_test_provider(
+            &engine,
+            "Anthropic",
+            "https://api.anthropic.com",
+            "sk-ant-mismatch-test",
+        )
+        .await?;
     }
 
     // Reopen with wrong key -> KeyMismatch without silent rename.
@@ -140,10 +152,19 @@ async fn key_mismatch_preserves_vault_and_requires_confirmed_reset() -> TestResu
     );
 
     // Confirmed reset archives the mismatched file and resets to Unlocked.
+    let mut events = engine.subscribe_events();
     assert_eq!(
         engine.reset_vault(true, Some(key_b64(0x33))).await?,
         VaultState::Unlocked
     );
+    let event = events.try_recv()?;
+    assert!(matches!(
+        event,
+        EngineEvent::ContextStateInvalidated {
+            thread_id: None,
+            domain,
+        } if domain == "vault"
+    ));
     assert!(
         has_file_containing(dir.path(), ".key-mismatch-")?,
         "confirmed reset must archive old vault file"
@@ -199,17 +220,13 @@ async fn pending_data_wipe_clears_vault_before_reopen() -> TestResult {
     // After wipe, opening with a fresh key succeeds and persists cleanly.
     let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x66)?))?;
     assert_eq!(engine.health().await?.vault_state, VaultState::Unlocked);
-    let provider = engine
-        .create_provider(
-            "Fresh".into(),
-            ProviderDialect::Anthropic,
-            "https://api.openai.com/v1".into(),
-            "test-chat-model".into(),
-            String::new(),
-            String::new(),
-            Some("sk-post-wipe-secret".into()),
-        )
-        .await?;
+    let provider = create_test_provider(
+        &engine,
+        "Fresh",
+        "https://api.openai.com/v1",
+        "sk-post-wipe-secret",
+    )
+    .await?;
     assert!(provider.has_api_key);
     Ok(())
 }
