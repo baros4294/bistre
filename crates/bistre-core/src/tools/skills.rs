@@ -214,11 +214,12 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
     {
         return Err(denied());
     }
+    let read_err = || BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read");
     let cap = u64::try_from(MAX_SKILL_BODY_BYTES).unwrap_or(u64::MAX);
     let mut raw = Vec::new();
     file.take(cap.saturating_add(1))
         .read_to_end(&mut raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read"))?;
+        .map_err(|_| read_err())?;
     let truncated = raw.len() > MAX_SKILL_BODY_BYTES;
     if truncated {
         raw.truncate(MAX_SKILL_BODY_BYTES);
@@ -228,19 +229,10 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
         Err(err) if truncated => {
             let valid = err.utf8_error().valid_up_to();
             let bytes = err.into_bytes();
-            let slice = bytes.get(..valid).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read")
-            })?;
-            String::from_utf8(slice.to_vec()).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read")
-            })?
+            let slice = bytes.get(..valid).ok_or_else(read_err)?;
+            String::from_utf8(slice.to_vec()).map_err(|_| read_err())?
         }
-        Err(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "skill_read",
-            ));
-        }
+        Err(_) => return Err(read_err()),
     };
     if truncated {
         text.push_str("\n...[truncated]");

@@ -239,17 +239,14 @@ fn dispatch_mask(
         "reversible": true,
     })
     .to_string();
-    Ok(ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    Ok(ToolExecutionOutput::simple(
+        CONTEXT_PRUNE,
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+        0,
+    ))
 }
 
 fn dispatch_fold(
@@ -282,20 +279,14 @@ fn dispatch_fold(
         keep_tokens,
         Some(&merged_summary),
     )?;
-    Ok(ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("folded context ({})", node.id),
-        output_text: format!(
+    Ok(ToolExecutionOutput::read_only(
+        CONTEXT_PRUNE,
+        format!("folded context ({})", node.id),
+        format!(
             "Context folded into reversible summary {}. Earlier messages remain searchable via `history_search` and `history_open`.",
             node.id
         ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    ))
 }
 
 #[cfg(test)]

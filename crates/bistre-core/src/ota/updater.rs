@@ -24,6 +24,10 @@ pub(crate) use super::semver_util::{
 /// Hard cap on a manifest or signature document.
 const MAX_OTA_MANIFEST_BYTES: usize = 1024 * 1024;
 
+fn check_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail)
+}
+
 /// Public Ed25519 Minisign verification key for official Bistre releases (key id `84A60109283936B3`).
 pub(crate) const OFFICIAL_RELEASE_PUBKEY_B64: &str =
     "RWSzNjkoCQGmhPhmWgUEVRju0AEHELP3evLMpoKRKRvhlpCZAL43T2Yb";
@@ -187,12 +191,9 @@ pub(crate) async fn check_for_updates_on_channel(
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "connect"))?;
+        .map_err(|_| check_err("connect"))?;
     if !resp.status().is_success() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::OtaCheckFailed,
-            format!("http_{}", resp.status().as_u16()),
-        ));
+        return Err(check_err(format!("http_{}", resp.status().as_u16())));
     }
     let manifest_bytes = read_bounded(resp, MAX_OTA_MANIFEST_BYTES, "read_manifest").await?;
 
@@ -201,7 +202,7 @@ pub(crate) async fn check_for_updates_on_channel(
         .get(&sig_url)
         .send()
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "sig_fetch"))?;
+        .map_err(|_| check_err("sig_fetch"))?;
     if !sig_resp.status().is_success() {
         return Err(BistreError::new(DiagnosticKey::CryptoSignatureInvalid));
     }
@@ -213,8 +214,8 @@ pub(crate) async fn check_for_updates_on_channel(
     let parsed = crate::ota_manifest::OtaManifestV2::parse(&manifest_bytes)?;
     let now_ms = crate::turn_context::utc_now_unix_ms();
     parsed.validate_freshness(now_ms, true)?;
-    let manifest_json = String::from_utf8(manifest_bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_utf8"))?;
+    let manifest_json =
+        String::from_utf8(manifest_bytes).map_err(|_| check_err("manifest_utf8"))?;
     let asset = parsed.asset_for(target)?.clone();
     let latest_version = parsed.semver.trim().to_owned();
     let update_available =
@@ -252,10 +253,8 @@ pub(crate) async fn check_for_updates_on_channel(
 /// Requires public `https://` (or `http://` strictly for loopback test feeds) (`A-079`).
 pub(super) fn require_secure_url<'a>(raw: &'a str, detail: &'static str) -> BistreResult<&'a str> {
     let url = raw.trim();
-    let parsed = reqwest::Url::parse(url)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail))?;
-    crate::http_clients::validate_ota_initial_url(&parsed)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail))?;
+    let parsed = reqwest::Url::parse(url).map_err(|_| check_err(detail))?;
+    crate::http_clients::validate_ota_initial_url(&parsed).map_err(|_| check_err(detail))?;
     Ok(url)
 }
 
@@ -275,7 +274,7 @@ async fn read_bounded(
     max: usize,
     detail: &'static str,
 ) -> BistreResult<Vec<u8>> {
-    let err = BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail);
+    let err = check_err(detail);
     crate::http_clients::read_body_capped(resp, max, err.clone(), err).await
 }
 

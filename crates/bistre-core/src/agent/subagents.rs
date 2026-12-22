@@ -163,29 +163,21 @@ pub(crate) fn cap_subagent_summary(raw: &str) -> String {
     if trimmed.len() <= MAX_SUBAGENT_SUMMARY_BYTES {
         return trimmed.to_owned();
     }
-    let ledgers = crate::compaction::StageHandoffLedgers::parse_from_text(trimmed);
-    let ledger_block = ledgers.render_markdown();
+    let ledger_block =
+        crate::compaction::StageHandoffLedgers::parse_from_text(trimmed).render_markdown();
     let suffix = if ledger_block.is_empty() {
         "\n...[truncated]".to_owned()
     } else {
         let cap = MAX_SUBAGENT_SUMMARY_BYTES / 3;
-        let bounded = if ledger_block.len() <= cap {
-            ledger_block
-        } else {
-            let cut = ledger_block.floor_char_boundary(cap);
-            ledger_block
-                .get(..cut)
-                .unwrap_or(&ledger_block)
-                .trim_end()
-                .to_owned()
-        };
+        let cut = ledger_block.floor_char_boundary(cap.min(ledger_block.len()));
+        let bounded = ledger_block.get(..cut).unwrap_or(&ledger_block).trim_end();
         format!("\n...[truncated]\n\n{bounded}")
     };
-    let head_budget = MAX_SUBAGENT_SUMMARY_BYTES.saturating_sub(suffix.len());
-    let cut = trimmed.floor_char_boundary(head_budget);
-    let mut out = trimmed.get(..cut).unwrap_or(trimmed).trim_end().to_owned();
-    out.push_str(&suffix);
-    out
+    let cut = trimmed.floor_char_boundary(MAX_SUBAGENT_SUMMARY_BYTES.saturating_sub(suffix.len()));
+    format!(
+        "{}{suffix}",
+        trimmed.get(..cut).unwrap_or(trimmed).trim_end()
+    )
 }
 
 pub(crate) fn format_helper_results(
@@ -193,7 +185,7 @@ pub(crate) fn format_helper_results(
     results: Vec<BistreResult<String>>,
     cancelled: bool,
 ) -> (bool, String) {
-    let mut text = String::new();
+    let mut parts = Vec::with_capacity(tasks.len() + 1);
     let mut any_ok = false;
     for (index, (task, result)) in tasks.iter().zip(results).enumerate() {
         let title: String = task.chars().take(80).collect();
@@ -204,13 +196,12 @@ pub(crate) fn format_helper_results(
             }
             Err(err) => format!("Helper failed: {err}"),
         };
-        let number = (index + 1).to_string();
-        text.extend(["## Helper ", &number, ": ", &title, "\n", &body, "\n\n"]);
+        parts.push(format!("## Helper {}: {title}\n{body}\n\n", index + 1));
     }
     if cancelled {
-        text.push_str("Stopped before every helper finished.\n");
+        parts.push("Stopped before every helper finished.\n".to_owned());
     }
-    (any_ok, text.trim_end().to_owned())
+    (any_ok, parts.concat().trim_end().to_owned())
 }
 
 /// Runs every future concurrently and returns their outputs in input order.

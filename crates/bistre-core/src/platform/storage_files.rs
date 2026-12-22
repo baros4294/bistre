@@ -35,6 +35,10 @@ const MAX_EXPORT_THREADS: usize = 2_000;
 /// Maximum messages per thread emitted by a single JSON chat export.
 const MAX_EXPORT_NODES_PER_THREAD: usize = 10_000;
 
+fn err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
 pub(super) fn is_protected_file(rel_path: &str) -> bool {
     let lower = rel_path.to_ascii_lowercase();
     let file_name = Path::new(&lower)
@@ -175,11 +179,8 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
         {
             Ok(false)
         }
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Err(protected()),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "storage_delete_file",
-        )),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(protected()),
+        Err(_) => Err(err(DiagnosticKey::InternalError, "storage_delete_file")),
     }
 }
 
@@ -250,7 +251,7 @@ use crate::platform::archive_validate::validate_imported_attachments_meta;
 pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<String> {
     let threads = storage.list_threads(None)?;
     if threads.len() > MAX_EXPORT_THREADS {
-        return Err(BistreError::with_detail(
+        return Err(err(
             DiagnosticKey::ExportFailed,
             "export_thread_cap_exceeded",
         ));
@@ -259,10 +260,7 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
     for thread in threads {
         let nodes = storage.list_nodes(&thread.id)?;
         if nodes.len() > MAX_EXPORT_NODES_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ExportFailed,
-                "export_node_cap_exceeded",
-            ));
+            return Err(err(DiagnosticKey::ExportFailed, "export_node_cap_exceeded"));
         }
         exported.push(ExportedThreadBundle {
             meta: ExportedThreadMeta {
@@ -293,14 +291,14 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
         threads: exported,
     };
     serde_json::to_string_pretty(&bundle)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_threads_json"))
+        .map_err(|_| err(DiagnosticKey::InternalError, "export_threads_json"))
 }
 
 /// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON
 /// inside one atomic SQLite transaction with explicit cap enforcement, version checking (`A-175`),
 /// and attachment confinement (`D3-05`).
 pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
-    let invalid = |detail: &str| BistreError::with_detail(DiagnosticKey::InvalidInput, detail);
+    let invalid = |detail: &str| err(DiagnosticKey::InvalidInput, detail);
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(invalid("import_too_large"));
     }
@@ -308,7 +306,7 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
         serde_json::from_str::<ChatArchiveBundle>(raw_json)
     {
         if multi.format_version == 0 || multi.format_version > SUPPORTED_CHAT_ARCHIVE_MAX_VERSION {
-            return Err(BistreError::with_detail(
+            return Err(err(
                 DiagnosticKey::InvalidInput,
                 format!("import_unsupported_version:v{}", multi.format_version),
             ));

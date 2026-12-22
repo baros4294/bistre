@@ -271,15 +271,9 @@ pub(super) fn handle_http_error(
                 .is_some()
         })
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_http_401;oauth_metadata_advertised",
-        ));
+        return Err(mcp_err("mcp_http_401;oauth_metadata_advertised"));
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::McpRequestFailed,
-        format!("mcp_http_{}", status.as_u16()),
-    ))
+    Err(mcp_err(format!("mcp_http_{}", status.as_u16())))
 }
 
 pub(super) async fn read_http_body_bounded(
@@ -292,26 +286,13 @@ pub(super) async fn read_http_body_bounded(
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::McpRequestFailed,
-                "mcp_timeout",
-            ));
+            return Err(mcp_err("mcp_timeout"));
         }
         let chunk = match tokio::time::timeout(remaining, resp.chunk()).await {
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => return Ok(body),
-            Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_read",
-                ));
-            }
-            Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_timeout",
-                ));
-            }
+            Ok(Err(_)) => return Err(mcp_err("mcp_read")),
+            Err(_) => return Err(mcp_err("mcp_timeout")),
         };
         if body.len().saturating_add(chunk.len()) > max_bytes {
             return Err(mcp_too_large_err());
@@ -334,18 +315,8 @@ pub(super) async fn stream_mcp_sse_response(
         let chunk = match tokio::time::timeout(MCP_CALL_TIMEOUT, resp.chunk()).await {
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => break,
-            Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_sse_read",
-                ));
-            }
-            Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_sse_timeout",
-                ));
-            }
+            Ok(Err(_)) => return Err(mcp_err("mcp_sse_read")),
+            Err(_) => return Err(mcp_err("mcp_sse_timeout")),
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_MCP_HTTP_RESPONSE_BYTES {
@@ -364,8 +335,7 @@ pub(super) async fn stream_mcp_sse_response(
             return Ok(matched);
         }
     }
-    fallback
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_sse_empty"))
+    fallback.ok_or_else(|| mcp_err("mcp_sse_empty"))
 }
 
 fn inspect_sse_event(
@@ -416,12 +386,16 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
     crate::ssrf::validate_public_url(parsed.as_str())
 }
 
+fn mcp_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+}
+
 fn mcp_connect_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_connect")
+    mcp_err("mcp_connect")
 }
 
 fn mcp_too_large_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_response_too_large")
+    mcp_err("mcp_response_too_large")
 }
 
 fn map_too_large(err: BistreError) -> BistreError {

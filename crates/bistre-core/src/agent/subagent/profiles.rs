@@ -133,6 +133,10 @@ fn is_valid_profile_slug(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+fn err(key: DiagnosticKey, detail: &'static str) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
 /// Loads a built-in profile (`explore`, `verifier`, `worker`) or a custom
 /// `.agents/agents/<name>.md` definition confined inside `workspace_root`.
 pub(crate) fn load_subagent_profile(
@@ -147,13 +151,10 @@ pub(crate) fn load_subagent_profile(
         _ => {}
     }
     if !is_valid_profile_slug(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_subagent_profile",
-        ));
+        return Err(err(DiagnosticKey::InvalidInput, "invalid_subagent_profile"));
     }
     let Some(root) = workspace_root else {
-        return Err(BistreError::with_detail(
+        return Err(err(
             DiagnosticKey::StorageNotFound,
             "subagent_profile_no_workspace",
         ));
@@ -163,19 +164,18 @@ pub(crate) fn load_subagent_profile(
         .join(format!("{trimmed}.md"));
     let rel_str = rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&rel_str) {
-        return Err(BistreError::with_detail(
+        return Err(err(
             DiagnosticKey::ToolPathDenied,
             "subagent_profile_forbidden",
         ));
     }
-    let (file, _) = open_confined(root, &rel, ConfinedOpen::Read).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageNotFound, "subagent_profile_not_found")
-    })?;
-    let meta = file.metadata().map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, "subagent_profile_meta")
-    })?;
+    let (file, _) = open_confined(root, &rel, ConfinedOpen::Read)
+        .map_err(|_| err(DiagnosticKey::StorageNotFound, "subagent_profile_not_found"))?;
+    let meta = file
+        .metadata()
+        .map_err(|_| err(DiagnosticKey::StorageIoError, "subagent_profile_meta"))?;
     if !meta.is_file() || !file_link_count(&file).is_ok_and(|n| n <= 1) {
-        return Err(BistreError::with_detail(
+        return Err(err(
             DiagnosticKey::ToolPathDenied,
             "subagent_profile_not_regular",
         ));
@@ -183,9 +183,7 @@ pub(crate) fn load_subagent_profile(
     let mut raw = Vec::new();
     file.take(MAX_PROFILE_BYTES)
         .read_to_end(&mut raw)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "subagent_profile_read")
-        })?;
+        .map_err(|_| err(DiagnosticKey::StorageIoError, "subagent_profile_read"))?;
     let text = String::from_utf8_lossy(&raw).into_owned();
     Ok(parse_custom_profile_markdown(trimmed, &text))
 }

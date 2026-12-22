@@ -8,19 +8,35 @@ use serde_json::Value;
 
 use crate::replay_policy::parse_turn_wire_meta;
 
-/// Canonical Markdown heading for verified facts, locked decisions, and preserved constraints.
 pub(crate) const SOLVED_LOCKED_HEADING: &str = "## Solved & Locked";
-/// Canonical Markdown heading for ruled-out approaches, dead ends, and working-as-intended items.
 pub(crate) const DISMISSED_HEADING: &str = "## Dismissed / Working-as-Intended";
-/// JSON metadata key storing structured ledgers on `NodeRole::CompactionSummary` nodes.
 pub(crate) const STAGE_HANDOFF_META_KEY: &str = "stage_handoff";
 
-/// Maximum entries retained per ledger section across repeated compactions.
 pub(crate) const MAX_LEDGER_ENTRIES: usize = 12;
-/// Maximum characters retained per single normalized ledger entry.
 pub(crate) const MAX_LEDGER_ENTRY_CHARS: usize = 180;
-/// Maximum characters for a rendered handoff block injected into summaries or subagents.
 pub(crate) const MAX_HANDOFF_RENDER_CHARS: usize = 2_400;
+
+const SOLVED_HEADINGS: &[&str] = &[
+    "solved & locked",
+    "solved and locked",
+    "solved & locked baseline",
+    "solved and locked baseline",
+    "locked decisions",
+    "verified & locked",
+];
+const DISMISSED_HEADINGS: &[&str] = &[
+    "dismissed / working-as-intended",
+    "dismissed / working as intended",
+    "dismissed/working-as-intended",
+    "dismissed & working-as-intended",
+    "dismissed",
+    "working-as-intended",
+    "working as intended",
+    "ruled out",
+];
+const PLACEHOLDERS: &[&str] = &[
+    "", "none", "n/a", "na", "(none)", "none yet", "nothing", "-",
+];
 
 /// Explicit, compact stage-handoff ledgers carried across compaction and subagent boundaries.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,8 +59,7 @@ impl StageHandoffLedgers {
         self.solved_locked.is_empty() && self.dismissed.is_empty()
     }
 
-    /// Merges `newer` entries into `self`, deduplicating case-insensitively, refreshing repeated
-    /// entries to the newest position, and bounding each section to [`MAX_LEDGER_ENTRIES`].
+    /// Merges `newer` entries, deduplicating case-insensitively and capping to [`MAX_LEDGER_ENTRIES`].
     pub(crate) fn merge_from(&mut self, newer: &Self) {
         for item in &newer.solved_locked {
             push_normalized(&mut self.solved_locked, item);
@@ -74,44 +89,12 @@ impl StageHandoffLedgers {
     /// Parses `## Solved & Locked` and `## Dismissed / Working-as-Intended` sections from text.
     #[must_use]
     pub(crate) fn parse_from_text(text: &str) -> Self {
-        let mut out = Self::default();
-        let mut active: Option<LedgerSection> = None;
-        let mut saw_blank = false;
-        for raw in text.lines() {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                saw_blank = true;
-                continue;
-            }
-            if let Some(sec) = classify_heading(trimmed) {
-                active = Some(sec);
-                saw_blank = false;
-                continue;
-            }
-            let bullet = strip_bullet_prefix(trimmed);
-            if is_section_boundary(trimmed) || (saw_blank && bullet.is_none()) {
-                active = None;
-                saw_blank = false;
-                continue;
-            }
-            saw_blank = false;
-            if let Some(sec) = active {
-                let entry = bullet.unwrap_or(trimmed);
-                match sec {
-                    LedgerSection::SolvedLocked => push_normalized(&mut out.solved_locked, entry),
-                    LedgerSection::Dismissed => push_normalized(&mut out.dismissed, entry),
-                }
-            }
-        }
-        out
+        split_ledger_sections(text).1
     }
 
     /// Renders canonical compact Markdown ledger sections within [`MAX_HANDOFF_RENDER_CHARS`].
     #[must_use]
     pub(crate) fn render_markdown(&self) -> String {
-        if self.is_empty() {
-            return String::new();
-        }
         let mut out = String::new();
         for (heading, entries) in [
             (SOLVED_LOCKED_HEADING, &self.solved_locked),
@@ -155,49 +138,38 @@ fn classify_heading(line: &str) -> Option<LedgerSection> {
         .trim_matches('*')
         .trim_end_matches(':')
         .trim();
-    match normalize_ws_lower(stripped).as_str() {
-        "solved & locked"
-        | "solved and locked"
-        | "solved & locked baseline"
-        | "solved and locked baseline"
-        | "locked decisions"
-        | "verified & locked" => Some(LedgerSection::SolvedLocked),
-        "dismissed / working-as-intended"
-        | "dismissed / working as intended"
-        | "dismissed/working-as-intended"
-        | "dismissed & working-as-intended"
-        | "dismissed"
-        | "working-as-intended"
-        | "working as intended"
-        | "ruled out" => Some(LedgerSection::Dismissed),
-        _ => None,
+    let norm = normalize_ws_lower(stripped);
+    if SOLVED_HEADINGS.contains(&norm.as_str()) {
+        Some(LedgerSection::SolvedLocked)
+    } else if DISMISSED_HEADINGS.contains(&norm.as_str()) {
+        Some(LedgerSection::Dismissed)
+    } else {
+        None
     }
 }
 
-fn has_any_ledger_heading(text: &str) -> bool {
-    text.lines().any(|ln| classify_heading(ln.trim()).is_some())
+fn is_section_boundary(t: &str) -> bool {
+    [
+        "#",
+        "[provenance:",
+        "[meter:",
+        "[Active Stage Handoff]",
+        "---",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p))
 }
 
-fn is_section_boundary(trimmed: &str) -> bool {
-    trimmed.starts_with('#')
-        || trimmed.starts_with("[provenance:")
-        || trimmed.starts_with("[meter:")
-        || trimmed.starts_with("[Active Stage Handoff]")
-        || trimmed.starts_with("---")
-}
-
-fn strip_bullet_prefix(trimmed: &str) -> Option<&str> {
-    if let Some(rest) = trimmed
-        .strip_prefix("- ")
-        .or_else(|| trimmed.strip_prefix("* "))
-        .or_else(|| trimmed.strip_prefix("• "))
-    {
-        return Some(rest.trim());
+fn strip_bullet_prefix(t: &str) -> Option<&str> {
+    for p in ["- ", "* ", "• "] {
+        if let Some(rest) = t.strip_prefix(p) {
+            return Some(rest.trim());
+        }
     }
-    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
     (1..=2)
         .contains(&digits)
-        .then(|| trimmed.get(digits..))
+        .then(|| t.get(digits..))
         .flatten()
         .and_then(|s| s.strip_prefix(". ").or_else(|| s.strip_prefix(") ")))
         .map(str::trim)
@@ -218,7 +190,7 @@ fn dedup_key(entry: &str) -> String {
         .to_owned()
 }
 
-fn normalize_entry(raw: &str) -> Option<String> {
+fn push_normalized(dest: &mut Vec<String>, raw: &str) {
     let trimmed = strip_bullet_prefix(raw.trim()).unwrap_or_else(|| raw.trim());
     let collapsed = trimmed
         .chars()
@@ -227,21 +199,14 @@ fn normalize_entry(raw: &str) -> Option<String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let key = dedup_key(&collapsed);
-    if matches!(
-        key.as_str(),
-        "" | "none" | "n/a" | "na" | "(none)" | "none yet" | "nothing" | "-"
-    ) {
-        return None;
-    }
-    let bounded: String = collapsed.chars().take(MAX_LEDGER_ENTRY_CHARS).collect();
-    Some(bounded.trim_end().to_owned())
-}
-
-fn push_normalized(dest: &mut Vec<String>, raw: &str) {
-    let Some(entry) = normalize_entry(raw) else {
+    if PLACEHOLDERS.contains(&dedup_key(&collapsed).as_str()) {
         return;
-    };
+    }
+    let entry = collapsed
+        .chars()
+        .take(MAX_LEDGER_ENTRY_CHARS)
+        .collect::<String>();
+    let entry = entry.trim_end().to_owned();
     let key = dedup_key(&entry);
     if let Some(pos) = dest.iter().position(|e| dedup_key(e) == key) {
         dest.remove(pos);
@@ -256,8 +221,7 @@ fn clip_lines_to_budget(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_owned();
     }
-    let mut out = String::with_capacity(max_chars);
-    let mut used = 0_usize;
+    let (mut out, mut used) = (String::with_capacity(max_chars), 0_usize);
     for line in text.lines() {
         let add = line.chars().count() + usize::from(!out.is_empty());
         if used.saturating_add(add) > max_chars {
@@ -272,11 +236,54 @@ fn clip_lines_to_budget(text: &str, max_chars: usize) -> String {
     out.trim_end().to_owned()
 }
 
+/// Single-pass parser that returns `(body_without_ledger_sections, parsed_ledgers)`.
+fn split_ledger_sections(text: &str) -> (String, StageHandoffLedgers) {
+    let (mut kept, mut out) = (Vec::new(), StageHandoffLedgers::default());
+    let (mut active, mut saw_blank) = (None, false);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if active.is_some() {
+                saw_blank = true;
+            } else {
+                kept.push(line);
+            }
+            continue;
+        }
+        if let Some(sec) = classify_heading(trimmed) {
+            (active, saw_blank) = (Some(sec), false);
+            continue;
+        }
+        let bullet = strip_bullet_prefix(trimmed);
+        if active.is_some() && (is_section_boundary(trimmed) || (saw_blank && bullet.is_none())) {
+            active = None;
+            if !kept.is_empty() {
+                kept.push("");
+            }
+        }
+        saw_blank = false;
+        match active {
+            Some(LedgerSection::SolvedLocked) => {
+                push_normalized(&mut out.solved_locked, bullet.unwrap_or(trimmed));
+            }
+            Some(LedgerSection::Dismissed) => {
+                push_normalized(&mut out.dismissed, bullet.unwrap_or(trimmed));
+            }
+            None => kept.push(line),
+        }
+    }
+    (kept.join("\n").trim().to_owned(), out)
+}
+
 /// Extracts stage-handoff ledgers from a `CompactionSummary` node, preferring explicit headings
 /// in `node.content` (so user edits win) and falling back to `provider_meta_json["stage_handoff"]`.
 #[must_use]
 pub(crate) fn extract_from_summary_node(node: &NodeRecord) -> StageHandoffLedgers {
-    if has_any_ledger_heading(&node.content) {
+    if node
+        .content
+        .lines()
+        .any(|ln| classify_heading(ln.trim()).is_some())
+    {
         return StageHandoffLedgers::parse_from_text(&node.content);
     }
     let Some(raw) = node.provider_meta_json.as_deref() else {
@@ -309,7 +316,10 @@ pub(crate) fn collect_branch_ledgers(branch: &[NodeRecord]) -> StageHandoffLedge
         if node.role == NodeRole::CompactionSummary {
             merged.merge_from(&extract_from_summary_node(node));
         } else if (node.role == NodeRole::Assistant || trusted_delegate)
-            && has_any_ledger_heading(&node.content)
+            && node
+                .content
+                .lines()
+                .any(|ln| classify_heading(ln.trim()).is_some())
         {
             merged.merge_from(&StageHandoffLedgers::parse_from_text(&node.content));
         }
@@ -347,42 +357,6 @@ pub(crate) fn load_thread_ledgers(storage: &StorageHandle, thread_id: &str) -> S
     }
 }
 
-fn strip_ledger_sections(text: &str) -> String {
-    let mut kept = Vec::new();
-    let mut skipping = false;
-    let mut saw_blank = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            if skipping {
-                saw_blank = true;
-            } else {
-                kept.push(line);
-            }
-            continue;
-        }
-        if classify_heading(trimmed).is_some() {
-            skipping = true;
-            saw_blank = false;
-            continue;
-        }
-        if skipping {
-            let resume = is_section_boundary(trimmed)
-                || (saw_blank && strip_bullet_prefix(trimmed).is_none());
-            if !resume {
-                continue;
-            }
-            skipping = false;
-            saw_blank = false;
-            if !kept.is_empty() {
-                kept.push("");
-            }
-        }
-        kept.push(line);
-    }
-    kept.join("\n").trim().to_owned()
-}
-
 /// Merges `carried` ledgers with any ledger entries parsed from `base_body`, leaving `base_body`
 /// untouched when both are empty (backward-compatible with legacy summaries).
 #[must_use]
@@ -390,12 +364,12 @@ pub(crate) fn apply_ledgers_to_summary_body(
     base_body: String,
     carried: &StageHandoffLedgers,
 ) -> (String, StageHandoffLedgers) {
+    let (cleaned, parsed) = split_ledger_sections(&base_body);
     let mut merged = carried.clone();
-    merged.merge_from(&StageHandoffLedgers::parse_from_text(&base_body));
+    merged.merge_from(&parsed);
     if merged.is_empty() {
         return (base_body, merged);
     }
-    let cleaned = strip_ledger_sections(&base_body);
     let rendered = merged.render_markdown();
     let body = if cleaned.is_empty() {
         rendered
@@ -442,10 +416,9 @@ pub(crate) fn compact_subagent_history_summary(
     active_ledgers: &StageHandoffLedgers,
 ) -> String {
     let refs: Vec<&NodeRecord> = condensed.iter().collect();
-    let base = super::synthesize_local_summary(&refs);
     let mut carried = active_ledgers.clone();
     carried.merge_from(&collect_branch_ledgers(condensed));
-    apply_ledgers_to_summary_body(base, &carried).0
+    apply_ledgers_to_summary_body(super::synthesize_local_summary(&refs), &carried).0
 }
 
 #[cfg(test)]

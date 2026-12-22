@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
@@ -148,17 +148,11 @@ fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
         .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "question"))?;
     check_ask_options(args.get("options"))?;
-    Ok(ToolExecutionOutput {
-        tool_name: "ask_user".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: question.chars().take(MAX_OPTION_CHARS).collect(),
-        output_text: ASK_USER_RESULT.to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::read_only(
+        "ask_user",
+        question.chars().take(MAX_OPTION_CHARS).collect(),
+        ASK_USER_RESULT.to_owned(),
+    ))
 }
 
 /// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.

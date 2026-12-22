@@ -62,6 +62,10 @@ fn blocked(detail: &str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
 }
 
+fn req_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
 impl PublicWebTransport {
     /// Creates a lazy-initialized hardened transport; clients build on first request and stay fail-closed on failure.
     pub(crate) fn new() -> Self {
@@ -117,9 +121,7 @@ impl PublicWebTransport {
                 .headers(active_headers.clone())
                 .send()
                 .await
-                .map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_fetch")
-                })?;
+                .map_err(|_| req_err("web_fetch"))?;
             if resp.status().is_redirection() {
                 let location = resp
                     .headers()
@@ -182,9 +184,7 @@ impl PublicWebTransport {
                 )
                 .body(encode_form_urlencoded(pairs)),
         };
-        let resp = req.send().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
-        })?;
+        let resp = req.send().await.map_err(|_| req_err("mcp_connect"))?;
         let status = resp.status();
         if status.is_redirection() {
             return Err(blocked("redirect_refused"));
@@ -211,9 +211,7 @@ impl PublicWebTransport {
             .timeout(max_open)
             .send()
             .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
-            })?;
+            .map_err(|_| req_err("mcp_connect"))?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));
         }

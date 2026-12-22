@@ -158,6 +158,10 @@ impl<'a> SpeechOptions<'a> {
     }
 }
 
+fn tts_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable HTTP parameters keep TTS key-rotation POST pure and testable."
@@ -183,18 +187,13 @@ async fn post_tts_with_rotation(
             .timeout(TTS_REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_connect")
-            })?;
+            .map_err(|_| tts_err("tts_connect"))?;
         let status = resp.status().as_u16();
         if is_key_failover_status(status) && idx + 1 < slots.len() {
             continue;
         }
         if !resp.status().is_success() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                format!("tts_http_{status}"),
-            ));
+            return Err(tts_err(format!("tts_http_{status}")));
         }
         return tokio::time::timeout(
             TTS_BODY_READ_TIMEOUT,
@@ -282,10 +281,7 @@ pub(crate) async fn synthesize_speech_with_privacy(
             )
             .await
         }
-        ProviderDialect::Anthropic => Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_unsupported_dialect",
-        )),
+        ProviderDialect::Anthropic => Err(tts_err("tts_unsupported_dialect")),
     }
 }
 
@@ -333,12 +329,11 @@ async fn synthesize_gemini_tts(
     let inline = payload
         .pointer("/candidates/0/content/parts/0/inlineData")
         .or_else(|| payload.pointer("/candidates/0/content/parts/0/inline_data"))
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_no_audio")
-        })?;
-    let b64 = inline.get("data").and_then(Value::as_str).ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_no_data")
-    })?;
+        .ok_or_else(|| tts_err("tts_no_audio"))?;
+    let b64 = inline
+        .get("data")
+        .and_then(Value::as_str)
+        .ok_or_else(|| tts_err("tts_no_data"))?;
     let mime = inline
         .get("mimeType")
         .or_else(|| inline.get("mime_type"))
@@ -346,12 +341,9 @@ async fn synthesize_gemini_tts(
         .unwrap_or("audio/L16;rate=24000");
     let raw = base64::engine::general_purpose::STANDARD
         .decode(b64)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_b64"))?;
+        .map_err(|_| tts_err("tts_b64"))?;
     if raw.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_empty_audio",
-        ));
+        return Err(tts_err("tts_empty_audio"));
     }
     if raw.len() > MAX_TTS_AUDIO_BYTES {
         return Err(BistreError::with_detail(
@@ -445,25 +437,16 @@ async fn synthesize_openai_tts(
 
 fn validate_tts_payload(bytes: &[u8], wire_fmt: &str, require_pcm_wav: bool) -> BistreResult<()> {
     if bytes.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_empty_audio",
-        ));
+        return Err(tts_err("tts_empty_audio"));
     }
     let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
     if matches!(trimmed, Some(b'{' | b'[' | b'<')) && std::str::from_utf8(bytes).is_ok() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_non_audio_payload",
-        ));
+        return Err(tts_err("tts_non_audio_payload"));
     }
     if require_pcm_wav && wire_fmt == "wav" {
         let valid_wav = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE".as_slice());
         if !valid_wav {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "tts_invalid_wav",
-            ));
+            return Err(tts_err("tts_invalid_wav"));
         }
     }
     Ok(())

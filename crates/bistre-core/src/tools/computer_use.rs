@@ -78,16 +78,17 @@ pub(crate) enum ComputerUseAction {
     },
 }
 
+fn invalid_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
 fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args
         .get(field)
         .and_then(Value::as_i64)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_coord"))?;
+        .ok_or_else(|| invalid_err("invalid_coord"))?;
     if !(0..=MAX_COORD).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "coord_out_of_bounds",
-        ));
+        return Err(invalid_err("coord_out_of_bounds"));
     }
     Ok(v)
 }
@@ -95,10 +96,7 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
 fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
     if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "scroll_out_of_bounds",
-        ));
+        return Err(invalid_err("scroll_out_of_bounds"));
     }
     Ok(v)
 }
@@ -109,7 +107,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .get("action")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_action"))?;
+        .ok_or_else(|| invalid_err("missing_action"))?;
     match action {
         "screenshot" => Ok(ComputerUseAction::Screenshot),
         "click" => Ok(ComputerUseAction::Click {
@@ -129,23 +127,18 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             y: bounded_coord(args, "y")?,
         }),
         "type" => {
-            let text = args.get("text").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_text")
-            })?;
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid_err("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "text_out_of_bounds",
-                ));
+                return Err(invalid_err("text_out_of_bounds"));
             }
             if text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
             {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "control_chars_forbidden",
-                ));
+                return Err(invalid_err("control_chars_forbidden"));
             }
             Ok(ComputerUseAction::Type {
                 text: text.to_owned(),
@@ -157,14 +150,9 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_key")
-                })?;
+                .ok_or_else(|| invalid_err("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "key_out_of_bounds",
-                ));
+                return Err(invalid_err("key_out_of_bounds"));
             }
             Ok(ComputerUseAction::Key {
                 key: key.to_owned(),
@@ -176,10 +164,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             delta_x: bounded_scroll(args, "delta_x")?,
             delta_y: bounded_scroll(args, "delta_y")?,
         }),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_computer_action",
-        )),
+        _ => Err(invalid_err("unknown_computer_action")),
     }
 }
 
@@ -396,17 +381,14 @@ impl HostActionBroker {
             output_text.truncate(cut);
             output_text.push_str("\n...[output truncated]");
         }
-        Ok(ToolExecutionOutput {
-            tool_name: "shell".to_owned(),
-            risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-            ok: response.ok,
-            summary: format!("termux shell ({} chars)", cmd.chars().count()),
+        Ok(ToolExecutionOutput::simple(
+            "shell",
+            ToolRiskTier::Tier2ExternalSideEffect,
+            response.ok,
+            format!("termux shell ({} chars)", cmd.chars().count()),
             output_text,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        })
+            0,
+        ))
     }
 
     /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing

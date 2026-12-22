@@ -238,51 +238,8 @@ pub(crate) async fn run_helpers(
                 };
                 let res = helper.run(task).await;
                 if let Some(state) = wt_state {
-                    let src_root = std::path::Path::new(&state.source_root);
-                    let wt_path = std::path::Path::new(&state.worktree_path);
-                    if res.is_ok() {
-                        match crate::agent::subagent::worktree::apply_worktree_diff(&state).await {
-                            Ok(
-                                crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved { .. },
-                            ) => {
-                                if let Some(srid) = sub_rid.as_deref()
-                                    && let Err(err) = storage.update_agent_run(
-                                        srid.to_owned(),
-                                        AgentRunUpdate {
-                                            status: Some(RunStatus::ConflictPreserved),
-                                            ..AgentRunUpdate::default()
-                                        },
-                                    )
-                                {
-                                    tracing::warn!(
-                                        key = err.key.as_key(),
-                                        sub_run_id = srid,
-                                        "failed to mark conflict_preserved"
-                                    );
-                                }
-                            }
-                            Ok(_) => {
-                                if let Err(err) =
-                                    crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                                        src_root, wt_path,
-                                    )
-                                    .await
-                                {
-                                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                                }
-                            }
-                            Err(err) => {
-                                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-                            }
-                        }
-                    } else if let Err(err) =
-                        crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                            src_root, wt_path,
-                        )
-                        .await
-                    {
-                        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                    }
+                    finalize_helper_worktree(storage, &state, sub_rid.as_deref(), res.is_ok())
+                        .await;
                 }
                 let final_cost = helper.accumulated_cost();
                 finish_helper_run_record(
@@ -300,17 +257,71 @@ pub(crate) async fn run_helpers(
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
-    Ok(ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: any_ok,
-        summary: format!("{} helpers reported", tasks.len()),
-        output_text: text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    })
+    Ok(delegate_tool_output(
+        any_ok,
+        format!("{} helpers reported", tasks.len()),
+        text,
+        started,
+    ))
+}
+
+fn delegate_tool_output(
+    ok: bool,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput::simple(
+        "agent_delegate",
+        ToolRiskTier::Tier0ReadOnly,
+        ok,
+        summary,
+        output_text,
+        i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+    )
+}
+
+async fn finalize_helper_worktree(
+    storage: &StorageHandle,
+    state: &crate::agent::subagent::worktree::SubagentWorktreeState,
+    sub_run_id: Option<&str>,
+    ok: bool,
+) {
+    let mut should_cleanup = !ok;
+    if ok {
+        match crate::agent::subagent::worktree::apply_worktree_diff(state).await {
+            Ok(crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved {
+                ..
+            }) => {
+                if let Some(srid) = sub_run_id
+                    && let Err(err) = storage.update_agent_run(
+                        srid.to_owned(),
+                        AgentRunUpdate {
+                            status: Some(RunStatus::ConflictPreserved),
+                            ..AgentRunUpdate::default()
+                        },
+                    )
+                {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        sub_run_id = srid,
+                        "failed to mark conflict_preserved"
+                    );
+                }
+            }
+            Ok(_) => should_cleanup = true,
+            Err(err) => tracing::warn!(key = err.key.as_key(), "worktree apply failed"),
+        }
+    }
+    if should_cleanup
+        && let Err(err) = crate::agent::subagent::worktree::cleanup_subagent_worktree(
+            std::path::Path::new(&state.source_root),
+            std::path::Path::new(&state.worktree_path),
+        )
+        .await
+    {
+        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
+    }
 }
 
 #[expect(
@@ -395,20 +406,15 @@ fn launch_background_helpers(
             sub_run_id.unwrap_or_else(|| format!("helper_{}", index + 1))
         ));
     }
-    ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("{} background helpers started", lines.len()),
-        output_text: format!(
+    delegate_tool_output(
+        true,
+        format!("{} background helpers started", lines.len()),
+        format!(
             "Background subagents launched:\n{}\n\nEnd your turn now without polling; Bistre will wake you automatically with their summaries when they finish.",
             lines.join("\n")
         ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+        started,
+    )
 }
 
 fn start_helper_run_record(

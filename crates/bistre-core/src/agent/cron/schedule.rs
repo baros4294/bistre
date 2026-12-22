@@ -9,6 +9,10 @@ use crate::platform::civil_date::civil_from_days;
 /// How far ahead a cron schedule is searched (four years covers every Feb 29 leap day).
 const MAX_SEARCH_DAYS: i64 = 4 * 366;
 
+fn invalid(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
 /// Policy applied when a scheduled cron job wakes after one or more missed trigger slots (`D4-7`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MisfirePolicy {
@@ -67,18 +71,12 @@ pub fn compute_next_run_unix_ms_in_tz(
 ) -> BistreResult<i64> {
     let raw = schedule_expr.trim();
     if raw.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_schedule",
-        ));
+        return Err(invalid("empty_schedule"));
     }
     let (explicit_tz, body) = split_tz_prefix(raw);
     let body_trimmed = body.trim();
     if body_trimmed.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_schedule",
-        ));
+        return Err(invalid("empty_schedule"));
     }
     let tz = match explicit_tz.or(default_tz.map(str::trim).filter(|s| !s.is_empty())) {
         Some(name) => CronTimezone::parse(name)?,
@@ -91,7 +89,7 @@ pub fn compute_next_run_unix_ms_in_tz(
     }
     let spec = CronSpec::parse(&lower)?;
     spec.next_after(from_unix_ms, tz)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "cron_never_matches"))
+        .ok_or_else(|| invalid("cron_never_matches"))
 }
 
 fn split_tz_prefix(raw: &str) -> (Option<&str>, &str) {
@@ -117,31 +115,21 @@ fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
         .filter(|&split| split > 0)
         .and_then(|split| spec.split_at_checked(split))
     else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_interval",
-        ));
+        return Err(invalid("invalid_interval"));
     };
-    let count: i64 = num_part.trim().parse().map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_interval_num")
-    })?;
+    let count: i64 = num_part
+        .trim()
+        .parse()
+        .map_err(|_| invalid("invalid_interval_num"))?;
     if count <= 0 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "interval_must_be_positive",
-        ));
+        return Err(invalid("interval_must_be_positive"));
     }
     let unit_ms = match unit {
         "s" => 1_000_i64,
         "m" => 60_000_i64,
         "h" => 3_600_000_i64,
         "d" => 86_400_000_i64,
-        _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_interval_unit",
-            ));
-        }
+        _ => return Err(invalid("invalid_interval_unit")),
     };
     Ok(count.saturating_mul(unit_ms))
 }
@@ -173,10 +161,7 @@ impl CronSpec {
     fn parse(expr: &str) -> BistreResult<Self> {
         let fields: Vec<&str> = expr.split_whitespace().collect();
         let [min_f, hour_f, day_f, month_f, dow_f] = fields.as_slice() else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_cron_expr",
-            ));
+            return Err(invalid("invalid_cron_expr"));
         };
         let mut weekdays = parse_cron_field(dow_f, 0, 7)?;
         if weekdays & (1 << 7) != 0 {
@@ -260,14 +245,13 @@ impl CronSpec {
 }
 
 fn parse_cron_field(raw: &str, min: u32, max: u32) -> BistreResult<u64> {
-    let bad = |detail: &'static str| BistreError::with_detail(DiagnosticKey::InvalidInput, detail);
     let mut set = 0_u64;
     for part in raw.split(',') {
         let (range, step) = match part.split_once('/') {
             Some((r, s)) => {
-                let step: u32 = s.parse().map_err(|_| bad("cron_step"))?;
+                let step: u32 = s.parse().map_err(|_| invalid("cron_step"))?;
                 if step == 0 || step > max {
-                    return Err(bad("cron_step_range"));
+                    return Err(invalid("cron_step_range"));
                 }
                 (r, step)
             }
@@ -276,15 +260,15 @@ fn parse_cron_field(raw: &str, min: u32, max: u32) -> BistreResult<u64> {
         let (lo, hi) = if range == "*" {
             (min, max)
         } else if let Some((a, b)) = range.split_once('-') {
-            let a: u32 = a.parse().map_err(|_| bad("cron_exact"))?;
-            let b: u32 = b.parse().map_err(|_| bad("cron_exact"))?;
+            let a: u32 = a.parse().map_err(|_| invalid("cron_exact"))?;
+            let b: u32 = b.parse().map_err(|_| invalid("cron_exact"))?;
             (a, b)
         } else {
-            let v: u32 = range.parse().map_err(|_| bad("cron_exact"))?;
+            let v: u32 = range.parse().map_err(|_| invalid("cron_exact"))?;
             (v, if part.contains('/') { max } else { v })
         };
         if lo < min || hi > max || lo > hi {
-            return Err(bad("cron_value_range"));
+            return Err(invalid("cron_value_range"));
         }
         let mut v = lo;
         while v <= hi {

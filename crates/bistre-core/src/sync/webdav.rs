@@ -99,9 +99,10 @@ impl WebDavBackend {
             current.push_str(seg);
             let url = self.collection_url(&current)?;
             let req = self.apply_auth(self.client.request(mkcol.clone(), url))?;
-            let resp = req.send().await.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_mkcol_network")
-            })?;
+            let resp = req
+                .send()
+                .await
+                .map_err(|_| sync_err("webdav_mkcol_network"))?;
             let status = resp.status();
             // 201 Created, 405 Method Not Allowed (already exists), 301/409/200 are acceptable.
             if !status.is_success()
@@ -115,6 +116,10 @@ impl WebDavBackend {
     }
 }
 
+fn sync_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
+}
+
 impl SyncBackend for WebDavBackend {
     fn test_connection(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
@@ -123,9 +128,10 @@ impl SyncBackend for WebDavBackend {
             })?;
             let url = self.collection_url(&self.prefix)?;
             let req = self.apply_auth(self.client.request(propfind, url).header("Depth", "0"))?;
-            let resp = req.send().await.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_connect_failed")
-            })?;
+            let resp = req
+                .send()
+                .await
+                .map_err(|_| sync_err("webdav_connect_failed"))?;
             let status = resp.status();
             if status.is_success() || status == StatusCode::NOT_FOUND {
                 return Ok(());
@@ -134,9 +140,10 @@ impl SyncBackend for WebDavBackend {
             if status == StatusCode::METHOD_NOT_ALLOWED {
                 let opt_url = self.collection_url("")?;
                 let opt_req = self.apply_auth(self.client.request(Method::OPTIONS, opt_url))?;
-                let opt_resp = opt_req.send().await.map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_connect_failed")
-                })?;
+                let opt_resp = opt_req
+                    .send()
+                    .await
+                    .map_err(|_| sync_err("webdav_connect_failed"))?;
                 if opt_resp.status().is_success() {
                     return Ok(());
                 }
@@ -155,9 +162,10 @@ impl SyncBackend for WebDavBackend {
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
             let req = self.apply_auth(self.client.get(url))?;
-            let resp = req.send().await.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_get_network")
-            })?;
+            let resp = req
+                .send()
+                .await
+                .map_err(|_| sync_err("webdav_get_network"))?;
             read_sync_get_response(resp, max_bytes, "webdav_get", "webdav_get_read").await
         })
     }
@@ -178,9 +186,10 @@ impl SyncBackend for WebDavBackend {
                     .header(CONTENT_TYPE, content_type)
                     .body(bytes),
             )?;
-            let resp = req.send().await.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_put_network")
-            })?;
+            let resp = req
+                .send()
+                .await
+                .map_err(|_| sync_err("webdav_put_network"))?;
             check_sync_put_response(resp.status(), "webdav_put")
         })
     }
