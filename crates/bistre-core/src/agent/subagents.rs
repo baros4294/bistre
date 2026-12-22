@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use uuid::Uuid;
 
-use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
-
-/// Upper bound for one `git worktree` call before the whole tree is killed.
-const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(2);
+use crate::agent::subagent::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd};
+#[cfg(test)]
+use crate::agent::subagent::worktree_overlay::overlay_dirty_tree;
+use crate::process_util::{resolve_trusted_system_exe, run_bounded};
 
 /// Isolated workspace handle created for a background subagent run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,13 +50,11 @@ pub(crate) async fn prepare_worktree_sandbox(
     let sandbox_id = Uuid::now_v7().to_string();
     let target_dir = scratch_parent.join(format!("wt-{sandbox_id}"));
     if is_git_repo && let Some(git_exe) = resolve_trusted_system_exe("git") {
-        let mut cmd = no_window_command(git_exe);
-        cmd.arg("-C")
-            .arg(source_root)
-            .args(["worktree", "add", "--detach"])
+        let mut cmd = git_cmd(&git_exe, source_root);
+        cmd.args(["worktree", "add", "--detach"])
             .arg(&target_dir)
             .arg("HEAD");
-        if let Ok(out) = run_bounded(cmd, GIT_TIMEOUT).await
+        if let Ok(out) = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await
             && out.status.success()
             && std::fs::symlink_metadata(&target_dir).is_ok_and(|m| m.is_dir())
         {
@@ -71,7 +69,7 @@ pub(crate) async fn prepare_worktree_sandbox(
 
     // Deterministic non-git / Android copy-sandbox fallback (skipping heavy VCS/build caches).
     let (src, dst) = (source_root.to_path_buf(), target_dir.clone());
-    crate::off_worker::blocking(move || copy_dir_filtered(&src, &dst, 0)).await?;
+    crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &src, &mut 0, 0)).await?;
     Ok(SubagentSandbox {
         sandbox_id,
         source_root: source_root.display().to_string(),
@@ -86,14 +84,11 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     if sandbox.used_git_worktree
         && let Some(git_exe) = resolve_trusted_system_exe("git")
     {
-        let mut cmd = no_window_command(git_exe);
-        cmd.arg("-C")
-            .arg(&sandbox.source_root)
-            .args(["worktree", "remove", "--force"])
-            .arg(&target);
+        let mut cmd = git_cmd(&git_exe, Path::new(&sandbox.source_root));
+        cmd.args(["worktree", "remove", "--force"]).arg(&target);
         // A failed `worktree remove` is recovered below by deleting the directory, and git
         // prunes the stale registration on its next `worktree prune`.
-        if let Ok(out) = run_bounded(cmd, GIT_TIMEOUT).await
+        if let Ok(out) = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await
             && !out.status.success()
         {
             tracing::debug!(code = ?out.status.code(), "git worktree remove failed; removing directory");
@@ -110,91 +105,12 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     .await
 }
 
-pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
-    if depth > 8 {
-        return Ok(());
-    }
-    bistre_protocol::ensure_private_dir(dst)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_mkdir"))?;
-    let entries = std::fs::read_dir(src)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_readdir"))?;
-
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if matches!(
-            name_str.as_ref(),
-            ".git" | "target" | "build" | "node_modules" | ".dart_tool" | ".bistre-dev"
-        ) {
-            continue;
-        }
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if meta.is_symlink() {
-            continue;
-        }
-        let from = entry.path();
-        let to = dst.join(&name);
-        if meta.is_dir() {
-            copy_dir_filtered(&from, &to, depth.saturating_add(1))?;
-        } else if meta.is_file() {
-            // Never copy secret files into scratch sandboxes.
-            if crate::tools::is_forbidden_secret_path(&name_str) {
-                continue;
-            }
-            std::fs::copy(&from, &to).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_copy")
-            })?;
-        }
-    }
-    Ok(())
-}
-
-/// Upper bound on a subagent summary returned to its parent run (`4 KiB`).
-pub(crate) const MAX_SUBAGENT_SUMMARY_BYTES: usize = 4 * 1024;
-
-/// Bounds a subagent summary to [`MAX_SUBAGENT_SUMMARY_BYTES`] on a UTF-8 char boundary so a
-/// subagent can never flood its parent context window.
-#[must_use]
-pub(crate) fn cap_subagent_summary(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.len() <= MAX_SUBAGENT_SUMMARY_BYTES {
-        return trimmed.to_owned();
-    }
-    let cut = trimmed.floor_char_boundary(MAX_SUBAGENT_SUMMARY_BYTES);
-    let mut out = trimmed.get(..cut).unwrap_or(trimmed).to_owned();
-    out.push_str("\n...[truncated]");
-    out
-}
-
-pub(crate) fn format_helper_results(
-    tasks: &[String],
-    results: Vec<BistreResult<String>>,
-    cancelled: bool,
-) -> (bool, String) {
-    let mut text = String::new();
-    let mut any_ok = false;
-    for (index, (task, result)) in tasks.iter().zip(results).enumerate() {
-        let title: String = task.chars().take(80).collect();
-        let body = match result {
-            Ok(summary) => {
-                any_ok = true;
-                cap_subagent_summary(&summary)
-            }
-            Err(err) => format!("Helper failed: {err}"),
-        };
-        let number = (index + 1).to_string();
-        text.extend(["## Helper ", &number, ": ", &title, "\n", &body, "\n\n"]);
-    }
-    if cancelled {
-        text.push_str("Stopped before every helper finished.\n");
-    }
-    (any_ok, text.trim_end().to_owned())
-}
+pub(crate) use bistre_protocol::stage_handoff::{cap_subagent_summary, format_helper_results};
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::stage_handoff::MAX_SUBAGENT_SUMMARY_BYTES;
+
     use super::*;
     use tempfile::tempdir;
 
@@ -209,6 +125,15 @@ mod tests {
         let capped = cap_subagent_summary(&long);
         assert!(capped.ends_with("\n...[truncated]"));
         assert!(capped.len() <= MAX_SUBAGENT_SUMMARY_BYTES + "\n...[truncated]".len());
+
+        let with_ledgers = format!(
+            "{}\n\n## Solved & Locked\n- Preserve cap-std confinement\n\n## Dismissed / Working-as-Intended\n- Raw std::fs fallback (blocked by policy)",
+            "detail line ".repeat(600)
+        );
+        let capped_ledgers = cap_subagent_summary(&with_ledgers);
+        assert!(capped_ledgers.len() <= MAX_SUBAGENT_SUMMARY_BYTES);
+        assert!(capped_ledgers.contains("Preserve cap-std confinement"));
+        assert!(capped_ledgers.contains("Raw std::fs fallback (blocked by policy)"));
     }
 
     #[tokio::test]

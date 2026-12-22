@@ -192,10 +192,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     final clean = id.trim();
     if (!isImeComposing(widget.textController.value) &&
         widget.textController.text != clean) {
-      widget.textController.value = TextEditingValue(
-        text: clean,
-        selection: TextSelection.collapsed(offset: clean.length),
-      );
+      widget.textController.setTextCollapsed(clean);
     }
     _openedWith = clean;
     _close(restoreFocus: true);

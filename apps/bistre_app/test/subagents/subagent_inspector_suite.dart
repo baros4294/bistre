@@ -1,4 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
@@ -10,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'subagent_live_drawer_suite.dart';
 
 EngineAgentRun _subRun({
   required String id,
@@ -41,6 +45,30 @@ EngineAgentRun _subRun({
   worktreePath: worktreePath,
   createdAtMs: createdAtMs,
   updatedAtMs: updatedAtMs,
+);
+
+EngineSubagentTranscriptSlice _indexSlice(
+  String id,
+  List<EngineSubagentTranscriptIndexRow> rows,
+) => EngineSubagentTranscriptSlice(
+  subRunId: id,
+  mode: 'index',
+  totalEntries: rows.length,
+  indexRows: rows,
+);
+
+EngineSubagentTranscriptIndexRow _stepRow(
+  int step,
+  String tool,
+  String status, [
+  bool err = false,
+]) => EngineSubagentTranscriptIndexRow(
+  step: step,
+  eventType: 'tool_result',
+  toolName: tool,
+  status: status,
+  charLen: 120,
+  errorFlag: err,
 );
 
 Future<FolioController> _bootController(
@@ -193,21 +221,7 @@ void main() {
       gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {
         final mode = c.named['mode'] as String? ?? 'index';
         if (mode == 'index') {
-          return const EngineSubagentTranscriptSlice(
-            subRunId: 'sub-live',
-            mode: 'index',
-            totalEntries: 1,
-            indexRows: [
-              EngineSubagentTranscriptIndexRow(
-                step: 1,
-                eventType: 'tool_call',
-                toolName: 'read_file',
-                status: 'ok',
-                charLen: 420,
-                errorFlag: false,
-              ),
-            ],
-          );
+          return _indexSlice('sub-live', [_stepRow(1, 'read_file', 'ok')]);
         }
         return const EngineSubagentTranscriptSlice(
           subRunId: 'sub-live',
@@ -404,4 +418,84 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'SubagentLiveDrawer composer semantics, focus border, and step status under RTL 200%',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final run = _subRun(
+        id: 'sub-a11y',
+        threadId: gw.seedThread(title: 'A11y', updatedAtMs: 2000).id,
+      );
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => _indexSlice('sub-a11y', [
+          _stepRow(1, 'read_file', 'ok'),
+          _stepRow(2, 'run_tests', 'error', true),
+        ]),
+      );
+      final ctrl = await _bootController(gw, runs: [run]);
+      addTearDown(ctrl.dispose);
+
+      final semantics = t.ensureSemantics();
+      try {
+        final l10n = await pumpThemed(
+          t,
+          SubagentLiveDrawer(controller: ctrl, run: run, onClose: () {}),
+          locale: 'ar',
+          textScale: 2.0,
+          size: const Size(390, 844),
+        );
+        await pumpFrames(t, 6);
+        expect(t.takeException(), isNull);
+
+        final placeholder = l10n.t(L10nKey.subagentComposerPlaceholderRunning);
+        final quill = find.byType(QuillInput);
+        final editable = find.byType(EditableText);
+        expect(t.widget<QuillInput>(quill).semanticsLabel, placeholder);
+        final foci = t.widgetList<Focus>(
+          find.descendant(of: quill, matching: find.byType(Focus)),
+        );
+        expect(
+          foci.where((f) => f.canRequestFocus != false && !f.skipTraversal),
+          hasLength(1),
+        );
+        expect(t.getSemantics(editable).label, contains(placeholder));
+
+        final theme = BistreTheme.of(t.element(quill));
+        expect(
+          subagentStepStatusKey(false, 'tool_use'),
+          L10nKey.subagentStatusRunning,
+        );
+        expect(
+          subagentStepStatusColor(theme, false, 'tool_use'),
+          theme.accentBrass,
+        );
+        expect(subagentStepStatusColor(theme, true, 'ok'), theme.statusErr);
+
+        final panel = find
+            .descendant(of: quill, matching: find.byType(DecoratedBox))
+            .first;
+        Border panelBorder() =>
+            (t.widget<DecoratedBox>(panel).decoration as BoxDecoration).border!
+                as Border;
+        expect(panelBorder().top.color, theme.borderControl);
+        t.widget<EditableText>(editable).focusNode.requestFocus();
+        await pumpFrames(t, 4);
+        expect(panelBorder().top.color, theme.accentBrass);
+
+        final okText = l10n.t(L10nKey.subagentStatusCompleted);
+        final failText = l10n.t(L10nKey.subagentStatusFailed);
+        expect(find.text(okText), findsOneWidget);
+        expect(find.text(failText), findsOneWidget);
+        final areas = t.widgetList<PressableArea>(find.byType(PressableArea));
+        expect(areas.first.label, contains(okText));
+        expect(areas.last.label, contains(failText));
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  registerSubagentLiveDrawerTests();
 }
