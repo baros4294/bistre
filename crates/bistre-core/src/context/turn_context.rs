@@ -325,14 +325,6 @@ pub(crate) async fn reserve_paid_request(
     history: &[NodeRecord],
     purpose: bistre_protocol::SpendPurpose,
 ) -> BistreResult<(wallet::SpendReservation, u64)> {
-    let settings = storage.load_settings().map_err(|err| {
-        tracing::error!(
-            key = err.key.as_key(),
-            "wallet reservation denied: settings could not be loaded"
-        );
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })?;
-    let chat_cap = crate::provider_prefs::load_thread_spend_limit(storage, thread_id)?;
     let attachment_tokens = crate::off_worker::in_place(|| {
         history
             .iter()
@@ -359,37 +351,22 @@ pub(crate) async fn reserve_paid_request(
             .snapshot()
             .lookup(&crate::registry::CatalogScope::of(provider), model),
     );
-    let capped = settings.wallet_daily_ceiling_micros.is_some() || chat_cap.is_some();
-    let estimate = match providers::estimate_cost_micros(provider, rates, &estimate_usage) {
-        Some(cost) => {
-            let mult = prov_adv.service_tier.cost_multiplier_permille();
-            let scaled = cost.as_micros().saturating_mul(mult).saturating_add(999) / 1_000;
-            MoneyMicros::from_micros(scaled)
-        }
-        None if capped && !unpriced_allowed(services, thread_id) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::WalletPriceUnknown,
-                "price_unknown",
-            ));
-        }
-        None => MoneyMicros::ZERO,
-    };
-    wallet::SpendReservation::reserve_with_chat_cap(
+    let estimate = providers::estimate_cost_micros(provider, rates, &estimate_usage).map(|cost| {
+        let mult = prov_adv.service_tier.cost_multiplier_permille();
+        let scaled = cost.as_micros().saturating_mul(mult).saturating_add(999) / 1_000;
+        MoneyMicros::from_micros(scaled)
+    });
+    let estimate =
+        estimate.or_else(|| unpriced_allowed(services, thread_id).then_some(MoneyMicros::ZERO));
+    let reservation = wallet::SpendReservation::reserve_capped(
         storage,
-        Some(thread_id.to_owned()),
+        Some(thread_id),
         provider.id.clone(),
         model.to_owned(),
         estimate,
-        settings.wallet_daily_ceiling_micros,
-        utc_day_start_unix_ms(),
-        chat_cap,
         purpose,
-    )
-    .map(|r| (r, estimate_usage.input_tokens))
-    .map_err(|err| match err.key {
-        DiagnosticKey::WalletCeilingExceeded => err,
-        other => BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
-    })
+    )?;
+    Ok((reservation, estimate_usage.input_tokens))
 }
 
 /// Whether a request sends the provider's own tools: turned on, beside Bistre's tools, and
