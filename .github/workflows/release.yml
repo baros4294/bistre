@@ -826,31 +826,96 @@ jobs:
           minisign_bin="${RUNNER_TEMP}/minisign/minisign-linux/x86_64/minisign"
           "$minisign_bin" -V -P "$pubkey" -m dist/manifest.json -x dist/manifest.json.minisig
           python3 - <<'PY'
-          import hashlib, json, pathlib
+          import hashlib, json, os, pathlib, re, time
+
+          REQUIRED_TARGETS = (
+              "windows-x64",
+              "linux-x64",
+              "linux-x64-deb",
+              "linux-x64-rpm",
+              "android-arm64",
+          )
+          ALLOWED_TOP_KEYS = {
+              "format",
+              "semver",
+              "track",
+              "release_notes",
+              "expires_at_unix_ms",
+              "targets",
+          }
+          ALLOWED_ASSET_KEYS = {"url", "sha256", "size_bytes"}
+          SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$")
 
           dist = pathlib.Path("dist")
           manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
+          if not isinstance(manifest, dict):
+              raise SystemExit("ERROR: manifest.json root must be a JSON object")
+          unknown_top = sorted(set(manifest) - ALLOWED_TOP_KEYS)
+          if unknown_top:
+              raise SystemExit(f"ERROR: manifest.json contains unknown top-level field(s): {unknown_top}")
+          fmt = manifest.get("format")
+          if isinstance(fmt, bool) or fmt != 2:
+              raise SystemExit(f"ERROR: manifest.json format must be 2, got {fmt!r}")
+          semver = manifest.get("semver")
+          if not isinstance(semver, str) or not SEMVER_RE.fullmatch(semver):
+              raise SystemExit(f"ERROR: manifest.json has invalid semver: {semver!r}")
+          release_tag = os.environ.get("RELEASE_TAG", "").strip()
+          if release_tag and release_tag != "dry-run":
+              expected_semver = release_tag[1:] if release_tag.startswith("v") else release_tag
+              if semver != expected_semver:
+                  raise SystemExit(
+                      f"ERROR: manifest.json semver {semver!r} does not match RELEASE_TAG {release_tag!r}"
+                  )
+          track = manifest.get("track")
+          if not isinstance(track, str) or not track.strip():
+              raise SystemExit(f"ERROR: manifest.json missing non-empty track: {track!r}")
           notes = manifest.get("release_notes", "")
           if not isinstance(notes, str) or not notes.strip():
               raise SystemExit("ERROR: manifest.json missing non-empty release_notes")
-          platforms = manifest.get("platforms") or {}
-          if not isinstance(platforms, dict) or not platforms:
-              raise SystemExit("ERROR: manifest.json missing platforms map")
-          for target, entry in platforms.items():
-              url = entry.get("url", "")
-              expected_sha = (entry.get("sha256") or "").lower()
-              expected_size = entry.get("size_bytes")
+          expires_at = manifest.get("expires_at_unix_ms")
+          now_ms = int(time.time() * 1000)
+          if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at <= now_ms:
+              raise SystemExit(
+                  f"ERROR: manifest.json expires_at_unix_ms must be a future Unix ms timestamp, got {expires_at!r}"
+              )
+          targets = manifest.get("targets")
+          if not isinstance(targets, dict) or not targets:
+              raise SystemExit("ERROR: manifest.json missing targets map")
+          missing_targets = [t for t in REQUIRED_TARGETS if t not in targets]
+          if missing_targets:
+              raise SystemExit(f"ERROR: manifest.json missing required target(s): {missing_targets}")
+          for target, entry in targets.items():
+              if not isinstance(entry, dict):
+                  raise SystemExit(f"ERROR: target {target!r} entry must be a JSON object")
+              unknown_asset = sorted(set(entry) - ALLOWED_ASSET_KEYS)
+              if unknown_asset:
+                  raise SystemExit(f"ERROR: target {target!r} has unknown field(s): {unknown_asset}")
+              url = entry.get("url")
+              if not isinstance(url, str) or not url.startswith("https://"):
+                  raise SystemExit(f"ERROR: target {target!r} has invalid url: {url!r}")
               fname = url.rsplit("/", 1)[-1]
+              if not fname or ".." in fname or "\\" in fname:
+                  raise SystemExit(f"ERROR: target {target!r} has invalid asset filename: {fname!r}")
+              expected_sha = entry.get("sha256")
+              if (
+                  not isinstance(expected_sha, str)
+                  or len(expected_sha) != 64
+                  or any(c not in "0123456789abcdef" for c in expected_sha)
+              ):
+                  raise SystemExit(f"ERROR: target {target!r} has invalid sha256: {expected_sha!r}")
+              expected_size = entry.get("size_bytes")
+              if isinstance(expected_size, bool) or not isinstance(expected_size, int) or expected_size <= 0:
+                  raise SystemExit(f"ERROR: target {target!r} has invalid size_bytes: {expected_size!r}")
               fpath = dist / fname
               if not fpath.is_file():
                   raise SystemExit(f"ERROR: manifest asset missing for {target}: {fname}")
               data = fpath.read_bytes()
-              actual_sha = hashlib.sha256(data).hexdigest().lower()
+              actual_sha = hashlib.sha256(data).hexdigest()
               if actual_sha != expected_sha:
                   raise SystemExit(f"ERROR: sha256 mismatch for {fname}: {actual_sha} != {expected_sha}")
-              if expected_size is not None and len(data) != expected_size:
+              if len(data) != expected_size:
                   raise SystemExit(f"ERROR: size mismatch for {fname}: {len(data)} != {expected_size}")
-          print(f"Verified manifest.json signature and {len(platforms)} platform asset digest(s).")
+          print(f"Verified manifest.json signature and {len(targets)} target asset digest(s).")
           PY
       - name: Create or update draft GitHub Release, upload assets, and verify uploaded sizes
         shell: bash

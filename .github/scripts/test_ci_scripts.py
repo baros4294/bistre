@@ -8,9 +8,11 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -782,6 +784,143 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 window = "\n".join(lines[max(0, idx - 3) : idx + 6])
                 self.assertIn("if: runner.os == 'Windows'\n", window, f"{wf_name}:{idx + 1} must not gate unzip shim beyond Windows")
                 self.assertIn("subosito/flutter-action@", window, f"{wf_name}:{idx + 1} must precede subosito/flutter-action")
+
+
+class ReleaseOtaManifestVerifyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _extract_verify_script(self) -> str:
+        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        step_marker = "- name: Verify signed OTA manifest offline against embedded pubkey and asset digests (secret-free)"
+        step_idx = release_yml.index(step_marker)
+        py_marker = "          python3 - <<'PY'\n"
+        start = release_yml.index(py_marker, step_idx) + len(py_marker)
+        end = release_yml.index("\n          PY\n", start)
+        raw_lines = release_yml[start:end].splitlines()
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+    def _make_valid_dist_and_manifest(self, tag: str = "v2.7.0") -> tuple[pathlib.Path, dict]:
+        dist = self.tmp / "dist"
+        dist.mkdir(exist_ok=True)
+        asset_files = {
+            "windows-x64": f"bistre-{tag}-windows-x64-setup.exe",
+            "linux-x64": f"bistre-{tag}-linux-x64.AppImage",
+            "linux-x64-deb": f"bistre-{tag}-linux-x64.deb",
+            "linux-x64-rpm": f"bistre-{tag}-linux-x64.rpm",
+            "android-arm64": f"bistre-{tag}-android-arm64.apk",
+        }
+        targets: dict[str, dict[str, object]] = {}
+        for target, fname in asset_files.items():
+            payload = f"payload-{target}".encode("utf-8")
+            (dist / fname).write_bytes(payload)
+            targets[target] = {
+                "url": f"https://github.com/baros4294/bistre/releases/download/{tag}/{fname}",
+                "sha256": hashlib.sha256(payload).hexdigest(),
+                "size_bytes": len(payload),
+            }
+        manifest: dict[str, object] = {
+            "format": 2,
+            "semver": tag.removeprefix("v"),
+            "track": "track_b",
+            "release_notes": f"# Bistre {tag}\nRelease notes.",
+            "expires_at_unix_ms": int(time.time() * 1000) + 86_400_000,
+            "targets": targets,
+        }
+        return dist, manifest
+
+    def _run_verify(self, manifest: dict, *, release_tag: str = "v2.7.0") -> subprocess.CompletedProcess[str]:
+        dist = self.tmp / "dist"
+        (dist / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
+        env = {**os.environ, "RELEASE_TAG": release_tag}
+        return subprocess.run(
+            [sys.executable, "-c", self._extract_verify_script()],
+            cwd=self.tmp,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_release_verify_script_matches_rust_ota_manifest_schema(self) -> None:
+        script = self._extract_verify_script()
+        rust_src = (REPO_ROOT / "crates/bistre-core/src/ota/ota_manifest.rs").read_text(encoding="utf-8")
+
+        target_block = re.search(r"const fn name\(self\) -> &'static str \{(.*?)\n    \}", rust_src, re.S)
+        self.assertIsNotNone(target_block)
+        rust_targets = re.findall(r'Self::\w+\s*=>\s*"([^"]+)"', target_block.group(1))
+        self.assertGreaterEqual(len(rust_targets), 5)
+        for target in rust_targets:
+            self.assertIn(f'"{target}"', script)
+
+        manifest_block = re.search(r"struct OtaManifestV2 \{(.*?)\n\}", rust_src, re.S)
+        self.assertIsNotNone(manifest_block)
+        rust_top_fields = re.findall(r"pub\(crate\)\s+(\w+):", manifest_block.group(1))
+        for field in rust_top_fields:
+            self.assertIn(f'"{field}"', script)
+
+        asset_block = re.search(r"struct OtaAsset \{(.*?)\n\}", rust_src, re.S)
+        self.assertIsNotNone(asset_block)
+        rust_asset_fields = re.findall(r"pub\(crate\)\s+(\w+):", asset_block.group(1))
+        for field in rust_asset_fields:
+            self.assertIn(f'"{field}"', script)
+
+        self.assertNotIn('manifest.get("platforms")', script)
+
+    def test_release_verify_accepts_valid_ota_manifest_v2(self) -> None:
+        _, manifest = self._make_valid_dist_and_manifest("v2.7.0")
+        proc = self._run_verify(manifest, release_tag="v2.7.0")
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("Verified manifest.json signature and 5 target asset digest(s).", proc.stdout)
+
+    def test_release_verify_rejects_schema_and_integrity_drift(self) -> None:
+        cases: list[tuple[str, str]] = [
+            ("legacy_platforms_key", "unknown top-level field"),
+            ("missing_targets_map", "missing targets map"),
+            ("wrong_format", "format must be 2"),
+            ("semver_mismatch", "does not match RELEASE_TAG"),
+            ("expired_manifest", "expires_at_unix_ms"),
+            ("missing_target", "missing required target"),
+            ("unknown_top_field", "unknown top-level field"),
+            ("zero_size_bytes", "invalid size_bytes"),
+            ("sha256_mismatch", "sha256 mismatch"),
+            ("size_mismatch", "size mismatch"),
+            ("missing_asset_file", "manifest asset missing"),
+        ]
+        for case_name, expected_err in cases:
+            with self.subTest(case=case_name):
+                dist, manifest = self._make_valid_dist_and_manifest("v2.7.0")
+                targets = manifest["targets"]
+                assert isinstance(targets, dict)
+                if case_name == "legacy_platforms_key":
+                    manifest["platforms"] = manifest.pop("targets")
+                elif case_name == "missing_targets_map":
+                    manifest.pop("targets")
+                elif case_name == "wrong_format":
+                    manifest["format"] = 1
+                elif case_name == "semver_mismatch":
+                    manifest["semver"] = "2.6.9"
+                elif case_name == "expired_manifest":
+                    manifest["expires_at_unix_ms"] = int(time.time() * 1000) - 1000
+                elif case_name == "missing_target":
+                    del targets["android-arm64"]
+                elif case_name == "unknown_top_field":
+                    manifest["unexpected"] = True
+                elif case_name == "zero_size_bytes":
+                    targets["linux-x64"]["size_bytes"] = 0
+                elif case_name == "sha256_mismatch":
+                    targets["linux-x64"]["sha256"] = "0" * 64
+                elif case_name == "size_mismatch":
+                    targets["linux-x64"]["size_bytes"] = 999999
+                elif case_name == "missing_asset_file":
+                    (dist / "bistre-v2.7.0-linux-x64.AppImage").unlink()
+                proc = self._run_verify(manifest, release_tag="v2.7.0")
+                self.assertNotEqual(proc.returncode, 0, msg=f"{case_name} unexpectedly passed")
+                self.assertIn(expected_err, proc.stderr)
 
 
 if __name__ == "__main__":
