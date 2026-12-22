@@ -94,10 +94,7 @@ pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> Bistr
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint")
     })?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_search_endpoint",
-        ));
+        return Err(crate::tool_spill::err_invalid("invalid_search_endpoint"));
     }
     if clean.contains("{query}") {
         return Ok(clean.replace("{query}", encoded_query));
@@ -399,10 +396,7 @@ pub(crate) fn run_agent_memory(
                 format!("Deleted memory entry {id}."),
             ))
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_memory_action",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("invalid_memory_action")),
     }
 }
 
@@ -487,10 +481,7 @@ pub(crate) fn run_workspace_file_tool(
         }
         name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name)?,
         _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "unknown_tool",
-            ));
+            return Err(crate::tool_spill::err_invalid("unknown_tool"));
         }
     };
     crate::rules::append_lazy_rules_for_tool(storage, roots, thread_id, tool_name, args, &mut out);

@@ -191,10 +191,9 @@ async fn post_tts_with_rotation(
             continue;
         }
         if !resp.status().is_success() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                format!("tts_http_{status}"),
-            ));
+            return Err(crate::tool_spill::err_provider(format!(
+                "tts_http_{status}"
+            )));
         }
         return tokio::time::timeout(
             TTS_BODY_READ_TIMEOUT,
@@ -223,10 +222,7 @@ pub(crate) async fn synthesize_speech_with_privacy(
 ) -> BistreResult<Vec<u8>> {
     let clean_text: String = text.trim().chars().take(MAX_TTS_TEXT_CHARS).collect();
     if clean_text.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tts_empty_text",
-        ));
+        return Err(crate::tool_spill::err_invalid("tts_empty_text"));
     }
     let clean_model = model.trim();
     if clean_model.is_empty() {
@@ -282,10 +278,9 @@ pub(crate) async fn synthesize_speech_with_privacy(
             )
             .await
         }
-        ProviderDialect::Anthropic => Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_unsupported_dialect",
-        )),
+        ProviderDialect::Anthropic => {
+            Err(crate::tool_spill::err_provider("tts_unsupported_dialect"))
+        }
     }
 }
 
@@ -348,16 +343,10 @@ async fn synthesize_gemini_tts(
         .decode(b64)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_b64"))?;
     if raw.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_empty_audio",
-        ));
+        return Err(crate::tool_spill::err_provider("tts_empty_audio"));
     }
     if raw.len() > MAX_TTS_AUDIO_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tts_audio_too_large",
-        ));
+        return Err(crate::tool_spill::err_invalid("tts_audio_too_large"));
     }
     if mime.to_ascii_lowercase().contains("wav") || raw.starts_with(b"RIFF") {
         Ok(raw)
@@ -445,25 +434,16 @@ async fn synthesize_openai_tts(
 
 fn validate_tts_payload(bytes: &[u8], wire_fmt: &str, require_pcm_wav: bool) -> BistreResult<()> {
     if bytes.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_empty_audio",
-        ));
+        return Err(crate::tool_spill::err_provider("tts_empty_audio"));
     }
     let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
     if matches!(trimmed, Some(b'{' | b'[' | b'<')) && std::str::from_utf8(bytes).is_ok() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "tts_non_audio_payload",
-        ));
+        return Err(crate::tool_spill::err_provider("tts_non_audio_payload"));
     }
     if require_pcm_wav && wire_fmt == "wav" {
         let valid_wav = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE".as_slice());
         if !valid_wav {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "tts_invalid_wav",
-            ));
+            return Err(crate::tool_spill::err_provider("tts_invalid_wav"));
         }
     }
     Ok(())

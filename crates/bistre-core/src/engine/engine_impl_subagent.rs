@@ -50,10 +50,7 @@ impl InProcessEngine {
             Some(root) => root,
             None if fallback_data_dir => self.data_dir.clone(),
             None => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::StorageNotFound,
-                    "no_workspace",
-                ));
+                return Err(crate::tool_spill::err_not_found("no_workspace"));
             }
         };
         let wt_dir = self
@@ -106,10 +103,7 @@ impl InProcessEngine {
                     unified_diff: None,
                     message: self.gc_subagent_worktrees().await?.to_string(),
                 }),
-                _ => Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "unknown_worktree_action",
-                )),
+                _ => Err(crate::tool_spill::err_invalid("unknown_worktree_action")),
             }
         })
     }
@@ -178,7 +172,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
         Box::pin(async move {
             let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-            worktree::discard_subagent_worktree(&repo_root, &wt_dir).await?;
+            worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
             self.emit_subagent_status(
                 &sub_run_id,
                 RunStatus::Cancelled,

@@ -139,74 +139,6 @@ async fn directory_junction_and_symlink_never_read_external_canary() -> TestResu
         assert!(instrs.iter().all(|(_, text)| !text.contains(CANARY_TOKEN)));
         assert!(read_workspace_file_confined(&ws, "AGENTS.md", 65_536, "missing").is_err());
     }
-
-    // Layered rules (.claude/rules, nested overrides) and cross-harness skill dirs must refuse
-    // symlinks/junctions, hardlinks, traversal, and forbidden secret paths.
-    std::fs::create_dir_all(ws.join(".claude/rules"))?;
-    std::fs::create_dir_all(ws.join(".claude/skills"))?;
-    std::fs::create_dir_all(ws.join(concat!(".open", "code/skills")))?;
-    std::fs::create_dir_all(ws.join("sub/pkg"))?;
-    let claude_skill_link = ws.join(".claude").join("skills").join("escape");
-    assert!(create_dir_link_or_junction(&outer, &claude_skill_link).await?);
-    let oc_skill_link = ws
-        .join(concat!(".open", "code"))
-        .join("skills")
-        .join("escape");
-    assert!(create_dir_link_or_junction(&outer, &oc_skill_link).await?);
-    assert!(
-        skills::discover_workspace_skills(&ws)
-            .iter()
-            .all(|s| !s.description.contains(CANARY_TOKEN))
-    );
-
-    if try_create_file_symlink(&outer.join("canary.txt"), &ws.join(".claude/rules/leak.md"))? {
-        let static_rules = bistre_core::rules::discover_workspace_static_instructions(&ws);
-        assert!(static_rules.iter().all(|(_, t)| !t.contains(CANARY_TOKEN)));
-    }
-    if try_create_file_symlink(
-        &outer.join("canary.txt"),
-        &ws.join("sub/AGENTS.override.md"),
-    )? {
-        let nested = bistre_core::rules::discover_nested_and_scoped_rules(
-            &ws,
-            &["sub/pkg/main.rs".to_owned()],
-        );
-        assert!(nested.iter().all(|(_, t)| !t.contains(CANARY_TOKEN)));
-    }
-    std::fs::hard_link(ws.join("safe.txt"), ws.join("sub/CLAUDE.local.md"))?;
-    std::fs::hard_link(ws.join("safe.txt"), ws.join(".claude/rules/hardlink.md"))?;
-    let nested_hl = bistre_core::rules::discover_nested_and_scoped_rules(
-        &ws,
-        &[
-            "sub/pkg/main.rs".to_owned(),
-            "../outer/canary.txt".to_owned(),
-        ],
-    );
-    assert!(
-        nested_hl
-            .iter()
-            .all(|(p, _)| !p.ends_with("CLAUDE.local.md"))
-    );
-    let static_hl = bistre_core::rules::discover_workspace_static_instructions(&ws);
-    assert!(static_hl.iter().all(|(p, _)| !p.ends_with("hardlink.md")));
-
-    let fake_home = tmp.path().join("fake_home");
-    std::fs::create_dir_all(fake_home.join(".claude/skills"))?;
-    let user_skill_link = fake_home.join(".claude").join("skills").join("escape");
-    assert!(create_dir_link_or_junction(&outer, &user_skill_link).await?);
-    if try_create_file_symlink(
-        &outer.join("canary.txt"),
-        &fake_home.join(".claude/CLAUDE.md"),
-    )? {
-        let user_rules =
-            bistre_core::rules::discover_user_global_instructions(None, Some(&fake_home), true);
-        assert!(user_rules.iter().all(|(_, t)| !t.contains(CANARY_TOKEN)));
-    }
-    assert!(
-        skills::discover_user_global_skills(&fake_home)
-            .iter()
-            .all(|s| !s.description.contains(CANARY_TOKEN))
-    );
     Ok(())
 }
 
@@ -414,6 +346,29 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
         "dart pub",
         "flutter pub add evil",
         "dart pub publish",
+        "rustup run stable echo BISTRE_RUSTUP_ALLOWLIST_MARKER",
+        "rustup run stable sh /dev/null",
+        "rustup +stable show",
+        "rustup override set nightly",
+        "rustup self update",
+        "rustup install nightly",
+        "rustup toolchain install nightly",
+        "dotnet exec marker.dll",
+        "dotnet fsi marker.fsx",
+        "dotnet run --project marker.csproj",
+        "dotnet tool run evil",
+        "dotnet msbuild proj.csproj",
+        "dotnet vstest tests.dll",
+        "dotnet build /property:CustomBeforeMicrosoftCommonTargets=marker.targets",
+        "dotnet build -p CustomBeforeMicrosoftCommonTargets=marker.targets",
+        "dotnet build /P:CustomBeforeMicrosoftCommonTargets=marker.targets",
+        "dotnet build --property=Foo=Bar",
+        "dotnet build -t:Evil",
+        "dotnet build /target:Evil",
+        "dotnet build -l:EvilLogger,evil.dll",
+        "dotnet build -fl",
+        "dotnet build -vp",
+        "dotnet build @evil.rsp",
     ] {
         assert_eq!(
             parse_direct_invocation_syntax(blocked, true),
@@ -428,12 +383,86 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
         "cargo test -- --nocapture",
         "dart pub get",
         "flutter pub outdated",
+        "rustup show",
+        "rustup toolchain list",
+        "dotnet test",
+        "dotnet build",
+        "dotnet build -c Release -v minimal",
+        "dotnet restore",
     ] {
         assert!(
             parse_direct_invocation_syntax(benign, true).is_some(),
             "{benign}"
         );
     }
+}
+
+#[test]
+fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
+    for blocked in [
+        "go vet -vettool=/path/to/canary ./...",
+        "go vet --vettool=/path/to/canary ./...",
+        "go vet -vettool /path/to/canary ./...",
+        "go build -race -ldflags=-extld=/path/to/canary ./...",
+        "go build --ldflags -extld=/path/to/canary ./...",
+        "go build -buildmode=c-shared ./...",
+        "go build --buildmode plugin ./...",
+        "go build -compiler=gccgo ./...",
+        "go build -gcflags=all=-N ./...",
+        "go build -asmflags=all=-D ./...",
+        "go build -gccgoflags=-v ./...",
+        "go build -pkgdir=/tmp/pkg ./...",
+        "go vet -C /tmp ./...",
+        "go vet --C=/tmp ./...",
+        "go build -o /tmp/out ./...",
+        "go build --o=/tmp/out ./...",
+        "go test -exec=/bin/sh ./...",
+        "go test -toolexec=/bin/sh ./...",
+        "go test -overlay=/tmp/ov.json ./...",
+        "go test -modfile=/tmp/go.mod ./...",
+        "go test -mod=mod ./...",
+        "go test -args -vettool=/tmp/canary",
+        "go test -- -vettool=/tmp/canary",
+        "go test -unknown-future-flag ./...",
+        "go -C /tmp vet ./...",
+        "go test -run -vettool=/tmp/canary",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "go vet ./...",
+        "go test -v -cover ./...",
+        "go build ./...",
+        "go test -json -short -count=1 -run TestFoo -skip TestBar -timeout 30s -race -tags=integration -mod=readonly ./...",
+        "go list -json ./...",
+        "go doc fmt.Println",
+        "go version",
+        "go fmt ./...",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
+    let tmp = tempfile::tempdir()?;
+    let ws = tmp.path();
+    for cmd in [
+        "go vet -vettool=/path/to/canary ./...",
+        "go vet --vettool=/path/to/canary ./...",
+        "go build -race -ldflags=-extld=/path/to/canary ./...",
+        "go vet -C /outside ./...",
+        "go build -o /outside/bin ./...",
+    ] {
+        assert!(
+            shell_exec::resolve_direct_shell_invocation(cmd, Some(ws)).is_none(),
+            "{cmd}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

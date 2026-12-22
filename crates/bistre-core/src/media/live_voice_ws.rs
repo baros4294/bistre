@@ -38,10 +38,7 @@ pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
             .copied()
             .and_then(hex_nibble);
         let (Some(h), Some(l)) = (hi, lo) else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "ws_csprng_decode",
-            ));
+            return Err(crate::tool_spill::err_internal("ws_csprng_decode"));
         };
         *slot = (h << 4) | l;
     }
@@ -158,10 +155,7 @@ pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> 
             Some(code) => format!("ws_http_{code}"),
             None => "ws_rejected".to_owned(),
         };
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            detail,
-        ));
+        return Err(crate::tool_spill::err_provider(detail));
     }
     let mut upgrade_ok = false;
     let mut connection_ok = false;
@@ -186,10 +180,7 @@ pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> 
     }
     let expected = compute_ws_accept(ws_key);
     if !upgrade_ok || !connection_ok || accept_val != Some(expected.as_str()) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "ws_accept_mismatch",
-        ));
+        return Err(crate::tool_spill::err_provider("ws_accept_mismatch"));
     }
     Ok(())
 }
@@ -228,10 +219,7 @@ pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_hdr")
         })?;
         if n == 0 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "ws_eof_handshake",
-            ));
+            return Err(crate::tool_spill::err_provider("ws_eof_handshake"));
         }
         header_buf.push(byte[0]);
         if header_buf.ends_with(b"\r\n\r\n") {
@@ -239,10 +227,7 @@ pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         }
     }
     if !header_buf.ends_with(b"\r\n\r\n") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "ws_hdr_too_large",
-        ));
+        return Err(crate::tool_spill::err_provider("ws_hdr_too_large"));
     }
     let header_str = String::from_utf8_lossy(&header_buf);
     validate_ws_handshake_response(&header_str, &ws_key)

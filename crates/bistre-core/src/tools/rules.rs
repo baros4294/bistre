@@ -38,15 +38,11 @@ pub(crate) const EXTERNAL_USER_RULE_PATHS: &[&str] = &[
 
 /// `kv_meta` key enabling opt-in reading of external `$HOME` rule and skill directories.
 pub const EXTERNAL_USER_DIRS_META_KEY: &str = "agent.external_user_dirs";
-
 /// `kv_meta` prefix storing per-thread injected nested rule keys (JSON array of strings).
 pub(crate) const KV_THREAD_INJECTED_RULES_PREFIX: &str = "rules.thread_injected:";
-
 /// Maximum total bytes of static instructions injected into the frozen system prompt.
 pub(crate) const MAX_STATIC_INSTRUCTIONS_BYTES: usize = 16 * 1024;
-/// Maximum `.claude/rules/**/*.md` files scanned per workspace root.
 const MAX_CLAUDE_RULE_FILES: usize = 64;
-/// Maximum directory depth under `.claude/rules/`.
 const MAX_CLAUDE_RULE_DEPTH: usize = 6;
 
 /// Returns `true` only when the user explicitly opted in to scanning external `$HOME` rule and
@@ -55,41 +51,32 @@ const MAX_CLAUDE_RULE_DEPTH: usize = 6;
 #[must_use]
 pub fn external_user_dirs_enabled(storage: &StorageHandle) -> bool {
     match storage.get_kv_meta(EXTERNAL_USER_DIRS_META_KEY) {
-        Ok(Some(raw)) => {
-            let clean = raw.trim();
-            if clean.eq_ignore_ascii_case("true") || clean == "1" {
-                return true;
-            }
-            if clean.eq_ignore_ascii_case("false") || clean == "0" {
-                return false;
-            }
-        }
+        Ok(Some(raw)) => match raw.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" => return true,
+            "false" | "0" => return false,
+            _ => {}
+        },
         Ok(None) => {}
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "external_user_dirs setting unreadable; staying disabled"
-            );
+            tracing::warn!(key = err.key.as_key(), "external_user_dirs unreadable");
             return false;
         }
     }
-    match storage.get_kv_meta("settings.ui_prefs") {
-        Ok(Some(raw)) if !raw.trim().is_empty() => match serde_json::from_str::<Value>(&raw) {
-            Ok(v) => v
-                .get("externalUserDirsEnabled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            Err(err) => {
-                tracing::warn!(%err, "ui_prefs json unreadable; external user dirs stay disabled");
-                false
-            }
-        },
-        Ok(_) => false,
+    let raw = match storage.get_kv_meta("settings.ui_prefs") {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return false,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "ui_prefs unreadable; external user dirs stay disabled"
-            );
+            tracing::warn!(key = err.key.as_key(), "ui_prefs unreadable");
+            return false;
+        }
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(v) => v
+            .get("externalUserDirsEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        Err(err) => {
+            tracing::warn!(%err, "ui_prefs json unreadable");
             false
         }
     }
@@ -98,24 +85,16 @@ pub fn external_user_dirs_enabled(storage: &StorageHandle) -> bool {
 /// Resolves the current user's home directory from `HOME` (Unix) or `USERPROFILE` (Windows).
 #[must_use]
 pub(crate) fn resolve_user_home_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    }
-    #[cfg(not(windows))]
-    {
+    let val = if cfg!(windows) {
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+    } else {
         std::env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    }
+    };
+    val.filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 /// Parses optional YAML frontmatter in `.claude/rules/*.md` for `paths:` glob patterns.
-/// Returns `(patterns, body)`. Files without `paths:` return an empty `patterns` vec
-/// (unconditional root rules).
+/// Returns `(patterns, body)`. Files without `paths:` return an empty `patterns` vec.
 #[must_use]
 pub fn parse_rule_frontmatter(raw: &str) -> (Vec<String>, String) {
     let normalized = raw.replace("\r\n", "\n");
@@ -126,81 +105,65 @@ pub fn parse_rule_frontmatter(raw: &str) -> (Vec<String>, String) {
         return (Vec::new(), raw.to_owned());
     };
     let lines: Vec<&str> = block.lines().collect();
-    let mut patterns = Vec::new();
-    let mut idx = 0_usize;
-    while idx < lines.len() {
-        let line = lines.get(idx).copied().unwrap_or("");
+    let (mut patterns, mut idx) = (Vec::new(), 0_usize);
+    while let Some(&line) = lines.get(idx) {
         idx += 1;
-        let trimmed = line.trim();
-        let Some((k, v_raw)) = trimmed.split_once(':') else {
+        let Some((k, v_raw)) = line.trim().split_once(':') else {
             continue;
         };
         if !k.trim().eq_ignore_ascii_case("paths") {
             continue;
         }
         let val = v_raw.trim();
-        if val.is_empty() {
-            while idx < lines.len() {
-                let next = lines.get(idx).copied().unwrap_or("");
-                let nt = next.trim();
-                if nt.is_empty() {
-                    idx += 1;
-                    continue;
-                }
-                if !next.starts_with(' ') && !next.starts_with('\t') && !nt.starts_with('-') {
-                    break;
-                }
-                if let Some(item) = nt.strip_prefix('-') {
-                    let clean = clean_glob_item(item);
-                    if !clean.is_empty() {
-                        patterns.push(clean);
-                    }
-                }
-                idx += 1;
+        if !val.is_empty() {
+            patterns.extend(
+                val.trim_matches(['[', ']'])
+                    .split(',')
+                    .map(clean_glob_item)
+                    .filter(|s| !s.is_empty()),
+            );
+            continue;
+        }
+        while let Some(&next) = lines.get(idx) {
+            let nt = next.trim();
+            if !nt.is_empty() && !next.starts_with([' ', '\t']) && !nt.starts_with('-') {
+                break;
             }
-        } else {
-            patterns.extend(parse_inline_globs(val));
+            if let Some(item) = nt.strip_prefix('-').map(clean_glob_item)
+                && !item.is_empty()
+            {
+                patterns.push(item);
+            }
+            idx += 1;
         }
     }
     (patterns, body_after.trim_start_matches('\n').to_owned())
 }
 
 fn split_frontmatter_block(rest: &str) -> Option<(&str, &str)> {
-    if let Some(after) = rest.strip_prefix("---\n") {
-        return Some(("", after));
-    }
-    if rest == "---" {
-        return Some(("", ""));
-    }
-    if let Some((block, after)) = rest.split_once("\n---\n") {
-        return Some((block, after));
-    }
-    rest.strip_suffix("\n---").map(|block| (block, ""))
+    rest.strip_prefix("---\n")
+        .map(|after| ("", after))
+        .or_else(|| (rest == "---").then_some(("", "")))
+        .or_else(|| rest.split_once("\n---\n"))
+        .or_else(|| rest.strip_suffix("\n---").map(|b| (b, "")))
 }
 
 fn clean_glob_item(raw: &str) -> String {
-    raw.trim()
-        .trim_matches('"')
-        .trim_matches('\'')
-        .trim()
-        .to_owned()
-}
-
-fn parse_inline_globs(raw: &str) -> Vec<String> {
-    raw.trim_matches(['[', ']'])
-        .split(',')
-        .map(clean_glob_item)
-        .filter(|s| !s.is_empty())
-        .collect()
+    raw.trim().trim_matches(['"', '\'']).trim().to_owned()
 }
 
 /// Returns `true` when any pattern in `patterns` matches any normalized path in `touched_paths`.
 #[must_use]
 pub fn rule_matches_any_path(patterns: &[String], touched_paths: &[String]) -> bool {
-    if patterns.is_empty() || touched_paths.is_empty() {
+    let clean_touched: Vec<String> = touched_paths
+        .iter()
+        .map(|p| normalize_rule_rel(p))
+        .filter(|p| !p.is_empty())
+        .collect();
+    if clean_touched.is_empty() {
         return false;
     }
-    for raw_pat in patterns {
+    patterns.iter().any(|raw_pat| {
         let pat = raw_pat
             .trim()
             .replace('\\', "/")
@@ -208,24 +171,16 @@ pub fn rule_matches_any_path(patterns: &[String], touched_paths: &[String]) -> b
             .trim_start_matches('/')
             .to_owned();
         if pat.is_empty() {
-            continue;
+            return false;
         }
         let Ok(glob) = GlobBuilder::new(&pat).literal_separator(false).build() else {
-            tracing::debug!(pattern = %raw_pat, "invalid .claude/rules glob skipped");
-            continue;
+            return false;
         };
         let matcher = glob.compile_matcher();
-        for touched in touched_paths {
-            let clean = normalize_rule_rel(touched);
-            if clean.is_empty() {
-                continue;
-            }
-            if matcher.is_match(&clean) || matcher.is_match(format!("{clean}/")) {
-                return true;
-            }
-        }
-    }
-    false
+        clean_touched
+            .iter()
+            .any(|p| matcher.is_match(p) || matcher.is_match(format!("{p}/")))
+    })
 }
 
 pub(crate) fn normalize_rule_rel(raw: &str) -> String {
@@ -235,6 +190,18 @@ pub(crate) fn normalize_rule_rel(raw: &str) -> String {
         .filter(|s| !s.is_empty() && *s != ".")
         .collect::<Vec<_>>()
         .join("/")
+}
+
+fn read_rule_text(canon_root: &Path, rel: &Path) -> Option<String> {
+    let (mut text, truncated) =
+        read_confined_utf8_capped(canon_root, rel, MAX_INSTRUCTION_READ_BYTES)?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    if truncated {
+        text.push_str("\n...[truncated]");
+    }
+    Some(text)
 }
 
 /// Discovers user-global instruction files: Bistre's app-managed `<data_dir>/AGENTS.md` by default,
@@ -247,41 +214,22 @@ pub fn discover_user_global_instructions(
 ) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Some(dir) = data_dir
-        && let Ok(canon_data) = std::fs::canonicalize(dir).map(normalize_windows_verbatim)
-        && let Some((mut text, truncated)) = read_confined_utf8_capped(
-            &canon_data,
-            Path::new("AGENTS.md"),
-            MAX_INSTRUCTION_READ_BYTES,
-        )
-        && !text.trim().is_empty()
+        && let Ok(canon) = std::fs::canonicalize(dir).map(normalize_windows_verbatim)
+        && let Some(text) = read_rule_text(&canon, Path::new("AGENTS.md"))
     {
-        if truncated {
-            text.push_str("\n...[truncated]");
-        }
         out.push(("user:AGENTS.md".to_owned(), text));
     }
-    if !include_external {
-        return out;
-    }
-    let Some(home) = home_dir else {
-        return out;
-    };
-    let Ok(canon_home) = std::fs::canonicalize(home).map(normalize_windows_verbatim) else {
-        return out;
-    };
-    for rel in EXTERNAL_USER_RULE_PATHS {
-        let rel_path = Path::new(rel);
-        if has_reparse_component(&canon_home, rel_path) {
-            continue;
-        }
-        if let Some((mut text, truncated)) =
-            read_confined_utf8_capped(&canon_home, rel_path, MAX_INSTRUCTION_READ_BYTES)
-            && !text.trim().is_empty()
-        {
-            if truncated {
-                text.push_str("\n...[truncated]");
+    if include_external
+        && let Some(home) = home_dir
+        && let Ok(canon_home) = std::fs::canonicalize(home).map(normalize_windows_verbatim)
+    {
+        for rel in EXTERNAL_USER_RULE_PATHS {
+            let rel_path = Path::new(rel);
+            if !has_reparse_component(&canon_home, rel_path)
+                && let Some(text) = read_rule_text(&canon_home, rel_path)
+            {
+                out.push((format!("user:{rel}"), text));
             }
-            out.push((format!("user:{rel}"), text));
         }
     }
     out
@@ -298,13 +246,7 @@ pub fn discover_workspace_static_instructions(workspace_root: &Path) -> Vec<(Pat
     };
     let mut out = Vec::new();
     for name in RULE_FILENAMES {
-        if let Some((mut text, truncated)) =
-            read_confined_utf8_capped(&canon_root, Path::new(name), MAX_INSTRUCTION_READ_BYTES)
-            && !text.trim().is_empty()
-        {
-            if truncated {
-                text.push_str("\n...[truncated]");
-            }
+        if let Some(text) = read_rule_text(&canon_root, Path::new(name)) {
             out.push((workspace_root.join(name), text));
         }
     }
@@ -327,10 +269,8 @@ pub fn discover_nested_and_scoped_rules(
     else {
         return Vec::new();
     };
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    let mut ancestor_dirs: Vec<String> = Vec::new();
-    let mut seen_dirs = HashSet::new();
+    let (mut seen, mut seen_dirs) = (HashSet::new(), HashSet::new());
+    let (mut out, mut ancestor_dirs) = (Vec::new(), Vec::new());
 
     for raw in touched_paths {
         let clean = normalize_rule_rel(raw);
@@ -338,11 +278,8 @@ pub fn discover_nested_and_scoped_rules(
             continue;
         }
         let segments: Vec<&str> = clean.split('/').collect();
-        let is_dir = {
-            let candidate = canon_root.join(&clean);
-            !has_reparse_component(&canon_root, Path::new(&clean))
-                && std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.is_dir())
-        };
+        let is_dir = !has_reparse_component(&canon_root, Path::new(&clean))
+            && std::fs::symlink_metadata(canon_root.join(&clean)).is_ok_and(|m| m.is_dir());
         let depth = if is_dir {
             segments.len()
         } else {
@@ -361,18 +298,9 @@ pub fn discover_nested_and_scoped_rules(
     for dir_rel in &ancestor_dirs {
         for name in RULE_FILENAMES {
             let rel_str = format!("{dir_rel}/{name}");
-            if !seen.insert(rel_str.clone()) {
-                continue;
-            }
-            if let Some((mut text, truncated)) = read_confined_utf8_capped(
-                &canon_root,
-                Path::new(&rel_str),
-                MAX_INSTRUCTION_READ_BYTES,
-            ) && !text.trim().is_empty()
+            if seen.insert(rel_str.clone())
+                && let Some(text) = read_rule_text(&canon_root, Path::new(&rel_str))
             {
-                if truncated {
-                    text.push_str("\n...[truncated]");
-                }
                 out.push((rel_str, text));
             }
         }
@@ -399,50 +327,40 @@ fn collect_claude_rule_files(canon_root: &Path) -> Vec<(String, Vec<String>, Str
     walk_claude_rules_dir(canon_root, &rules_rel, 0, &mut rel_paths);
     rel_paths.sort();
     rel_paths.truncate(MAX_CLAUDE_RULE_FILES);
-
-    let mut out = Vec::new();
-    for rel_str in rel_paths {
-        if let Some((mut raw, truncated)) =
-            read_confined_utf8_capped(canon_root, Path::new(&rel_str), MAX_INSTRUCTION_READ_BYTES)
-        {
-            if truncated {
-                raw.push_str("\n...[truncated]");
-            }
+    rel_paths
+        .into_iter()
+        .filter_map(|rel_str| {
+            let raw = read_rule_text(canon_root, Path::new(&rel_str))?;
             let (patterns, body) = parse_rule_frontmatter(&raw);
-            out.push((rel_str, patterns, body));
-        }
-    }
-    out
+            Some((rel_str, patterns, body))
+        })
+        .collect()
 }
 
 fn walk_claude_rules_dir(canon_root: &Path, rel_dir: &Path, depth: usize, out: &mut Vec<String>) {
     if depth > MAX_CLAUDE_RULE_DEPTH || out.len() >= MAX_CLAUDE_RULE_FILES {
         return;
     }
-    let abs_dir = canon_root.join(rel_dir);
-    let Ok(cap_dir) = Dir::open_ambient_dir(&abs_dir, ambient_authority()) else {
+    let Ok(cap_dir) = Dir::open_ambient_dir(canon_root.join(rel_dir), ambient_authority()) else {
         return;
     };
     let Ok(entries) = cap_dir.entries() else {
         return;
     };
-    let mut names: Vec<std::ffi::OsString> = entries.flatten().map(|e| e.file_name()).collect();
+    let mut names: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
     names.sort();
     for name_os in names {
         if out.len() >= MAX_CLAUDE_RULE_FILES {
             break;
         }
         let name_str = name_os.to_string_lossy();
-        if name_str.starts_with('.') {
-            continue;
-        }
         let child_rel = rel_dir.join(&name_os);
         let child_rel_str = child_rel.to_string_lossy().replace('\\', "/");
-        if is_forbidden_secret_path(&child_rel_str) {
-            continue;
-        }
         let child_abs = canon_root.join(&child_rel);
-        if is_path_reparse_or_symlink(&child_abs).unwrap_or(true) {
+        if name_str.starts_with('.')
+            || is_forbidden_secret_path(&child_rel_str)
+            || is_path_reparse_or_symlink(&child_abs).unwrap_or(true)
+        {
             continue;
         }
         let Ok(meta) = std::fs::symlink_metadata(&child_abs) else {

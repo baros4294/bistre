@@ -50,6 +50,7 @@ pub(crate) fn insert_node_and_advance_head(
         ],
     )
     .map_err(map_sqlite_err)?;
+    crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
     let updated = tx
         .execute(
             "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
@@ -81,6 +82,7 @@ fn update_assistant_node_in_place(
         params![content, provider_meta_json, id, thread_id],
     )
     .map_err(map_sqlite_err)?;
+    crate::schema_v22::sync_node_cjk_update_by_id(tx, thread_id, id, content)?;
     tx.execute(
         "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
         params![updated_at_ms, thread_id],

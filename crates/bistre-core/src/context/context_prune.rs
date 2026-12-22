@@ -16,7 +16,10 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::compaction::{DEFAULT_KEEP_RECENT_TOKENS, create_hierarchical_compaction};
+use crate::compaction::{
+    DEFAULT_KEEP_RECENT_TOKENS, StageHandoffLedgers, apply_ledgers_to_summary_body,
+    create_hierarchical_compaction,
+};
 use crate::tools::ToolExecutionOutput;
 
 /// Tool name exposed conditionally once context fill reaches [`CONTEXT_PRUNE_OFFER_PERCENT`].
@@ -124,7 +127,7 @@ pub(crate) fn offer(
 }
 
 fn schema() -> Value {
-    serde_json::from_str(r#"{"name":"context_prune","description":"Reversibly shrink working context at subtask boundaries: `mask` drops stale tool outputs by node_id, `fold` replaces older turns with your summary while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask","fold"]},"node_ids":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"keep_recent_tokens":{"type":"integer"}},"required":["action"]}}"#).unwrap_or(Value::Null)
+    serde_json::from_str(r#"{"name":"context_prune","description":"Reversibly shrink working context at subtask boundaries: `mask` drops stale tool outputs by node_id, `fold` replaces older turns with your summary while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask","fold"]},"node_ids":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"solved_locked":{"type":"array","items":{"type":"string"},"description":"Optional verified facts, locked decisions, or constraints to carry forward."},"dismissed":{"type":"array","items":{"type":"string"},"description":"Optional ruled-out approaches or working-as-intended items (with brief rationale) not to repeat."},"keep_recent_tokens":{"type":"integer"}},"required":["action"]}}"#).unwrap_or(Value::Null)
 }
 
 /// Dispatches `context_prune` (`mask` or `fold`) against `thread_id`.
@@ -140,10 +143,7 @@ pub(crate) fn dispatch(
     match action {
         "mask" => dispatch_mask(storage, thread_id, args),
         "fold" => dispatch_fold(storage, thread_id, args),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_prune_action",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("invalid_prune_action")),
     }
 }
 
@@ -236,17 +236,17 @@ fn dispatch_mask(
         "reversible": true,
     })
     .to_string();
-    Ok(ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    Ok(prune_output(ok, summary, output_text))
+}
+
+fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecutionOutput {
+    ToolExecutionOutput::simple(
+        CONTEXT_PRUNE,
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    )
 }
 
 fn dispatch_fold(
@@ -270,22 +270,23 @@ fn dispatch_fold(
         .and_then(|t| t.active_head_node_id)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_messages"))?;
     let branch = storage.list_branch(thread_id, &head)?;
-    let node =
-        create_hierarchical_compaction(storage, thread_id, &branch, keep_tokens, Some(summary))?;
-    Ok(ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("folded context ({})", node.id),
-        output_text: format!(
+    let arg_ledgers = StageHandoffLedgers::from_tool_args(args);
+    let (merged_summary, _) = apply_ledgers_to_summary_body(summary.to_owned(), &arg_ledgers);
+    let node = create_hierarchical_compaction(
+        storage,
+        thread_id,
+        &branch,
+        keep_tokens,
+        Some(&merged_summary),
+    )?;
+    Ok(prune_output(
+        true,
+        format!("folded context ({})", node.id),
+        format!(
             "Context folded into reversible summary {}. Earlier messages remain searchable via `history_search` and `history_open`.",
             node.id
         ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    ))
 }
 
 #[cfg(test)]

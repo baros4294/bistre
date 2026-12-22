@@ -332,10 +332,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "empty_draft",
-                ));
+                return Err(crate::tool_spill::err_provider("empty_draft"));
             }
             Ok(clip_chars(&out.text, MAX_DRAFT_CHARS))
         })

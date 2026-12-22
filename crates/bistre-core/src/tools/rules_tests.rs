@@ -395,3 +395,81 @@ fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> Test
     assert_eq!(user_res.output_text, "USER_RESOURCE_OK");
     Ok(())
 }
+
+#[test]
+fn layered_rules_and_cross_harness_skills_refuse_hardlinks_and_symlinks() -> TestResult {
+    const CANARY: &str = "CANARY_OUTSIDE_SECRET";
+    let tmp = tempdir()?;
+    let ws = tmp.path().join("ws");
+    let outer = tmp.path().join("outer");
+    write_file(&outer.join("canary.txt"), CANARY)?;
+    write_file(
+        &outer.join("SKILL.md"),
+        "---\nname: esc\ndescription: CANARY_OUTSIDE_SECRET\n---\n",
+    )?;
+    write_file(&ws.join("safe.txt"), "SAFE_DATA")?;
+    for d in [
+        ".claude/rules",
+        ".claude/skills",
+        concat!(".open", "code/skills"),
+        "sub/pkg",
+    ] {
+        std::fs::create_dir_all(ws.join(d))?;
+    }
+    std::fs::hard_link(ws.join("safe.txt"), ws.join("sub/CLAUDE.local.md"))?;
+    std::fs::hard_link(ws.join("safe.txt"), ws.join(".claude/rules/hardlink.md"))?;
+    assert!(
+        discover_nested_and_scoped_rules(
+            &ws,
+            &["sub/pkg/main.rs".into(), "../outer/canary.txt".into()]
+        )
+        .iter()
+        .all(|(p, _)| !p.ends_with("CLAUDE.local.md"))
+    );
+    assert!(
+        discover_workspace_static_instructions(&ws)
+            .iter()
+            .all(|(p, _)| !p.ends_with("hardlink.md"))
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&outer, ws.join(".claude/skills/escape"))?;
+        symlink(&outer, ws.join(concat!(".open", "code/skills/escape")))?;
+        symlink(outer.join("canary.txt"), ws.join(".claude/rules/leak.md"))?;
+        symlink(outer.join("canary.txt"), ws.join("sub/AGENTS.override.md"))?;
+        assert!(
+            crate::skills::discover_workspace_skills(&ws)
+                .iter()
+                .all(|s| !s.description.contains(CANARY))
+        );
+        assert!(
+            discover_workspace_static_instructions(&ws)
+                .iter()
+                .all(|(_, t)| !t.contains(CANARY))
+        );
+        assert!(
+            discover_nested_and_scoped_rules(&ws, &["sub/pkg/main.rs".into()])
+                .iter()
+                .all(|(_, t)| !t.contains(CANARY))
+        );
+        let fake_home = tmp.path().join("fake_home");
+        std::fs::create_dir_all(fake_home.join(".claude/skills"))?;
+        symlink(&outer, fake_home.join(".claude/skills/escape"))?;
+        symlink(
+            outer.join("canary.txt"),
+            fake_home.join(".claude/CLAUDE.md"),
+        )?;
+        assert!(
+            discover_user_global_instructions(None, Some(&fake_home), true)
+                .iter()
+                .all(|(_, t)| !t.contains(CANARY))
+        );
+        assert!(
+            crate::skills::discover_user_global_skills(&fake_home)
+                .iter()
+                .all(|s| !s.description.contains(CANARY))
+        );
+    }
+    Ok(())
+}

@@ -128,28 +128,7 @@ pub(crate) fn read_thread_blob(
     start_line: Option<usize>,
     end_line: Option<usize>,
 ) -> BistreResult<ToolExecutionOutput> {
-    let name = blob_name.trim();
-    let expected_prefix = thread_blob_prefix(thread_id);
-    let valid_name = !name.is_empty()
-        && name.len() <= 128
-        && name.starts_with(&expected_prefix)
-        && Path::new(name)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
-    if !valid_name {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "blob_access_denied",
-        ));
-    }
-    let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
-    let file = dir
-        .open(name)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    let (name, file) = open_thread_blob(data_dir, thread_id, blob_name, false)?;
     let from = start_line.unwrap_or(1).max(1);
     let requested_to = end_line.unwrap_or_else(|| from.saturating_add(399));
     let (body, actual_to, reached_eof, stopped_at) =
@@ -167,17 +146,76 @@ pub(crate) fn read_thread_blob(
         out.push_str(&stop_line.to_string());
         out.push_str("]\n");
     }
-    Ok(ToolExecutionOutput {
-        tool_name: "read".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("read blob:{name} L{from}-{actual_to}"),
-        output_text: out,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::readonly(
+        "read",
+        format!("read blob:{name} L{from}-{actual_to}"),
+        out,
+    ))
+}
+
+impl ToolExecutionOutput {
+    pub(crate) fn simple(
+        tool_name: impl Into<String>,
+        risk_tier: ToolRiskTier,
+        ok: bool,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self {
+            tool_name: tool_name.into(),
+            risk_tier,
+            ok,
+            summary: summary.into(),
+            output_text: output_text.into(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        }
+    }
+
+    pub(crate) fn readonly(
+        tool_name: impl Into<String>,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self::simple(
+            tool_name,
+            ToolRiskTier::Tier0ReadOnly,
+            true,
+            summary,
+            output_text,
+        )
+    }
+
+    pub(crate) fn with_duration(mut self, started: std::time::Instant) -> Self {
+        self.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        self
+    }
+}
+
+pub(crate) fn err_invalid(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
+pub(crate) fn err_tier(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, detail)
+}
+
+pub(crate) fn err_provider(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
+pub(crate) fn err_internal(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+}
+
+pub(crate) fn err_mcp(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+}
+
+pub(crate) fn err_not_found(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
 }
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
@@ -241,15 +279,18 @@ pub(crate) fn blob_grep_schema() -> serde_json::Value {
     serde_json::from_str(r#"{"name":"blob_grep","description":"Search a thread-owned spilled tool output blob (blob:<filename>) using a linear-time regular expression.","parameters":{"type":"object","properties":{"blob_id":{"type":"string","description":"Spilled blob filename (with or without leading 'blob:')."},"pattern":{"type":"string","description":"Regular expression pattern to search for."},"max_matches":{"type":"integer","minimum":1,"maximum":200}},"required":["blob_id","pattern"]}}"#).unwrap_or(serde_json::Value::Null)
 }
 
-fn open_thread_blob_for_grep(
+fn open_thread_blob(
     data_dir: &Path,
     thread_id: &str,
     raw_blob_id: &str,
+    strip_blob_prefix: bool,
 ) -> BistreResult<(String, cap_std::fs::File)> {
-    let name = raw_blob_id
-        .trim()
-        .strip_prefix("blob:")
-        .unwrap_or_else(|| raw_blob_id.trim());
+    let trimmed = raw_blob_id.trim();
+    let name = if strip_blob_prefix {
+        trimmed.strip_prefix("blob:").unwrap_or(trimmed)
+    } else {
+        trimmed
+    };
     let expected_prefix = thread_blob_prefix(thread_id);
     let valid_name = !name.is_empty()
         && name.len() <= 128
@@ -292,7 +333,7 @@ pub(crate) fn grep_thread_blob(
     let regex: regex::Regex = pattern
         .parse()
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_regex"))?;
-    let (name, file) = open_thread_blob_for_grep(data_dir, thread_id, raw_blob_id)?;
+    let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
 
     let limit = max_matches
         .unwrap_or(DEFAULT_BLOB_GREP_MATCHES)
@@ -340,17 +381,11 @@ pub(crate) fn grep_thread_blob(
     } else if truncated {
         out.push_str("[truncated]\n");
     }
-    Ok(ToolExecutionOutput {
-        tool_name: "blob_grep".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("blob_grep {name}: {matched} match(es)"),
-        output_text: out,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::readonly(
+        "blob_grep",
+        format!("blob_grep {name}: {matched} match(es)"),
+        out,
+    ))
 }
 
 /// Removes all spilled tool blobs owned by `thread_id` (invoked on thread delete/wipe).
@@ -405,3 +440,7 @@ pub(crate) fn copy_thread_blobs_for_fork(
     }
     copied
 }
+
+#[cfg(test)]
+#[path = "tool_spill_tests.rs"]
+mod tests;

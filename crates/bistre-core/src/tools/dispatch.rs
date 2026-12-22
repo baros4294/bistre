@@ -24,7 +24,7 @@ use serde_json::Value;
 pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 pub(crate) use crate::tool_call_ids::sanitize_tool_call_id;
 pub(crate) use crate::tools::secret_paths::{
-    atomic_write_in_workspace, is_forbidden_secret_path, normalize_rel,
+    atomic_write_in_workspace, has_forbidden_tool_path, is_forbidden_secret_path, normalize_rel,
     open_workspace_file_confined, read_workspace_file_confined, verify_no_reparse_ancestors,
 };
 pub(crate) use crate::web_tools::tool_web_fetch;
@@ -156,12 +156,7 @@ pub struct ToolExecutionOutput {
 
 /// Statically + dynamically classifies a tool call into Risk Tiers 0..=3 (Spec 06).
 pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
-    if tool_name != "skill_load"
-        && ["path", "file_path", "from", "to"]
-            .iter()
-            .filter_map(|key| args.get(key).and_then(Value::as_str))
-            .any(is_forbidden_secret_path)
-    {
+    if has_forbidden_tool_path(tool_name, args) {
         return ToolRiskTier::Tier3Blocked;
     }
 
@@ -235,7 +230,7 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
-fn parse_schema(raw: &str) -> Value {
+pub(crate) fn parse_schema(raw: &str) -> Value {
     serde_json::from_str(raw).unwrap_or(Value::Null)
 }
 
@@ -321,10 +316,7 @@ pub fn tool_read_with_media(
         .symlink_metadata(trimmed)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_not_found"))?;
     if meta.is_symlink() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_symlink_escape_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_symlink_escape_blocked"));
     }
     if meta.is_dir() {
         return crate::fs_tools::list_dir_at(workspace_root, trimmed);
@@ -334,10 +326,7 @@ pub fn tool_read_with_media(
         ReadTarget::Bytes(bytes) => bytes,
     };
     if raw.contains(&0) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "binary_file_rejected",
-        ));
+        return Err(crate::tool_spill::err_invalid("binary_file_rejected"));
     }
     let text = String::from_utf8(raw)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_utf8"))?;
@@ -383,10 +372,7 @@ fn read_confined_or_image(
                     .map(ReadTarget::Image);
             }
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "file_too_large",
-        ));
+        return Err(crate::tool_spill::err_invalid("file_too_large"));
     }
     if let Some(store_dir) = data_dir
         && let Some(mime) = crate::mime_sniff::sniff(&raw)
@@ -521,10 +507,7 @@ pub(crate) fn tool_edit_with_mode(
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     if is_forbidden_secret_path(rel_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
 
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
@@ -699,10 +682,7 @@ fn canonical_workspace_subpath(
     };
     let canon_target = normalize_windows_verbatim(canon_raw);
     if !canon_target.starts_with(&canon_root) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_symlink_escape_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_symlink_escape_blocked"));
     }
     let rel = canon_target
         .strip_prefix(&canon_root)
@@ -710,10 +690,7 @@ fn canonical_workspace_subpath(
         .to_string_lossy()
         .replace('\\', "/");
     if is_forbidden_secret_path(&rel) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     Ok(canon_target)
 }
@@ -775,17 +752,7 @@ fn read_only_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary,
-        output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    }
+    ToolExecutionOutput::readonly(tool_name, summary, output_text).with_duration(started)
 }
 
 /// Zero-fork in-process workspace search honoring `.gitignore`.
@@ -801,10 +768,7 @@ pub fn tool_grep(
             BistreError::with_detail(DiagnosticKey::ToolTierBlocked, "workspace_root_invalid")
         })?);
     if pattern.len() > 1024 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_grep_regex",
-        ));
+        return Err(crate::tool_spill::err_invalid("invalid_grep_regex"));
     }
     let matcher: regex::Regex = pattern
         .parse()

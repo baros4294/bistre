@@ -537,10 +537,7 @@ impl BackgroundTaskManager {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
             })?;
             if entry.thread_id != thread_id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "task_thread_mismatch",
-                ));
+                return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
             }
             entry.stdin_tx.clone()
         }
@@ -569,10 +566,7 @@ impl BackgroundTaskManager {
                 return Ok(false);
             };
             if entry.thread_id != thread_id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "task_thread_mismatch",
-                ));
+                return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
             }
             entry.kill_tx.take()
         };
@@ -686,10 +680,7 @@ impl BackgroundTaskManager {
             return Ok(None);
         };
         if rec.thread_id != thread_id {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "task_thread_mismatch",
-            ));
+            return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
         }
         Ok(Some(rec))
     }
@@ -701,10 +692,7 @@ impl BackgroundTaskManager {
             .filter(|t| t.thread_id == thread_id)
             .count();
         if active >= MAX_ACTIVE_TASKS_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "bg_task_limit_reached",
-            ));
+            return Err(crate::tool_spill::err_invalid("bg_task_limit_reached"));
         }
         Ok(())
     }

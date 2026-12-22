@@ -102,19 +102,16 @@ pub(crate) fn read_confined_utf8_capped(
     }
 }
 
-/// Scans all supported workspace skill folders inside `workspace_root`, returning
-/// deterministically deduplicated frontmatter entries without following symlinks or loading bodies.
-pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> {
-    let Ok(canon_ws) = std::fs::canonicalize(workspace_root).map(normalize_windows_verbatim) else {
+fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> {
+    let Ok(canon) = std::fs::canonicalize(root).map(normalize_windows_verbatim) else {
         return Vec::new();
     };
     let mut found = Vec::new();
-    for rel_sub in WORKSPACE_SKILL_DIRS {
+    for rel_sub in subdirs {
         let rel_path = Path::new(rel_sub);
-        if has_reparse_component(&canon_ws, rel_path) {
-            continue;
+        if !has_reparse_component(&canon, rel_path) {
+            found.extend(discover_skills_in(&canon.join(rel_path)));
         }
-        found.extend(discover_skills_in(&canon_ws.join(rel_path)));
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found.dedup_by(|a, b| a.name == b.name);
@@ -122,25 +119,17 @@ pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> 
     found
 }
 
+/// Scans all supported workspace skill folders inside `workspace_root`, returning
+/// deterministically deduplicated frontmatter entries without following symlinks or loading bodies.
+pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> {
+    discover_skills_under(workspace_root, WORKSPACE_SKILL_DIRS)
+}
+
 /// Scans opt-in user-global skill directories under `home_dir` with deterministic deduplication
 /// and handle confinement.
 #[must_use]
 pub fn discover_user_global_skills(home_dir: &Path) -> Vec<SkillIndexEntry> {
-    let Ok(canon_home) = std::fs::canonicalize(home_dir).map(normalize_windows_verbatim) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for rel_sub in USER_GLOBAL_SKILL_DIRS {
-        let rel_path = Path::new(rel_sub);
-        if has_reparse_component(&canon_home, rel_path) {
-            continue;
-        }
-        found.extend(discover_skills_in(&canon_home.join(rel_path)));
-    }
-    found.sort_by(|a, b| a.name.cmp(&b.name));
-    found.dedup_by(|a, b| a.name == b.name);
-    found.truncate(MAX_INDEXED_SKILLS);
-    found
+    discover_skills_under(home_dir, USER_GLOBAL_SKILL_DIRS)
 }
 
 /// Returns existing, non-reparse user-global skill root directories when external user dirs are
@@ -162,13 +151,10 @@ pub(crate) fn user_global_skill_roots(
         .iter()
         .filter_map(|rel_sub| {
             let rel_path = Path::new(rel_sub);
-            if has_reparse_component(&canon_home, rel_path) {
-                return None;
-            }
             let abs = canon_home.join(rel_path);
-            std::fs::symlink_metadata(&abs)
-                .is_ok_and(|m| m.is_dir())
-                .then_some(abs)
+            (!has_reparse_component(&canon_home, rel_path)
+                && std::fs::symlink_metadata(&abs).is_ok_and(|m| m.is_dir()))
+            .then_some(abs)
         })
         .collect()
 }
@@ -316,10 +302,7 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
             })?
         }
         Err(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "skill_read",
-            ));
+            return Err(crate::tool_spill::err_not_found("skill_read"));
         }
     };
     if truncated {

@@ -247,12 +247,7 @@ async fn connect_and_drive(
         let stream =
             tokio::time::timeout(LIVE_CONNECT_TIMEOUT, connector.connect(server_name, tcp))
                 .await
-                .map_err(|_| {
-                    BistreError::with_detail(
-                        DiagnosticKey::ProviderRequestFailed,
-                        "live_tls_timeout",
-                    )
-                })?
+                .map_err(|_| crate::tool_spill::err_provider("live_tls_timeout"))?
                 .map_err(|_| {
                     BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tls")
                 })?;
@@ -541,10 +536,7 @@ async fn process_inbound_ws_msg<W: AsyncWrite + Unpin>(
                         }
                     }
                     if let Some(err_detail) = state.fatal_error.take() {
-                        return Some(Err(BistreError::with_detail(
-                            DiagnosticKey::ProviderRequestFailed,
-                            err_detail,
-                        )));
+                        return Some(Err(crate::tool_spill::err_provider(err_detail)));
                     }
                 }
                 None

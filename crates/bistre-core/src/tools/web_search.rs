@@ -202,17 +202,14 @@ fn search_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: "web_search".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    ToolExecutionOutput::simple(
+        "web_search",
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    }
+    )
+    .with_duration(started)
 }
 
 /// Executes a keyless web search using the configured backend behind a bounded 10-minute cache.
@@ -225,10 +222,7 @@ pub(crate) async fn execute_search(
     let started = Instant::now();
     let clean_query = query.trim();
     if clean_query.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_search_query",
-        ));
+        return Err(crate::tool_spill::err_invalid("empty_search_query"));
     }
     let limit = max_results.clamp(1, 10);
     let encoded = encode_query_component(clean_query);
@@ -301,10 +295,7 @@ fn check_endpoint_status(status: u16, body: &str) -> BistreResult<()> {
         ));
     }
     if !(200..300).contains(&status) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "web_search_http_error",
-        ));
+        return Err(crate::tool_spill::err_provider("web_search_http_error"));
     }
     Ok(())
 }

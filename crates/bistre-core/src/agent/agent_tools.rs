@@ -524,21 +524,17 @@ pub(crate) async fn dispatch_with_progress(
             events_tx,
             &services.subagent_registry,
             &services.bg_tasks,
-            crate::agent::subagent::control::ControlActor::Parent,
+            crate::agent::subagent::control::ControlActor::Parent { thread_id, run_id },
             &req,
         )?;
         let out_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
-        return Ok(ToolExecutionOutput {
-            tool_name: "subagent_control".to_owned(),
-            risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-            ok: res.ok,
-            summary: res.message,
-            output_text: out_text,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        });
+        return Ok(ToolExecutionOutput::simple(
+            "subagent_control",
+            ToolRiskTier::Tier1ReversibleEdit,
+            res.ok,
+            res.message,
+            out_text,
+        ));
     }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
@@ -742,10 +738,7 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_tool",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     }
 }
 

@@ -80,6 +80,8 @@ class PaletteModalFrame extends StatelessWidget {
             BistreSpacing.s16,
           ).pad(
             Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
               onKeyEvent: onKeyEvent,
               child: DecoratedBox(
                 decoration: BoxDecoration(

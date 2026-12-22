@@ -5,7 +5,7 @@
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, NodeRecord, NodeRole,
-    ThreadMode, ToolRiskTier, TrustPreset,
+    ThreadMode, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -183,10 +183,7 @@ pub fn set_objective(
         return Ok(None);
     }
     if clean.chars().count() > MAX_GOAL_CHARS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "goal_too_long",
-        ));
+        return Err(crate::tool_spill::err_invalid("goal_too_long"));
     }
     let goal = ThreadGoal {
         objective: clean.to_owned(),
@@ -457,10 +454,7 @@ pub fn dispatch(
     };
     let (summary, verification) = (field("summary")?, field("verification")?);
     let Some(mut goal) = load(storage, thread_id)?.filter(|g| !g.completed) else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "no_open_goal",
-        ));
+        return Err(crate::tool_spill::err_invalid("no_open_goal"));
     };
     goal.completed = true;
     goal.status = GoalStatus::Completed;
@@ -474,17 +468,11 @@ pub fn dispatch(
         .collect();
     goal.updated_at_ms = utc_now_unix_ms();
     save(storage, thread_id, &goal)?;
-    Ok(ToolExecutionOutput {
-        tool_name: GOAL_COMPLETE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: summary.chars().take(120).collect(),
-        output_text: "The goal is marked complete.".to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::readonly(
+        GOAL_COMPLETE,
+        summary.chars().take(120).collect::<String>(),
+        "The goal is marked complete.",
+    ))
 }
 
 fn is_check(node: &NodeRecord) -> bool {

@@ -32,7 +32,7 @@ pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
 const STORED_OLD_TITLE_PROMPT: &str = "Generate a concise, natural 3 to 6 word title summarizing this conversation. Return ONLY the title text without quotes or trailing punctuation.";
 /// Translation prompt; `{lang}` is the target language.
 const TRANSLATE_PROMPT: &str = "Translate the message into {lang} as a native speaker of {lang} writes. Keep its Markdown, code blocks, links, and meaning. Reply with the translation alone.";
-const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the earlier conversation turns concisely, preserving decisions, open tasks, file paths, code identifiers, and constraints needed to continue accurately. Return only the summary.";
+const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the earlier conversation turns concisely, preserving decisions, open tasks, file paths, code identifiers, and constraints needed to continue accurately. When verified decisions/constraints or ruled-out approaches exist (including from any prior summary), preserve and merge them under compact `## Solved & Locked` and `## Dismissed / Working-as-Intended` bullet sections (with brief rationale). Return only the summary.";
 
 const MAX_TITLE_SOURCE_CHARS: usize = 1_500;
 const MAX_TITLE_OUTPUT_CHARS: usize = 60;
@@ -557,10 +557,7 @@ impl InProcessEngine {
                     out.usage.output_tokens,
                 ),
             );
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_title",
-            ));
+            return Err(crate::tool_spill::err_provider("empty_title"));
         }
         crate::diag_log::record(
             "info",
@@ -679,10 +676,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let text = content.trim();
         if text.is_empty() || text.chars().count() > MAX_EDITED_SUMMARY_CHARS {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "summary_length",
-            ));
+            return Err(crate::tool_spill::err_invalid("summary_length"));
         }
         self.storage
             .rewrite_compaction_summary(thread_id, node_id, text)
@@ -756,10 +750,7 @@ impl InProcessEngine {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let text = source.content.trim();
         if text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_message",
-            ));
+            return Err(crate::tool_spill::err_invalid("empty_message"));
         }
         let defaults = load_default_models(&self.storage);
         let lang = target_language
@@ -779,10 +770,7 @@ impl InProcessEngine {
             )
             .await?;
         if out.text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_translation",
-            ));
+            return Err(crate::tool_spill::err_provider("empty_translation"));
         }
         let meta = serde_json::json!({
             "provider_id": out.provider.id,

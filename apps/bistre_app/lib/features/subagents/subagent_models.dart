@@ -4,6 +4,10 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/l10n_keys.g.dart';
 
+/// Canonical subagent run identifier, falling back to `run.id`.
+String resolveSubRunId(EngineAgentRun run) =>
+    (run.subRunId != null && run.subRunId!.isNotEmpty) ? run.subRunId! : run.id;
+
 /// Tree node representing one subagent run and any nested child subagents.
 class SubagentTreeNode {
   const SubagentTreeNode({
@@ -16,10 +20,7 @@ class SubagentTreeNode {
   final int depth;
   final List<SubagentTreeNode> children;
 
-  String get effectiveSubRunId =>
-      (run.subRunId != null && run.subRunId!.isNotEmpty)
-      ? run.subRunId!
-      : run.id;
+  String get effectiveSubRunId => resolveSubRunId(run);
 }
 
 /// Metadata displayed in the 3-Way Diff & Conflict Preview Sheet.
@@ -120,6 +121,30 @@ Color subagentStatusColor(BistreThemeData theme, String status) =>
       'stopped' || 'interrupted' || 'cancelled' => theme.inkSecondary,
       _ => theme.statusErr,
     };
+
+/// Maps a transcript step row's error flag and status to a localized label.
+L10nKey subagentStepStatusKey(bool errorFlag, String status) {
+  if (errorFlag) return L10nKey.subagentStatusFailed;
+  return switch (status.toLowerCase()) {
+    'ok' => L10nKey.subagentStatusCompleted,
+    'tool_use' => L10nKey.subagentStatusRunning,
+    _ => subagentStatusKey(status),
+  };
+}
+
+/// Maps a transcript step row's error flag and status to a semantic color.
+Color subagentStepStatusColor(
+  BistreThemeData theme,
+  bool errorFlag,
+  String status,
+) {
+  if (errorFlag) return theme.statusErr;
+  return switch (status.toLowerCase()) {
+    'ok' => theme.statusOk,
+    'tool_use' => theme.accentBrass,
+    _ => subagentStatusColor(theme, status),
+  };
+}
 
 L10nKey? subagentHeldByKey(String? heldBy) {
   final lower = heldBy?.trim().toLowerCase() ?? '';
