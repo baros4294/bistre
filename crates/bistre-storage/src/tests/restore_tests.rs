@@ -429,16 +429,23 @@ fn older_schema_restore_leaves_zero_temp_leaks_and_forensic_delete_prunes_all_ba
         "older-schema restore must not leak temp backup/lock files: {leaked:?}"
     );
 
-    // Seed synthetic legacy leaked backups alongside the real .pre-restore-*.bak created above.
+    // Seed synthetic legacy leaked backups alongside the real .pre-restore-*.bak created above,
+    // plus non-matching .bak files that must be preserved.
     let pre_v = dir.path().join("bistre.sqlite.pre-v21.bak");
     let tmp_pre_v = dir.path().join(".tmp.123.pre-v21.bak");
+    let sibling_tmp_pre_v = dir.path().join(".bistre.sqlite.123.tmp.pre-v21.bak");
+    let keep_tmp_bak = dir.path().join(".tmp.unrelated.bak");
+    let keep_sibling_bak = dir.path().join(".bistre.sqlite.unrelated.bak");
     bistre_protocol::atomic_write_bytes(&pre_v, b"stale-pre-v")?;
     bistre_protocol::atomic_write_bytes(&tmp_pre_v, b"stale-tmp-pre-v")?;
+    bistre_protocol::atomic_write_bytes(&sibling_tmp_pre_v, b"stale-sibling-tmp-pre-v")?;
+    bistre_protocol::atomic_write_bytes(&keep_tmp_bak, b"keep-tmp")?;
+    bistre_protocol::atomic_write_bytes(&keep_sibling_bak, b"keep-sibling")?;
 
     storage.delete_thread(thread.id)?;
     storage.flush_forensic_scrub()?;
 
-    let remaining_baks: Vec<String> = std::fs::read_dir(dir.path())?
+    let mut remaining_baks: Vec<String> = std::fs::read_dir(dir.path())?
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| {
@@ -447,9 +454,14 @@ fn older_schema_restore_leaves_zero_temp_leaks_and_forensic_delete_prunes_all_ba
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"))
         })
         .collect();
-    assert!(
-        remaining_baks.is_empty(),
-        "forensic delete must prune all .pre-v, .tmp.*.pre-v, and .pre-restore backups: {remaining_baks:?}"
+    remaining_baks.sort();
+    assert_eq!(
+        remaining_baks,
+        vec![
+            ".bistre.sqlite.unrelated.bak".to_owned(),
+            ".tmp.unrelated.bak".to_owned(),
+        ],
+        "forensic delete must prune all .pre-v, .tmp.*.pre-v, and .pre-restore backups while preserving unrelated .bak files"
     );
     storage.shutdown()?;
     Ok(())
@@ -617,5 +629,31 @@ fn live_migration_prunes_older_pre_migration_backups_to_one()
         std::fs::symlink_metadata(&latest).is_ok(),
         "live migration must retain the latest pre-migration backup"
     );
+    Ok(())
+}
+
+#[test]
+fn stage_restore_reads_attachment_digests_from_backup() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Attachment Thread", ThreadMode::Act, None, None)?;
+    super::seed_attachment_row(
+        &storage,
+        &thread.id,
+        None,
+        "deadbeef",
+        "blobs/deadbeef.bin",
+        "payload",
+    )?;
+    let backup_path = dir.path().join("with_attachment.sqlite3");
+    storage.backup_database(&backup_path)?;
+
+    let staged = storage.stage_restore_database(&backup_path, &[])?;
+    assert_eq!(
+        staged.attachment_digests(),
+        &[("blobs/deadbeef.bin".to_owned(), "deadbeef".to_owned())]
+    );
+    storage.shutdown()?;
     Ok(())
 }
