@@ -439,6 +439,7 @@ class QuillInput extends StatefulWidget {
     this.submitOnEnter = true,
     this.obscureText = false,
     this.frameless = false,
+    this.showFocusBorder = true,
     this.compact = false,
     this.onTapOutside,
     this.tapRegionGroupId = EditableText,
@@ -458,6 +459,7 @@ class QuillInput extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final int maxLines, minLines;
   final bool submitOnEnter, obscureText, frameless, compact, hasError;
+  final bool showFocusBorder;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
@@ -672,16 +674,8 @@ class _QuillInputState extends State<QuillInput>
           b: vPad,
         ).pad(surface),
       );
-    } else if (_focused) {
-      surface = DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: theme.accentBrass, width: 2),
-          ),
-        ),
-        child: surface,
-      );
+    } else if (_focused && widget.showFocusBorder) {
+      surface = buildQuillFramelessFocusBorder(surface, theme.accentBrass);
     }
     if (trailing == null) surface = wrapEditor(surface);
 

@@ -480,6 +480,7 @@ class _FolioComposerState extends State<FolioComposer> {
           semanticsLabel: composerPlaceholder,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
+          showFocusBorder: false,
           contentInsertionConfiguration: _contentInsertion,
           onSubmitted: () => unawaited(_submit()),
           onChanged: _handleTextChanged,
@@ -813,65 +814,56 @@ class _FolioComposerState extends State<FolioComposer> {
                           if (compact)
                             DisclosureReveal(
                               open: _trayOpen,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const FolioDivider(),
-                                  bistrePanel(
-                                    theme.bgSurface.withValues(
-                                      alpha: theme.isDark ? 0.45 : 0.50,
-                                    ),
-                                    radius: const BorderRadius.vertical(
-                                      bottom: Radius.circular(15),
-                                    ),
-                                    child: BistreSpacing.sym(10, 7).pad(
-                                      ComposerTrayPillScope(
-                                        child: Row(
+                              child: bistrePanel(
+                                theme.bgSurface.withValues(
+                                  alpha: theme.isDark ? 0.45 : 0.50,
+                                ),
+                                radius: const BorderRadius.vertical(
+                                  bottom: Radius.circular(15),
+                                ),
+                                child: BistreSpacing.sym(10, 7).pad(
+                                  ComposerTrayPillScope(
+                                    child: Row(
+                                      children: [
+                                        Wrap(
+                                          spacing: 4,
+                                          runSpacing: 6,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
                                           children: [
-                                            Wrap(
-                                              spacing: 4,
-                                              runSpacing: 6,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                attachButton(),
-                                                promptsButton(),
-                                                ComposerFolderButton(
-                                                  controller: ctrl,
+                                            attachButton(),
+                                            promptsButton(),
+                                            ComposerFolderButton(
+                                              controller: ctrl,
+                                            ),
+                                            if (BistreDesktopHost.canCaptureMic)
+                                              liveButton(true),
+                                            BistreSpacing.sym(2).pad(
+                                              SizedBox(
+                                                width: 1,
+                                                height: 16,
+                                                child: ColoredBox(
+                                                  color: theme.borderHairline,
                                                 ),
-                                                if (BistreDesktopHost
-                                                    .canCaptureMic)
-                                                  liveButton(true),
-                                                BistreSpacing.sym(2).pad(
-                                                  SizedBox(
-                                                    width: 1,
-                                                    height: 16,
-                                                    child: ColoredBox(
-                                                      color:
-                                                          theme.borderHairline,
-                                                    ),
-                                                  ),
-                                                ),
-                                                ComposerToolsControl(
-                                                  controller: ctrl,
-                                                  compact: true,
-                                                ),
-                                                ...buildComposerModelControls(
-                                                  ctrl,
-                                                  info,
-                                                  compact: true,
-                                                ),
-                                              ],
-                                            ).exp,
-                                            const SizedBox(width: 6),
-                                            gaugeFor(true),
+                                              ),
+                                            ),
+                                            ComposerToolsControl(
+                                              controller: ctrl,
+                                              compact: true,
+                                            ),
+                                            ...buildComposerModelControls(
+                                              ctrl,
+                                              info,
+                                              compact: true,
+                                            ),
                                           ],
-                                        ),
-                                      ),
+                                        ).exp,
+                                        const SizedBox(width: 6),
+                                        gaugeFor(true),
+                                      ],
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             )
                           else

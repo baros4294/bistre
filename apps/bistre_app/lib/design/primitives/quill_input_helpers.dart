@@ -103,3 +103,13 @@ class QuillInlineError extends StatelessWidget {
     );
   }
 }
+
+/// Foreground 2 px bottom focus indicator for a frameless [QuillInput] without an outer ring.
+Widget buildQuillFramelessFocusBorder(Widget child, Color color) =>
+    DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: color, width: 2)),
+      ),
+      child: child,
+    );
