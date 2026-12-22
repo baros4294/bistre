@@ -76,15 +76,6 @@ class FolioController extends FolioControllerBase
       UiPrefsStore.settingsSaveDebounce;
   static const Duration sidebarSaveDebounce = UiPrefsStore.sidebarSaveDebounce;
 
-  static String extractDiagnosticKey(Object error) =>
-      FolioControllerBase.extractDiagKey(error);
-
-  static String? extractDiagnosticDetail(Object error) =>
-      FolioControllerBase.extractDiagDetail(error);
-
-  static String? extractDiagnosticReason(String? detail) =>
-      FolioControllerBase.extractDiagReason(detail);
-
   /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),
   /// rejecting negative, overflow, and ambiguous comma-decimal inputs (`A-047`).
   static int? parseUsdToMicros(String raw) {
@@ -176,11 +167,9 @@ class FolioController extends FolioControllerBase
   String? get editingAssistantId => catalog.editingAssistantId;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
   L10nKey? get toastKey => prefs.toast.value?.key;
-  L10nKey? get toastActionKey => prefs.toast.value?.actionKey;
   DateTime? get backoffRetryAt => session.backoffRetryAt;
   String get restoredDraft => threadStore.restoredDraft;
   int get draftEpoch => threadStore.draftEpoch;
-  bool get draftSaved => threadStore.draftSavedState.value;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
   String? get lastDiagnosticReason => session.lastDiagnosticReason;
   ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
@@ -518,8 +507,6 @@ class FolioController extends FolioControllerBase
       if (!await loadEarlierNodes()) return;
     }
   }
-
-  Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
   Future<int> _refreshActiveThreadMeta(
     String tag,

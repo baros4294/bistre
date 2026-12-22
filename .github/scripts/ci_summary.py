@@ -1006,8 +1006,9 @@ def _render_policy(args: argparse.Namespace) -> Tuple[str, List[str]]:
         protected.extend(
             ln.strip() for ln in read_text_safe(args.protected_files_file).splitlines() if ln.strip()
         )
-    approved = args.approved.strip().lower() == "true"
-    blocked = bool(protected) and not approved
+    same_repo_raw = args.same_repo.strip().lower() if args.same_repo else args.approved.strip().lower()
+    same_repo = same_repo_raw == "true"
+    blocked = bool(protected) and not same_repo
     overall = "fail" if blocked else "pass"
     base_short = args.base_sha[:12] if args.base_sha else EM_DASH
     head_short = args.head_sha[:12] if args.head_sha else EM_DASH
@@ -1024,9 +1025,9 @@ def _render_policy(args: argparse.Namespace) -> Tuple[str, List[str]]:
             bullets.append(f"Plus {len(protected) - 8} additional protected path(s).")
         lines.extend(
             render_triage_callout(
-                "Protected Surfaces Modified Without Approval",
+                "Protected Surfaces Modified From Fork PR",
                 bullets,
-                "Revert guard/lint/CI/lockfile edits, or request owner review + 'policy-approved' label.",
+                "Fork pull requests cannot modify protected guard/lint/CI/lockfile surfaces. Revert those edits or submit from a same-repo branch.",
             )
         )
 
@@ -1037,7 +1038,7 @@ def _render_policy(args: argparse.Namespace) -> Tuple[str, List[str]]:
             f"| Pull Request | `#{args.pr_number}` |" if args.pr_number else f"| Pull Request | {EM_DASH} |",
             f"| Commit Pair | `{base_short}..{head_short}` |",
             f"| Protected Files Touched | `{len(protected)}` |",
-            f"| `policy-approved` Label | `{'true' if approved else 'false'}` |",
+            f"| Same-Repo PR | `{'true' if same_repo else 'false'}` |",
         ]
     )
     if protected:
@@ -1265,6 +1266,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_policy.add_argument("--pr-number", default="")
     p_policy.add_argument("--base-sha", default="")
     p_policy.add_argument("--head-sha", default="")
+    p_policy.add_argument("--same-repo", default="")
     p_policy.add_argument("--approved", default="false")
     p_policy.add_argument("--protected-file", action="append", default=[])
     p_policy.add_argument("--protected-files-file", default="")
