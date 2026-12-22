@@ -19,7 +19,7 @@ use crate::attachments::{
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
-    ParsedTurnWireMeta, ReasoningBlock, ReplayContext, StoredToolCall, StoredToolResult,
+    ParsedTurnWireMeta, ReasoningBlock, ReplayContext, StoredToolCall,
     safe_reasoning_blocks_for_target,
 };
 use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, ToolIdPlan};
@@ -330,23 +330,21 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                     prep.last_asst == Some(idx),
                     has_tools,
                 );
-                if !has_tools && !meta.tool_calls.is_empty() {
-                    out.push(json!({ "role": "assistant", "content": content }));
-                    continue;
-                }
-                if !content.is_empty() || meta.tool_calls.is_empty() {
+                if !content.is_empty() || !has_tools || meta.tool_calls.is_empty() {
                     out.push(json!({ "role": "assistant", "content": content }));
                 }
-                for call in &meta.tool_calls {
-                    if let Some(wire_id) = prep.ids.call(idx, &call.call_id) {
-                        out.push(json!({
-                            "type": "function_call",
-                            "call_id": wire_id,
-                            "name": call.name,
-                            "arguments": call.arguments_json,
-                            // The documented status the API returned it with.
-                            "status": "completed",
-                        }));
+                if has_tools {
+                    for call in &meta.tool_calls {
+                        if let Some(wire_id) = prep.ids.call(idx, &call.call_id) {
+                            out.push(json!({
+                                "type": "function_call",
+                                "call_id": wire_id,
+                                "name": call.name,
+                                "arguments": call.arguments_json,
+                                // The documented status the API returned it with.
+                                "status": "completed",
+                            }));
+                        }
                     }
                 }
             }
@@ -356,7 +354,13 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                         out.push(json!({ "role": "user", "content": txt }));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
-                        let output_val = encode_openai_tool_output(data_dir, &node.content, res);
+                        let output_val = encode_tool_media_output(
+                            data_dir,
+                            &node.content,
+                            "input_text",
+                            &res.media_attachments,
+                            encode_openai_user_attachments,
+                        );
                         out.push(json!({
                             "type": "function_call_output",
                             "call_id": wire_id,
@@ -389,13 +393,8 @@ fn encode_openai_user_attachments<S: std::hash::BuildHasher>(
                     "image_url": format!("data:{};base64,{b64}", att.mime_type),
                 }));
             }
-        } else if att.mime_type.starts_with("audio/") {
-            let fmt = match att.mime_type.split_once('/').map(|(_, s)| s) {
-                Some("wav" | "x-wav" | "wave") => Some("wav"),
-                Some("mpeg" | "mp3") => Some("mp3"),
-                _ => None,
-            };
-            if let Some(format) = fmt
+        } else if let Some(sub) = att.mime_type.strip_prefix("audio/") {
+            if let Some(format) = audio_format(sub, false)
                 && let Some(b64) = read_attachment_base64(dir, att)
             {
                 parts.push(json!({ "type": "input_audio", "input_audio": { "data": b64, "format": format } }));
@@ -427,17 +426,20 @@ fn encode_openai_user_attachments<S: std::hash::BuildHasher>(
     parts
 }
 
-fn encode_openai_tool_output(data_dir: Option<&Path>, text: &str, res: &StoredToolResult) -> Value {
-    let Some(dir) = data_dir.filter(|_| !res.media_attachments.is_empty()) else {
+type AttEncoder = fn(&Path, &HashMap<String, String>, &[StoredAttachment]) -> Vec<Value>;
+
+fn encode_tool_media_output(
+    data_dir: Option<&Path>,
+    text: &str,
+    text_type: &str,
+    media: &[StoredAttachment],
+    encode: AttEncoder,
+) -> Value {
+    let Some(dir) = data_dir.filter(|_| !media.is_empty()) else {
         return Value::String(text.to_owned());
     };
-    let empty: HashMap<String, String> = HashMap::new();
-    let mut parts = vec![json!({ "type": "input_text", "text": text })];
-    parts.extend(encode_openai_user_attachments(
-        dir,
-        &empty,
-        &res.media_attachments,
-    ));
+    let mut parts = vec![json!({ "type": text_type, "text": text })];
+    parts.extend(encode(dir, &HashMap::new(), media));
     Value::Array(parts)
 }
 
@@ -473,8 +475,13 @@ fn anthropic_tool_result_message(
                     res.is_error,
                 ));
             } else if let Some(wire_id) = ids.result(i) {
-                let content_val =
-                    encode_anthropic_tool_content(data_dir, &tnode.content, &res.media_attachments);
+                let content_val = encode_tool_media_output(
+                    data_dir,
+                    &tnode.content,
+                    "text",
+                    &res.media_attachments,
+                    encode_anthropic_attachments_with_refs,
+                );
                 let mut block = json!({
                     "type": "tool_result",
                     "tool_use_id": wire_id,
@@ -654,20 +661,6 @@ fn encode_anthropic_attachments_with_refs<S: std::hash::BuildHasher>(
     blocks
 }
 
-fn encode_anthropic_tool_content(
-    data_dir: Option<&Path>,
-    text: &str,
-    media: &[StoredAttachment],
-) -> Value {
-    let Some(dir) = data_dir.filter(|_| !media.is_empty()) else {
-        return Value::String(text.to_owned());
-    };
-    let empty: HashMap<String, String> = HashMap::new();
-    let mut blocks = vec![json!({ "type": "text", "text": text })];
-    blocks.extend(encode_anthropic_attachments_with_refs(dir, &empty, media));
-    Value::Array(blocks)
-}
-
 /// Builds Custom `OpenAI`-Compatible `/chat/completions` messages with modality gating and fallback.
 pub(crate) fn build_openai_compat_messages_with_opts(
     history: &[NodeRecord],
@@ -806,6 +799,19 @@ fn build_compat_assistant_message(
     Some(msg)
 }
 
+fn audio_format(subtype: &str, openrouter: bool) -> Option<&'static str> {
+    match subtype {
+        "wav" | "x-wav" | "wave" => Some("wav"),
+        "mpeg" | "mp3" => Some("mp3"),
+        "ogg" if openrouter => Some("ogg"),
+        "flac" | "x-flac" if openrouter => Some("flac"),
+        "aac" if openrouter => Some("aac"),
+        "mp4" | "x-m4a" if openrouter => Some("m4a"),
+        "aiff" | "x-aiff" if openrouter => Some("aiff"),
+        _ => None,
+    }
+}
+
 /// Audio or video as a Chat Completions part, for a model the catalog says reads it:
 /// `input_audio` (`wav` and `mp3` everywhere; `OpenRouter` also takes `ogg`, `flac`, `aac`,
 /// `m4a`, and `aiff`) and `OpenRouter`'s `video_url`. Anything else stays a named note.
@@ -820,16 +826,7 @@ fn compat_media_part(
     let (kind, subtype) = att.mime_type.split_once('/')?;
     match kind {
         "audio" if reads.contains(Modality::Audio) => {
-            let format = match subtype {
-                "wav" | "x-wav" | "wave" => "wav",
-                "mpeg" | "mp3" => "mp3",
-                "ogg" if openrouter => "ogg",
-                "flac" | "x-flac" if openrouter => "flac",
-                "aac" if openrouter => "aac",
-                "mp4" | "x-m4a" if openrouter => "m4a",
-                "aiff" | "x-aiff" if openrouter => "aiff",
-                _ => return None,
-            };
+            let format = audio_format(subtype, openrouter)?;
             let data = read_attachment_base64(dir, att)?;
             Some(
                 json!({ "type": "input_audio", "input_audio": { "data": data, "format": format } }),

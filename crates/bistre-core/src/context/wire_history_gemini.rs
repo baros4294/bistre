@@ -573,22 +573,15 @@ fn append_gemini_tool_response<S: std::hash::BuildHasher>(
     ));
     // Gemini generateContent requires parallel functionResponse parts inside one
     // `user` turn rather than adjacent `user` turns.
-    let merged = out.last_mut().is_some_and(|prev| {
-        let is_tool_user = prev.get("role").and_then(Value::as_str) == Some("user")
-            && prev
-                .get("parts")
-                .and_then(Value::as_array)
-                .is_some_and(|p| p.iter().any(|x| x.get("functionResponse").is_some()));
-        if is_tool_user
-            && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
-        {
-            prev_parts.extend(parts.iter().cloned());
-            true
-        } else {
-            false
-        }
-    });
-    if !merged {
+    if let Some(prev) = out.last_mut()
+        && prev.get("role").and_then(Value::as_str) == Some("user")
+        && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
+        && prev_parts
+            .iter()
+            .any(|x| x.get("functionResponse").is_some())
+    {
+        prev_parts.extend(parts);
+    } else {
         out.push(json!({ "role": "user", "parts": parts }));
     }
 }
@@ -598,33 +591,27 @@ fn encode_gemini_generate_atts<S: std::hash::BuildHasher>(
     gemini_uris: &HashMap<String, String, S>,
     atts: &[StoredAttachment],
 ) -> Vec<Value> {
-    let mut parts = Vec::new();
     let Some(dir) = data_dir else {
-        return parts;
+        return Vec::new();
     };
-    for att in atts {
-        let before = parts.len();
-        if is_office_document(&att.mime_type, &att.name) {
-            if let Some(block) = read_attachment_as_text_block(dir, att) {
-                parts.push(json!({ "text": block }));
+    atts.iter()
+        .map(|att| {
+            if !is_office_document(&att.mime_type, &att.name) {
+                if let Some(uri) = gemini_uris.get(&att.blake3_hex) {
+                    return json!({ "file_data": { "mime_type": att.mime_type, "file_uri": uri } });
+                }
+                if !is_text_like(&att.mime_type, &att.name)
+                    && let Some(b64) = read_attachment_base64(dir, att)
+                {
+                    return json!({ "inline_data": { "mime_type": att.mime_type, "data": b64 } });
+                }
             }
-        } else if let Some(uri) = gemini_uris.get(&att.blake3_hex) {
-            parts.push(json!({ "file_data": { "mime_type": att.mime_type, "file_uri": uri } }));
-        } else if is_text_like(&att.mime_type, &att.name) {
-            if let Some(block) = read_attachment_as_text_block(dir, att) {
-                parts.push(json!({ "text": block }));
-            }
-        } else if let Some(b64) = read_attachment_base64(dir, att) {
-            parts.push(json!({ "inline_data": { "mime_type": att.mime_type, "data": b64 } }));
-        } else if let Some(block) = read_attachment_as_text_block(dir, att) {
-            parts.push(json!({ "text": block }));
-        }
-        // Never a silent drop.
-        if parts.len() == before {
-            parts.push(json!({ "text": attachment_not_sent_note(att) }));
-        }
-    }
-    parts
+            // Never a silent drop.
+            let text = read_attachment_as_text_block(dir, att)
+                .unwrap_or_else(|| attachment_not_sent_note(att));
+            json!({ "text": text })
+        })
+        .collect()
 }
 
 /// Builds the Gemini `generateContent` `tools` array from function declarations and built-in tools.
