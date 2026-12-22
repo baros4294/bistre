@@ -4,6 +4,10 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/l10n_keys.g.dart';
 
+/// Canonical subagent run identifier, falling back to `run.id`.
+String resolveSubRunId(EngineAgentRun run) =>
+    (run.subRunId != null && run.subRunId!.isNotEmpty) ? run.subRunId! : run.id;
+
 /// Tree node representing one subagent run and any nested child subagents.
 class SubagentTreeNode {
   const SubagentTreeNode({
@@ -16,10 +20,7 @@ class SubagentTreeNode {
   final int depth;
   final List<SubagentTreeNode> children;
 
-  String get effectiveSubRunId =>
-      (run.subRunId != null && run.subRunId!.isNotEmpty)
-      ? run.subRunId!
-      : run.id;
+  String get effectiveSubRunId => resolveSubRunId(run);
 }
 
 /// Metadata displayed in the 3-Way Diff & Conflict Preview Sheet.
