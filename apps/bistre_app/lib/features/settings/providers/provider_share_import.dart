@@ -321,6 +321,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                 primaryAction: true,
                 submitOnEnter: true,
                 responsive: true,
+                technical: true,
                 onChanged: (_) => setState(() {
                   _failed = false;
                   _confirmKeyImport = false;
