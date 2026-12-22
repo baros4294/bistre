@@ -38,6 +38,8 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> complexFunctions = <AstNode>[];
   final List<AstNode> recordMatchers = <AstNode>[];
   final List<AstNode> perfSlopWidgets = <AstNode>[];
+  final List<AstNode> staticFadeTransitions = <AstNode>[];
+  final List<AstNode> rawOverlayEntries = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -65,6 +67,18 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       target.ctorName,
     )) {
       designTimers.add(node);
+    }
+    if (ForbidLayoutAnimationsRule.isStaticFadeTransition(
+      target.typeName,
+      args,
+      prefixes,
+    )) {
+      staticFadeTransitions.add(node);
+    }
+    if (ForbidLayoutAnimationsRule.isForbiddenRawOverlayEntry(
+      target.typeName,
+    )) {
+      rawOverlayEntries.add(node);
     }
     if (ForbidRawColorsRule.isRawColorCall(target.typeName)) {
       rawColors.add(node);
@@ -646,5 +660,34 @@ Widget buildBidi(String url) {
 }
 ''');
     expect(collector.hardcodedStrings, hasLength(3));
+  });
+
+  test('forbids static FadeTransition(opacity: AlwaysStoppedAnimation(...)) and raw OverlayEntry', () {
+    final collector = _analyze('''
+import 'package:flutter/widgets.dart' as w;
+
+Widget buildBad(Animation<double> anim) {
+  final e1 = OverlayEntry(builder: (_) => SizedBox());
+  final e2 = w.OverlayEntry(builder: (_) => w.SizedBox());
+  return Column(
+    children: [
+      FadeTransition(
+        opacity: const AlwaysStoppedAnimation<double>(0.65),
+        child: SizedBox(),
+      ),
+      w.FadeTransition(
+        opacity: w.AlwaysStoppedAnimation(0.5),
+        child: w.SizedBox(),
+      ),
+      FadeTransition(
+        opacity: anim,
+        child: SizedBox(),
+      ),
+    ],
+  );
+}
+''');
+    expect(collector.staticFadeTransitions, hasLength(2));
+    expect(collector.rawOverlayEntries, hasLength(2));
   });
 }
