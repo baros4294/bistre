@@ -48,17 +48,12 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
 
   void _syncPath() {
     final p = widget.path.trim();
-    if (p.isEmpty) {
-      _exists = false;
-      return;
-    }
-    _exists = null;
-    unawaited(_probe(p));
+    _exists = p.isEmpty ? false : null;
+    if (p.isNotEmpty) unawaited(_probe(p));
   }
 
   Future<void> _probe(String p) async {
-    final stat = await FileStat.stat(p);
-    final ok = stat.type == FileSystemEntityType.file;
+    final ok = (await FileStat.stat(p)).type == FileSystemEntityType.file;
     if (mounted && widget.path.trim() == p && _exists != ok) {
       setState(() => _exists = ok);
     }

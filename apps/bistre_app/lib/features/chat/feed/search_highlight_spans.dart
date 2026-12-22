@@ -215,20 +215,21 @@ InlineSpan buildInlineCodeSpan(
 ) {
   final isolated = isRtl ? bidiIsolateLtr(code) : code;
   final style = inlineCodeTextStyle(theme, currentStyle);
-  if (code.isEmpty ||
-      code.length > kInlineCodePillMaxChars ||
-      code.contains('\n') ||
-      code.contains('\r')) {
-    return buildHighlightedSingleSpan(isolated, style, theme, cursor) ??
-        TextSpan(text: isolated, style: style);
-  }
-  final pillStyle = style.copyWith(
-    backgroundColor: theme.bgSurface.withValues(alpha: 0),
-    height: 1.24,
-  );
+  final isPill =
+      code.isNotEmpty &&
+      code.length <= kInlineCodePillMaxChars &&
+      !code.contains('\n') &&
+      !code.contains('\r');
+  final runStyle = isPill
+      ? style.copyWith(
+          backgroundColor: theme.bgSurface.withValues(alpha: 0),
+          height: 1.24,
+        )
+      : style;
   final content =
-      buildHighlightedSingleSpan(isolated, pillStyle, theme, cursor) ??
-      TextSpan(text: isolated, style: pillStyle);
+      buildHighlightedSingleSpan(isolated, runStyle, theme, cursor) ??
+      TextSpan(text: isolated, style: runStyle);
+  if (!isPill) return content;
   return WidgetSpan(
     alignment: PlaceholderAlignment.baseline,
     baseline: TextBaseline.alphabetic,

@@ -12,6 +12,25 @@ import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_rows.dart' show SettingsInputActionBar;
 
+/// Shared toggle switch for workspace and app-installed skills.
+Widget buildSkillToggleSwitch(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  String skillName,
+) => BistreSwitch(
+  value: ctrl.catalog.isSkillEnabled(skillName),
+  semanticsLabel: l10n.t(L10nKey.skillsToggleSemantics, <String, Object?>{
+    'name': skillName,
+  }),
+  reduceMotionOverride: ctrl.reduceMotionOverride,
+  onChanged: (enabled) => unawaited(
+    ctrl.setSkillEnabled(
+      slug: ctrl.catalog.skillStateFor(skillName)?.slug ?? skillName,
+      enabled: enabled,
+    ),
+  ),
+);
+
 /// Settings > Memory & Skills > Bistre's skills: the skills offered in every chat with tools
 /// on, installed from a GitHub link, a folder, or a zip or `SKILL.md` file (a reinstall
 /// replaces the skill of the same name), or saved from a reply; each can be removed.
@@ -137,22 +156,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                         ),
                     ],
                   ).exp,
-                  BistreSwitch(
-                    value: ctrl.catalog.isSkillEnabled(sk.name),
-                    semanticsLabel: l10n.t(
-                      L10nKey.skillsToggleSemantics,
-                      <String, Object?>{'name': sk.name},
-                    ),
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (enabled) => unawaited(
-                      ctrl.setSkillEnabled(
-                        slug:
-                            ctrl.catalog.skillStateFor(sk.name)?.slug ??
-                            sk.name,
-                        enabled: enabled,
-                      ),
-                    ),
-                  ),
+                  buildSkillToggleSwitch(ctrl, l10n, sk.name),
                   const SizedBox(width: 6),
                   BistreTwoPressConfirmButton.icon(
                     key: ValueKey('skill_remove_${sk.path}'),

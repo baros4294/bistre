@@ -49,9 +49,8 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
-  final TextEditingController _textController = TextEditingController();
-  final GlobalKey<ComposerPromptHostState> _promptHostKey =
-      GlobalKey<ComposerPromptHostState>();
+  final _textController = TextEditingController();
+  final _promptHostKey = GlobalKey<ComposerPromptHostState>();
   late final ContentInsertionConfiguration _contentInsertion =
       ContentInsertionConfiguration(
         allowedMimeTypes: kComposerInsertedImageMimeTypes,
@@ -345,7 +344,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -701,14 +700,14 @@ class _FolioComposerState extends State<FolioComposer> {
                                       final limit =
                                           breakdown.limitTokens ??
                                           ctrl.activeContextLimitOrFetch;
-                                      final gaugeFraction =
-                                          (limit == null || limit <= 0)
-                                          ? 0.0
-                                          : breakdown.totalSent / limit;
                                       final showGaugeInline =
-                                          gaugeFraction >= 0.75 ||
-                                          (limit != null &&
-                                              breakdown.totalSent > limit);
+                                          limit != null &&
+                                          (limit <= 0
+                                              ? breakdown.totalSent > limit
+                                              : breakdown.totalSent / limit >=
+                                                    0.75);
+                                      final rowHeight =
+                                          36 * iconScaleOf(context);
                                       return Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.end,
@@ -734,7 +733,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               width: BistreSpacing.s8,
                                             ),
                                             SizedBox(
-                                              height: 36 * iconScaleOf(context),
+                                              height: rowHeight,
                                               child: gaugeFor(true).centered,
                                             ),
                                           ],
@@ -746,21 +745,16 @@ class _FolioComposerState extends State<FolioComposer> {
                                                 AlignmentDirectional
                                                     .centerStart,
                                               )
-                                              .constrain(
-                                                minHeight:
-                                                    36 * iconScaleOf(context),
-                                              )
+                                              .constrain(minHeight: rowHeight)
                                               .exp,
                                           const SizedBox(
                                             width: BistreSpacing.s4,
                                           ),
                                           ListenableBuilder(
-                                            listenable: Listenable.merge(
-                                              <Listenable>[
-                                                _textController,
-                                                ctrl.voiceState,
-                                              ],
-                                            ),
+                                            listenable: Listenable.merge([
+                                              _textController,
+                                              ctrl.voiceState,
+                                            ]),
                                             builder: (context, _) {
                                               final hasText =
                                                   _textController.text
@@ -839,7 +833,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               controller: ctrl,
                                             ),
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              liveButton(),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
