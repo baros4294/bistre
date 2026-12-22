@@ -116,6 +116,67 @@ Widget buildBistreSelectableContextMenu(
   selectableRegionState.contextMenuAnchors,
 );
 
+/// Message selection menu with Copy, Select all, and a localized Quote action when
+/// [selectedText] returns non-empty text.
+SelectableRegionContextMenuBuilder buildBistreSelectableContextMenuWithQuote({
+  required ValueGetter<String?> selectedText,
+  required ValueChanged<String> onQuote,
+}) => (context, state) {
+  final text = selectedText()?.trim();
+  return _bistreContextMenu(context, [
+    ...state.contextMenuButtonItems,
+    if (text != null && text.isNotEmpty)
+      ContextMenuButtonItem(
+        type: ContextMenuButtonType.custom,
+        label: BistreLocalizations.of(context).t(L10nKey.shellSelectionQuote),
+        onPressed: () {
+          state.hideToolbar();
+          state.clearSelection();
+          onQuote(text);
+        },
+      ),
+  ], state.contextMenuAnchors);
+};
+
+/// Wraps [child] in a [SelectableRegion] with [BistreSelectionControls] and optional
+/// selection quoting when [onQuoteSelection] is provided.
+class BistreSelectableRegion extends StatefulWidget {
+  const BistreSelectableRegion({
+    super.key,
+    this.onQuoteSelection,
+    required this.child,
+  });
+
+  final ValueChanged<String>? onQuoteSelection;
+  final Widget child;
+
+  @override
+  State<BistreSelectableRegion> createState() => _BistreSelectableRegionState();
+}
+
+class _BistreSelectableRegionState extends State<BistreSelectableRegion> {
+  final _controls = BistreSelectionControls();
+  String? _selectedText;
+
+  @override
+  Widget build(BuildContext context) {
+    final onQuote = widget.onQuoteSelection;
+    return SelectableRegion(
+      selectionControls: _controls,
+      onSelectionChanged: onQuote == null
+          ? null
+          : (c) => _selectedText = c?.plainText,
+      contextMenuBuilder: onQuote == null
+          ? buildBistreSelectableContextMenu
+          : buildBistreSelectableContextMenuWithQuote(
+              selectedText: () => _selectedText,
+              onQuote: onQuote,
+            ),
+      child: widget.child,
+    );
+  }
+}
+
 Widget _bistreContextMenu(
   BuildContext context,
   List<ContextMenuButtonItem> items,
@@ -124,22 +185,21 @@ Widget _bistreContextMenu(
   final l10n = BistreLocalizations.of(context);
   if (items.isEmpty) return const SizedBox.shrink();
 
-  String? labelFor(ContextMenuButtonType type) => switch (type) {
+  String? labelFor(ContextMenuButtonItem item) => switch (item.type) {
     ContextMenuButtonType.cut => l10n.t(L10nKey.shellSelectionCut),
     ContextMenuButtonType.copy => l10n.t(L10nKey.shellSelectionCopy),
     ContextMenuButtonType.paste => l10n.t(L10nKey.shellSelectionPaste),
     ContextMenuButtonType.selectAll => l10n.t(L10nKey.shellSelectionSelectAll),
+    ContextMenuButtonType.custom => item.label,
     _ => null,
   };
 
-  final visible = <(String, VoidCallback)>[];
-  for (final item in items) {
-    final label = labelFor(item.type);
-    final onPressed = item.onPressed;
-    if (label != null && onPressed != null) {
-      visible.add((label, onPressed));
-    }
-  }
+  final visible = <(String, VoidCallback)>[
+    for (final item in items)
+      if (labelFor(item) case final label?
+          when label.isNotEmpty && item.onPressed != null)
+        (label, item.onPressed!),
+  ];
   if (visible.isEmpty) return const SizedBox.shrink();
 
   final mediaPadding = MediaQuery.paddingOf(context);
@@ -273,24 +333,17 @@ final class IdleCursorController {
 
   bool get visible => _visible;
 
+  void _setVisible(bool next) {
+    if (_visible == next) return;
+    _visible = next;
+    onChanged();
+  }
+
   void wake({required bool focused}) {
     _timer?.cancel();
-    if (!focused) {
-      if (_visible) {
-        _visible = false;
-        onChanged();
-      }
-      return;
-    }
-    if (!_visible) {
-      _visible = true;
-      onChanged();
-    }
-    _timer = Timer(idleDelay, () {
-      if (!_visible) return;
-      _visible = false;
-      onChanged();
-    });
+    _setVisible(focused);
+    if (!focused) return;
+    _timer = Timer(idleDelay, () => _setVisible(false));
   }
 
   void dispose() {

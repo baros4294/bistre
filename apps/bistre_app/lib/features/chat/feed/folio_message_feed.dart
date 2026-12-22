@@ -40,10 +40,12 @@ class FolioMessageFeed extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onReplyToPassage,
+    this.onQuoteSelection,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
+  final ValueChanged<String>? onQuoteSelection;
 
   @override
   State<FolioMessageFeed> createState() => _FolioMessageFeedState();
@@ -54,7 +56,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   final ScrollController _scrollController = ScrollController();
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
-  final BistreSelectionControls _selectionControls = BistreSelectionControls();
   late final Listenable _bottomOverlayListenable = Listenable.merge(
     <Listenable>[widget.controller.voiceState, _showJumpToLatest],
   );
@@ -79,10 +80,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   @override
   void initState() {
     super.initState();
-    _lastNodeCount = widget.controller.visibleBranchNodes.length;
-    _lastHeadId = widget.controller.visibleBranchNodes.firstOrNull?.id;
-    _lastTailId = widget.controller.visibleBranchNodes.lastOrNull?.id;
-    _lastStreamLen = _liveSize();
+    _syncFeedCursor(widget.controller.visibleBranchNodes, _liveSize());
     _lastThreadId = widget.controller.activeThread?.id;
     widget.controller.stores.feedUpdates.addListener(_onControllerUpdated);
     widget.controller.liveTurn.addListener(_onLiveTurnGrew);
@@ -199,6 +197,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     );
   }
 
+  void _syncFeedCursor(List<EngineNode> nodes, int streamLen) {
+    _lastNodeCount = nodes.length;
+    _lastHeadId = nodes.firstOrNull?.id;
+    _lastTailId = nodes.lastOrNull?.id;
+    _lastStreamLen = streamLen;
+  }
+
+  bool _nearBottom() =>
+      _scrollController.hasClients &&
+      _scrollController.position.maxScrollExtent -
+              _scrollController.position.pixels <
+          28;
+
   void _onControllerUpdated() {
     final ctrl = widget.controller;
     final threadId = ctrl.activeThread?.id;
@@ -218,10 +229,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
-      _lastNodeCount = visibleCount;
-      _lastHeadId = headId;
-      _lastTailId = tailId;
-      _lastStreamLen = streamLen;
+      _syncFeedCursor(visibleNodes, streamLen);
       _autoFollow = true;
       _completionNotice.value = false;
       _resetNavRailScrollCooldown();
@@ -237,10 +245,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
-    _lastNodeCount = visibleCount;
-    _lastHeadId = headId;
-    _lastTailId = tailId;
-    _lastStreamLen = streamLen;
+    _syncFeedCursor(visibleNodes, streamLen);
     if (prepended) {
       // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
       _autoFollow = false;
@@ -298,21 +303,16 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (dy.abs() < 0.1) return;
     _bumpNavRailScrollCooldown();
     widget.controller.liveTurn.setUserScrolling(true);
-    bool nearBottom() =>
-        _scrollController.hasClients &&
-        _scrollController.position.maxScrollExtent -
-                _scrollController.position.pixels <
-            28;
     _wheelIdleTimer?.cancel();
     _wheelIdleTimer = Timer(const Duration(milliseconds: 180), () {
       _wheelIdleTimer = null;
       if (!mounted) return;
       widget.controller.liveTurn.setUserScrolling(false);
-      if (dy > 0.5 && nearBottom()) _autoFollow = true;
+      if (dy > 0.5 && _nearBottom()) _autoFollow = true;
     });
     if (dy < -0.5 || _jumpingToLatest) {
       _interruptAutoFollow();
-    } else if (dy > 0.5 && nearBottom()) {
+    } else if (dy > 0.5 && _nearBottom()) {
       _autoFollow = true;
     }
   }
@@ -328,12 +328,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       }
     } else {
       widget.controller.liveTurn.setUserScrolling(false);
-      if (_scrollController.hasClients) {
-        final dist =
-            _scrollController.position.maxScrollExtent -
-            _scrollController.position.pixels;
-        if (dist < 28) _autoFollow = true;
-      }
+      if (_nearBottom()) _autoFollow = true;
     }
     return false;
   }
@@ -534,9 +529,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             CodeWrapScope(
               wrapByDefault: ctrl.codeWrapFor(viewportWidth),
               overrides: _codeWrapOverrides,
-              child: SelectableRegion(
-                selectionControls: _selectionControls,
-                contextMenuBuilder: buildBistreSelectableContextMenu,
+              child: BistreSelectableRegion(
+                onQuoteSelection: widget.onQuoteSelection,
                 child: Listener(
                   onPointerDown: (_) {
                     if (_jumpingToLatest) _interruptAutoFollow();

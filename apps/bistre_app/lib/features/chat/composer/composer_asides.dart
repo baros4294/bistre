@@ -130,6 +130,7 @@ class ComposerQuoteBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -142,7 +143,7 @@ class ComposerQuoteBanner extends StatelessWidget {
                 const BistreIcon.accent(BistreUiIcon.reply, size: 13),
                 const SizedBox(width: BistreSpacing.s8),
                 InkText.caption(
-                  l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
+                  l10n.t(L10nKey.chatReplyingTo, {'excerpt': preview}),
                   color: theme.inkSecondary,
                   singleLine: true,
                 ).exp,
@@ -190,41 +191,6 @@ class _SideAnswerCard extends StatelessWidget {
     ],
   );
 
-  Widget _buildBody({
-    required BistreThemeData theme,
-    required Widget headerRow,
-    required Widget questionText,
-    required Widget answerView,
-    required bool hasAnswer,
-    required double maxBodyHeight,
-    required bool compact,
-  }) {
-    final liveAnswer = Semantics(
-      liveRegion: true,
-      child: compact || !hasAnswer
-          ? answerView
-          : ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: answerView,
-            ).constrain(maxHeight: maxBodyHeight),
-    );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        headerRow,
-        questionText,
-        const SizedBox(height: BistreSpacing.s8),
-        if (compact) liveAnswer else liveAnswer.flexible,
-      ],
-    );
-    if (!compact) return content;
-    return ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgElevated,
-      child: content,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -242,13 +208,7 @@ class _SideAnswerCard extends StatelessWidget {
       MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
       viewportCap,
     );
-    final headerRow = _buildHeader(theme, l10n, answer);
-    final questionText = InkText.caption(
-      ctrl.sideQuestion,
-      color: theme.inkSecondary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
+    final compact = viewportCap < 96.0;
     final answerView = answer == null
         ? InkText.compact(
             l10n.t(L10nKey.composerSideAnswering),
@@ -260,26 +220,46 @@ class _SideAnswerCard extends StatelessWidget {
             onOpenLink: ctrl.openLink,
             renderMath: ctrl.uiPrefs.renderMathFormulas,
           );
-    final compactViewport = viewportCap < 96.0;
+    final liveAnswer = Semantics(
+      liveRegion: true,
+      child: compact || answer == null
+          ? answerView
+          : ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: answerView,
+            ).constrain(maxHeight: maxBodyHeight),
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildHeader(theme, l10n, answer),
+        InkText.caption(
+          ctrl.sideQuestion,
+          color: theme.inkSecondary,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        if (compact) liveAnswer else liveAnswer.flexible,
+      ],
+    );
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 11,
       boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(
         BistreSpacing.s12,
-        compactViewport ? 4 : 8,
+        compact ? 4 : 8,
         6,
-        compactViewport ? 4 : 10,
+        compact ? 4 : 10,
       ),
-      child: _buildBody(
-        theme: theme,
-        headerRow: headerRow,
-        questionText: questionText,
-        answerView: answerView,
-        hasAnswer: answer != null,
-        maxBodyHeight: maxBodyHeight,
-        compact: compactViewport,
-      ),
+      child: compact
+          ? ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: content,
+            )
+          : content,
     ).constrain(maxHeight: viewportCap);
   }
 }

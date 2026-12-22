@@ -105,16 +105,23 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         },
       ),
     };
-    widget.controller.stores.windowTitle.addListener(_syncMaskedWindowTitle);
-    _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
-    widget.controller.catalog.composerRevision.addListener(
-      _onProviderReadinessChanged,
-    );
+    _attachController(widget.controller);
     _detachQuickAskOpen = attachShellQuickAskListeners(
       widget.controller,
       _composerFocus,
       () => mounted,
     );
+  }
+
+  void _attachController(FolioController c) {
+    c.stores.windowTitle.addListener(_syncMaskedWindowTitle);
+    c.catalog.composerRevision.addListener(_onProviderReadinessChanged);
+    _hadConfiguredProvider = c.hasConfiguredProvider;
+  }
+
+  void _detachController(FolioController c) {
+    c.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
+    c.catalog.composerRevision.removeListener(_onProviderReadinessChanged);
   }
 
   @override
@@ -127,15 +134,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void didUpdateWidget(covariant FolioShellScreen old) {
     super.didUpdateWidget(old);
     if (old.controller != widget.controller) {
-      old.controller.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
-      old.controller.catalog.composerRevision.removeListener(
-        _onProviderReadinessChanged,
-      );
-      widget.controller.stores.windowTitle.addListener(_syncMaskedWindowTitle);
-      _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
-      widget.controller.catalog.composerRevision.addListener(
-        _onProviderReadinessChanged,
-      );
+      _detachController(old.controller);
+      _attachController(widget.controller);
       _syncMaskedWindowTitle();
     }
   }
@@ -188,17 +188,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
       return;
     }
+    if (ctrl.dismissActiveModal()) {
+      _lastRootBackAt = null;
+      return;
+    }
     final dismissals = <(bool, VoidCallback)>[
-      (ctrl.previewingAttachment != null, ctrl.closeAttachmentPreview),
-      (ctrl.inspectingTurnNode != null, ctrl.closeTurnDetails),
-      (ctrl.projectEditorOpen, ctrl.dismissProjectEditor),
-      (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
-      (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
-      (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
-      (ctrl.globalSearchOpen, ctrl.closeGlobalSearch),
-      (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
-      (ctrl.sessionTreeOpen, ctrl.closeSessionTree),
-      (ctrl.rewindMenuOpen, ctrl.closeRewindMenu),
       (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
       (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
       (ctrl.inspectorOpen, ctrl.toggleInspector),
@@ -234,10 +228,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   @override
   void dispose() {
-    widget.controller.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
-    widget.controller.catalog.composerRevision.removeListener(
-      _onProviderReadinessChanged,
-    );
+    _detachController(widget.controller);
     _detachQuickAskOpen?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
@@ -333,10 +324,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return _cachedShortcutMap = _buildShortcutMap(ctrl);
   }
 
-  void _handleReplyToPassage(String content) {
-    widget.controller.replyToPassage(content);
+  void _focusQuote(ValueChanged<String> quote, String content) {
+    quote(content);
     _composerFocus.requestFocus();
   }
+
+  void _handleQuoteSelection(String content) =>
+      _focusQuote(widget.controller.quoteSelectedText, content);
 
   void _handleSelectGlobalSearchHit(EngineSearchHit hit, String query) {
     _globalSearchInitialQuery = '';
@@ -413,7 +407,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       listenable: ctrl.stores.feed,
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
-        onReplyToPassage: _handleReplyToPassage,
+        onReplyToPassage: (s) => _focusQuote(ctrl.replyToPassage, s),
+        onQuoteSelection: _handleQuoteSelection,
       ),
     );
     final composerLeaf = RepaintBoundary(
@@ -463,7 +458,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               SidebarDockSlideFollower(
                 leadingFactor: 0.25,
                 trailingFactor: 0.75,
-                child: SplitSecondaryPane(controller: ctrl),
+                child: SplitSecondaryPane(
+                  controller: ctrl,
+                  onQuoteSelection: _handleQuoteSelection,
+                ),
               ).exp,
             ],
           ],
