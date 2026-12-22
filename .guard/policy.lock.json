@@ -222,7 +222,7 @@
     "tools/bistre-lint-ast/src/guard/terminal_cards.rs": "0e79f223588a1b9b4d3e3e0978950df3a2ba2a3e6485e19ca2b5d8391781ba09",
     "tools/bistre-lint-ast/src/guard/terminal_tokens.rs": "e88f0fea5ef637b2e0d49e7f901745550d815f64f3f984add64f8ac5ae1bdc75",
     "tools/bistre-lint-ast/src/guard/terminal_ui.rs": "3c44cb25cf0583fada0baabe283655a7228b9c0c19f281a7e925c5e4188e6e06",
-    "tools/bistre-lint-ast/src/lib.rs": "081e110b6b3570107f9c3c66e41d700f3095275bb5ed04ec7363205f28e40384",
+    "tools/bistre-lint-ast/src/lib.rs": "25e232b07c0a4fa2bbfd469c4967f6dd85548547731b1dbc104def8b75aaf1ba",
     "tools/bistre-lint-ast/src/main.rs": "1237b73b8df3c7c9c4bcca445c7289df2a20f8f9daebcd8014f1fce2bcd6a5d5",
     "tools/bistre-lint-ast/src/tests.rs": "7af00ce7a498bed75c6f9eb11a93e0fee0719a669c55285a498e781f7ba1755f",
     "tools/bistre-lint-ast/src/visitor.rs": "b1b047dd10aa9e3ba00bc6db58fc5cf89ce032e084218fa440fb73abec608075",

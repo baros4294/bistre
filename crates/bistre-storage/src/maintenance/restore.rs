@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    restrict_file_permissions, unique_sibling_tmp,
+    rename_with_sharing_retry_sync, restrict_file_permissions, unique_sibling_tmp,
 };
 use rusqlite::Connection;
 
@@ -199,7 +199,7 @@ pub(crate) fn swap_live_database(
     drop(old_conn);
     remove_sidecars(db_path);
 
-    if let Err(err) = std::fs::rename(&staged.tmp_path, db_path) {
+    if let Err(err) = rename_with_sharing_retry_sync(&staged.tmp_path, db_path) {
         tracing::error!(error = %err, "atomic rename during database restore failed; rolling back");
         rollback_from_safety(writer_conn, db_path, &safety_path);
         return Err(BistreError::with_detail(

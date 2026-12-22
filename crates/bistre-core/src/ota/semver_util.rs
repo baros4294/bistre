@@ -180,11 +180,7 @@ pub(crate) fn minisig_url_for(feed_url: &str) -> BistreResult<String> {
 /// Bounded retry delays for transient Windows `ERROR_SHARING_VIOLATION` / AV scan locks (`D5-8`).
 const SHARING_RETRY_DELAYS_MS: [u64; 5] = [20, 40, 80, 160, 320];
 
-/// Returns `true` when `err` is a transient Windows file-sharing or pending-delete lock error.
-pub(crate) fn is_transient_sharing_error(err: &std::io::Error) -> bool {
-    // Win32 ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), ERROR_ACCESS_DENIED (5).
-    matches!(err.raw_os_error(), Some(32 | 33)) || (cfg!(windows) && err.raw_os_error() == Some(5))
-}
+pub(crate) use bistre_protocol::{is_transient_sharing_error, rename_with_sharing_retry_sync};
 
 /// Retries a blocking filesystem operation on transient Windows sharing violations with bounded backoff.
 fn retry_sharing_sync<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
@@ -202,11 +198,6 @@ fn retry_sharing_sync<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io:
             Err(err) => return Err(err),
         }
     }
-}
-
-/// Renames `src` to `dst`, retrying transient Windows sharing violations cleanly.
-pub(crate) fn rename_with_sharing_retry_sync(src: &Path, dst: &Path) -> std::io::Result<()> {
-    retry_sharing_sync(|| std::fs::rename(src, dst))
 }
 
 /// Removes a directory tree, retrying transient Windows sharing violations cleanly.

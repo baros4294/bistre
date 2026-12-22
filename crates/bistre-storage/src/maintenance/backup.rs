@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
-    restrict_file_permissions, unique_sibling_tmp,
+    rename_with_sharing_retry_sync, restrict_file_permissions, unique_sibling_tmp,
 };
 use rusqlite::{Connection, OpenFlags, backup::Backup};
 
@@ -74,7 +74,8 @@ pub(crate) fn vacuum_into_atomic(
         .open(&tmp)
         .and_then(|f| f.sync_all())
         .map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
-    std::fs::rename(&tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
+    rename_with_sharing_retry_sync(&tmp, dest)
+        .map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
     tmp_guard.disarm();
     Ok(())
 }
