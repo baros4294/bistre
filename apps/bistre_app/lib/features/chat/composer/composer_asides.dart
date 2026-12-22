@@ -116,9 +116,8 @@ Widget _goalStrip(
   );
 }
 
-/// Queued steering messages shown above the composer input while a reply streams.
-class ComposerPendingSteeringBanner extends StatelessWidget {
-  const ComposerPendingSteeringBanner({super.key, required this.controller});
+class ComposerSteeringBanner extends StatelessWidget {
+  const ComposerSteeringBanner({super.key, required this.controller});
 
   final FolioController controller;
 
@@ -126,9 +125,10 @@ class ComposerPendingSteeringBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
+    final pending = controller.pendingSteering;
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         bistrePanel(
           theme.bgSurface.withValues(alpha: 0.65),
@@ -142,14 +142,14 @@ class ComposerPendingSteeringBanner extends StatelessWidget {
                   children: [
                     WaxSealBadge(
                       label: l10n.t(L10nKey.composerSteerQueued, {
-                        'count': ctrl.pendingSteering.length,
+                        'count': pending.length,
                       }),
                       status: WaxSealStatus.warn,
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                for (final item in ctrl.pendingSteering)
+                for (final item in pending)
                   BistreSpacing.steb(0, 3, 0, 0).pad(
                     Row(
                       children: [
@@ -162,13 +162,16 @@ class ComposerPendingSteeringBanner extends StatelessWidget {
                         EngravedButton(
                           label: l10n.t(L10nKey.composerSteerNowAction),
                           compact: true,
-                          onPressed: () =>
-                              unawaited(ctrl.promoteQueuedSteeringNow(item)),
+                          onPressed: () => unawaited(
+                            controller.promoteQueuedSteeringNow(item),
+                          ),
                         ),
                         const SizedBox(width: 4),
                         bistreCloseButton(
                           l10n.t(L10nKey.shellRemove),
-                          () => unawaited(ctrl.removeSteeringMessage(item.id)),
+                          () => unawaited(
+                            controller.removeSteeringMessage(item.id),
+                          ),
                           size: 12,
                           dimension: 22,
                         ),
