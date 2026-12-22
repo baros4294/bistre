@@ -132,6 +132,7 @@ pub struct StreamState {
     pub(crate) first_visible_at: Option<std::time::Instant>,
     pub(crate) last_visible_at: Option<std::time::Instant>,
     pub(crate) server_tool_pause_started: Option<std::time::Instant>,
+    pub(crate) server_tool_active: bool,
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
     pub(crate) thinking_started: Option<std::time::Instant>,
@@ -139,6 +140,7 @@ pub struct StreamState {
     pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
     openai_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
     chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
+    chat_wire_to_slot: BTreeMap<usize, usize>,
     pub(crate) gemini_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
     pub(crate) gemini_classic_partial_call: Option<OpenAiToolAcc>,
     pub(crate) gemini_thought_buf: String,
@@ -170,12 +172,14 @@ pub struct StreamState {
 
 impl StreamState {
     pub(crate) fn pause_server_tool(&mut self) {
+        self.server_tool_active = true;
         if self.first_token_at.is_some() && self.server_tool_pause_started.is_none() {
             self.server_tool_pause_started = Some(std::time::Instant::now());
         }
     }
 
     pub(crate) fn resume_server_tool(&mut self) {
+        self.server_tool_active = false;
         if let Some(started) = self.server_tool_pause_started.take() {
             let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(0);
             self.out.server_tool_pause_ms = self.out.server_tool_pause_ms.saturating_add(ms);
@@ -301,9 +305,42 @@ impl StreamState {
         }
     }
 
+    pub fn handle_frame<F, T>(
+        &mut self,
+        dialect: ProviderDialect,
+        frame: &crate::sse::SseFrame,
+        on_delta: &mut F,
+        on_thinking: &mut T,
+    ) where
+        F: FnMut(&str) + Send,
+        T: FnMut(&str) + Send,
+    {
+        self.handle_payload_with_event(
+            dialect,
+            frame.event.as_deref(),
+            &frame.data,
+            on_delta,
+            on_thinking,
+        );
+    }
+
     pub fn handle_payload<F, T>(
         &mut self,
         dialect: ProviderDialect,
+        payload: &str,
+        on_delta: &mut F,
+        on_thinking: &mut T,
+    ) where
+        F: FnMut(&str) + Send,
+        T: FnMut(&str) + Send,
+    {
+        self.handle_payload_with_event(dialect, None, payload, on_delta, on_thinking);
+    }
+
+    fn handle_payload_with_event<F, T>(
+        &mut self,
+        dialect: ProviderDialect,
+        sse_event: Option<&str>,
         payload: &str,
         on_delta: &mut F,
         on_thinking: &mut T,
@@ -315,13 +352,26 @@ impl StreamState {
             self.terminal.mark_hard();
             return;
         }
-        if !self.is_resumed_stream
+        let is_sse_error = sse_event.is_some_and(|e| e.eq_ignore_ascii_case("error"));
+        if !is_sse_error
+            && !self.is_resumed_stream
             && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking)
         {
             return;
         }
         // Each structural/terminal frame is parsed once; every reader below works on this value.
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
+            if is_sse_error {
+                let clean = crate::finish::sanitize_reason(payload);
+                self.out.error_reason = (!clean.is_empty()).then_some(clean);
+                self.terminal.mark_soft();
+                if !matches!(
+                    self.out.finish,
+                    Some(crate::finish::FinishKind::Error { .. })
+                ) {
+                    self.out.finish = Some(crate::finish::error_from_raw_text(payload));
+                }
+            }
             return;
         };
         if self.is_duplicate_stream_event(dialect, &val) {
@@ -336,7 +386,7 @@ impl StreamState {
         crate::wire_parse::merge_usage_of_frame(dialect, &val, &mut self.out.usage);
         self.capture_structured_frame(dialect, &val);
         self.grounding.absorb_frame(&val);
-        if let Some(finish) = crate::finish::finish_of_frame(dialect, &val) {
+        if let Some(finish) = crate::finish::finish_of_frame_with_event(dialect, sse_event, &val) {
             if matches!(finish, crate::finish::FinishKind::Error { .. }) {
                 self.out.error_reason = crate::finish::provider_reason(payload);
                 self.terminal.mark_soft();
@@ -410,8 +460,20 @@ impl StreamState {
     fn finalize_pending_blocks_and_tools(&mut self) {
         let pending_anth = core::mem::take(&mut self.anthropic_blocks);
         for (_, blk) in pending_anth {
+            if blk.kind == "server_tool_use" {
+                self.resume_server_tool();
+            }
             if blk.kind == "tool_use" {
-                self.out.dropped_incomplete_tool_calls = true;
+                let can_finalize = !self.out.interrupted
+                    && !blk.tool_name.trim().is_empty()
+                    && (!blk.tool_json.trim().is_empty()
+                        || self.terminal.is_seen()
+                        || self.out.finish == Some(crate::finish::FinishKind::ToolUse));
+                if can_finalize {
+                    self.commit_anthropic_block(blk);
+                } else {
+                    self.out.dropped_incomplete_tool_calls = true;
+                }
             } else {
                 self.commit_anthropic_block(blk);
             }
@@ -622,7 +684,13 @@ impl StreamState {
                     if acc.name.trim().is_empty() {
                         self.out.dropped_incomplete_tool_calls = true;
                     } else {
-                        self.push_tool_call_ex(acc.call_id, acc.name, acc.arguments, None, false);
+                        self.push_validated_tool_call(
+                            acc.call_id,
+                            acc.name,
+                            &acc.arguments,
+                            None,
+                            false,
+                        );
                     }
                 }
             }
@@ -762,21 +830,24 @@ impl StreamState {
                 {
                     self.mark_output_chunk_at(std::time::Instant::now(), None, true);
                 }
-                let idx = json_index(call, fallback_idx);
-                let entry = self.chat_calls_by_index.entry(idx).or_default();
-                if let Some(id) = call.get("id").and_then(Value::as_str)
-                    && !id.is_empty()
-                {
+                let wire_idx = json_index(call, fallback_idx);
+                let incoming_id = call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let incoming_name = call
+                    .pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let slot = self.resolve_chat_tool_slot(wire_idx, incoming_id, incoming_name);
+                let entry = self.chat_calls_by_index.entry(slot).or_default();
+                if let Some(id) = incoming_id {
                     id.clone_into(&mut entry.call_id);
                 }
-                if let Some(name) = call.pointer("/function/name").and_then(Value::as_str)
-                    && !name.is_empty()
-                {
-                    // A gateway that resends the whole (or the growing) name replaces it;
-                    // a name split over chunks joins.
-                    if name.starts_with(entry.name.as_str()) {
+                if let Some(name) = incoming_name {
+                    if entry.name.is_empty() {
                         name.clone_into(&mut entry.name);
-                    } else {
+                    } else if name != entry.name {
                         entry.name.push_str(name);
                     }
                 }
@@ -787,14 +858,91 @@ impl StreamState {
         }
     }
 
-    pub(crate) fn push_tool_call(
+    fn resolve_chat_tool_slot(
         &mut self,
-        call_id: String,
-        name: String,
-        arguments_json: String,
-        thought_signature: Option<String>,
-    ) {
-        self.push_tool_call_ex(call_id, name, arguments_json, thought_signature, false);
+        wire_idx: usize,
+        incoming_id: Option<&str>,
+        incoming_name: Option<&str>,
+    ) -> usize {
+        if let Some(&slot) = self.chat_wire_to_slot.get(&wire_idx) {
+            let starts_new = self.chat_calls_by_index.get(&slot).is_some_and(|entry| {
+                if let Some(id) = incoming_id {
+                    !entry.call_id.is_empty() && entry.call_id != id
+                } else {
+                    incoming_name.is_some()
+                        && !entry.name.is_empty()
+                        && serde_json::from_str::<Value>(entry.arguments.trim())
+                            .is_ok_and(|v| v.is_object())
+                }
+            });
+            if !starts_new {
+                return slot;
+            }
+            let next = self
+                .chat_calls_by_index
+                .keys()
+                .next_back()
+                .map_or(0, |k| k.saturating_add(1));
+            self.chat_wire_to_slot.insert(wire_idx, next);
+            return next;
+        }
+        let slot = if self.chat_calls_by_index.contains_key(&wire_idx) {
+            self.chat_calls_by_index
+                .keys()
+                .next_back()
+                .map_or(0, |k| k.saturating_add(1))
+        } else {
+            wire_idx
+        };
+        self.chat_wire_to_slot.insert(wire_idx, slot);
+        slot
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn full_text(&self) -> &str {
+        &self.out.full_text
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn thinking_text(&self) -> &str {
+        &self.out.thinking_text
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn tool_calls(&self) -> &[StoredToolCall] {
+        &self.out.tool_calls
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn reasoning_blocks(&self) -> &[ReasoningBlock] {
+        &self.out.reasoning_blocks
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_terminal(&self) -> bool {
+        self.terminal.is_seen()
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn dropped_incomplete_tool_calls(&self) -> bool {
+        self.out.dropped_incomplete_tool_calls
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn finish_error(&self) -> Option<(bool, &str)> {
+        match &self.out.finish {
+            Some(crate::finish::FinishKind::Error { retryable, code }) => {
+                Some((*retryable, code.as_str()))
+            }
+            _ => None,
+        }
     }
 
     /// Promotes a verified completed tool call into `self.out.tool_calls`.
@@ -849,9 +997,10 @@ pub(crate) fn validate_and_normalize_tool_args(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return Some("{}".to_owned());
     }
-    serde_json::from_str::<Value>(trimmed)
-        .is_ok()
-        .then(|| raw.to_owned())
+    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+        return val.is_object().then(|| raw.to_owned());
+    }
+    super::wire_stream_blocks::repair_tool_json_object(trimmed)
 }
 
 fn dedup_gemini_summary(

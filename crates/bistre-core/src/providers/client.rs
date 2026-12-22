@@ -146,7 +146,7 @@ pub(crate) async fn dispatch(
 }
 
 use crate::error_policy::{
-    log_http_status_error, should_fallback_wire, try_apply_wire_heal, try_heal_header_error,
+    log_http_status_error, should_fallback_wire, try_apply_wire_heal_step, try_heal_header_error,
 };
 
 #[expect(
@@ -167,6 +167,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
     let mut key_idx = 0_usize;
     let mut heal_cursor = 0_usize;
     let mut heals = 0_usize;
+    let mut pending_speculative_heal: Option<String> = None;
     loop {
         // Reset TTFT clock right before every actual outbound attempt so failed retries,
         // heals, failovers, and downgrades never inflate TTFT or elapsed_ms.
@@ -187,6 +188,9 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
         let status = resp.status().as_u16();
         if resp.status().is_success() {
             check_captive_portal(&resp)?;
+            if let Some(code) = pending_speculative_heal.take() {
+                applied_heals.push(code);
+            }
             return Ok((resp, wire));
         }
         if is_key_failover_status(status) && key_idx + 1 < order.len() {
@@ -207,6 +211,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
             && heals < MAX_HTTP_400_HEALS
             && try_heal_header_error(&mut wire, &body_text, applied_heals)
         {
+            pending_speculative_heal = None;
             heals += 1;
             continue;
         }
@@ -214,12 +219,13 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
             && matches!(status, 400 | 422)
             && kind == FailureKind::BadRequest
             && heals < MAX_HTTP_400_HEALS
-            && try_apply_wire_heal(
+            && try_apply_wire_heal_step(
                 &mut wire,
                 &mut heal_cursor,
                 &body_text,
                 extracted_files,
                 applied_heals,
+                &mut pending_speculative_heal,
                 notices,
             )
         {
@@ -230,6 +236,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
             && should_fallback_wire(wire.dialect, status, &body_text)
             && let Some(fallback) = wire.fallback.take()
         {
+            pending_speculative_heal = None;
             if wire.dialect == ProviderDialect::GoogleGemini {
                 applied_heals.push("fallback_gemini_generate_content".to_owned());
             }
@@ -698,6 +705,7 @@ where
         };
         state.out.dispatched = true;
 
+        let wire_dialect = baseline_wire.dialect;
         let can_bg_resume = options.background_long_decode && store_server_state;
         let mut sse = SseFramer::new();
         let mut idle_tracker = StreamIdleTracker::for_effort(&effort, tokio::time::Instant::now());
@@ -712,9 +720,13 @@ where
                 biased;
                 () = until_cancelled(cancel_flag) => None,
                 () = stalled_across_resume(epoch, last_byte) => Some(Ok(Err(None))),
-                r = tokio::time::timeout_at(idle_tracker.deadline(), resp.chunk()) => {
-                    Some(r.map(|c| c.map_err(Some)))
-                }
+                r = async {
+                    if idle_tracker.is_paused() {
+                        Ok(resp.chunk().await)
+                    } else {
+                        tokio::time::timeout_at(idle_tracker.deadline(), resp.chunk()).await
+                    }
+                } => Some(r.map(|c| c.map_err(Some))),
             };
             let Some(waited) = waited else {
                 state.out.cancelled = true;
@@ -761,8 +773,8 @@ where
                 state.out.cancelled = true;
                 break;
             }
-            let payloads = match sse.push_bytes(&bytes) {
-                Ok(payloads) => payloads,
+            let frames = match sse.push_frames(&bytes) {
+                Ok(frames) => frames,
                 Err(err) => {
                     let has_bg_id = can_bg_resume && state.out.provider_response_id.is_some();
                     if !has_bg_id
@@ -783,21 +795,23 @@ where
                     break;
                 }
             };
-            for payload in payloads {
+            for frame in frames {
                 let before = state.semantic_delta_count;
-                state.handle_payload(provider.dialect, &payload, &mut on_delta, &mut on_thinking);
+                state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
+                let now = tokio::time::Instant::now();
                 if state.semantic_delta_count > before
                     && let Some(phase) = state.last_semantic_phase
                 {
-                    idle_tracker.on_semantic_phase(phase, tokio::time::Instant::now());
+                    idle_tracker.on_semantic_phase(phase, now);
                 }
+                idle_tracker.sync_server_tool_pause(state.server_tool_active, now);
             }
             if state.terminal.is_hard() {
                 break;
             }
         }
-        for payload in sse.finish() {
-            state.handle_payload(provider.dialect, &payload, &mut on_delta, &mut on_thinking);
+        for frame in sse.finish_frames() {
+            state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
         }
         let tail = state.text_norm.finish();
         if !tail.is_empty() {
@@ -806,7 +820,7 @@ where
         }
         let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
             client,
-            dialect: provider.dialect,
+            dialect: wire_dialect,
             base,
             auth: options.auth_mode,
             keys: request_keys,

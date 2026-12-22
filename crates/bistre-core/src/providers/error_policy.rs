@@ -768,6 +768,16 @@ pub fn apply_next_heal_with_extracted<S: BuildHasher>(
     error_body: &str,
     extracted_files: &HashMap<String, String, S>,
 ) -> Option<Http400Heal> {
+    apply_next_heal_classified(dialect, body, cursor, error_body, extracted_files).map(|(h, _)| h)
+}
+
+fn apply_next_heal_classified<S: BuildHasher>(
+    dialect: ProviderDialect,
+    body: &mut Value,
+    cursor: &mut usize,
+    error_body: &str,
+    extracted_files: &HashMap<String, String, S>,
+) -> Option<(Http400Heal, bool)> {
     let lower = scan(error_body);
     let gemini = dialect == ProviderDialect::GoogleGemini;
     let anthropic = dialect == ProviderDialect::Anthropic;
@@ -781,7 +791,7 @@ pub fn apply_next_heal_with_extracted<S: BuildHasher>(
             heal.apply(body)
         };
         if applied {
-            return Some(heal);
+            return Some((heal, false));
         }
     }
     while let Some(&heal) = SAFE_COMPAT_LADDER.get(*cursor) {
@@ -790,7 +800,7 @@ pub fn apply_next_heal_with_extracted<S: BuildHasher>(
             continue;
         }
         if heal.apply(body) {
-            return Some(heal);
+            return Some((heal, true));
         }
     }
     None
@@ -845,6 +855,7 @@ pub(crate) fn log_http_status_error(
     );
 }
 
+#[cfg(test)]
 pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
     wire: &mut WireRequest,
     heal_cursor: &mut usize,
@@ -853,11 +864,40 @@ pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
     applied_heals: &mut Vec<String>,
     notices: &mut Vec<(DiagnosticKey, String)>,
 ) -> bool {
+    let mut speculative = None;
+    let applied = try_apply_wire_heal_step(
+        wire,
+        heal_cursor,
+        body_text,
+        extracted_files,
+        applied_heals,
+        &mut speculative,
+        notices,
+    );
+    if let Some(code) = speculative {
+        applied_heals.push(code);
+    }
+    applied
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit heal state avoids mutating capability cache on failed speculative steps."
+)]
+pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
+    wire: &mut WireRequest,
+    heal_cursor: &mut usize,
+    body_text: &str,
+    extracted_files: &HashMap<String, String, S>,
+    applied_heals: &mut Vec<String>,
+    pending_speculative: &mut Option<String>,
+    notices: &mut Vec<(DiagnosticKey, String)>,
+) -> bool {
     let Some(body) = wire.body.as_mut() else {
         return false;
     };
-    let Some(heal) =
-        apply_next_heal_with_extracted(wire.dialect, body, heal_cursor, body_text, extracted_files)
+    let Some((heal, is_speculative)) =
+        apply_next_heal_classified(wire.dialect, body, heal_cursor, body_text, extracted_files)
     else {
         return false;
     };
@@ -875,10 +915,26 @@ pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
     }
     let code = if heal == Http400Heal::DropReasoning && !says_reasoning_unsupported(body_text) {
         "heal_drop_reasoning_once".to_owned()
+    } else if heal == Http400Heal::ToggleMaxTokensField {
+        if wire
+            .body
+            .as_ref()
+            .and_then(|b| b.get("max_completion_tokens"))
+            .is_some()
+        {
+            "heal_use_max_completion_tokens".to_owned()
+        } else {
+            "heal_use_max_tokens".to_owned()
+        }
     } else {
         heal.code().to_owned()
     };
-    applied_heals.push(code.clone());
+    if is_speculative {
+        *pending_speculative = Some(code.clone());
+    } else {
+        *pending_speculative = None;
+        applied_heals.push(code.clone());
+    }
     if heal.is_user_visible() {
         notices.push((DiagnosticKey::ProviderRequestHealed, code.clone()));
     }
@@ -897,24 +953,34 @@ pub(crate) fn try_heal_header_error(
 ) -> bool {
     let lower_err = body_text.to_ascii_lowercase();
     if wire.dialect == ProviderDialect::Anthropic && wire.headers.contains_key("anthropic-beta") {
-        let mut stripped = false;
+        let mut stripped_ctx = false;
+        let mut stripped_files = false;
         if lower_err.contains("context_management") || lower_err.contains("context-management") {
-            stripped |= strip_anthropic_beta_prefixes(&mut wire.headers, &["context-management"]);
+            stripped_ctx |=
+                strip_anthropic_beta_prefixes(&mut wire.headers, &["context-management"]);
             if let Some(obj) = wire.body.as_mut().and_then(Value::as_object_mut) {
                 obj.remove("context_management");
             }
         }
         if lower_err.contains("files-api") || lower_err.contains("files_api") {
-            stripped |= strip_anthropic_beta_prefixes(&mut wire.headers, &["files-api"]);
+            stripped_files |= strip_anthropic_beta_prefixes(&mut wire.headers, &["files-api"]);
         }
-        if !stripped && (lower_err.contains("anthropic-beta") || lower_err.contains("beta")) {
-            stripped = strip_anthropic_beta_prefixes(&mut wire.headers, &[]);
+        if !stripped_ctx
+            && !stripped_files
+            && (lower_err.contains("anthropic-beta") || lower_err.contains("beta"))
+        {
+            stripped_ctx = strip_anthropic_beta_prefixes(&mut wire.headers, &[]);
             if let Some(obj) = wire.body.as_mut().and_then(Value::as_object_mut) {
                 obj.remove("context_management");
             }
         }
-        if stripped {
+        if stripped_ctx {
             applied_heals.push(Http400Heal::StripContextManagement.code().to_owned());
+        }
+        if stripped_files {
+            applied_heals.push("heal_strip_files_api_beta".to_owned());
+        }
+        if stripped_ctx || stripped_files {
             return true;
         }
     }

@@ -193,8 +193,12 @@ fn parse_chat_fast(payload: &str) -> Option<FastSseDelta<'_>> {
     let delta = choices.into_iter().next()?.delta?;
     let thinking = delta
         .reasoning_content
-        .filter(|s| !s.is_empty())
-        .or_else(|| delta.reasoning.filter(|s| !s.is_empty()));
+        .filter(|s| !s.is_empty() && !crate::reasoning_details::is_placeholder(s))
+        .or_else(|| {
+            delta
+                .reasoning
+                .filter(|s| !s.is_empty() && !crate::reasoning_details::is_placeholder(s))
+        });
     let text = delta.content.filter(|s| !s.is_empty());
     if text.is_none() && thinking.is_none() {
         return None;

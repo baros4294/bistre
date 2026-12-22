@@ -228,6 +228,39 @@ fn apply_snapshot_body<F, T>(
     merge_snapshot_diff(state, snap, on_delta, on_thinking);
 }
 
+fn reasoning_block_matches(
+    existing: &crate::replay_policy::ReasoningBlock,
+    incoming: &crate::replay_policy::ReasoningBlock,
+) -> bool {
+    use crate::replay_policy::ReasoningBlock;
+    if existing == incoming {
+        return true;
+    }
+    match (existing, incoming) {
+        (
+            ReasoningBlock::OpenAiReasoning {
+                id: a_id,
+                encrypted_content: a_enc,
+                ..
+            },
+            ReasoningBlock::OpenAiReasoning {
+                id: b_id,
+                encrypted_content: b_enc,
+                ..
+            },
+        ) => (!a_id.is_empty() && a_id == b_id) || (!a_enc.is_empty() && a_enc == b_enc),
+        (
+            ReasoningBlock::AnthropicThinking {
+                signature: a_sig, ..
+            },
+            ReasoningBlock::AnthropicThinking {
+                signature: b_sig, ..
+            },
+        ) => !a_sig.is_empty() && a_sig == b_sig,
+        _ => false,
+    }
+}
+
 fn merge_snapshot_diff<F, T>(
     state: &mut StreamState,
     snap: StreamState,
@@ -259,8 +292,15 @@ fn merge_snapshot_diff<F, T>(
         on_thinking(&snap.out.thinking_text);
         state.out.thinking_text = snap.out.thinking_text;
     }
-    if state.out.reasoning_blocks.is_empty() {
-        state.out.reasoning_blocks = snap.out.reasoning_blocks;
+    for block in snap.out.reasoning_blocks {
+        if !state
+            .out
+            .reasoning_blocks
+            .iter()
+            .any(|existing| reasoning_block_matches(existing, &block))
+        {
+            state.out.reasoning_blocks.push(block);
+        }
     }
     for call in snap.out.tool_calls {
         if !state
@@ -457,5 +497,26 @@ mod tests {
                 });
             assert_eq!(rev, crate::request_body::resolved_gemini_api_revision());
         }
+    }
+
+    #[test]
+    fn merge_snapshot_diff_retains_and_deduplicates_reasoning_blocks() {
+        use crate::replay_policy::ReasoningBlock;
+        let b1 = ReasoningBlock::OpenAiReasoning {
+            id: "rs_1".to_owned(),
+            summary: vec![],
+            encrypted_content: "enc_1".to_owned(),
+        };
+        let b2 = ReasoningBlock::OpenAiReasoning {
+            id: "rs_2".to_owned(),
+            summary: vec![],
+            encrypted_content: "enc_2".to_owned(),
+        };
+        let mut state = StreamState::default();
+        state.out.reasoning_blocks.push(b1.clone());
+        let mut snap = StreamState::default();
+        snap.out.reasoning_blocks = vec![b1.clone(), b2.clone()];
+        merge_snapshot_diff(&mut state, snap, &mut |_| {}, &mut |_| {});
+        assert_eq!(state.out.reasoning_blocks, vec![b1, b2]);
     }
 }

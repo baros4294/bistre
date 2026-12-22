@@ -115,7 +115,10 @@ pub use platform::diag_log::{
     record_slow_cold_start, record_slow_query,
 };
 #[doc(hidden)]
-pub use providers::{sse::SseFramer, wire_stream::StreamState};
+pub use providers::{
+    sse::{SseFrame, SseFramer},
+    wire_stream::StreamState,
+};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

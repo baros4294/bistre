@@ -17,11 +17,21 @@ pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 /// Default first-delta stream timeout alias used by provider HTTP client read budgets.
 pub(crate) use crate::providers::idle_timeout::IDLE_AWAITING_DEFAULT as INITIAL_LINE_TIMEOUT;
 
+/// Typed Server-Sent Events frame preserving optional `event:` and `id:` headers alongside `data:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SseFrame {
+    pub event: Option<String>,
+    pub id: Option<String>,
+    pub data: String,
+}
+
 /// Incremental Server-Sent Events framer.
 #[derive(Debug, Default)]
 pub struct SseFramer {
     utf8_carry: Vec<u8>,
     pending: String,
+    pending_event: Option<String>,
+    pending_id: Option<String>,
     data_lines: Vec<String>,
     data_lines_bytes: usize,
     started: bool,
@@ -92,6 +102,8 @@ impl SseFramer {
             .saturating_add(self.plain_body.len())
             .saturating_add(self.utf8_carry.len())
             .saturating_add(self.data_lines_bytes)
+            .saturating_add(self.pending_event.as_ref().map_or(0, String::len))
+            .saturating_add(self.pending_id.as_ref().map_or(0, String::len))
     }
 
     fn check_buffer_cap(&self) -> BistreResult<()> {
@@ -104,16 +116,23 @@ impl SseFramer {
         Ok(())
     }
 
-    fn flush_data_lines(&mut self, out: &mut Vec<String>) {
-        if !self.data_lines.is_empty() {
-            out.push(self.data_lines.join("\n"));
+    fn flush_data_lines(&mut self, out: &mut Vec<SseFrame>) {
+        if self.data_lines.is_empty() {
+            self.pending_event = None;
+            self.pending_id = None;
+        } else {
+            out.push(SseFrame {
+                event: self.pending_event.take(),
+                id: self.pending_id.take(),
+                data: self.data_lines.join("\n"),
+            });
             self.data_lines.clear();
             self.data_lines_bytes = 0;
         }
     }
 
-    /// Feeds network bytes and returns every dispatchable `data` payload.
-    pub fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
+    /// Feeds network bytes and returns every dispatchable typed SSE frame.
+    pub fn push_frames(&mut self, bytes: &[u8]) -> BistreResult<Vec<SseFrame>> {
         self.utf8_carry.extend_from_slice(bytes);
         self.drain_valid_utf8();
         self.check_buffer_cap()?;
@@ -123,8 +142,17 @@ impl SseFramer {
         Ok(out)
     }
 
+    /// Feeds network bytes and returns every dispatchable `data` payload.
+    pub fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
+        Ok(self
+            .push_frames(bytes)?
+            .into_iter()
+            .map(|f| f.data)
+            .collect())
+    }
+
     /// Flushes at EOF: a pending frame without its blank line, or the plain-JSON fallback body.
-    pub fn finish(&mut self) -> Vec<String> {
+    pub fn finish_frames(&mut self) -> Vec<SseFrame> {
         if !self.utf8_carry.is_empty() {
             let lossy = String::from_utf8_lossy(&self.utf8_carry).into_owned();
             self.pending.push_str(&lossy);
@@ -134,9 +162,18 @@ impl SseFramer {
         self.process_lines(true, &mut out);
         self.flush_data_lines(&mut out);
         if !self.saw_sse_field && is_complete_json(&self.plain_body) {
-            out.push(core::mem::take(&mut self.plain_body).trim().to_owned());
+            out.push(SseFrame {
+                event: None,
+                id: None,
+                data: core::mem::take(&mut self.plain_body).trim().to_owned(),
+            });
         }
         out
+    }
+
+    /// Flushes at EOF, returning only `data` payloads.
+    pub fn finish(&mut self) -> Vec<String> {
+        self.finish_frames().into_iter().map(|f| f.data).collect()
     }
 
     fn drain_valid_utf8(&mut self) {
@@ -173,7 +210,7 @@ impl SseFramer {
         }
     }
 
-    fn process_lines(&mut self, at_eof: bool, out: &mut Vec<String>) {
+    fn process_lines(&mut self, at_eof: bool, out: &mut Vec<SseFrame>) {
         // Scan `pending` with a single read cursor so multi-line chunks never allocate a
         // temporary `String` per line or memmove the tail buffer via `drain` on every line.
         let mut cursor = 0_usize;
@@ -238,7 +275,7 @@ impl SseFramer {
         }
     }
 
-    fn handle_line(&mut self, line: &str, out: &mut Vec<String>) {
+    fn handle_line(&mut self, line: &str, out: &mut Vec<SseFrame>) {
         if line.is_empty() {
             self.flush_data_lines(out);
             return;
@@ -247,18 +284,32 @@ impl SseFramer {
             self.saw_sse_field = true;
             let value = value.strip_prefix(' ').unwrap_or(value);
             if self.data_lines.is_empty() && (value == "[DONE]" || is_balanced_json_frame(value)) {
-                out.push(value.to_owned());
+                out.push(SseFrame {
+                    event: self.pending_event.take(),
+                    id: self.pending_id.take(),
+                    data: value.to_owned(),
+                });
             } else {
                 self.data_lines_bytes = self.data_lines_bytes.saturating_add(value.len() + 1);
                 self.data_lines.push(value.to_owned());
             }
             return;
         }
-        if line.starts_with(':')
-            || line.starts_with("event:")
-            || line.starts_with("id:")
-            || line.starts_with("retry:")
-        {
+        if let Some(value) = line.strip_prefix("event:") {
+            self.saw_sse_field = true;
+            let trimmed = value.strip_prefix(' ').unwrap_or(value).trim();
+            self.pending_event = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            return;
+        }
+        if let Some(value) = line.strip_prefix("id:") {
+            self.saw_sse_field = true;
+            let trimmed = value.strip_prefix(' ').unwrap_or(value).trim();
+            if !trimmed.is_empty() && !trimmed.contains('\0') {
+                self.pending_id = Some(trimmed.to_owned());
+            }
+            return;
+        }
+        if line.starts_with(':') || line.starts_with("retry:") {
             self.saw_sse_field = true;
             return;
         }

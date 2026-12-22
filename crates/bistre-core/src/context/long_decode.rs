@@ -196,7 +196,13 @@ pub(crate) async fn drain_sse_stream_with_idle_tracker<F, T>(
         let waited = tokio::select! {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => None,
-            r = tokio::time::timeout_at(idle.deadline(), resp.chunk()) => Some(r),
+            r = async {
+                if idle.is_paused() {
+                    Ok(resp.chunk().await)
+                } else {
+                    tokio::time::timeout_at(idle.deadline(), resp.chunk()).await
+                }
+            } => Some(r),
         };
         let Some(Ok(Ok(Some(bytes)))) = waited else {
             if waited.is_none() {
@@ -206,25 +212,27 @@ pub(crate) async fn drain_sse_stream_with_idle_tracker<F, T>(
             }
             break;
         };
-        let Ok(payloads) = sse.push_bytes(&bytes) else {
+        let Ok(frames) = sse.push_frames(&bytes) else {
             state.out.interrupted = true;
             break;
         };
-        for p in payloads {
+        for f in frames {
             let before = state.semantic_delta_count;
-            state.handle_payload(dialect, &p, on_delta, on_thinking);
+            state.handle_frame(dialect, &f, on_delta, on_thinking);
+            let now = tokio::time::Instant::now();
             if state.semantic_delta_count > before
                 && let Some(phase) = state.last_semantic_phase
             {
-                idle.on_semantic_phase(phase, tokio::time::Instant::now());
+                idle.on_semantic_phase(phase, now);
             }
+            idle.sync_server_tool_pause(state.server_tool_active, now);
         }
         if state.terminal.is_hard() {
             break;
         }
     }
-    for p in sse.finish() {
-        state.handle_payload(dialect, &p, on_delta, on_thinking);
+    for f in sse.finish_frames() {
+        state.handle_frame(dialect, &f, on_delta, on_thinking);
     }
     let tail = state.text_norm.finish();
     if !tail.is_empty() {
