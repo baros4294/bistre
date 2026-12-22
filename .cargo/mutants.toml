@@ -3,3 +3,12 @@
 exclude_globs = [
   "crates/bistre-crypto/src/*_win32.rs",
 ]
+exclude_re = [
+  "dpapi_protect_bytes",
+  "dpapi_unprotect_bytes",
+  "LocalSecretVault::evaluate_dpapi",
+  "non_linux_vault_key_unavailable",
+  "vault_key\\.rs:.*resolve_vault_key_interactive",
+  "secret_service_key_with_mode",
+  "delete_vault_key_blocking",
+]

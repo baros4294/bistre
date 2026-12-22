@@ -233,61 +233,28 @@ impl Drop for StageDirGuard {
 }
 
 impl InProcessEngine {
-    /// The open chat's files, newest first (`chat_files`).
-    pub fn list_chat_files(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<chat_files::ChatFile>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            chat_files::list(s, &thread_id)
-        }))
-    }
-
-    /// Bistre's installed skills.
-    pub fn list_app_skills(&self) -> BoxFuture<'_, BistreResult<Vec<SkillIndexEntry>>> {
-        let dir = self.data_dir.clone();
-        Box::pin(blocking(move || Ok(skill_install::list(&dir))))
-    }
-
-    /// Installs a skill from a GitHub link (`https://github.com/...`) or a local folder,
-    /// `SKILL.md`, or zip path.
-    pub fn install_skill(&self, source: String) -> BoxFuture<'_, BistreResult<SkillIndexEntry>> {
-        let dir = self.data_dir.clone();
-        Box::pin(async move {
-            let source = source.trim().to_owned();
+    super::engine_impl::async_methods! {
+        self.list_chat_files(thread_id: String) -> Vec<chat_files::ChatFile> => off_worker(&self.storage, move |s| chat_files::list(s, &thread_id)).await;
+        self.list_app_skills() -> Vec<SkillIndexEntry> => { let dir = self.data_dir.clone(); blocking(move || Ok(skill_install::list(&dir))).await };
+        self.install_skill(source: String) -> SkillIndexEntry => {
+            let (dir, source) = (self.data_dir.clone(), source.trim().to_owned());
             if source.starts_with("https://") {
-                return skill_install::install_from_github(&self.web, dir, &source).await;
+                skill_install::install_from_github(&self.web, dir, &source).await
+            } else {
+                blocking(move || skill_install::install_from_path(&dir, Path::new(&source))).await
             }
-            blocking(move || skill_install::install_from_path(&dir, Path::new(&source))).await
-        })
-    }
-
-    /// Saves a reply as a new skill named by its chat.
-    pub fn save_reply_as_skill(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> BoxFuture<'_, BistreResult<SkillIndexEntry>> {
-        let dir = self.data_dir.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            let thread = s
-                .get_thread(&thread_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let node = s
-                .list_branch(&thread_id, &node_id)?
-                .pop()
-                .filter(|n| n.id == node_id && n.role == NodeRole::Assistant)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            skill_install::save_text_as_skill(&dir, &thread.title, &node.content)
-        }))
-    }
-
-    /// Removes an installed skill by the path of its `SKILL.md`.
-    pub fn remove_app_skill(&self, skill_path: String) -> BoxFuture<'_, BistreResult<()>> {
-        let dir = self.data_dir.clone();
-        Box::pin(blocking(move || {
-            skill_install::remove(&dir, Path::new(&skill_path))
-        }))
+        };
+        self.save_reply_as_skill(thread_id: String, node_id: String) -> SkillIndexEntry => {
+            let dir = self.data_dir.clone();
+            off_worker(&self.storage, move |s| {
+                let thread = s.get_thread(&thread_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+                let node = s.list_branch(&thread_id, &node_id)?.pop().filter(|n| n.id == node_id && n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+                skill_install::save_text_as_skill(&dir, &thread.title, &node.content)
+            }).await
+        };
+        self.remove_app_skill(skill_path: String) -> () => { let dir = self.data_dir.clone(); blocking(move || skill_install::remove(&dir, Path::new(&skill_path))).await };
+        self.export_chats_zip(dest_path: String) -> u32 => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| export_chats_zip(s, &dir, Path::new(&dest_path))).await };
+        self.import_chats_zip(src_path: String) -> u32 => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| import_chats_zip(s, &dir, Path::new(&src_path))).await };
     }
 
     /// Drafts the user's next message (to edit before sending), following `note` when given.
@@ -336,22 +303,6 @@ impl InProcessEngine {
             }
             Ok(clip_chars(&out.text, MAX_DRAFT_CHARS))
         })
-    }
-
-    /// Writes every chat with its files to a zip at `dest_path`; returns the files written.
-    pub fn export_chats_zip(&self, dest_path: String) -> BoxFuture<'_, BistreResult<u32>> {
-        let dir = self.data_dir.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            export_chats_zip(s, &dir, Path::new(&dest_path))
-        }))
-    }
-
-    /// Imports the chats and files of a zip from `export_chats_zip`.
-    pub fn import_chats_zip(&self, src_path: String) -> BoxFuture<'_, BistreResult<u32>> {
-        let dir = self.data_dir.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            import_chats_zip(s, &dir, Path::new(&src_path))
-        }))
     }
 }
 
