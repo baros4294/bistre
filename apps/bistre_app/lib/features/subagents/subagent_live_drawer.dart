@@ -39,21 +39,24 @@ class SubagentLiveDrawer extends StatefulWidget {
 }
 
 class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
-  final ScrollController _scroll = ScrollController();
-  final TextEditingController _inputCtrl = TextEditingController();
-  final FocusNode _inputFocus = FocusNode(debugLabel: 'subagent_composer');
+  static const Duration _reloadThrottle = Duration(milliseconds: 80);
 
-  List<EngineSubagentTranscriptIndexRow> _indexRows =
-      const <EngineSubagentTranscriptIndexRow>[];
-  final Map<int, List<EngineSubagentTranscriptEntry>> _loadedSlices =
-      <int, List<EngineSubagentTranscriptEntry>>{};
-  final Set<int> _expandedSteps = <int>{};
-  final Set<int> _loadingSteps = <int>{};
-  bool _loadingIndex = true;
-  bool _sendingControl = false;
+  final _scroll = ScrollController();
+  final _inputCtrl = TextEditingController();
+  final _inputFocus = FocusNode(debugLabel: 'subagent_composer');
+
+  List<EngineSubagentTranscriptIndexRow> _indexRows = const [];
+  final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
+  final _expandedSteps = <int>{};
+  final _loadingSteps = <int>{};
+  bool _loadingIndex = true, _sendingControl = false;
+  bool _indexInFlight = false, _indexReloadPending = false;
+  int _indexRequestSeq = 0;
+  Timer? _reloadThrottleTimer;
+  Object? _lastRunSnapshot;
   L10nKey? _statusNoteKey;
 
-  String get _subRunId => subagentEffectiveRunId(widget.run);
+  String get _subRunId => resolveSubRunId(widget.run);
 
   EngineAgentRun get _liveRun =>
       widget.controller.agentRuns
@@ -61,52 +64,94 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           .firstOrNull ??
       widget.run;
 
+  Object _snapshotRun(EngineAgentRun run) => (
+    run.status,
+    run.heldBy,
+    run.partialThinkingBuffer,
+    run.partialTextBuffer,
+    run.isConflictPreserved,
+  );
+
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
+    _lastRunSnapshot = _snapshotRun(_liveRun);
+    widget.controller.subagentTranscriptRevision.addListener(_onRevision);
+    widget.controller.session.addListener(_onSessionChanged);
     unawaited(_loadIndex());
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
+    _reloadThrottleTimer?.cancel();
+    widget.controller.subagentTranscriptRevision.removeListener(_onRevision);
+    widget.controller.session.removeListener(_onSessionChanged);
     _scroll.dispose();
     _inputCtrl.dispose();
     _inputFocus.dispose();
     super.dispose();
   }
 
-  void _onControllerChanged() {
+  void _onRevision() {
     if (!mounted) return;
-    setState(() {});
-    unawaited(_loadIndex(quiet: true));
+    final id = widget.controller.subagentTranscriptRevision.value.subRunId;
+    if (id != null && id != _subRunId) return;
+    if (_indexInFlight) {
+      _indexReloadPending = true;
+    } else if (!(_reloadThrottleTimer?.isActive ?? false)) {
+      unawaited(_loadIndex(quiet: true));
+    }
   }
 
-  Future<void> _loadIndex({bool quiet = false}) async {
+  void _onSessionChanged() {
+    if (!mounted) return;
+    final next = _snapshotRun(_liveRun);
+    if (next == _lastRunSnapshot) return;
+    _lastRunSnapshot = next;
+    setState(() {});
+  }
+
+  Future<void> _loadIndex({bool quiet = false, bool force = false}) async {
+    if (!force && _indexInFlight) {
+      _indexReloadPending = true;
+      return;
+    }
+    _reloadThrottleTimer?.cancel();
+    _reloadThrottleTimer = null;
+    _indexInFlight = true;
+    _indexReloadPending = false;
+    final seq = ++_indexRequestSeq;
     if (!quiet && mounted) setState(() => _loadingIndex = true);
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
         subRunId: _subRunId,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _indexRequestSeq) return;
       setState(() {
         _indexRows = slice.indexRows;
         _loadingIndex = false;
       });
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingIndex = false;
-        _statusNoteKey = subagentDiagKey(e);
-      });
+      if (!mounted || seq != _indexRequestSeq) return;
+      setState(
+        () => (_loadingIndex = false, _statusNoteKey = subagentDiagKey(e)),
+      );
+    } finally {
+      if (seq == _indexRequestSeq) {
+        _indexInFlight = false;
+        if (mounted && _indexReloadPending) {
+          _indexReloadPending = false;
+          _reloadThrottleTimer = Timer(_reloadThrottle, () {
+            if (mounted) unawaited(_loadIndex(quiet: true));
+          });
+        }
+      }
     }
   }
 
   Future<void> _toggleStep(int step) async {
     if (_expandedSteps.contains(step)) {
-      setState(() => _expandedSteps.remove(step));
-      return;
+      return setState(() => _expandedSteps.remove(step));
     }
     setState(() => _expandedSteps.add(step));
     if (_loadedSlices.containsKey(step) || _loadingSteps.contains(step)) return;
@@ -138,10 +183,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     bool interrupt = false,
   }) async {
     if (_sendingControl) return;
-    setState(() {
-      _sendingControl = true;
-      _statusNoteKey = null;
-    });
+    setState(() => (_sendingControl = true, _statusNoteKey = null));
     try {
       final res = await widget.controller.gateway.controlSubagent(
         EngineSubagentControlRequest(
@@ -159,7 +201,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
             : null;
       });
       await widget.controller.refreshAgentRuns();
-      await _loadIndex(quiet: true);
+      await _loadIndex(quiet: true, force: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _statusNoteKey = subagentDiagKey(e));
@@ -171,20 +213,20 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   void _submitComposer({bool interrupt = false}) {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty || _sendingControl) return;
-    final run = _liveRun;
-    if (run.isActive) {
-      unawaited(_sendControl('steer', message: text, interrupt: interrupt));
-    } else {
-      unawaited(_sendControl('continue', message: text));
-    }
+    final active = _liveRun.isActive;
+    unawaited(
+      _sendControl(
+        active ? 'steer' : 'continue',
+        message: text,
+        interrupt: active && interrupt,
+      ),
+    );
   }
 
   KeyEventResult _handleInputKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final composing = _inputCtrl.value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
-      return KeyEventResult.ignored;
-    }
+    final c = _inputCtrl.value.composing;
+    if (c.isValid && !c.isCollapsed) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.enter &&
         !HardwareKeyboard.instance.isShiftPressed) {
       _submitComposer();
@@ -202,10 +244,10 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     return modalRouteSemantics(
       child: Stack(
         children: [
-          subagentScrimBackdrop(
-            theme: theme,
-            label: l10n.t(L10nKey.subagentDrawerClose),
-            onDismiss: widget.onClose,
+          subagentOverlayScrim(
+            theme,
+            closeLabel: l10n.t(L10nKey.subagentDrawerClose),
+            onClose: widget.onClose,
           ),
           Align(
             alignment: AlignmentDirectional.centerEnd,
@@ -260,44 +302,61 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineAgentRun run,
-  ) => ScrollEdgeFade(
-    fadeColor: theme.bgElevated,
-    child: SingleChildScrollView(
-      controller: _scroll,
-      padding: const EdgeInsetsDirectional.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (run.partialThinkingBuffer.isNotEmpty) ...[
-            InkText.caption(run.partialThinkingBuffer, color: theme.inkMuted),
-            const SizedBox(height: 8),
-          ],
-          if (run.partialTextBuffer.isNotEmpty) ...[
-            InkText.compact(run.partialTextBuffer, color: theme.inkPrimary),
-            const SizedBox(height: 10),
-          ],
-          if (_indexRows.isEmpty && !_loadingIndex)
-            InkText.compact(
+  ) {
+    final leading = <Widget>[
+      if (run.partialThinkingBuffer.isNotEmpty)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(bottom: 8),
+          child: InkText.caption(
+            run.partialThinkingBuffer,
+            color: theme.inkMuted,
+          ),
+        ),
+      if (run.partialTextBuffer.isNotEmpty)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(bottom: 10),
+          child: InkText.compact(
+            run.partialTextBuffer,
+            color: theme.inkPrimary,
+          ),
+        ),
+    ];
+    final showEmpty = _indexRows.isEmpty && !_loadingIndex;
+    final midCount = showEmpty ? 1 : _indexRows.length;
+    final noteKey = _statusNoteKey;
+    return ScrollEdgeFade(
+      fadeColor: theme.bgElevated,
+      child: ListView.builder(
+        controller: _scroll,
+        padding: const EdgeInsetsDirectional.all(14),
+        itemCount: leading.length + midCount + (noteKey != null ? 1 : 0),
+        itemBuilder: (_, i) {
+          if (i < leading.length) return leading[i];
+          final r = i - leading.length;
+          if (showEmpty && r == 0) {
+            return InkText.compact(
               l10n.t(L10nKey.subagentDrawerEmptySteps),
               color: theme.inkMuted,
-            )
-          else
-            for (final row in _indexRows)
-              SubagentStepRow(
-                row: row,
-                open: _expandedSteps.contains(row.step),
-                entries: _loadedSlices[row.step],
-                onToggle: () => unawaited(_toggleStep(row.step)),
-              ),
-          if (_statusNoteKey case final noteKey?) ...[
-            const SizedBox(height: 8),
-            InkText.caption(
-              l10n.tRawKey(noteKey.key),
+            );
+          }
+          if (!showEmpty && r < _indexRows.length) {
+            final row = _indexRows[r];
+            return SubagentStepRow(
+              row: row,
+              open: _expandedSteps.contains(row.step),
+              entries: _loadedSlices[row.step],
+              onToggle: () => unawaited(_toggleStep(row.step)),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsetsDirectional.only(top: 8),
+            child: InkText.caption(
+              l10n.tRawKey(noteKey!.key),
               color: theme.inkSecondary,
             ),
-          ],
-        ],
+          );
+        },
       ),
-    ),
-  );
+    );
+  }
 }

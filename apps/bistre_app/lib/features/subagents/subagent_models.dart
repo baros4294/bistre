@@ -6,6 +6,10 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller_base.dart';
 
+/// Canonical subagent run identifier, falling back to `run.id`.
+String resolveSubRunId(EngineAgentRun run) =>
+    (run.subRunId != null && run.subRunId!.isNotEmpty) ? run.subRunId! : run.id;
+
 /// Tree node representing one subagent run and any nested child subagents.
 class SubagentTreeNode {
   const SubagentTreeNode({
@@ -18,12 +22,8 @@ class SubagentTreeNode {
   final int depth;
   final List<SubagentTreeNode> children;
 
-  String get effectiveSubRunId => subagentEffectiveRunId(run);
+  String get effectiveSubRunId => resolveSubRunId(run);
 }
-
-/// Returns a subagent run's effective identifier (`subRunId` if present, else `id`).
-String subagentEffectiveRunId(EngineAgentRun run) =>
-    (run.subRunId ?? '').isNotEmpty ? run.subRunId! : run.id;
 
 /// Metadata displayed in the 3-Way Diff & Conflict Preview Sheet.
 class SubagentConflictDetails {
@@ -47,45 +47,39 @@ List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
   if (subagents.isEmpty) return const <SubagentTreeNode>[];
   final sorted = List<EngineAgentRun>.of(subagents)
     ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
-  final byId = <String, EngineAgentRun>{for (final r in sorted) r.id: r};
-  final childrenMap = <String, List<EngineAgentRun>>{};
+  final byId = {for (final r in sorted) r.id: r};
+  final children = <String, List<EngineAgentRun>>{};
   final roots = <EngineAgentRun>[];
   for (final r in sorted) {
-    final parent = r.parentRunId;
-    if (parent != null && byId.containsKey(parent)) {
-      childrenMap.putIfAbsent(parent, () => <EngineAgentRun>[]).add(r);
-    } else {
-      roots.add(r);
-    }
+    final p = r.parentRunId;
+    (p != null && byId.containsKey(p) ? children[p] ??= [] : roots).add(r);
   }
-  final visited = <String>{};
-  SubagentTreeNode buildNode(EngineAgentRun run, int depth) {
-    visited.add(run.id);
-    final kids = childrenMap[run.id] ?? const <EngineAgentRun>[];
+  final seen = <String>{};
+  SubagentTreeNode build(EngineAgentRun r, int d) {
+    seen.add(r.id);
     return SubagentTreeNode(
-      run: run,
-      depth: depth,
-      children: <SubagentTreeNode>[
-        for (final k in kids)
-          if (!visited.contains(k.id)) buildNode(k, depth + 1),
+      run: r,
+      depth: d,
+      children: [
+        for (final k in children[r.id] ?? const <EngineAgentRun>[])
+          if (!seen.contains(k.id)) build(k, d + 1),
       ],
     );
   }
 
-  return <SubagentTreeNode>[
-    for (final root in roots)
-      if (!visited.contains(root.id)) buildNode(root, 0),
+  return [
+    for (final r in roots)
+      if (!seen.contains(r.id)) build(r, 0),
   ];
 }
 
 /// Maps a subagent's mode / isolation fields to its plain-word profile label.
 L10nKey subagentProfileKey(EngineAgentRun run) {
-  final lower = run.mode.toLowerCase();
-  if (lower.contains('verif')) return L10nKey.subagentProfileVerifier;
-  if (lower.contains('explor') || lower == 'plan') {
+  final m = run.mode.toLowerCase();
+  if (m.contains('verif')) return L10nKey.subagentProfileVerifier;
+  if (m.contains('explor') || m == 'plan')
     return L10nKey.subagentProfileExplore;
-  }
-  if (lower.contains('work') ||
+  if (m.contains('work') ||
       (run.worktreePath?.isNotEmpty ?? false) ||
       (run.worktreeOwner?.isNotEmpty ?? false)) {
     return L10nKey.subagentProfileWorker;
@@ -161,14 +155,14 @@ L10nKey subagentEventTypeKey(String eventType) =>
     };
 
 L10nKey? _tryStopReasonKey(String? raw) {
-  final norm = raw?.trim().toLowerCase() ?? '';
-  if (norm.isEmpty) return null;
-  return _tryControlKey(norm) ??
-      switch (norm) {
-        'daemon_restart' => L10nKey.subagentStopReasonDaemonRestart,
-        'worktree_discarded' => L10nKey.subagentStopReasonWorktreeDiscarded,
-        _ => _tryStatusKey(norm),
-      };
+  final n = raw?.trim().toLowerCase() ?? '';
+  if (n.isEmpty) return null;
+  return _tryControlKey(n) ??
+      (n == 'daemon_restart'
+          ? L10nKey.subagentStopReasonDaemonRestart
+          : n == 'worktree_discarded'
+          ? L10nKey.subagentStopReasonWorktreeDiscarded
+          : _tryStatusKey(n));
 }
 
 /// Maps a subagent stop reason or status to a localized [L10nKey].
@@ -177,9 +171,9 @@ L10nKey subagentStopReasonKey(String? raw) =>
 
 /// Maps a worktree conflict apply failure message to a localized [L10nKey].
 L10nKey subagentConflictApplyFailureKey(String raw) {
-  final trimmed = raw.trim();
-  return L10nKey.byKey[trimmed] ??
-      _tryStopReasonKey(trimmed) ??
+  final t = raw.trim();
+  return L10nKey.byKey[t] ??
+      _tryStopReasonKey(t) ??
       L10nKey.subagentConflictApplyFailed;
 }
 
@@ -188,13 +182,13 @@ String localizeSubagentCheckStatus(
   BistreLocalizationController l10n,
   String raw,
 ) {
-  final trimmed = raw.trim();
-  final mapped = _tryStopReasonKey(trimmed) ?? L10nKey.byKey[trimmed];
-  if (mapped != null) return l10n.tRawKey(mapped.key);
-  if (trimmed.isEmpty || trimmed.startsWith('diag.') || trimmed.contains('_')) {
-    return l10n.t(L10nKey.subagentStopReasonUnknown);
+  final t = raw.trim();
+  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?) {
+    return l10n.tRawKey(k.key);
   }
-  return trimmed;
+  return (t.isEmpty || t.startsWith('diag.') || t.contains('_'))
+      ? l10n.t(L10nKey.subagentStopReasonUnknown)
+      : t;
 }
 
 /// Resolves a caught error's diagnostic key through [L10nKey.byKey].
@@ -207,27 +201,24 @@ String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
   final secs = ((endMs - run.createdAtMs) / 1000).floor();
   if (secs < 1) return '<1s';
   if (secs < 60) return '${secs}s';
-  final mins = secs ~/ 60;
   final rem = secs % 60;
-  return rem == 0 ? '${mins}m' : '${mins}m ${rem}s';
-}
-
-String? _diffLinePath(String line) {
-  if (line.startsWith('+++ b/')) return line.substring(6).trim();
-  if (!line.startsWith('diff --git ')) return null;
-  final parts = line.split(' ');
-  return parts.length >= 4 && parts[3].startsWith('b/')
-      ? parts[3].substring(2).trim()
-      : null;
+  return rem == 0 ? '${secs ~/ 60}m' : '${secs ~/ 60}m ${rem}s';
 }
 
 /// Extracts unique changed file paths from a unified diff string.
 List<String> parseChangedFilesFromDiff(String diff) {
-  final out = <String>[];
   final seen = <String>{};
   for (final line in diff.split('\n')) {
-    final path = _diffLinePath(line);
-    if (path != null && path.isNotEmpty && seen.add(path)) out.add(path);
+    final path = line.startsWith('+++ b/')
+        ? line.substring(6).trim()
+        : line.startsWith('diff --git ')
+        ? switch (line.split(' ')) {
+            [_, _, _, final b, ...] when b.startsWith('b/') =>
+              b.substring(2).trim(),
+            _ => '',
+          }
+        : '';
+    if (path.isNotEmpty) seen.add(path);
   }
-  return out;
+  return seen.toList(growable: false);
 }
