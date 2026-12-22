@@ -51,14 +51,12 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
-  final TextEditingController _textController = TextEditingController();
-  final GlobalKey<ComposerPromptHostState> _promptHostKey =
-      GlobalKey<ComposerPromptHostState>();
-  late final ContentInsertionConfiguration _contentInsertion =
-      ContentInsertionConfiguration(
-        allowedMimeTypes: kComposerInsertedImageMimeTypes,
-        onContentInserted: _onKeyboardContentInserted,
-      );
+  final _textController = TextEditingController();
+  final _promptHostKey = GlobalKey<ComposerPromptHostState>();
+  late final _contentInsertion = ContentInsertionConfiguration(
+    allowedMimeTypes: kComposerInsertedImageMimeTypes,
+    onContentInserted: _onKeyboardContentInserted,
+  );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '';
@@ -110,18 +108,7 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _handleTextChanged(String text) {
-    final trimmedStart = text.trimLeft();
-    String nextTrigger = '', nextQuery = '';
-    if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
-      nextTrigger = '/';
-      nextQuery = trimmedStart.substring(1);
-    } else {
-      final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
-      if (match != null) {
-        nextTrigger = '@';
-        nextQuery = match.group(1) ?? '';
-      }
-    }
+    final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
