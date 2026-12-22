@@ -19,18 +19,19 @@ pub(crate) const FTS_REPAIR_MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// Maximum automatic background repair retries per session before stopping.
 pub(crate) const MAX_FTS_REPAIR_RETRIES: u32 = 5;
 
-/// Declarative specification for a canonical external-content FTS5 virtual table.
+/// Declarative specification for a canonical FTS5 virtual table.
 pub(crate) struct Fts5TableSpec {
     pub(crate) table: &'static str,
     pub(crate) backing_table: &'static str,
     pub(crate) create_vtab_sql: &'static str,
-    pub(crate) trigger_names: &'static [&'static str; 3],
+    pub(crate) trigger_names: &'static [&'static str],
     pub(crate) create_triggers_sql: &'static str,
     pub(crate) expected_secure_delete: i64,
+    pub(crate) external_content: bool,
 }
 
 /// Single source of truth for all FTS5 virtual tables, sync triggers, and `secure-delete` settings.
-pub(crate) const FTS5_MANIFEST: [Fts5TableSpec; 3] = [
+pub(crate) const FTS5_MANIFEST: [Fts5TableSpec; 4] = [
     Fts5TableSpec {
         table: "nodes_fts",
         backing_table: "nodes",
@@ -38,6 +39,7 @@ pub(crate) const FTS5_MANIFEST: [Fts5TableSpec; 3] = [
         trigger_names: &["nodes_ai", "nodes_ad", "nodes_au"],
         create_triggers_sql: "CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;",
         expected_secure_delete: 1,
+        external_content: true,
     },
     Fts5TableSpec {
         table: "nodes_fts_tri",
@@ -46,6 +48,16 @@ pub(crate) const FTS5_MANIFEST: [Fts5TableSpec; 3] = [
         trigger_names: &["nodes_tri_ai", "nodes_tri_ad", "nodes_tri_au"],
         create_triggers_sql: "CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;",
         expected_secure_delete: 0,
+        external_content: true,
+    },
+    Fts5TableSpec {
+        table: "nodes_fts_cjk",
+        backing_table: "nodes",
+        create_vtab_sql: "CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_cjk USING fts5(content, tokenize='unicode61');",
+        trigger_names: &["nodes_cjk_ad"],
+        create_triggers_sql: "CREATE TRIGGER IF NOT EXISTS nodes_cjk_ad AFTER DELETE ON nodes BEGIN DELETE FROM nodes_fts_cjk WHERE rowid = old.rowid; END;",
+        expected_secure_delete: 1,
+        external_content: false,
     },
     Fts5TableSpec {
         table: "memory_entries_fts",
@@ -58,6 +70,7 @@ pub(crate) const FTS5_MANIFEST: [Fts5TableSpec; 3] = [
         ],
         create_triggers_sql: "CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;",
         expected_secure_delete: 1,
+        external_content: true,
     },
 ];
 
@@ -168,7 +181,12 @@ pub(crate) fn verify_fts5_read_only(conn: &Connection) -> BistreResult<()> {
         let fts_count: i64 = conn
             .query_row(&docsize_sql, [], |r| r.get(0))
             .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
-        if backing_count != fts_count {
+        let drifted = if entry.external_content {
+            backing_count != fts_count
+        } else {
+            fts_count > backing_count
+        };
+        if drifted {
             return Err(fts_corrupt(format!("fts5_row_count_drift:{}", entry.table)));
         }
     }
@@ -214,6 +232,12 @@ pub(crate) fn verify_fts5_manifest(conn: &Connection) -> BistreResult<()> {
 pub(crate) fn rebuild_fts5_manifest_tx(tx: &mut Transaction<'_>) -> BistreResult<()> {
     for entry in &FTS5_MANIFEST {
         if !fts_table_exists(tx, entry.backing_table)? {
+            continue;
+        }
+        if !entry.external_content {
+            crate::schema_v22::rebuild_cjk_index_tx(tx)?;
+            tx.execute_batch(entry.create_triggers_sql)
+                .map_err(map_sqlite_err)?;
             continue;
         }
         let rebuild_sql = format!("INSERT INTO {t}({t}) VALUES('rebuild');", t = entry.table);

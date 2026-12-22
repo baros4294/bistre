@@ -269,10 +269,11 @@ fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i
     }
 }
 
-/// Per-table `secure-delete = 1` status tracked independently for word-indexed FTS5 tables.
+/// Per-table `secure-delete = 1` status tracked independently for word/CJK-indexed FTS5 tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FtsSecureDeleteStatus {
     pub(crate) nodes_word: bool,
+    pub(crate) nodes_cjk: bool,
     pub(crate) memory_entries: bool,
 }
 
@@ -280,30 +281,33 @@ impl FtsSecureDeleteStatus {
     pub(crate) const fn is_hardened(self, table: &str) -> bool {
         match table.as_bytes() {
             b"nodes_fts" => self.nodes_word,
+            b"nodes_fts_cjk" => self.nodes_cjk,
             b"memory_entries_fts" => self.memory_entries,
             _ => false,
         }
     }
 
     pub(crate) const fn to_bits(self) -> u8 {
-        (self.nodes_word as u8) + ((self.memory_entries as u8) << 1)
+        (self.nodes_word as u8) | ((self.memory_entries as u8) << 1) | ((self.nodes_cjk as u8) << 2)
     }
 
     pub(crate) const fn from_bits(bits: u8) -> Self {
         Self {
             nodes_word: (bits & 1) != 0,
             memory_entries: (bits & 2) != 0,
+            nodes_cjk: (bits & 4) != 0,
         }
     }
 }
 
-/// Enables FTS5 `secure-delete = 1` on `nodes_fts` and `memory_entries_fts` so word postings
-/// are overwritten directly on commit, and explicitly disables `secure-delete` on
+/// Enables FTS5 `secure-delete = 1` on `nodes_fts`, `nodes_fts_cjk`, and `memory_entries_fts` so
+/// word/CJK postings are overwritten directly on commit, and explicitly disables `secure-delete` on
 /// `nodes_fts_tri` (`0`) so `nodes_tri_ad` appends tombstones on commit and defers expensive
 /// trigram segment rewrites to the coalesced background scrub (`D4-05`).
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
     let mut status = FtsSecureDeleteStatus {
         nodes_word: true,
+        nodes_cjk: true,
         memory_entries: true,
     };
     for entry in &crate::maintenance::fts_repair::FTS5_MANIFEST {
@@ -317,10 +321,11 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSe
                 [],
             )
         {
-            if table == "nodes_fts" {
-                status.nodes_word = false;
-            } else if table == "memory_entries_fts" {
-                status.memory_entries = false;
+            match table {
+                "nodes_fts" => status.nodes_word = false,
+                "nodes_fts_cjk" => status.nodes_cjk = false,
+                "memory_entries_fts" => status.memory_entries = false,
+                _ => {}
             }
             tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
         }
@@ -334,15 +339,6 @@ pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<b
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         table,
     )
-}
-
-/// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`, retrying with bounded backoff
-/// if a concurrent reader snapshot blocks truncation (`D4-05`).
-pub(crate) fn checkpoint_truncate_checked(
-    conn: &Connection,
-    max_retries: u32,
-) -> BistreResult<CheckpointStats> {
-    checkpoint_truncate_checked_with_pool(conn, max_retries, None)
 }
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`. When `busy != 0` and a

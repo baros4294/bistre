@@ -9,7 +9,7 @@
 //! - (c) `memory_entries_fts` FTS5 BM25 virtual table + triggers (`A-007`).
 
 use bistre_protocol::BistreResult;
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::Transaction;
 
 use crate::durability::map_sqlite_err;
 use crate::schema::add_column_if_missing;
@@ -72,18 +72,16 @@ fn apply_subagent_schema_v19(tx: &Transaction<'_>) -> BistreResult<()> {
 }
 
 fn ensure_tool_execution_intents_cascade(tx: &Transaction<'_>) -> BistreResult<()> {
-    let ddl: Option<String> = tx
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_execution_intents'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
-    let needs_rebuild = ddl
+    let ddl: Option<String> = crate::query_opt(
+        tx,
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_execution_intents'",
+        [],
+        |row| row.get(0),
+    )?;
+    if ddl
         .as_deref()
-        .is_some_and(|sql| !sql.to_ascii_uppercase().contains("ON DELETE CASCADE"));
-    if needs_rebuild {
+        .is_some_and(|s| !s.to_ascii_uppercase().contains("ON DELETE CASCADE"))
+    {
         tx.execute_batch(REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL)
             .map_err(map_sqlite_err)?;
     }

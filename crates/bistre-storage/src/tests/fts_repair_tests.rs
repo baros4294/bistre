@@ -46,7 +46,8 @@ fn count_all_fts_triggers(storage: &StorageHandle) -> Result<i64, Box<dyn std::e
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' \
          AND name IN ('nodes_ai','nodes_ad','nodes_au','nodes_tri_ai','nodes_tri_ad',\
-                      'nodes_tri_au','memory_entries_ai','memory_entries_ad','memory_entries_au')",
+                      'nodes_tri_au','nodes_cjk_ad','memory_entries_ai','memory_entries_ad',\
+                      'memory_entries_au')",
         [],
         |r| r.get(0),
     )?;
@@ -102,7 +103,7 @@ fn post_boot_detects_missing_trigger_and_row_count_drift_and_repairs_automatical
     let reopened = StorageHandle::open(&db_path)?;
     reopened.flush_post_boot_maintenance();
     wait_until_fts_healthy(&reopened)?;
-    assert_eq!(count_all_fts_triggers(&reopened)?, 9);
+    assert_eq!(count_all_fts_triggers(&reopened)?, 10);
     let hits = reopened.search_nodes("unindexed_drifted_token", None, 10)?;
     assert_eq!(hits.len(), 1);
     assert_eq!(
@@ -140,7 +141,7 @@ fn rebuild_recovers_dropped_nodes_fts_and_corrupt_shadow_table_via_drop_and_crea
     }
     let storage = StorageHandle::open(&db_path)?;
     assert!(!storage.fts_stale.load(Ordering::Acquire));
-    assert_eq!(count_all_fts_triggers(&storage)?, 9);
+    assert_eq!(count_all_fts_triggers(&storage)?, 10);
     let hits = storage.search_nodes("phoenix_rebuild_signal", None, 10)?;
     assert_eq!(hits.len(), 1);
 
@@ -248,7 +249,7 @@ fn settings_import_and_reset_succeed_with_corrupt_memory_fts_and_schedule_repair
     storage.import_settings_bundle_atomic(input)?;
     assert!(storage.fts_stale.load(Ordering::Acquire));
     wait_until_fts_healthy(&storage)?;
-    assert_eq!(count_all_fts_triggers(&storage)?, 9);
+    assert_eq!(count_all_fts_triggers(&storage)?, 10);
     assert_eq!(
         storage
             .search_memory_entries("imported_nebula_value", Some("global"), None, 10)?
@@ -265,7 +266,7 @@ fn settings_import_and_reset_succeed_with_corrupt_memory_fts_and_schedule_repair
     storage.reset_user_settings_tables()?;
     assert!(storage.fts_stale.load(Ordering::Acquire));
     wait_until_fts_healthy(&storage)?;
-    assert_eq!(count_all_fts_triggers(&storage)?, 9);
+    assert_eq!(count_all_fts_triggers(&storage)?, 10);
     assert_eq!(storage.list_memory_entries(Some("global"))?.len(), 0);
     storage.shutdown()?;
     Ok(())
@@ -301,6 +302,7 @@ fn forensic_scrub_preserves_pending_when_stale_and_scrubs_memory_fts() -> TestRe
         &db_path,
         FtsSecureDeleteStatus {
             nodes_word: true,
+            nodes_cjk: true,
             memory_entries: true,
         },
         None,
@@ -327,6 +329,7 @@ fn forensic_scrub_preserves_pending_when_stale_and_scrubs_memory_fts() -> TestRe
         &db_path,
         FtsSecureDeleteStatus {
             nodes_word: true,
+            nodes_cjk: true,
             memory_entries: false,
         },
         None,
@@ -356,6 +359,7 @@ fn forensic_scrub_marks_fts_stale_on_corrupt_error() -> TestResult {
         false,
         FtsSecureDeleteStatus {
             nodes_word: true,
+            nodes_cjk: true,
             memory_entries: true,
         },
     );
@@ -456,7 +460,7 @@ fn restore_rebuilds_stale_fts_before_enabling_secure_delete() -> TestResult {
 
 #[test]
 fn manifest_and_repair_backoff_invariants_are_bounded() -> TestResult {
-    assert_eq!(FTS5_MANIFEST.len(), 3);
+    assert_eq!(FTS5_MANIFEST.len(), 4);
     assert_eq!(compute_repair_backoff(0), None);
     assert_eq!(compute_repair_backoff(1), Some(FTS_REPAIR_INITIAL_BACKOFF));
     let mut prev = Duration::ZERO;
@@ -474,24 +478,30 @@ fn manifest_and_repair_backoff_invariants_are_bounded() -> TestResult {
 #[test]
 fn secure_delete_status_and_repair_context_timers_are_exact() -> TestResult {
     let cases = [
-        (false, false, 0_u8),
-        (true, false, 1_u8),
-        (false, true, 2_u8),
-        (true, true, 3_u8),
+        (false, false, false, 0_u8),
+        (true, false, false, 1_u8),
+        (false, true, false, 2_u8),
+        (true, true, false, 3_u8),
+        (false, false, true, 4_u8),
+        (true, false, true, 5_u8),
+        (false, true, true, 6_u8),
+        (true, true, true, 7_u8),
     ];
-    for (nodes_word, memory_entries, bits) in cases {
+    for (nodes_word, memory_entries, nodes_cjk, bits) in cases {
         let status = FtsSecureDeleteStatus {
             nodes_word,
+            nodes_cjk,
             memory_entries,
         };
         assert_eq!(status.to_bits(), bits);
         assert_eq!(FtsSecureDeleteStatus::from_bits(bits), status);
         assert_eq!(status.is_hardened("nodes_fts"), nodes_word);
+        assert_eq!(status.is_hardened("nodes_fts_cjk"), nodes_cjk);
         assert_eq!(status.is_hardened("memory_entries_fts"), memory_entries);
         assert!(!status.is_hardened("nodes_fts_tri"));
     }
 
-    let ctx = FtsRepairContext::new(false, FtsSecureDeleteStatus::from_bits(3));
+    let ctx = FtsRepairContext::new(false, FtsSecureDeleteStatus::from_bits(7));
     let before_arm = Instant::now();
     assert!(ctx.arm_repair(Duration::from_secs(10)));
     assert!(!ctx.arm_repair(Duration::from_secs(10)));
@@ -537,7 +547,7 @@ fn forensic_scrub_skips_missing_vtab_and_preserves_non_corrupt_errors() -> TestR
 
     // 1. Read-only connection returns a non-corrupt error and must not mark FTS stale.
     let ro_conn = open_readonly_connection(&db_path)?;
-    let repair_ctx = FtsRepairContext::new(false, FtsSecureDeleteStatus::from_bits(3));
+    let repair_ctx = FtsRepairContext::new(false, FtsSecureDeleteStatus::from_bits(7));
     let Err(ro_err) = scrub_fts5_for_forensic_delete(
         &ro_conn,
         repair_ctx.secure_delete_status(),
@@ -554,7 +564,7 @@ fn forensic_scrub_skips_missing_vtab_and_preserves_non_corrupt_errors() -> TestR
     conn.execute_batch("DROP TABLE nodes_fts_tri;")?;
     assert!(scrub_fts5_for_forensic_delete(
         &conn,
-        FtsSecureDeleteStatus::from_bits(3),
+        FtsSecureDeleteStatus::from_bits(7),
         None
     )?);
 
@@ -623,7 +633,7 @@ fn post_boot_cleans_orphan_logs_on_fresh_db_and_skips_fts_check_when_already_sta
     storage.shutdown()?;
 
     let ro_conn = open_readonly_connection(&db_path)?;
-    let stale_ctx = FtsRepairContext::new(true, FtsSecureDeleteStatus::from_bits(3));
+    let stale_ctx = FtsRepairContext::new(true, FtsSecureDeleteStatus::from_bits(7));
     let signal = (Mutex::new(PostBootSignal::RunNow), Condvar::new());
     let (tx, rx) = mpsc::sync_channel(4);
     run_post_boot_fts_verification(&ro_conn, &tx, &stale_ctx, &signal);

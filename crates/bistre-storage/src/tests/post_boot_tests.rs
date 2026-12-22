@@ -257,7 +257,7 @@ fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestRe
     let conn = open_writer_connection(&db_path, false)?;
     let before = conn.total_changes();
     let status = enable_fts5_secure_delete(&conn)?;
-    assert!(status.nodes_word && status.memory_entries);
+    assert!(status.nodes_word && status.nodes_cjk && status.memory_entries);
     assert_eq!(
         conn.total_changes(),
         before,
