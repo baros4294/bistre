@@ -95,12 +95,12 @@ final class _MathSpokenWriter {
   String writeList(List<MathNode> nodes, int depth) {
     if (nodes.isEmpty) return '';
     if (depth >= kMaxMathSpokenDepth || _nodes <= 0) {
-      return _fallbackPlainNodes(nodes, l10n);
+      return _fallbackPlainNodes(nodes);
     }
     final parts = <String>[];
     for (var i = 0; i < nodes.length; i++) {
       if (_nodes <= 0) {
-        final tail = _fallbackPlainNodes(nodes.sublist(i), l10n);
+        final tail = _fallbackPlainNodes(nodes.sublist(i));
         if (tail.isNotEmpty) parts.add(tail);
         break;
       }
@@ -115,7 +115,7 @@ final class _MathSpokenWriter {
       _normalizeSpoken(writeList(nodes, depth));
 
   String _writeNode(MathNode node, int depth) => switch (node) {
-    MathTextNode(:final text) => _speakText(text, l10n),
+    MathTextNode(:final text) => _speakText(text),
     MathFracNode() => _speakFraction(node, depth),
     MathSqrtNode(:final body) => _speakSqrt(body, depth),
     MathScriptNode() => _speakScript(node, depth),
@@ -201,6 +201,66 @@ final class _MathSpokenWriter {
       'content': spokenRows.join('; '),
     });
   }
+
+  String _speakText(String raw) {
+    if (raw.isEmpty) return '';
+    final out = StringBuffer();
+    for (final rune in raw.runes) {
+      final ch = String.fromCharCode(rune);
+      final overrideKey = _kSpokenOverrideKeys[ch];
+      if (overrideKey != null) {
+        out.write(' ${l10n.t(overrideKey)} ');
+      } else if (_kSpokenGreekAndTex[ch] case final greek?) {
+        final spoken = greek.isUpper
+            ? l10n.t(L10nKey.chatMathSpokenCapital, {'letter': greek.name})
+            : greek.name;
+        out.write(' $spoken ');
+      } else {
+        out.write(ch);
+      }
+    }
+    return _normalizeSpoken(out.toString());
+  }
+
+  String _fallbackPlainNodes(List<MathNode> nodes) {
+    final out = StringBuffer();
+    _collectFallbackList(nodes, out, 0);
+    final s = _normalizeSpoken(out.toString());
+    return s.length <= _kMaxFallbackTailChars
+        ? s
+        : s.substring(0, _kMaxFallbackTailChars).trimRight();
+  }
+
+  void _collectFallbackList(List<MathNode> list, StringBuffer out, int level) {
+    if (out.length >= _kMaxFallbackTailChars || level > 4) return;
+    for (final node in list) {
+      if (out.length >= _kMaxFallbackTailChars) return;
+      _collectFallbackNode(node, out, level);
+    }
+  }
+
+  void _collectFallbackNode(MathNode node, StringBuffer out, int level) {
+    switch (node) {
+      case MathTextNode(:final text):
+        final spoken = _speakText(text);
+        if (spoken.isNotEmpty) out.write(out.isEmpty ? spoken : ' $spoken');
+      case MathFracNode(:final num, :final den):
+        _collectFallbackList(num, out, level + 1);
+        _collectFallbackList(den, out, level + 1);
+      case MathSqrtNode(:final body):
+        _collectFallbackList(body, out, level + 1);
+      case MathScriptNode(:final base, :final sup, :final sub):
+        _collectFallbackNode(base, out, level + 1);
+        if (sub != null) _collectFallbackList(sub, out, level + 1);
+        if (sup != null) _collectFallbackList(sup, out, level + 1);
+      case MathMatrixNode(:final rows):
+        for (final row in rows) {
+          for (final cell in row) {
+            _collectFallbackList(cell, out, level + 1);
+          }
+        }
+    }
+  }
 }
 
 bool _hasCompound(List<MathNode> nodes) => nodes.any(
@@ -216,82 +276,6 @@ bool _isSimpleRadicand(List<MathNode> body) {
       !_hasCompound(num) && !_hasCompound(den),
     _ => false,
   };
-}
-
-String _speakText(String raw, BistreLocalizationController l10n) {
-  if (raw.isEmpty) return '';
-  final out = StringBuffer();
-  for (final rune in raw.runes) {
-    final ch = String.fromCharCode(rune);
-    final overrideKey = _kSpokenOverrideKeys[ch];
-    if (overrideKey != null) {
-      out.write(' ${l10n.t(overrideKey)} ');
-      continue;
-    }
-    final greek = _kSpokenGreekAndTex[ch];
-    if (greek != null) {
-      final spoken = greek.isUpper
-          ? l10n.t(L10nKey.chatMathSpokenCapital, {'letter': greek.name})
-          : greek.name;
-      out.write(' $spoken ');
-      continue;
-    }
-    out.write(ch);
-  }
-  return _normalizeSpoken(out.toString());
-}
-
-String _fallbackPlainNodes(
-  List<MathNode> nodes,
-  BistreLocalizationController l10n,
-) {
-  final out = StringBuffer();
-  _collectFallbackList(nodes, out, 0, l10n);
-  final s = _normalizeSpoken(out.toString());
-  return s.length <= _kMaxFallbackTailChars
-      ? s
-      : s.substring(0, _kMaxFallbackTailChars).trimRight();
-}
-
-void _collectFallbackList(
-  List<MathNode> list,
-  StringBuffer out,
-  int level,
-  BistreLocalizationController l10n,
-) {
-  if (out.length >= _kMaxFallbackTailChars || level > 4) return;
-  for (final node in list) {
-    if (out.length >= _kMaxFallbackTailChars) return;
-    _collectFallbackNode(node, out, level, l10n);
-  }
-}
-
-void _collectFallbackNode(
-  MathNode node,
-  StringBuffer out,
-  int level,
-  BistreLocalizationController l10n,
-) {
-  switch (node) {
-    case MathTextNode(:final text):
-      final spoken = _speakText(text, l10n);
-      if (spoken.isNotEmpty) out.write(out.isEmpty ? spoken : ' $spoken');
-    case MathFracNode(:final num, :final den):
-      _collectFallbackList(num, out, level + 1, l10n);
-      _collectFallbackList(den, out, level + 1, l10n);
-    case MathSqrtNode(:final body):
-      _collectFallbackList(body, out, level + 1, l10n);
-    case MathScriptNode(:final base, :final sup, :final sub):
-      _collectFallbackNode(base, out, level + 1, l10n);
-      if (sub != null) _collectFallbackList(sub, out, level + 1, l10n);
-      if (sup != null) _collectFallbackList(sup, out, level + 1, l10n);
-    case MathMatrixNode(:final rows):
-      for (final row in rows) {
-        for (final cell in row) {
-          _collectFallbackList(cell, out, level + 1, l10n);
-        }
-      }
-  }
 }
 
 String _normalizeSpoken(String input) => input

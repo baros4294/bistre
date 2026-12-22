@@ -26,8 +26,8 @@ void main() {
     messenger.setMockMethodCallHandler(desktop, (_) async => null);
     final nullRes = await runComputerUseActionImpl(
       desktop,
-      phone,
       const <String, Object?>{'action': 'screenshot'},
+      phoneUseChannel: phone,
       translateKey: vi.t,
     );
     expect(nullRes['ok'], isFalse);
@@ -39,8 +39,8 @@ void main() {
     );
     final noMsgErr = await runComputerUseActionImpl(
       desktop,
-      phone,
       const <String, Object?>{'action': 'screenshot'},
+      phoneUseChannel: phone,
       translateKey: ar.t,
     );
     expect(noMsgErr['ok'], isFalse);
@@ -53,8 +53,8 @@ void main() {
     );
     final nativeMsgErr = await runComputerUseActionImpl(
       desktop,
-      phone,
       const <String, Object?>{'action': 'screenshot'},
+      phoneUseChannel: phone,
       translateKey: ar.t,
     );
     expect(nativeMsgErr['ok'], isFalse);
@@ -63,8 +63,8 @@ void main() {
     messenger.setMockMethodCallHandler(desktop, null);
     final missingRes = await runComputerUseActionImpl(
       desktop,
-      phone,
       const <String, Object?>{'action': 'screenshot'},
+      phoneUseChannel: phone,
       translateKey: vi.t,
     );
     expect(missingRes['ok'], isFalse);

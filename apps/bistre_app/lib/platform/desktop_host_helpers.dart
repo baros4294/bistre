@@ -17,6 +17,22 @@ int _linuxWavGeneration = 0;
 Future<void> _linuxWavTail = Future<void>.value();
 int _linuxWavQueued = 0;
 const int _kMaxLinuxQueuedWavChunks = 64;
+const MethodChannel _kPhoneUseChannel = MethodChannel('bistre/phone_use');
+
+Future<bool> _invokeBool(
+  MethodChannel channel,
+  String method, [
+  Object? args,
+]) async {
+  try {
+    return await channel.invokeMethod<bool>(method, args) ?? false;
+  } on PlatformException catch (e) {
+    debugPrint('[bistre] $method failed: ${e.code}');
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
 
 Future<bool> playWavBytesImpl(
   MethodChannel channel,
@@ -31,18 +47,10 @@ Future<bool> playWavBytesImpl(
     );
   }
   if (!(Platform.isWindows || Platform.isAndroid)) return false;
-  try {
-    return await channel.invokeMethod<bool>('playWavBytes', {
-          'bytes': Uint8List.fromList(wavBytes),
-          'waitForCompletion': waitForCompletion,
-        }) ??
-        false;
-  } on PlatformException catch (e) {
-    debugPrint('[bistre] playWavBytes failed: ${e.code}');
-    return false;
-  } on MissingPluginException {
-    return false;
-  }
+  return _invokeBool(channel, 'playWavBytes', <String, Object?>{
+    'bytes': Uint8List.fromList(wavBytes),
+    'waitForCompletion': waitForCompletion,
+  });
 }
 
 Future<bool> playLinuxWavBytesImpl(
@@ -120,14 +128,7 @@ Future<bool> speakTextAloudImpl(
     }
   }
   if (!(Platform.isAndroid || Platform.isWindows)) return false;
-  try {
-    return await channel.invokeMethod<bool>('speakTextAloud', payload) ?? false;
-  } on PlatformException catch (e) {
-    debugPrint('[bistre] speakTextAloud failed: ${e.code}');
-    return false;
-  } on MissingPluginException {
-    return false;
-  }
+  return _invokeBool(channel, 'speakTextAloud', payload);
 }
 
 Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
@@ -141,23 +142,21 @@ Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
     }
   }
   if (Platform.isWindows || Platform.isAndroid || Platform.isLinux) {
-    try {
-      await channel.invokeMethod<bool>('stopAudioPlayback');
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] stopAudioPlayback failed: ${e.code}');
-    } on MissingPluginException {
-      return;
-    }
+    await _invokeBool(channel, 'stopAudioPlayback');
   }
 }
 
 Future<Map<String, Object?>> runComputerUseActionImpl(
   MethodChannel desktopChannel,
-  MethodChannel phoneUseChannel,
   Map<String, Object?> action, {
+  MethodChannel phoneUseChannel = _kPhoneUseChannel,
   String Function(L10nKey key)? translateKey,
 }) async {
   String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
+  Map<String, Object?> fail(String msg) => <String, Object?>{
+    'ok': false,
+    'outputText': msg,
+  };
   try {
     final res = Platform.isAndroid
         ? await phoneUseChannel.invokeMethod<Map<Object?, Object?>>(
@@ -168,12 +167,7 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
             'computerUse',
             action,
           );
-    if (res == null) {
-      return <String, Object?>{
-        'ok': false,
-        'outputText': tr(L10nKey.hostActionNoResult),
-      };
-    }
+    if (res == null) return fail(tr(L10nKey.hostActionNoResult));
     return <String, Object?>{
       'ok': res['ok'] as bool? ?? false,
       'outputText': res['outputText'] as String? ?? '',
@@ -181,14 +175,8 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
         'imageBase64': res['imageBase64'] as String,
     };
   } on PlatformException catch (e) {
-    return <String, Object?>{
-      'ok': false,
-      'outputText': e.message ?? tr(L10nKey.hostActionFailed),
-    };
+    return fail(e.message ?? tr(L10nKey.hostActionFailed));
   } on MissingPluginException {
-    return <String, Object?>{
-      'ok': false,
-      'outputText': tr(L10nKey.hostActionScreenBridgeUnavailable),
-    };
+    return fail(tr(L10nKey.hostActionScreenBridgeUnavailable));
   }
 }

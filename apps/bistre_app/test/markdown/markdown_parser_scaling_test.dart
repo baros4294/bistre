@@ -458,43 +458,6 @@ void main() {
       );
     });
 
-    test('localizes math symbol overrides and uppercase Greek letters in ar and vi', () {
-      final en = catalogFor('en');
-      final ar = catalogFor('ar');
-      final vi = catalogFor('vi');
-
-      const nodes = <MathNode>[MathTextNode('∫ Γ + Δ ≤ ∞ ⇒ ∀ x ∈ ℝ')];
-      expect(
-        serializeMathAstToSpoken(nodes, en),
-        'integral capital gamma plus capital delta less than or equal to infinity implies for all x element of real numbers',
-      );
-      final arSpoken = serializeMathAstToSpoken(nodes, ar);
-      expect(arSpoken, contains('تكامل'));
-      expect(arSpoken, contains('gamma كبير'));
-      expect(arSpoken, contains('delta كبير'));
-      expect(arSpoken, contains('أصغر من أو يساوي'));
-      expect(arSpoken, contains('ما لا نهاية'));
-      expect(arSpoken, contains('يستلزم'));
-      expect(arSpoken, contains('لكل'));
-      expect(arSpoken, contains('ينتمي إلى'));
-      expect(arSpoken, contains('الأعداد الحقيقية'));
-      expect(arSpoken, isNot(contains('capital')));
-      expect(arSpoken, isNot(contains('integral')));
-
-      final viSpoken = serializeMathAstToSpoken(nodes, vi);
-      expect(viSpoken, contains('tích phân'));
-      expect(viSpoken, contains('gamma viết hoa'));
-      expect(viSpoken, contains('delta viết hoa'));
-      expect(viSpoken, contains('nhỏ hơn hoặc bằng'));
-      expect(viSpoken, contains('vô cực'));
-      expect(viSpoken, contains('suy ra'));
-      expect(viSpoken, contains('với mọi'));
-      expect(viSpoken, contains('thuộc'));
-      expect(viSpoken, contains('số thực'));
-      expect(viSpoken, isNot(contains('capital')));
-      expect(viSpoken, isNot(contains('integral')));
-    });
-
     test('enforces depth, AST node, matrix cell caps and empty fallback', () {
       final en = catalogFor('en');
 

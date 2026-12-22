@@ -73,15 +73,9 @@ class AndroidAccessibilityStatus {
 class BistrePowerGuardHost {
   const BistrePowerGuardHost._();
 
-  static const MethodChannel _powerChannel = MethodChannel(
-    'dev.bistre.app/power_guard',
-  );
-  static const MethodChannel _termuxChannel = MethodChannel(
-    'dev.bistre.app/termux',
-  );
-  static const MethodChannel _phoneUseChannel = MethodChannel(
-    'bistre/phone_use',
-  );
+  static const _powerChannel = MethodChannel('dev.bistre.app/power_guard');
+  static const _termuxChannel = MethodChannel('dev.bistre.app/termux');
+  static const _phoneUseChannel = MethodChannel('bistre/phone_use');
 
   static bool get isAndroid => Platform.isAndroid;
 
@@ -90,14 +84,9 @@ class BistrePowerGuardHost {
   ) {
     if (!Platform.isAndroid) return;
     _powerChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onPowerEvent') {
-        final args = call.arguments;
-        if (args is Map<Object?, Object?>) {
-          final kind = args['event'] as String?;
-          if (kind != null && kind.isNotEmpty) {
-            onEvent(kind);
-          }
-        }
+      if (call.arguments case {'event': final String kind}
+          when call.method == 'onPowerEvent' && kind.isNotEmpty) {
+        onEvent(kind);
       }
     });
   }
@@ -204,8 +193,10 @@ class BistrePowerGuardHost {
     @visibleForTesting bool? isAndroidOverride,
   }) async {
     String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
+    ({bool ok, String outputText}) fail(String msg) =>
+        (ok: false, outputText: msg);
     if (!(isAndroidOverride ?? Platform.isAndroid)) {
-      return (ok: false, outputText: tr(L10nKey.hostTermuxAndroidOnly));
+      return fail(tr(L10nKey.hostTermuxAndroidOnly));
     }
     try {
       final raw = await _termuxChannel.invokeMethod<Map<Object?, Object?>>(
@@ -216,20 +207,15 @@ class BistrePowerGuardHost {
           'timeoutMs': timeoutMs,
         },
       );
-      if (raw == null) {
-        return (ok: false, outputText: tr(L10nKey.hostTermuxNoResponse));
-      }
+      if (raw == null) return fail(tr(L10nKey.hostTermuxNoResponse));
       return (
         ok: raw['ok'] as bool? ?? false,
         outputText: raw['outputText'] as String? ?? '',
       );
     } on PlatformException catch (e) {
-      return (
-        ok: false,
-        outputText: e.message ?? tr(L10nKey.hostTermuxInvocationFailed),
-      );
+      return fail(e.message ?? tr(L10nKey.hostTermuxInvocationFailed));
     } on MissingPluginException {
-      return (ok: false, outputText: tr(L10nKey.hostTermuxChannelUnavailable));
+      return fail(tr(L10nKey.hostTermuxChannelUnavailable));
     }
   }
 

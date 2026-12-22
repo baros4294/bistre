@@ -129,36 +129,31 @@ bool isSearchOrListTool(String name) => const {
 String extractToolTarget(ToolActivityEntry e, Map<String, Object?> args) {
   final lower = e.toolName.toLowerCase();
   if (lower == 'skill_load') return '';
-  if (isShellTool(lower)) {
-    final cmd = (args['command'] as String? ?? '').trim();
-    if (cmd.isNotEmpty) return clipText(cmd.replaceAll('\n', ' '), 96);
+  String argStr(String k) => (args[k] as String? ?? '').trim();
+  if (isShellTool(lower) && argStr('command').isNotEmpty) {
+    return clipText(argStr('command').replaceAll('\n', ' '), 96);
   }
-  if (lower == 'web_fetch') {
-    final url = (args['url'] as String? ?? '').trim();
-    if (url.isNotEmpty) return _prettyUrl(url);
+  if (lower == 'web_fetch' && argStr('url').isNotEmpty) {
+    return _prettyUrl(argStr('url'));
   }
-  if (lower == 'web_search') {
-    final q = (args['query'] as String? ?? '').trim();
-    if (q.isNotEmpty) return clipText(q, 96);
+  if (lower == 'web_search' && argStr('query').isNotEmpty) {
+    return clipText(argStr('query'), 96);
   }
   if (lower == 'agent_delegate') {
-    final tasks = args['tasks'];
-    if (tasks is List && tasks.isNotEmpty) {
+    if (args['tasks'] case final List<Object?> tasks when tasks.isNotEmpty) {
       final first = tasks.first.toString().trim();
       return tasks.length == 1
           ? clipText(first, 80)
           : '${clipText(first, 60)} (+${tasks.length - 1})';
     }
-    final task = (args['task'] as String? ?? '').trim();
-    if (task.isNotEmpty) return clipText(task, 96);
+    if (argStr('task').isNotEmpty) return clipText(argStr('task'), 96);
   }
   final path = (args['path'] ?? args['from'] ?? '').toString().trim();
   if (path.isNotEmpty) {
     final range = _rangeForEntry(lower, args, e.diffText);
     return range == null ? path : '$path $range';
   }
-  final pattern = (args['pattern'] as String? ?? '').trim();
-  if (pattern.isNotEmpty) return clipText(pattern, 80);
+  if (argStr('pattern').isNotEmpty) return clipText(argStr('pattern'), 80);
   // Strip raw tool name prefix from summary fallback if present.
   var fallback = e.summary.trim();
   if (fallback.toLowerCase() == lower) return '';
@@ -337,67 +332,6 @@ String consequenceHeaderLabel({
   }
 
   return secondary.isEmpty ? lead : l10n.joinMeta([lead, secondary.join(', ')]);
-}
-
-/// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
-/// tool call when core has not emitted `diffText` yet (prevents raw JSON dumps on approval).
-String? synthesizePendingEditDiff(
-  String toolName,
-  Map<String, Object?> args,
-  BistreLocalizationController l10n,
-) {
-  final lower = toolName.toLowerCase();
-  if (!isEditTool(lower)) return null;
-  final path = (args['path'] as String? ?? '').trim();
-  final buf = StringBuffer();
-  if (path.isNotEmpty) {
-    buf
-      ..writeln('--- $path')
-      ..writeln('+++ $path');
-  }
-  void writeLines(String prefix, String text) {
-    final lines = text.split('\n');
-    final capped = lines.length > 80 ? lines.sublist(0, 80) : lines;
-    for (final line in capped) {
-      buf.writeln('$prefix$line');
-    }
-    if (lines.length > 80) {
-      buf.writeln(
-        l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
-      );
-    }
-  }
-
-  bool writePair(Map<String, Object?> m, {bool includeContent = false}) {
-    final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
-        .toString();
-    final newStr =
-        (m['new_string'] ??
-                m['new_text'] ??
-                m['new'] ??
-                (includeContent ? m['content'] : null) ??
-                '')
-            .toString();
-    if (oldStr.isNotEmpty) writeLines('-', oldStr);
-    if (newStr.isNotEmpty) writeLines('+', newStr);
-    return oldStr.isNotEmpty || newStr.isNotEmpty;
-  }
-
-  if (lower == 'fs_multi_edit' || args['edits'] is List) {
-    final edits = args['edits'];
-    if (edits is List && edits.isNotEmpty) {
-      for (var i = 0; i < edits.length; i++) {
-        final item = edits[i];
-        if (item is! Map<String, Object?>) continue;
-        buf.writeln('@@ edit ${i + 1} @@');
-        writePair(item);
-      }
-      return buf.toString().trimRight();
-    }
-  }
-
-  if (!writePair(args, includeContent: true)) return null;
-  return buf.toString().trimRight();
 }
 
 /// Counts non-empty match or file rows in `glob`, `grep`, or `fs_list` output.

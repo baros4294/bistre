@@ -108,16 +108,16 @@ class BistreDesktopHost {
       case 'onQuickEntry':
         _notifyVoid(_quickEntryListeners);
       case 'onFilesDropped':
-        final raw = call.arguments;
-        if (raw is List) {
-          _notify(_filesDroppedListeners, <String>[
-            for (final p in raw)
-              if (p is String && p.isNotEmpty) p,
-          ]);
+        if (call.arguments case final List<Object?> raw) {
+          _notify(
+            _filesDroppedListeners,
+            raw.whereType<String>().where((p) => p.isNotEmpty).toList(),
+          );
         }
       case 'onMicPcmChunk':
-        final b64 = call.arguments;
-        if (b64 is String && b64.isNotEmpty) _notify(_micPcmListeners, b64);
+        if (call.arguments case final String b64 when b64.isNotEmpty) {
+          _notify(_micPcmListeners, b64);
+        }
       case 'onWindowBoundsChanged':
         final bounds = _parseWindowBounds(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
@@ -255,11 +255,8 @@ class BistreDesktopHost {
     final files = <String>[];
     Uint8List? png;
     if (raw is Map<Object?, Object?>) {
-      final listed = raw['files'];
-      if (listed is List) {
-        for (final p in listed) {
-          if (p is String && p.isNotEmpty) files.add(p);
-        }
+      if (raw['files'] case final List<Object?> listed) {
+        files.addAll(listed.whereType<String>().where((p) => p.isNotEmpty));
       }
       final b64 = raw['png'];
       // Base64 holds 3 bytes in every 4 characters.
@@ -568,12 +565,8 @@ class BistreDesktopHost {
   /// Opens `dirPath` in the native OS file explorer (safe local folders only).
   static Future<void> openFolder(String dirPath) async {
     final safePath = await _resolveSafeLocalEntityAsync(dirPath, isDir: true);
-    if (safePath == null) return;
-    if (Platform.isWindows) {
-      await _invokeBool('openFolder', {'path': safePath});
-    } else if (Platform.isLinux) {
-      await _invokeHostOrLinux('openFolder', 'open_folder', {'path': safePath});
-    }
+    if (safePath == null || (!Platform.isWindows && !Platform.isLinux)) return;
+    await _invokeHostOrLinux('openFolder', 'open_folder', {'path': safePath});
   }
 
   /// `true` for an existing local file that is neither a Windows UNC network path nor named
@@ -886,19 +879,10 @@ class BistreDesktopHost {
   static Future<bool> speakTextAloud(String text, {String? locale}) =>
       speakTextAloudImpl(_channel, text, locale: locale);
 
-  static const MethodChannel _phoneUseChannel = MethodChannel(
-    'bistre/phone_use',
-  );
-
   /// Executes one approved `computer_use` (desktop) or `phone_use` (Android) host action
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.
   static Future<Map<String, Object?>> runComputerUseAction(
     Map<String, Object?> action, {
     String Function(L10nKey key)? translateKey,
-  }) => runComputerUseActionImpl(
-    _channel,
-    _phoneUseChannel,
-    action,
-    translateKey: translateKey,
-  );
+  }) => runComputerUseActionImpl(_channel, action, translateKey: translateKey);
 }
