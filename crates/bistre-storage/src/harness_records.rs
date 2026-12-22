@@ -1,5 +1,13 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
+use bistre_protocol::{BistreError, DiagnosticKey};
+use rusqlite::{OptionalExtension, params_from_iter, types::Value};
+
+use crate::migrations::scoped_search::{
+    MemoryAccessScope, MemoryScopeFilter, append_memory_access, append_memory_filter,
+};
+use crate::search::SqlQuery;
+
 use super::{
     BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
     WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row,
@@ -196,25 +204,73 @@ impl StorageHandle {
         source_thread_id: Option<String>,
         pinned: bool,
     ) -> BistreResult<MemoryEntryRecord> {
-        let entry_id = id
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| Uuid::now_v7().to_string());
-        let now = now_unix_ms();
         let entry = MemoryEntryRecord {
-            id: entry_id,
+            id: id.unwrap_or_default(),
             scope,
             scope_id,
             key,
             content,
             source_thread_id,
             pinned,
-            updated_at_ms: now,
+            updated_at_ms: 0,
         };
-        let entry_to_write = entry.clone();
+        self.upsert_memory_entry_checked(None, entry)
+    }
+
+    /// Upserts a memory entry only if both the target `(scope, scope_id)` and any existing row
+    /// matching `entry.id` belong to `access`.
+    pub fn upsert_memory_entry_scoped(
+        &self,
+        access: &MemoryAccessScope<'_>,
+        mut entry: MemoryEntryRecord,
+    ) -> BistreResult<MemoryEntryRecord> {
+        entry.source_thread_id = Some(access.thread_id.to_owned());
+        self.upsert_memory_entry_checked(Some(access), entry)
+    }
+
+    fn upsert_memory_entry_checked(
+        &self,
+        access: Option<&MemoryAccessScope<'_>>,
+        mut entry: MemoryEntryRecord,
+    ) -> BistreResult<MemoryEntryRecord> {
+        if let Some(guard) = access
+            && !guard.allows(&entry.scope, &entry.scope_id)
+        {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ToolPathDenied,
+                "memory_scope_denied",
+            ));
+        }
+        let caller_id = (!entry.id.trim().is_empty()).then(|| entry.id.trim().to_owned());
+        entry.id = caller_id
+            .clone()
+            .unwrap_or_else(|| Uuid::now_v7().to_string());
+        entry.updated_at_ms = now_unix_ms();
+        let to_write = entry.clone();
+        let owner = access.map(|a| (a.thread_id.to_owned(), a.project_id.map(str::to_owned)));
         self.write_node_change(move |conn| {
+            if let (Some((tid, pid)), Some(existing_id)) = (&owner, &caller_id) {
+                let existing: Option<(String, String)> = conn
+                    .query_row(
+                        "SELECT scope, scope_id FROM memory_entries WHERE id = ?1",
+                        [existing_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(map_sqlite_err)?;
+                let guard = MemoryAccessScope::new(tid, pid.as_deref());
+                if let Some((ex_scope, ex_id)) = existing
+                    && !guard.allows(&ex_scope, &ex_id)
+                {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::ToolPathDenied,
+                        "memory_scope_denied",
+                    ));
+                }
+            }
             upsert_memory_entry_on(
                 conn,
-                &entry_to_write,
+                &to_write,
                 MemorySourceThreadConflict::OverwriteSourceThread,
             )
         })?;
@@ -223,24 +279,30 @@ impl StorageHandle {
 
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
+        self.list_memory_entries_inner(MemoryScopeFilter::Unscoped(scope, None))
+    }
+
+    /// Lists persistent memory entries visible within `access` (optionally narrowed to `scope`).
+    pub fn list_memory_entries_scoped(
+        &self,
+        scope: Option<&str>,
+        access: &MemoryAccessScope<'_>,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
+        self.list_memory_entries_inner(MemoryScopeFilter::Scoped(scope, access))
+    }
+
+    fn list_memory_entries_inner(
+        &self,
+        filter: MemoryScopeFilter<'_>,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        if let Some(sc) = scope {
-            crate::query_all(
-                &conn,
-                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
-                [sc],
-                map_memory_row,
-            )
-        } else {
-            crate::query_all(
-                &conn,
-                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
-                [],
-                map_memory_row,
-            )
-        }
+        let mut q = SqlQuery::new(
+            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms \
+             FROM memory_entries WHERE 1=1",
+        );
+        append_memory_filter(&mut q, "", filter);
+        q.sql.push_str(" ORDER BY pinned DESC, updated_at_ms DESC");
+        q.query(&conn, map_memory_row)
     }
 
     /// Deletes a memory entry by ID.
@@ -248,6 +310,30 @@ impl StorageHandle {
         self.write_node_change(move |conn| {
             conn.execute("DELETE FROM memory_entries WHERE id = ?1", [&entry_id])
                 .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
+    /// Deletes a memory entry by ID only if it belongs to `access`; returns `StorageNotFound` when
+    /// no owned row matched.
+    pub fn delete_memory_entry_scoped(
+        &self,
+        entry_id: String,
+        access: &MemoryAccessScope<'_>,
+    ) -> BistreResult<()> {
+        let mut q = SqlQuery::new("DELETE FROM memory_entries WHERE id = ?1");
+        q.bind.push(Value::Text(entry_id));
+        append_memory_access(&mut q, "", None, access);
+        self.write_node_change(move |conn| {
+            let deleted = conn
+                .execute(&q.sql, params_from_iter(q.bind.iter()))
+                .map_err(map_sqlite_err)?;
+            if deleted == 0 {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::StorageNotFound,
+                    "memory_entry_not_found",
+                ));
+            }
             Ok(())
         })
     }

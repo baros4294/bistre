@@ -80,7 +80,7 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use maintenance::post_boot::{IntegrityFaultListener, StartupIntegrityMode};
-pub use migrations::scoped_search::ScopedHistoryQuery;
+pub use migrations::scoped_search::{MemoryAccessScope, ScopedHistoryQuery};
 pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 pub use read_pool::ReadPoolQuiesceGuard;

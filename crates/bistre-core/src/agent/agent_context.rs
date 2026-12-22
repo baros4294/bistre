@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier, TrustPreset,
 };
-use bistre_storage::StorageHandle;
+use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
 use crate::skills;
@@ -243,22 +243,24 @@ pub(crate) fn append_agent_prompt_context(
         }
     }
 
-    match storage.list_memory_entries(None) {
+    let project_id = resolve_thread_project(storage, thread_id).unwrap_or_else(|err| {
+        tracing::warn!(
+            key = err.key.as_key(),
+            "thread project lookup unavailable for memory prompt context"
+        );
+        None
+    });
+    let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
+    match storage.list_memory_entries_scoped(None, &access) {
         Ok(entries) => {
-            let mut mem = String::new();
-            for e in entries
-                .iter()
-                .filter(|e| e.scope == "global" || e.scope_id == thread_id || e.pinned)
-            {
-                mem.push_str("- ");
-                mem.push_str(&e.key);
-                mem.push_str(": ");
-                mem.push_str(e.content.trim());
-                mem.push('\n');
-            }
-            if !mem.is_empty() {
+            if !entries.is_empty() {
+                let mem = entries
+                    .iter()
+                    .map(|e| format!("- {}: {}", e.key, e.content.trim()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 let bounded =
-                    truncate_utf8(format!("[Saved memory]\n{mem}"), MAX_SAVED_MEMORY_BYTES);
+                    truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
                 append_prompt_section(prompt, &bounded);
             }
         }
@@ -300,14 +302,20 @@ fn ok_tool_output(
     }
 }
 
-/// Executes `skill_load` against any bound workspace root (fail closed on path escape).
-pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let raw_path = args
-        .get("path")
+fn opt_trimmed_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+}
+
+fn req_trimmed_str<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
+    opt_trimmed_str(args, key).ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
+}
+
+/// Executes `skill_load` against any bound workspace root (fail closed on path escape).
+pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<ToolExecutionOutput> {
+    let raw_path = req_trimmed_str(args, "path")?;
     if roots.is_empty() {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageNotFound,
@@ -338,6 +346,27 @@ pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<To
     Err(last_err)
 }
 
+fn resolve_thread_project(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<Option<String>> {
+    Ok(storage
+        .get_kv_meta(&format!("thread_project:{thread_id}"))?
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty()))
+}
+
+fn format_memory_entries(items: &[bistre_protocol::MemoryEntryRecord], empty: &str) -> String {
+    if items.is_empty() {
+        return empty.to_owned();
+    }
+    items
+        .iter()
+        .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
     storage: &StorageHandle,
@@ -354,63 +383,31 @@ pub(crate) fn run_agent_memory(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| matches!(*s, "thread" | "project" | "global"));
+    let project_id = resolve_thread_project(storage, thread_id)?;
+    let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
     match action {
         "list" => {
-            let items = storage.list_memory_entries(scope_opt)?;
-            let lines: Vec<String> = items
-                .iter()
-                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
-                .collect();
-            let output_text = if lines.is_empty() {
-                "(no saved memory entries)".to_owned()
-            } else {
-                lines.join("\n")
-            };
+            let items = storage.list_memory_entries_scoped(scope_opt, &access)?;
             Ok(ok_tool_output(
                 "agent_memory",
                 ToolRiskTier::Tier0ReadOnly,
                 format!("Listed {} memory entries", items.len()),
-                output_text,
+                format_memory_entries(&items, "(no saved memory entries)"),
             ))
         }
         "search" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let scope_id = (scope_opt == Some("thread")).then_some(thread_id);
-            let items = storage.search_memory_entries(query, scope_opt, scope_id, 12)?;
-            let lines: Vec<String> = items
-                .iter()
-                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
-                .collect();
-            let output_text = if lines.is_empty() {
-                "(no matching memory entries)".to_owned()
-            } else {
-                lines.join("\n")
-            };
+            let query = req_trimmed_str(args, "query")?;
+            let items = storage.search_memory_entries_scoped(query, scope_opt, &access, 12)?;
             Ok(ok_tool_output(
                 "agent_memory",
                 ToolRiskTier::Tier0ReadOnly,
                 format!("Matched {} memory entries", items.len()),
-                output_text,
+                format_memory_entries(&items, "(no matching memory entries)"),
             ))
         }
         "save" => {
-            let key = args
-                .get("key")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let raw_content = args
-                .get("content")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let key = req_trimmed_str(args, "key")?;
+            let raw_content = req_trimmed_str(args, "content")?;
             let rejected = args
                 .get("rejected_approach")
                 .and_then(Value::as_bool)
@@ -423,21 +420,26 @@ pub(crate) fn run_agent_memory(
             let scope = scope_opt.unwrap_or("global");
             let scope_id = match scope {
                 "thread" => thread_id.to_owned(),
-                "project" => storage
-                    .get_kv_meta(&format!("thread_project:{thread_id}"))?
-                    .unwrap_or_else(|| "default".to_owned()),
+                "project" => access.project_id.map(str::to_owned).ok_or_else(|| {
+                    BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "thread_project_not_assigned",
+                    )
+                })?,
                 _ => "default".to_owned(),
             };
-            let id = args.get("id").and_then(Value::as_str).map(str::to_owned);
-            let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(false);
-            let saved = storage.upsert_memory_entry(
-                id,
-                scope.to_owned(),
-                scope_id,
-                key.to_owned(),
-                content,
-                Some(thread_id.to_owned()),
-                pinned,
+            let saved = storage.upsert_memory_entry_scoped(
+                &access,
+                bistre_protocol::MemoryEntryRecord {
+                    id: opt_trimmed_str(args, "id").unwrap_or_default().to_owned(),
+                    scope: scope.to_owned(),
+                    scope_id,
+                    key: key.to_owned(),
+                    content,
+                    source_thread_id: Some(thread_id.to_owned()),
+                    pinned: args.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+                    updated_at_ms: 0,
+                },
             )?;
             Ok(ok_tool_output(
                 "agent_memory",
@@ -450,13 +452,8 @@ pub(crate) fn run_agent_memory(
             ))
         }
         "delete" => {
-            let id = args
-                .get("id")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            storage.delete_memory_entry(id.to_owned())?;
+            let id = req_trimmed_str(args, "id")?;
+            storage.delete_memory_entry_scoped(id.to_owned(), &access)?;
             Ok(ok_tool_output(
                 "agent_memory",
                 ToolRiskTier::Tier1ReversibleEdit,

@@ -72,3 +72,212 @@ fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
     );
     Ok(())
 }
+
+fn seed_mem(
+    storage: &StorageHandle,
+    scope: &str,
+    scope_id: &str,
+    key: &str,
+    content: &str,
+    pinned: bool,
+) -> Result<MemoryEntryRecord, Box<dyn std::error::Error>> {
+    Ok(storage.upsert_memory_entry(
+        None,
+        scope.into(),
+        scope_id.into(),
+        key.into(),
+        content.into(),
+        None,
+        pinned,
+    )?)
+}
+
+#[test]
+fn scoped_memory_list_and_search_isolate_threads_projects_and_unassigned() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_scope.sqlite"))?;
+    seed_mem(
+        &storage,
+        "global",
+        "default",
+        "g_note",
+        "CANARY_GLOBAL",
+        false,
+    )?;
+    seed_mem(&storage, "thread", "thread-a", "ta_note", "CANARY_TA", true)?;
+    seed_mem(
+        &storage,
+        "thread",
+        "thread-b",
+        "tb_note",
+        "CANARY_TB",
+        false,
+    )?;
+    seed_mem(&storage, "project", "proj-a", "pa_note", "CANARY_PA", true)?;
+    seed_mem(&storage, "project", "proj-b", "pb_note", "CANARY_PB", false)?;
+    seed_mem(
+        &storage,
+        "project",
+        "default",
+        "pdef_note",
+        "CANARY_DEF",
+        false,
+    )?;
+
+    let scope_b = crate::MemoryAccessScope::new("thread-b", Some("proj-b"));
+    let all_b: Vec<String> = storage
+        .list_memory_entries_scoped(None, &scope_b)?
+        .into_iter()
+        .map(|m| m.key)
+        .collect();
+    assert_eq!(all_b.len(), 3);
+    assert!(all_b.contains(&"g_note".to_owned()));
+    assert!(all_b.contains(&"tb_note".to_owned()));
+    assert!(all_b.contains(&"pb_note".to_owned()));
+
+    let thread_only_b = storage.list_memory_entries_scoped(Some("thread"), &scope_b)?;
+    assert_eq!(thread_only_b.len(), 1);
+    assert_eq!(
+        thread_only_b.first().map(|m| m.key.as_str()),
+        Some("tb_note")
+    );
+
+    let unassigned = crate::MemoryAccessScope::new("thread-c", None);
+    let unassigned_all = storage.list_memory_entries_scoped(None, &unassigned)?;
+    assert_eq!(unassigned_all.len(), 1);
+    assert_eq!(
+        unassigned_all.first().map(|m| m.key.as_str()),
+        Some("g_note")
+    );
+    assert_eq!(
+        storage.list_memory_entries_scoped(Some("project"), &unassigned)?,
+        Vec::new()
+    );
+
+    // FTS5 search path enforces the exact same scope isolation.
+    let fts_hits: Vec<String> = storage
+        .search_memory_entries_scoped("CANARY", None, &scope_b, 12)?
+        .into_iter()
+        .map(|m| m.key)
+        .collect();
+    assert_eq!(fts_hits.len(), 3);
+    assert!(!fts_hits.contains(&"ta_note".to_owned()));
+    assert!(!fts_hits.contains(&"pa_note".to_owned()));
+
+    // Force scan fallback (`fts_stale = true`) and verify identical scope isolation.
+    storage.mark_fts_stale();
+    let scan_hits: Vec<String> = storage
+        .search_memory_entries_scoped("CANARY", None, &scope_b, 12)?
+        .into_iter()
+        .map(|m| m.key)
+        .collect();
+    assert_eq!(scan_hits.len(), 3);
+    assert!(!scan_hits.contains(&"ta_note".to_owned()));
+    assert!(!scan_hits.contains(&"pa_note".to_owned()));
+    assert_eq!(
+        storage.search_memory_entries_scoped("CANARY", Some("project"), &unassigned, 12)?,
+        Vec::new()
+    );
+    Ok(())
+}
+
+#[test]
+fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_mut.sqlite"))?;
+    let thread_entry = seed_mem(
+        &storage,
+        "thread",
+        "thread-a",
+        "secret_a",
+        "ORIGINAL_THREAD_A",
+        false,
+    )?;
+    let project_entry = seed_mem(
+        &storage,
+        "project",
+        "project-alpha",
+        "secret_pa",
+        "ORIGINAL_PROJECT_A",
+        false,
+    )?;
+    let scope_b = crate::MemoryAccessScope::new("thread-b", Some("project-beta"));
+
+    let mk = |id: &str, scope: &str, scope_id: &str, key: &str, content: &str, pinned: bool| {
+        MemoryEntryRecord {
+            id: id.into(),
+            scope: scope.into(),
+            scope_id: scope_id.into(),
+            key: key.into(),
+            content: content.into(),
+            source_thread_id: None,
+            pinned,
+            updated_at_ms: 0,
+        }
+    };
+
+    // Cross-thread overwrite by existing ID fails even when targeting global scope.
+    let err_hijack = storage
+        .upsert_memory_entry_scoped(
+            &scope_b,
+            mk(
+                &thread_entry.id,
+                "global",
+                "default",
+                "hijack",
+                "OVERWRITTEN",
+                false,
+            ),
+        )
+        .err()
+        .map(|e| e.key);
+    assert_eq!(err_hijack, Some(DiagnosticKey::ToolPathDenied));
+
+    // Cross-project target scope fails.
+    let err_proj = storage
+        .upsert_memory_entry_scoped(
+            &scope_b,
+            mk("", "project", "project-alpha", "inject", "POISON", false),
+        )
+        .err()
+        .map(|e| e.key);
+    assert_eq!(err_proj, Some(DiagnosticKey::ToolPathDenied));
+
+    // Cross-thread and cross-project deletes fail with StorageNotFound.
+    let del_thread = storage
+        .delete_memory_entry_scoped(thread_entry.id.clone(), &scope_b)
+        .err()
+        .map(|e| e.key);
+    assert_eq!(del_thread, Some(DiagnosticKey::StorageNotFound));
+    let del_proj = storage
+        .delete_memory_entry_scoped(project_entry.id.clone(), &scope_b)
+        .err()
+        .map(|e| e.key);
+    assert_eq!(del_proj, Some(DiagnosticKey::StorageNotFound));
+
+    // Original rows remain intact; owned entries can still be created, updated, and deleted.
+    let owned = storage.upsert_memory_entry_scoped(
+        &scope_b,
+        mk("", "thread", "thread-b", "own_note", "v1", false),
+    )?;
+    let updated = storage.upsert_memory_entry_scoped(
+        &scope_b,
+        mk(&owned.id, "thread", "thread-b", "own_note", "v2", true),
+    )?;
+    assert_eq!(updated.content, "v2");
+    storage.delete_memory_entry_scoped(owned.id, &scope_b)?;
+
+    let remaining = storage.list_memory_entries(None)?;
+    assert_eq!(remaining.len(), 2);
+    assert!(
+        remaining
+            .iter()
+            .any(|m| m.id == thread_entry.id && m.content == "ORIGINAL_THREAD_A")
+    );
+    assert!(
+        remaining
+            .iter()
+            .any(|m| m.id == project_entry.id && m.content == "ORIGINAL_PROJECT_A")
+    );
+    Ok(())
+}
