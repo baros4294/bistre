@@ -13,16 +13,28 @@ use serde_json::Value;
 
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission, parse_tool_arguments, permission_key};
-use crate::durability::{ToolReplaySafety, classify_tool_replay_safety};
+use crate::durability::{
+    ToolPreDispatchInput, ToolPreDispatchOutcome, ToolReplaySafety, begin_tool_pre_dispatch,
+    classify_tool_replay_safety,
+};
 use crate::engine_runs::StreamServices;
 use crate::replay_policy::StoredToolCall;
 use crate::tools::classify_tool_risk;
 
+/// Result of one prefetched read-only tool call that already claimed its single broker permit
+/// and recorded `Executing` via [`begin_tool_pre_dispatch`] before running.
+pub(crate) struct PrefetchedToolCall {
+    pub outcome: BistreResult<crate::tools::ToolExecutionOutput>,
+    pub duration_ms: i64,
+    pub pre_dispatch: ToolPreDispatchOutcome,
+    pub step_seq: u32,
+}
+
 /// Pre-executes the leading contiguous run of auto-approved, replay-safe read-only calls
 /// (`read`, `grep`, `glob`) concurrently when `calls.len() >= 2` and no pre-tool
 /// workspace hooks are active across any workspace root (`A-129`).
-/// Non-idempotent network tools (`web_fetch`, `web_search`) are excluded so they never
-/// execute before `begin_tool_pre_dispatch` persists `tool_execution_intents`.
+/// Each prefetched call claims exactly one broker permit and journals `Executing` via
+/// [`begin_tool_pre_dispatch`] BEFORE spawning execution.
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context, approval policy, and call batch for read-only prefetch."
@@ -34,9 +46,10 @@ pub(crate) async fn prefetch_parallel_reads(
     cancel_flag: &Arc<AtomicBool>,
     thread_id: &str,
     run_id: &str,
+    base_step_seq: u32,
     run_policy: &RunApprovalPolicy,
     calls: &[StoredToolCall],
-) -> HashMap<usize, (BistreResult<crate::tools::ToolExecutionOutput>, i64)> {
+) -> HashMap<usize, PrefetchedToolCall> {
     let mut out = HashMap::new();
     if calls.len() < 2
         || catalog.policy_unreadable
@@ -47,13 +60,21 @@ pub(crate) async fn prefetch_parallel_reads(
     {
         return out;
     }
-    let ready =
-        collect_prefetch_candidates(services, catalog, thread_id, run_id, run_policy, calls);
+    let ready = collect_prefetch_candidates(
+        storage,
+        services,
+        catalog,
+        thread_id,
+        run_id,
+        base_step_seq,
+        run_policy,
+        calls,
+    );
     if ready.len() < 2 {
         return out;
     }
     let mut join_set = tokio::task::JoinSet::new();
-    for (idx, call, args) in ready {
+    for (idx, call, args, step_seq, pre_dispatch) in ready {
         let storage_c = Arc::clone(storage);
         let services_c = services.clone();
         let catalog_c = catalog.clone();
@@ -71,7 +92,7 @@ pub(crate) async fn prefetch_parallel_reads(
             )
             .await;
             let dur = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            (idx, res, dur)
+            (idx, res, dur, step_seq, pre_dispatch)
         });
     }
     loop {
@@ -82,8 +103,16 @@ pub(crate) async fn prefetch_parallel_reads(
                 break;
             }
             next = join_set.join_next() => match next {
-                Some(Ok((idx, res, dur))) => {
-                    out.insert(idx, (res, dur));
+                Some(Ok((idx, outcome, duration_ms, step_seq, pre_dispatch))) => {
+                    out.insert(
+                        idx,
+                        PrefetchedToolCall {
+                            outcome,
+                            duration_ms,
+                            pre_dispatch,
+                            step_seq,
+                        },
+                    );
                 }
                 Some(Err(_)) => {}
                 None => break,
@@ -93,15 +122,21 @@ pub(crate) async fn prefetch_parallel_reads(
     out
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Collects eligible leading read-only calls, claiming one permit and journaling Executing before dispatch."
+)]
 fn collect_prefetch_candidates(
+    storage: &StorageHandle,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,
+    base_step_seq: u32,
     run_policy: &RunApprovalPolicy,
     calls: &[StoredToolCall],
-) -> Vec<(usize, StoredToolCall, Value)> {
-    let mut ready = Vec::new();
+) -> Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)> {
+    let mut eligible = Vec::new();
     for (idx, call) in calls.iter().enumerate() {
         if classify_tool_replay_safety(&call.name) != ToolReplaySafety::ReplaySafe
             || !matches!(call.name.as_str(), "read" | "grep" | "glob")
@@ -129,6 +164,14 @@ fn collect_prefetch_candidates(
         if denied {
             break;
         }
+        eligible.push((idx, call.clone(), args));
+    }
+    if eligible.len() < 2 {
+        return Vec::new();
+    }
+    let now_ms = crate::turn_context::utc_now_unix_ms();
+    let mut ready = Vec::with_capacity(eligible.len());
+    for (idx, call, args) in eligible {
         let permit = services.broker.issue(thread_id, &call.name, &args);
         if services
             .broker
@@ -137,7 +180,22 @@ fn collect_prefetch_candidates(
         {
             break;
         }
-        ready.push((idx, call.clone(), args));
+        let step_seq = base_step_seq.saturating_add(u32::try_from(idx + 1).unwrap_or(u32::MAX));
+        let Ok(pre_dispatch) = begin_tool_pre_dispatch(
+            storage,
+            &ToolPreDispatchInput {
+                run_id,
+                step_index: step_seq,
+                call_id: &call.call_id,
+                tool_name: &call.name,
+                risk_tier: ToolRiskTier::Tier0ReadOnly,
+                arguments_json: &call.arguments_json,
+                now_ms,
+            },
+        ) else {
+            break;
+        };
+        ready.push((idx, call, args, step_seq, pre_dispatch));
     }
     ready
 }
@@ -199,8 +257,16 @@ mod tests {
             test_call("c1", "web_fetch", r#"{"url":"https://example.com/a"}"#),
             test_call("c2", "web_search", r#"{"query":"bistre"}"#),
         ];
-        let web_candidates =
-            collect_prefetch_candidates(&services, &catalog, "t1", "r1", &policy, &web_calls);
+        let web_candidates = collect_prefetch_candidates(
+            &engine.storage,
+            &services,
+            &catalog,
+            "t1",
+            "r1",
+            0,
+            &policy,
+            &web_calls,
+        );
         assert!(
             web_candidates.is_empty(),
             "web_fetch/web_search must never prefetch before intent persistence"
@@ -210,8 +276,16 @@ mod tests {
             test_call("c3", "read", r#"{"path":"a.txt"}"#),
             test_call("c4", "glob", r#"{"pattern":"*.txt"}"#),
         ];
-        let local_candidates =
-            collect_prefetch_candidates(&services, &catalog, "t1", "r1", &policy, &local_reads);
+        let local_candidates = collect_prefetch_candidates(
+            &engine.storage,
+            &services,
+            &catalog,
+            "t1",
+            "r1",
+            0,
+            &policy,
+            &local_reads,
+        );
         assert_eq!(local_candidates.len(), 2);
         Ok(())
     }

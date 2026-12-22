@@ -26,7 +26,7 @@ const REPLAY_SAFE_TOOLS: [&str; 8] = [
 
 /// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ToolReplaySafety {
+pub enum ToolReplaySafety {
     /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
     /// `mcp_schema`, `history_search`, `history_open`): safe to replay without duplicating side effects.
     ReplaySafe,
@@ -37,7 +37,7 @@ pub(crate) enum ToolReplaySafety {
 
 /// Classifies whether `tool_name` may be safely replayed after an unexpected process crash.
 #[must_use]
-pub(crate) fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
+pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
     if REPLAY_SAFE_TOOLS.contains(&tool_name) {
         ToolReplaySafety::ReplaySafe
     } else {
@@ -271,7 +271,7 @@ pub(crate) fn finish_tool_execution_intent(
 
 /// Summary of a boot-time recovery scan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct RecoveryReport {
+pub struct RecoveryReport {
     /// Runs a restart left unfinished, now failed with `diag.run.interrupted`.
     pub interrupted_run_ids: Vec<String>,
     /// Non-idempotent tool steps that were in flight, marked `interrupted` so they never re-run.
@@ -290,7 +290,7 @@ pub(crate) struct RecoveryReport {
 /// `ReplaySafe`), and orphaned `"started"` cron job inside ONE SQLite transaction.
 /// Unfinished runs fail with `diag.run.interrupted`; their logged events are committed in the
 /// same transaction and broadcast to live subscribers afterwards.
-pub(crate) fn recover_interrupted_runs(
+pub fn recover_interrupted_runs(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) -> BistreResult<RecoveryReport> {

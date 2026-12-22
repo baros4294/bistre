@@ -3,12 +3,16 @@
 //! Guarantees zero lost state across forced sleep, lid-close, Wi-Fi->5G handoff, app crash,
 //! or Android OEM kills while strictly enforcing Wallet Shield precedence and idempotency.
 
+use crate::engine::run_machine::recovery::{
+    collect_replayable_intents, find_indeterminate_tool_evidence, is_indeterminate_tool_step,
+};
+use crate::engine::run_machine::transitions::transition_agent_run;
 use crate::events::{emit, emit_logged};
 use bistre_protocol::{
     AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
-    RunStepKind, RunStepRecord, SystemPowerEvent, ToolRiskTier, UnattendedPolicy,
+    SystemPowerEvent, UnattendedPolicy,
 };
-use bistre_storage::{AgentRunUpdate, StorageHandle};
+use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use tokio::sync::broadcast;
 
 /// Outcome of reconciling an interrupted durable run after wake, reconnect, or cold launch.
@@ -272,8 +276,9 @@ fn reconcile_runs_filtered(
         }
 
         if wallet_blocked {
-            let updated = storage.update_agent_run(
-                run.id.clone(),
+            let updated = transition_agent_run(
+                storage,
+                &run.id,
                 AgentRunUpdate {
                     status: Some(RunStatus::Failed),
                     error_key: Some(Some(
@@ -306,9 +311,22 @@ fn reconcile_runs_filtered(
         }
 
         let steps = storage.list_run_steps(&run.id)?;
-        if let Some(in_flight_tier2) = find_indeterminate_tier2_step(&steps) {
-            let updated = storage.update_agent_run(
-                run.id.clone(),
+        let intents = storage.list_tool_execution_intents(&run.id)?;
+        if let Some(in_flight) = find_indeterminate_tool_evidence(&intents, &steps) {
+            for intent in intents
+                .iter()
+                .filter(|intent| !intent.replay_safe && intent.state == ToolIntentState::Executing)
+            {
+                storage.transition_tool_execution_intent(
+                    intent.run_id.clone(),
+                    intent.tool_call_id.clone(),
+                    ToolIntentState::Indeterminate,
+                    now_ms,
+                )?;
+            }
+            let updated = transition_agent_run(
+                storage,
+                &run.id,
                 AgentRunUpdate {
                     status: Some(RunStatus::IndeterminateHalt),
                     error_key: Some(Some(
@@ -322,19 +340,31 @@ fn reconcile_runs_filtered(
                 events_tx,
                 EngineEvent::DiagnosticRaised {
                     key: DiagnosticKey::RunIndeterminateHalt,
-                    detail_code: Some(in_flight_tier2.tool_name.clone()),
+                    detail_code: Some(in_flight.tool_name.clone()),
                 },
             );
             actions.push(RecoveryAction::IndeterminateHalt {
                 run_id: run.id,
-                tool_name: in_flight_tier2.tool_name.clone(),
-                idempotency_key: in_flight_tier2.idempotency_key.clone(),
+                tool_name: in_flight.tool_name,
+                idempotency_key: in_flight.idempotency_key,
             });
             continue;
         }
 
-        let resumed = storage.update_agent_run(
-            run.id.clone(),
+        for safe_intent in collect_replayable_intents(&intents) {
+            if safe_intent.state == ToolIntentState::Executing {
+                storage.transition_tool_execution_intent(
+                    safe_intent.run_id,
+                    safe_intent.tool_call_id,
+                    ToolIntentState::Pending,
+                    now_ms,
+                )?;
+            }
+        }
+
+        let resumed = transition_agent_run(
+            storage,
+            &run.id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
                 retry_after_ms: Some(None),
@@ -392,15 +422,22 @@ pub(crate) fn resolve_indeterminate_run(
     }
 
     let steps = storage.list_run_steps(&run_id)?;
-    let (next_step_status, reconciled_json) = if confirm_completed {
+    let intents = storage.list_tool_execution_intents(&run_id)?;
+    let now_ms = crate::turn_context::utc_now_unix_ms();
+    let (next_step_status, reconciled_json, next_intent_state) = if confirm_completed {
         (
             "confirmed_by_user",
             "{\"reconciled\":\"confirmed_completed\"}",
+            ToolIntentState::Completed,
         )
     } else {
-        ("retry_authorized", "{\"reconciled\":\"retry_authorized\"}")
+        (
+            "retry_authorized",
+            "{\"reconciled\":\"retry_authorized\"}",
+            ToolIntentState::Pending,
+        )
     };
-    for step in steps.iter().filter(|s| is_indeterminate_tier2_step(s)) {
+    for step in steps.iter().filter(|s| is_indeterminate_tool_step(s)) {
         storage.complete_run_step(
             step.id.clone(),
             next_step_status.to_owned(),
@@ -408,9 +445,24 @@ pub(crate) fn resolve_indeterminate_run(
             0,
         )?;
     }
+    for intent in intents.iter().filter(|intent| {
+        !intent.replay_safe
+            && matches!(
+                intent.state,
+                ToolIntentState::Executing | ToolIntentState::Indeterminate
+            )
+    }) {
+        storage.transition_tool_execution_intent(
+            intent.run_id.clone(),
+            intent.tool_call_id.clone(),
+            next_intent_state,
+            now_ms,
+        )?;
+    }
 
-    let updated = storage.update_agent_run(
-        run_id,
+    let updated = transition_agent_run(
+        storage,
+        &run_id,
         AgentRunUpdate {
             status: Some(RunStatus::Running),
             error_key: Some(None),
@@ -419,19 +471,6 @@ pub(crate) fn resolve_indeterminate_run(
     )?;
     emit_run_event(storage, events_tx, updated.clone());
     Ok(updated)
-}
-
-fn is_indeterminate_tier2_step(step: &RunStepRecord) -> bool {
-    step.kind == RunStepKind::ToolCall
-        && step.completed_at_ms.is_none()
-        && matches!(
-            step.risk_tier,
-            ToolRiskTier::Tier2ExternalSideEffect | ToolRiskTier::Tier3Blocked
-        )
-}
-
-fn find_indeterminate_tier2_step(steps: &[RunStepRecord]) -> Option<&RunStepRecord> {
-    steps.iter().rev().find(|s| is_indeterminate_tier2_step(s))
 }
 
 fn emit_run_event(

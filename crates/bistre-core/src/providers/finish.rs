@@ -40,7 +40,7 @@ impl StreamTerminal {
 pub(crate) const MAX_REASON_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FinishKind {
+pub enum FinishKind {
     /// A normal end of the reply.
     Stop,
     /// The reply asked for tools (another step follows).

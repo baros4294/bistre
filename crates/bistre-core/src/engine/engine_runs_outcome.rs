@@ -6,8 +6,9 @@ use bistre_protocol::ProviderDialect;
 use super::engine_runs::{DurableRun, PreparedStep, StreamOkOutcome};
 use crate::continuation::{IncompleteReason, MAX_AUTO_CONTINUATIONS, classify_incomplete};
 use crate::engine::background_resume::{BackgroundResumeCtx, cancel_background_server_job};
-use crate::engine::continuation_plan::{ContinuationInputs, ContinuationTier, plan_continuation};
+use crate::engine::continuation_plan::{ContinuationInputs, ContinuationTier};
 use crate::engine::continuation_segments::record_hop_segment_and_stitch;
+use crate::engine::run_machine::continuation::plan_hop_continuation;
 use crate::engine::stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };
@@ -277,7 +278,7 @@ impl DurableRun<'_> {
         if !self.persistent_mode || combined.cancelled {
             return false;
         }
-        let plan = plan_continuation(&ContinuationInputs {
+        let plan = plan_hop_continuation(&ContinuationInputs {
             dialect: self.provider.dialect,
             is_openrouter: bistre_protocol::dialect::is_openrouter_base(&self.provider.base_url),
             store_enabled: step.store_enabled,
@@ -330,6 +331,7 @@ impl DurableRun<'_> {
             },
         );
         self.accumulated_res = Some(std::mem::take(combined));
+        self.pending_continuation_plan = Some(plan);
         true
     }
 

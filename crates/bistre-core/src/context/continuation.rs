@@ -21,7 +21,7 @@ pub(crate) const MAX_AUTO_CONTINUATIONS: u32 = 3;
 
 /// Why a streamed reply did not finish cleanly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IncompleteReason {
+pub enum IncompleteReason {
     /// Socket/SSE stream ended before any dialect terminal frame (`eof_without_finish`).
     StreamInterrupted,
     /// Provider hit output token ceiling (`FinishKind::Length`).
@@ -147,7 +147,10 @@ pub(crate) fn classify_incomplete(res: &StreamOutcome) -> Option<IncompleteReaso
     if !has_text && has_thinking {
         return Some(IncompleteReason::ThinkingOnlyStop);
     }
-    if matches!(res.finish, Some(FinishKind::Length)) {
+    if matches!(
+        res.finish,
+        Some(FinishKind::Length | FinishKind::Continuation)
+    ) {
         return Some(IncompleteReason::LengthTruncated);
     }
     None

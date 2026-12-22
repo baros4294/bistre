@@ -22,5 +22,6 @@ pub(crate) mod engine_runs_step_tests;
 mod engine_runs_stream;
 pub(crate) mod events;
 pub(crate) mod run_commit;
+pub mod run_machine;
 pub(crate) mod stream_stitch;
 pub(crate) mod wallet;

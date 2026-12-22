@@ -6,10 +6,10 @@ use bistre_protocol::{MoneyMicros, NodeRecord, SpendPurpose, ThreadMode, TrustPr
 use super::engine_runs::{DurableRun, PreparedStep, StepPrep};
 use crate::agent_tools::ActiveToolCatalog;
 use crate::continuation::{IncompleteReason, MAX_AUTO_CONTINUATIONS};
-use crate::engine::continuation_plan::{
-    ContinuationInputs, ContinuationPlan, ContinuationTier, plan_continuation,
+use crate::engine::continuation_plan::{ContinuationInputs, ContinuationPlan, ContinuationTier};
+use crate::engine::run_machine::continuation::{
+    ContinuationDispatch, materialize_continuation_dispatch, plan_hop_continuation,
 };
-use crate::engine::continuation_segments::materialize_continuation_turns;
 use crate::events::note_write;
 use crate::provider_prefs::ProviderAdvancedPrefs;
 use crate::replay_policy::{ChainPlan, ReplayContext, TurnOriginMeta};
@@ -82,14 +82,15 @@ impl DurableRun<'_> {
             self.stateless_default,
             self.provider.use_server_state_cache,
         );
-        let (active_continuation_plan, hop_is_continuation, chain) = self.plan_and_resolve_chain(
-            &prov_adv,
-            ctx_window,
-            &mut loaded.history,
-            &mut token_est,
-            &replay_ctx,
-            store_enabled,
-        );
+        let (active_continuation_plan, continuation_dispatch, hop_is_continuation, chain) = self
+            .plan_and_resolve_chain(
+                &prov_adv,
+                ctx_window,
+                &mut loaded.history,
+                &mut token_est,
+                &replay_ctx,
+                store_enabled,
+            );
         let Some((reservation, extra_reservations, estimated_input_tokens)) = self
             .reserve_step_budget(&prov_adv, &loaded.history, &tool_catalog, token_est)
             .await
@@ -112,6 +113,7 @@ impl DurableRun<'_> {
             reservation,
             extra_reservations,
             active_continuation_plan,
+            continuation_dispatch,
             hop_is_continuation,
         }))
     }
@@ -248,7 +250,12 @@ impl DurableRun<'_> {
         token_est: &mut StepTokenEstimate,
         replay_ctx: &ReplayContext,
         store_enabled: bool,
-    ) -> (Option<ContinuationPlan>, bool, Option<ChainPlan>) {
+    ) -> (
+        Option<ContinuationPlan>,
+        ContinuationDispatch,
+        bool,
+        Option<ChainPlan>,
+    ) {
         if let Some(ref acc) = self.accumulated_res {
             let remaining_context_tokens =
                 ctx_window.map(|win| win.saturating_sub(token_est.total()));
@@ -259,32 +266,39 @@ impl DurableRun<'_> {
                 system_hash: replay_ctx.system_hash.clone(),
                 tools_hash: replay_ctx.tools_hash.clone(),
             };
-            let plan = plan_continuation(&ContinuationInputs {
-                dialect: self.provider.dialect,
-                is_openrouter: bistre_protocol::dialect::is_openrouter_base(
-                    &self.provider.base_url,
-                ),
-                store_enabled,
-                background_long_decode: prov_adv.background_long_decode,
-                acc,
-                reason: self
-                    .incomplete_reason
-                    .unwrap_or(IncompleteReason::StreamInterrupted),
-                auto_continue_count: self.auto_continue_count.saturating_sub(1),
-                max_auto_continuations: MAX_AUTO_CONTINUATIONS,
-                short_retry_count: self.short_retry_count,
-                remaining_context_tokens,
-                can_use_server_chain: prov_adv.use_stateful_chaining
-                    && !self.disable_chain_next_step
-                    && acc.origin.as_ref().is_none_or(|o| *o == fallback_origin),
-                server_id: acc.provider_response_id.as_deref(),
+            let plan = self.pending_continuation_plan.take().unwrap_or_else(|| {
+                plan_hop_continuation(&ContinuationInputs {
+                    dialect: self.provider.dialect,
+                    is_openrouter: bistre_protocol::dialect::is_openrouter_base(
+                        &self.provider.base_url,
+                    ),
+                    store_enabled,
+                    background_long_decode: prov_adv.background_long_decode,
+                    acc,
+                    reason: self
+                        .incomplete_reason
+                        .unwrap_or(IncompleteReason::StreamInterrupted),
+                    auto_continue_count: self.auto_continue_count.saturating_sub(1),
+                    max_auto_continuations: MAX_AUTO_CONTINUATIONS,
+                    short_retry_count: self.short_retry_count,
+                    remaining_context_tokens,
+                    can_use_server_chain: prov_adv.use_stateful_chaining
+                        && !self.disable_chain_next_step
+                        && acc.origin.as_ref().is_none_or(|o| *o == fallback_origin),
+                    server_id: acc.provider_response_id.as_deref(),
+                })
             });
             if plan.tier == ContinuationTier::Tier1DCleanRetry {
                 self.clear_abandoned_wal_retry();
-                return (Some(plan), false, None);
+                return (
+                    Some(plan),
+                    ContinuationDispatch::Tier1DCleanRetry,
+                    false,
+                    None,
+                );
             }
             let len_before = history.len();
-            let tier_chain = materialize_continuation_turns(
+            let dispatch = materialize_continuation_dispatch(
                 history,
                 self.thread_id,
                 acc,
@@ -296,10 +310,12 @@ impl DurableRun<'_> {
                 let delta = compaction::estimate_history_tokens_for_model(added, Some(self.model));
                 token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
             }
-            return (Some(plan), true, tier_chain);
+            let hop_is_continuation = dispatch.is_continuation_hop();
+            let tier_chain = dispatch.clone().into_chain_plan();
+            return (Some(plan), dispatch, hop_is_continuation, tier_chain);
         }
         let chain = self.resolve_fresh_chain_plan(prov_adv, history, replay_ctx, store_enabled);
-        (None, false, chain)
+        (None, ContinuationDispatch::None, false, chain)
     }
 
     fn resolve_fresh_chain_plan(
@@ -358,7 +374,11 @@ impl DurableRun<'_> {
         };
         note_write(
             "agent_run_clear_abandoned_wal",
-            self.storage.update_agent_run(self.run_id.to_owned(), patch),
+            crate::engine::run_machine::transitions::apply_run_metadata_update(
+                self.storage,
+                self.run_id,
+                patch,
+            ),
         );
         self.accumulated_res = None;
     }

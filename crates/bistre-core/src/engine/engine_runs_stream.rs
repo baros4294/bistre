@@ -41,10 +41,18 @@ impl DurableRun<'_> {
             utc_now_unix_ms(),
         );
         let tools_enabled = step.tool_catalog.trust_preset != TrustPreset::Off;
+        let (continuation_token, previous_server_id) =
+            match step.continuation_dispatch.gemini_token() {
+                Some((tok, prev_id)) => (
+                    Some(tok),
+                    prev_id.or_else(|| step.chain.as_ref().map(|c| c.previous_id.as_str())),
+                ),
+                None => (None, step.chain.as_ref().map(|c| c.previous_id.as_str())),
+            };
         providers::StreamRequestOptions {
             replay_ctx: Some(&step.replay_ctx),
             tools_wire: (!step.tools_wire.is_empty()).then_some(step.tools_wire.as_slice()),
-            previous_server_id: step.chain.as_ref().map(|c| c.previous_id.as_str()),
+            previous_server_id,
             chain_first_new_index: step.chain.as_ref().map_or(0, |c| c.first_new_index),
             store: step.store_enabled,
             private_requests: self.stateless_default,
@@ -91,6 +99,7 @@ impl DurableRun<'_> {
             disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
+            continuation_token,
         }
     }
 
@@ -209,7 +218,24 @@ impl DurableRun<'_> {
             .services
             .host_actions
             .take_transient_screenshots(self.run_id);
-        let outcome = {
+        let outcome = if let crate::engine::run_machine::continuation::ContinuationDispatch::Tier0TransportResume {
+            ref server_id,
+            last_sequence_number,
+            ref last_event_id,
+        } = step.continuation_dispatch
+        {
+            self.resume_tier0_transport_stream(
+                step,
+                server_id,
+                last_sequence_number,
+                last_event_id.as_deref(),
+                &edge_buf,
+                &need_thinking_sep,
+                &pending_delta,
+                &pending_thinking,
+            )
+            .await
+        } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);
             let stream = providers::stream_completion_with_hop_guard(
@@ -256,6 +282,59 @@ impl DurableRun<'_> {
             .extend(lock_or_recover(&hop_reservations, "gemini_hop_reservations").drain(..));
         let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
         (outcome, elapsed_ms)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Resumes a Tier 0 server-side SSE stream directly through background_resume."
+    )]
+    async fn resume_tier0_transport_stream(
+        &self,
+        step: &PreparedStep,
+        server_id: &str,
+        last_sequence_number: Option<u64>,
+        last_event_id: Option<&str>,
+        edge_buf: &Mutex<HopLeadingEdgeBuffer>,
+        need_thinking_sep: &AtomicBool,
+        pending_delta: &Mutex<String>,
+        pending_thinking: &Mutex<String>,
+    ) -> BistreResult<providers::StreamOutcome> {
+        let mut state = crate::wire_stream::StreamState::default();
+        state.out.provider_response_id = Some(server_id.to_owned());
+        state.out.last_sequence_number = last_sequence_number;
+        state.out.last_event_id = last_event_id.map(ToOwned::to_owned);
+        state.out.interrupted = true;
+        let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
+            client: &self.services.http,
+            dialect: self.provider.dialect,
+            base: self.provider.base_url.trim_end_matches('/'),
+            auth: step.prov_adv.auth_mode,
+            keys: self.keys,
+            effort: &step.step_gen_params.reasoning_effort,
+            allow_insecure_http: step.prov_adv.allow_insecure_http,
+            include_gemini_api_revision: true,
+            cancel_flag: self.cancel_flag,
+        };
+        let mut on_delta = |chunk: &str| {
+            let emit_text = lock_or_recover(edge_buf, "hop_edge_buf").push(chunk);
+            if !emit_text.is_empty() {
+                self.push_stream_chunk(ChunkKind::Text, &emit_text, pending_delta);
+            }
+        };
+        let mut on_thinking = |chunk: &str| {
+            if !chunk.is_empty() && need_thinking_sep.swap(false, Ordering::SeqCst) {
+                self.push_stream_chunk(ChunkKind::Thinking, "\n\n", pending_thinking);
+            }
+            self.push_stream_chunk(ChunkKind::Thinking, chunk, pending_thinking);
+        };
+        crate::engine::background_resume::try_resume_background_stream(
+            &bg_ctx,
+            &mut state,
+            &mut on_delta,
+            &mut on_thinking,
+        )
+        .await;
+        Ok(state.out)
     }
 
     pub(super) async fn handle_stream_err(

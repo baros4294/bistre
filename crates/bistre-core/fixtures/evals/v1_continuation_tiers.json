@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "scenario": "continuation_tiers_single_pass",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700002000000,
+  "clock_step_ms": 100,
+  "cases": [
+    {
+      "name": "tier0_transport_resume",
+      "dialect": "openai_responses",
+      "store_enabled": true,
+      "background_long_decode": true,
+      "use_stateful_chaining": true,
+      "hop1_text": "Part one of long report. ",
+      "hop1_response_id": "resp-bg-001",
+      "hop1_seq": 42,
+      "hop1_continuation_token": null,
+      "hop2_text": "Part two finishes cleanly.",
+      "expected_tier": "tier0_transport_resume",
+      "expected_plan_calls": 1
+    },
+    {
+      "name": "gemini_continuation_token",
+      "dialect": "gemini",
+      "store_enabled": false,
+      "background_long_decode": false,
+      "use_stateful_chaining": false,
+      "hop1_text": "Gemini segment A. ",
+      "hop1_response_id": null,
+      "hop1_seq": null,
+      "hop1_continuation_token": "gem-tok-xyz-1",
+      "hop2_text": "Gemini segment B.",
+      "expected_tier": "gemini_continuation_token",
+      "expected_plan_calls": 1
+    },
+    {
+      "name": "tier1bc_stateless_replay",
+      "dialect": "openai",
+      "store_enabled": false,
+      "background_long_decode": false,
+      "use_stateful_chaining": false,
+      "hop1_text": "Stateless part 1. ",
+      "hop1_response_id": null,
+      "hop1_seq": null,
+      "hop1_continuation_token": null,
+      "hop2_text": "Stateless part 2.",
+      "expected_tier": "tier1bc_stateless_replay",
+      "expected_plan_calls": 1
+    }
+  ]
+}

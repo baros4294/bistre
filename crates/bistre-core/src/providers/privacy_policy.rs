@@ -119,6 +119,8 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub disable_prompt_cache: bool,
     /// Converts historical tool calls into compact plain text when tools are disabled.
     pub flatten_tool_history: bool,
+    /// Explicit Gemini `REQUIRES_CONTINUATION` token supplied by the kernel continuation plan.
+    pub continuation_token: Option<&'a str>,
 }
 
 impl Default for StreamRequestOptions<'_> {
@@ -157,6 +159,7 @@ impl Default for StreamRequestOptions<'_> {
             disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: false,
+            continuation_token: None,
         }
     }
 }

@@ -26,7 +26,7 @@ pub(crate) const RESUME_PROMPT_THINKING_SIGNED: &str = "Your previous response s
 
 /// Selected continuation strategy for an incomplete turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ContinuationTier {
+pub enum ContinuationTier {
     /// Tier 0: Native transport stream resumption (`GET /responses/{id}` / `GET /interactions/{id}`),
     /// gated strictly on `store_enabled == true` and evaluated BEFORE `acc.tool_calls.is_empty()`.
     Tier0TransportResume {
@@ -60,10 +60,10 @@ pub(crate) enum ContinuationTier {
 
 /// Complete continuation decision computed BEFORE `chain_plan_guarded`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ContinuationPlan {
-    pub(crate) tier: ContinuationTier,
-    pub(crate) reason: IncompleteReason,
-    pub(crate) hop_index: u32,
+pub struct ContinuationPlan {
+    pub tier: ContinuationTier,
+    pub reason: IncompleteReason,
+    pub hop_index: u32,
 }
 
 /// Immutable inputs for [`plan_continuation`].

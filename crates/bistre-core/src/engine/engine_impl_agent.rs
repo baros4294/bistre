@@ -101,6 +101,11 @@ impl InProcessEngine {
             .sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
         let actions =
             agent::handle_power_event(&self.storage, &settings, &self.events_tx, event, spent)?;
+        for action in &actions {
+            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
+                self.resume_auto_resumed_run(run_id, thread_id);
+            }
+        }
         emit(
             &self.events_tx,
             EngineEvent::PowerStatusChanged {

@@ -696,8 +696,9 @@ impl RunTurn<'_> {
         emit_logged(storage, events_tx, Some(thread_id.to_owned()), next_start);
         note_write(
             "agent_run_update",
-            storage.update_agent_run(
-                run_id.to_owned(),
+            crate::engine::run_machine::transitions::apply_run_metadata_update(
+                storage,
+                run_id,
                 AgentRunUpdate {
                     step_index: Some(*step_index),
                     partial_text_buffer: Some(String::new()),
@@ -737,8 +738,9 @@ pub(crate) fn finish_run(
             error_key.as_deref().unwrap_or("none")
         ),
     );
-    let final_update = storage.update_agent_run(
-        run_id.to_owned(),
+    let final_update = crate::engine::run_machine::transitions::transition_agent_run(
+        storage,
+        run_id,
         AgentRunUpdate {
             status: Some(final_status),
             step_index: Some(step_index),

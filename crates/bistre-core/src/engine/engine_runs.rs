@@ -42,6 +42,8 @@ pub(super) struct PreparedStep {
     pub(super) reservation: Option<SpendReservation>,
     pub(super) extra_reservations: Vec<SpendReservation>,
     pub(super) active_continuation_plan: Option<ContinuationPlan>,
+    pub(super) continuation_dispatch:
+        crate::engine::run_machine::continuation::ContinuationDispatch,
     pub(super) hop_is_continuation: bool,
 }
 
@@ -118,6 +120,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) short_retry_count: u32,
     pub(super) accumulated_res: Option<providers::StreamOutcome>,
     pub(super) incomplete_reason: Option<IncompleteReason>,
+    pub(super) pending_continuation_plan: Option<ContinuationPlan>,
     pub(super) manual_continue_source_id: Option<String>,
     pub(super) disable_chain_next_step: bool,
     pub(super) resume_paused: bool,
@@ -139,16 +142,14 @@ impl DurableRun<'_> {
                 StepPrep::RetryLoop => continue,
                 StepPrep::Stop => break,
             };
-            let request_id = if self.auto_continue_count == 0 {
-                format!("{}:llm:{}", self.run_id, self.step_index)
-            } else {
-                format!(
-                    "{}:llm:{}:c{}",
-                    self.run_id, self.step_index, self.auto_continue_count
-                )
-            };
+            let request_id = crate::engine::run_machine::llm_step_idempotency_key(
+                self.run_id,
+                self.step_index,
+                self.auto_continue_count,
+                self.retry_attempt,
+            );
             self.run_step_seq = self.run_step_seq.saturating_add(1);
-            let step_rec = self.record_llm_step_start();
+            let step_rec = self.record_llm_step_start(&request_id);
             let step_rec_id = step_rec.as_ref().map(|s| s.id.as_str());
             let (outcome, elapsed_ms) = self.stream_one_llm_call(&mut step, &request_id).await;
 
@@ -227,7 +228,10 @@ impl DurableRun<'_> {
         );
     }
 
-    pub(super) fn record_llm_step_start(&self) -> Option<bistre_protocol::RunStepRecord> {
+    pub(super) fn record_llm_step_start(
+        &self,
+        idempotency_key: &str,
+    ) -> Option<bistre_protocol::RunStepRecord> {
         let input = serde_json::json!({ "model": self.model, "provider": self.provider.id });
         note_write(
             "run_step_record",
@@ -237,7 +241,7 @@ impl DurableRun<'_> {
                 crate::RunStepKind::LlmCall,
                 self.model.to_owned(),
                 crate::ToolRiskTier::Tier0ReadOnly,
-                format!("{}:llm:{}", self.run_id, self.step_index),
+                idempotency_key.to_owned(),
                 "running".to_owned(),
                 input.to_string(),
                 "{}".to_owned(),
@@ -286,6 +290,7 @@ impl DurableRun<'_> {
             !self.is_local && self.any_cost_known,
             self.run_started.elapsed().as_secs(),
         );
+        crate::diag_log::record("debug", "turn_meter", &meter);
         let batch = crate::agent_tools::execute_tool_batch(
             self.storage,
             self.services,
@@ -304,7 +309,7 @@ impl DurableRun<'_> {
                 cancel_flag: self.cancel_flag,
             },
             &self.run_policy,
-            Some(&meter),
+            None,
         )
         .await;
         self.current_parent_id = batch.last_node_id;
@@ -344,8 +349,9 @@ impl DurableRun<'_> {
         self.begin_next_step();
         note_write(
             "agent_run_update",
-            self.storage.update_agent_run(
-                self.run_id.to_owned(),
+            crate::engine::run_machine::transitions::apply_run_metadata_update(
+                self.storage,
+                self.run_id,
                 AgentRunUpdate {
                     step_index: Some(self.step_index),
                     partial_text_buffer: Some(String::new()),
@@ -613,6 +619,7 @@ pub(crate) async fn execute_durable_stream_loop(
         short_retry_count: 0,
         accumulated_res,
         incomplete_reason,
+        pending_continuation_plan: None,
         manual_continue_source_id,
         disable_chain_next_step: false,
         resume_paused: false,

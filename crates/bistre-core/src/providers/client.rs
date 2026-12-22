@@ -577,7 +577,7 @@ where
             }
         }
         // The build reads attachment files from disk.
-        let wire = crate::off_worker::in_place(|| {
+        let mut wire = crate::off_worker::in_place(|| {
             build_stream_request_full(
                 provider.dialect,
                 base,
@@ -591,6 +591,14 @@ where
                 &effective_opts,
             )
         });
+        if let Some(tok) = effective_opts.continuation_token {
+            wire = crate::long_decode::build_continuation_hop_request(
+                &wire,
+                tok,
+                effective_opts.previous_server_id,
+                store_server_state,
+            );
+        }
         if let (Some(id), Some(body)) = (options.raw_request_id, &wire.body) {
             crate::raw_exchange::record_request_if_allowed(
                 id,

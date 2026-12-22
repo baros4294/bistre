@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "scenario": "prefetch_durability_and_transition_guard",
+  "model": "test-chat-model",
+  "initial_clock_ms": 1700003000000,
+  "prefetch_calls": [
+    {
+      "call_id": "pf-read-1",
+      "name": "read",
+      "arguments_json": "{\"path\":\"alpha.txt\"}"
+    },
+    {
+      "call_id": "pf-read-2",
+      "name": "read",
+      "arguments_json": "{\"path\":\"beta.txt\"}"
+    }
+  ],
+  "expected": {
+    "illegal_transition_error": "invalid_run_transition:completed->running",
+    "expected_intent_count": 2
+  }
+}

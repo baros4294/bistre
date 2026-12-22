@@ -257,8 +257,9 @@ impl ControlCtx<'_> {
             ControlActor::User => "stopped_by_user",
             ControlActor::Parent => "stopped_by_parent",
         };
-        let updated = self.storage.update_agent_run(
-            sub_run_id.to_owned(),
+        let updated = crate::engine::run_machine::transitions::transition_agent_run(
+            self.storage,
+            sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Stopped),
                 held_by: Some(Some(self.actor.as_sender().to_owned())),
@@ -298,8 +299,9 @@ impl ControlCtx<'_> {
             Some(text) => Some(self.enqueue_mailbox(&run, "continue", text.to_owned())?),
             None => None,
         };
-        let updated = self.storage.update_agent_run(
-            req.sub_run_id.clone(),
+        let updated = crate::engine::run_machine::transitions::transition_agent_run(
+            self.storage,
+            &req.sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
                 held_by: Some(None),
