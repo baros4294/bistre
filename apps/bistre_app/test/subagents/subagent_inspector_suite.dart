@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'subagent_live_drawer_suite.dart';
 
 EngineAgentRun _subRun({
   required String id,
@@ -404,4 +405,6 @@ void main() {
       );
     },
   );
+
+  registerSubagentLiveDrawerTests();
 }
