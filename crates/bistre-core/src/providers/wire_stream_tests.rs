@@ -575,7 +575,7 @@ fn fast_path_rejects_non_null_finish_usage_billed_tier_and_gemini_usage_metadata
     }
     st.finalize(ProviderDialect::OpenAi);
     assert_eq!(st.out.full_text, "Hello world");
-    assert_eq!(st.out.finish, Some(crate::finish::FinishKind::Stop));
+    assert_eq!(st.out.finish, Some(FinishKind::Stop));
     assert!(st.out.usage.priority_tier);
     assert_eq!(st.out.usage.input_tokens, 12);
     assert_eq!(st.out.usage.output_tokens, 2);

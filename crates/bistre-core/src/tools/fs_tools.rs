@@ -534,5 +534,5 @@ fn delete_file(
 }
 
 #[cfg(test)]
-#[path = "../tests/fs_tools_tests.rs"]
+#[path = "fs_tools_tests.rs"]
 mod tests;
