@@ -207,9 +207,9 @@ Widget _sideAnswerHeaderRow(
   FolioController ctrl,
   String? answer,
 ) => Row(
-  spacing: BistreSpacing.s8,
   children: [
     const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+    const SizedBox(width: BistreSpacing.s8),
     InkText.label(l10n.t(L10nKey.composerSideTitle)).exp,
     if (answer != null)
       BistreIconButton(
@@ -266,7 +266,6 @@ class _SideAnswerCard extends StatelessWidget {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      spacing: BistreSpacing.s4,
       children: [
         _sideAnswerHeaderRow(l10n, ctrl, answer),
         InkText.caption(
@@ -275,6 +274,7 @@ class _SideAnswerCard extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
+        const SizedBox(height: BistreSpacing.s8),
         if (compact) liveAnswer else liveAnswer.flexible,
       ],
     );

@@ -21,11 +21,11 @@ bool _textMentionsRun(String text, EngineAgentRun r) =>
 List<ToolActivityEntry> pendingSubagentApprovalsFor(
   FolioController ctrl,
   EngineAgentRun run,
-) => (ctrl.session.toolActivitiesByThread[run.threadId] ?? const [])
-    .where(
-      (e) => e.status == 'awaiting_approval' && _matchesRunId(run, e.runId),
-    )
-    .toList(growable: false);
+) => [
+  if (ctrl.session.toolActivitiesByThread[run.threadId] case final list?)
+    for (final e in list)
+      if (e.status == 'awaiting_approval' && _matchesRunId(run, e.runId)) e,
+];
 
 bool _needsAttention(FolioController ctrl, EngineAgentRun run) =>
     run.isConflictPreserved ||
@@ -38,22 +38,19 @@ bool isInlineStripSubagent(FolioController ctrl, EngineAgentRun run) =>
     run.isSubagent && (run.isActive || _needsAttention(ctrl, run));
 
 /// Active-thread subagents eligible for the inline chat helper strip.
-List<EngineAgentRun> inlineStripSubagents(FolioController ctrl) {
-  final tid = ctrl.activeThread?.id;
-  if (tid == null) return const [];
-  return ctrl.agentRuns
-      .where((r) => r.threadId == tid && isInlineStripSubagent(ctrl, r))
-      .toList(growable: false);
-}
+List<EngineAgentRun> inlineStripSubagents(FolioController ctrl) => [
+  if (ctrl.activeThread?.id case final tid?)
+    for (final r in ctrl.agentRuns)
+      if (r.threadId == tid && isInlineStripSubagent(ctrl, r)) r,
+];
 
 /// Active/attention subagent badge summary for the Studio header button and overflow menu.
 ({int count, bool attention}) subagentStudioBadgeSummary(FolioController ctrl) {
-  var count = 0;
-  var attention = false;
+  var count = 0, attention = false;
   for (final r in ctrl.agentRuns) {
     if (!isInlineStripSubagent(ctrl, r)) continue;
     count++;
-    if (_needsAttention(ctrl, r)) attention = true;
+    attention = attention || _needsAttention(ctrl, r);
   }
   return (count: count, attention: attention);
 }

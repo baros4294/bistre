@@ -146,7 +146,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   expanded: canExpand ? _expanded : null,
                   onPressed: rowTap,
                   child: Row(
-                    spacing: 6,
                     children: [
                       (failed
                               ? BistreUiIcon.info
@@ -154,7 +153,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                               ? BistreUiIcon.shield
                               : toolIconFor(e.toolName))
                           .glyph(12, iconColor),
-                      if (mcpNs != null) _compactPill(theme, mcpNs),
+                      const SizedBox(width: 6),
+                      if (mcpNs != null) ...[
+                        _compactPill(theme, mcpNs),
+                        const SizedBox(width: 6),
+                      ],
                       Row(
                         spacing: 6,
                         children: [
@@ -177,7 +180,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                         ],
                       ).exp,
-                      if (matchCount != null)
+                      if (matchCount != null) ...[
+                        const SizedBox(width: 6),
                         _compactPill(
                           theme,
                           l10n.t(
@@ -187,17 +191,23 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             {'count': matchCount},
                           ),
                         ),
-                      if (isWebSearch && searchHits.isNotEmpty)
+                      ],
+                      if (isWebSearch && searchHits.isNotEmpty) ...[
+                        const SizedBox(width: 6),
                         _compactPill(
                           theme,
                           l10n.t(L10nKey.chatActivityResultsCount, {
                             'count': searchHits.length,
                           }),
                         ),
+                      ],
                       if (diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0))
+                          (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
+                        const SizedBox(width: 6),
                         _diffCountBadges(theme, l10n, diffCounts),
-                      if (e.durationMs > 0)
+                      ],
+                      if (e.durationMs > 0) ...[
+                        const SizedBox(width: 6),
                         InkText.caption(
                           l10n.formatDuration(
                             e.durationMs,
@@ -205,11 +215,15 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           ),
                           color: theme.inkMuted,
                         ),
-                      if (canExpand && (!running || fullShellCmd.isNotEmpty))
+                      ],
+                      if (canExpand &&
+                          (!running || fullShellCmd.isNotEmpty)) ...[
+                        const SizedBox(width: 4),
                         (_expanded
                                 ? BistreUiIcon.chevronDown
                                 : BistreUiIcon.chevronEnd)
                             .glyph(11, theme.inkMuted),
+                      ],
                     ],
                   ),
                 ).exp,

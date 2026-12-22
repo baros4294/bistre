@@ -24,6 +24,19 @@ typedef SubagentRowActions = ({
   VoidCallback? onReviewConflict,
 });
 
+SubagentRowActions _runActions(
+  BuildContext context,
+  FolioController ctrl,
+  EngineAgentRun run,
+) => (
+  onInspect: () => SubagentOverlayCoordinator.openDrawer(context, ctrl, run),
+  onReviewConflict: run.isConflictPreserved
+      ? () => unawaited(
+          SubagentOverlayCoordinator.openConflictSheet(context, ctrl, run),
+        )
+      : null,
+);
+
 /// Inherited scope exposing [FolioController] to descendant timeline & wakeup widgets.
 class SubagentActionsScope extends InheritedWidget {
   const SubagentActionsScope({
@@ -44,21 +57,7 @@ class SubagentActionsScope extends InheritedWidget {
   ) {
     final ctrl = maybeOf(context);
     final run = ctrl == null ? null : resolveSubagentRunForTool(ctrl, entry);
-    return run == null
-        ? null
-        : (
-            onInspect: () =>
-                SubagentOverlayCoordinator.openDrawer(context, ctrl!, run),
-            onReviewConflict: run.isConflictPreserved
-                ? () => unawaited(
-                    SubagentOverlayCoordinator.openConflictSheet(
-                      context,
-                      ctrl!,
-                      run,
-                    ),
-                  )
-                : null,
-          );
+    return run == null ? null : _runActions(context, ctrl!, run);
   }
 
   @override
@@ -179,39 +178,33 @@ List<Widget> buildSubagentRunButtons(
   FolioController ctrl,
   EngineAgentRun run, {
   bool conflictFirst = true,
-}) => buildSubagentInspectButtons(
-  BistreLocalizations.of(context),
-  () => SubagentOverlayCoordinator.openDrawer(context, ctrl, run),
-  conflictFirst: conflictFirst,
-  onReviewConflict: run.isConflictPreserved
-      ? () => unawaited(
-          SubagentOverlayCoordinator.openConflictSheet(context, ctrl, run),
-        )
-      : null,
-);
+}) {
+  final a = _runActions(context, ctrl, run);
+  return buildSubagentInspectButtons(
+    BistreLocalizations.of(context),
+    a.onInspect,
+    conflictFirst: conflictFirst,
+    onReviewConflict: a.onReviewConflict,
+  );
+}
 
 /// Splits [subagents] into active-thread Helpers and a collapsed `Helpers in other chats` section.
 List<Widget> buildStudioSubagentSections(
   FolioController ctrl,
   List<EngineAgentRun> subagents, {
   required Widget Function(Widget) padded,
-  required Widget Function(
-    String id,
-    String title,
-    Widget child, {
-    int? count,
-    bool defaultOpen,
-  })
-  section,
+  required Widget Function(String, String, Widget, {int? count}) section,
   required BistreLocalizationController l10n,
 }) {
   final tid = ctrl.activeThread?.id;
-  final active = subagents
-      .where((r) => tid != null && r.threadId == tid)
-      .toList();
-  final other = subagents
-      .where((r) => tid == null || r.threadId != tid)
-      .toList();
+  final active = [
+    for (final r in subagents)
+      if (tid != null && r.threadId == tid) r,
+  ];
+  final other = [
+    for (final r in subagents)
+      if (tid == null || r.threadId != tid) r,
+  ];
   return [
     if (active.isNotEmpty)
       padded(SubagentInspectorSection(controller: ctrl, subagents: active)),

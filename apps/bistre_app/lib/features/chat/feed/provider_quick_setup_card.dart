@@ -411,7 +411,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s12,
         children: [
           Row(
             spacing: BistreSpacing.s8,
@@ -420,22 +419,25 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               InkText.title(l10n.t(L10nKey.providerSetupTitle)).exp,
             ],
           ),
+          const SizedBox(height: BistreSpacing.s8),
           InkText.compact(
             l10n.t(L10nKey.providerSetupBody),
             color: theme.inkSecondary,
           ),
-          BistreSpacing.only(t: BistreSpacing.s8).pad(
-            buildQuickSetupProviderChips(
-              theme,
-              l10n,
-              starters: starters,
-              selected: selected,
-              customId: _kCustomId,
-              onSelected: _selectOption,
-            ),
+          const SizedBox(height: BistreSpacing.s24),
+          buildQuickSetupProviderChips(
+            theme,
+            l10n,
+            starters: starters,
+            selected: selected,
+            customId: _kCustomId,
+            onSelected: _selectOption,
           ),
+          const SizedBox(height: BistreSpacing.s24),
           ..._buildFields(theme, l10n, selected),
+          const SizedBox(height: BistreSpacing.s12),
           buildQuickSetupErrorBanner(theme, _errorMessage),
+          const SizedBox(height: BistreSpacing.s12),
           _buildFooter(theme, l10n),
         ],
       ),

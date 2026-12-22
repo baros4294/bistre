@@ -116,13 +116,13 @@ Widget buildInspectorUsageSpend(
   required VoidCallback onRemoveLimit,
 }) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
-  spacing: 8,
   children: [
     InkText.caption(
       l10n.t(L10nKey.chatInspectorUsageSpendLimit),
       isHeader: true,
     ),
-    if (totalInputTokens > 0 || totalOutputTokens > 0)
+    if (totalInputTokens > 0 || totalOutputTokens > 0) ...[
+      const SizedBox(height: 8),
       _buildUsageSummaryCard(
         theme,
         l10n,
@@ -130,10 +130,13 @@ Widget buildInspectorUsageSpend(
         totalOutputTokens,
         totalCostMicros,
       ),
+    ],
+    const SizedBox(height: 10),
     InkText.caption(
       l10n.t(L10nKey.settingsBudgetChatLimit),
       color: theme.inkSecondary,
     ),
+    const SizedBox(height: 6),
     LayoutBuilder(
       builder: (_, constraints) => Wrap(
         spacing: 6,

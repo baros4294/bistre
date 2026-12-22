@@ -353,9 +353,9 @@ class _PassageItemState extends State<PassageItem>
         inner = BistreSpacing.symV(6).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
+            spacing: 4,
             children: [
-              BistreSpacing.xy(4, 0).pad(speakerHeader),
+              BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
               FolioSurface(
                 tone: FolioTone.elevated,
                 padding: phone

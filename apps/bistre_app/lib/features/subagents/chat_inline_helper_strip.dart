@@ -107,14 +107,10 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
   ) {
     final profile = l10n.t(subagentProfileKey(run));
     final approvals = pendingSubagentApprovalsFor(widget.controller, run);
-    final elapsed = formatSubagentElapsed(run, widget.controller.now());
-    final cost = formatMicrosUsd(
-      run.costMicros,
-      showSubCent: true,
-      isolateLtr: l10n.textDirection == TextDirection.rtl,
-    );
     final summary =
-        '${l10n.t(subagentStatusKey(run.status))} · $elapsed · $cost';
+        '${l10n.t(subagentStatusKey(run.status))} · '
+        '${formatSubagentElapsed(run, widget.controller.now())} · '
+        '${formatMicrosUsd(run.costMicros, showSubCent: true, isolateLtr: l10n.textDirection == TextDirection.rtl)}';
     void inspect() =>
         SubagentOverlayCoordinator.openDrawer(context, widget.controller, run);
 

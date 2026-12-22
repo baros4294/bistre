@@ -48,11 +48,13 @@ Widget buildCollapsibleStudioSection(
       borderRadius: BorderRadius.zero,
       child: BistreSpacing.steb(14, 10, 12, 10).pad(
         Row(
-          spacing: 8,
+          spacing: 6,
           children: [
-            (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
-              13,
-              theme.inkMuted,
+            BistreSpacing.only(e: 2).pad(
+              (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+                13,
+                theme.inkMuted,
+              ),
             ),
             InkText.label(
               title,
