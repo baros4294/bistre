@@ -578,3 +578,49 @@ fn atomic_recovery_aligns_subagent_and_non_subagent_status_across_stores() -> Te
     assert_eq!(summary(&parked), (RunStatus::Stopped, Some("parked"), None));
     Ok(())
 }
+
+/// Applying a patch updates `step_index`, `worktree_path`, `error_key`, and timestamps
+/// while preserving immutable identity and metadata fields from the existing record.
+#[test]
+fn apply_agent_run_patch_updates_fields_and_preserves_existing_metadata() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("patch-fields.sqlite"))?;
+    let thread = storage.create_thread(None, "PatchRun", ThreadMode::Act, None, None)?;
+    let mut existing = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id,
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 7,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    existing.created_at_ms = 50;
+    existing.last_heartbeat_ms = 100;
+    existing.updated_at_ms = 100;
+
+    let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
+    let patched = harness_recovery::apply_agent_run_patch(
+        existing.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingApproval),
+            step_index: Some(3),
+            worktree_path: Some(Some("/tmp/wt-patch".to_owned())),
+            error_key: Some(Some(err_key.clone())),
+            ..AgentRunUpdate::default()
+        },
+        9_999,
+    );
+
+    assert_eq!(patched.id, existing.id);
+    assert_eq!(patched.thread_id, existing.thread_id);
+    assert_eq!(patched.max_steps, 7);
+    assert_eq!(patched.created_at_ms, 50);
+    assert_eq!(patched.status, RunStatus::WaitingApproval);
+    assert_eq!(patched.step_index, 3);
+    assert_eq!(patched.worktree_path.as_deref(), Some("/tmp/wt-patch"));
+    assert_eq!(patched.error_key.as_deref(), Some(err_key.as_str()));
+    assert_eq!(patched.last_heartbeat_ms, 9_999);
+    assert_eq!(patched.updated_at_ms, 9_999);
+    Ok(())
+}
