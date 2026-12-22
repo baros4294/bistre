@@ -111,36 +111,7 @@ pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<St
         }
         ProviderDialect::GoogleGemini => extract_gemini_delta(val),
         ProviderDialect::Anthropic => {
-            if val.get("type").and_then(Value::as_str) == Some("content_block_delta")
-                && val
-                    .get("delta")
-                    .and_then(|d| d.get("type"))
-                    .and_then(Value::as_str)
-                    == Some("text_delta")
-            {
-                return val
-                    .get("delta")
-                    .and_then(|d| d.get("text"))
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-            }
-            // Plain-JSON fallback (non-streaming Messages API body).
-            if val.get("type").and_then(Value::as_str) == Some("message")
-                && let Some(blocks) = val.get("content").and_then(Value::as_array)
-            {
-                let mut combined = String::new();
-                for b in blocks {
-                    if b.get("type").and_then(Value::as_str) == Some("text")
-                        && let Some(t) = b.get("text").and_then(Value::as_str)
-                    {
-                        combined.push_str(t);
-                    }
-                }
-                if !combined.is_empty() {
-                    return Some(combined);
-                }
-            }
-            None
+            extract_anthropic_frame_content(val, "text_delta", "text", "text", "text")
         }
         ProviderDialect::CustomOpenAi => extract_openai_chat_delta(val),
     }
@@ -269,6 +240,45 @@ fn extract_openai_chat_delta(val: &Value) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn extract_anthropic_frame_content(
+    val: &Value,
+    delta_type: &str,
+    delta_key: &str,
+    block_type: &str,
+    block_key: &str,
+) -> Option<String> {
+    if val.get("type").and_then(Value::as_str) == Some("content_block_delta")
+        && val
+            .get("delta")
+            .and_then(|d| d.get("type"))
+            .and_then(Value::as_str)
+            == Some(delta_type)
+    {
+        return val
+            .get("delta")
+            .and_then(|d| d.get(delta_key))
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+    }
+    // Plain-JSON fallback (non-streaming Messages API body).
+    if val.get("type").and_then(Value::as_str) == Some("message")
+        && let Some(blocks) = val.get("content").and_then(Value::as_array)
+    {
+        let mut combined = String::new();
+        for b in blocks {
+            if b.get("type").and_then(Value::as_str) == Some(block_type)
+                && let Some(t) = b.get(block_key).and_then(Value::as_str)
+            {
+                combined.push_str(t);
+            }
+        }
+        if !combined.is_empty() {
+            return Some(combined);
+        }
+    }
+    None
+}
+
 /// Extracts incremental reasoning/thinking deltas across `OpenAI` Responses, Anthropic, Gemini,
 /// and `OpenAI`-compatible reasoning models.
 #[cfg(test)]
@@ -299,37 +309,13 @@ pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> 
             }
             extract_openai_chat_reasoning_delta(val)
         }
-        ProviderDialect::Anthropic => {
-            if val.get("type").and_then(Value::as_str) == Some("content_block_delta")
-                && val
-                    .get("delta")
-                    .and_then(|d| d.get("type"))
-                    .and_then(Value::as_str)
-                    == Some("thinking_delta")
-            {
-                return val
-                    .get("delta")
-                    .and_then(|d| d.get("thinking"))
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-            }
-            if val.get("type").and_then(Value::as_str) == Some("message")
-                && let Some(blocks) = val.get("content").and_then(Value::as_array)
-            {
-                let mut combined = String::new();
-                for b in blocks {
-                    if b.get("type").and_then(Value::as_str) == Some("thinking")
-                        && let Some(t) = b.get("thinking").and_then(Value::as_str)
-                    {
-                        combined.push_str(t);
-                    }
-                }
-                if !combined.is_empty() {
-                    return Some(combined);
-                }
-            }
-            None
-        }
+        ProviderDialect::Anthropic => extract_anthropic_frame_content(
+            val,
+            "thinking_delta",
+            "thinking",
+            "thinking",
+            "thinking",
+        ),
         ProviderDialect::GoogleGemini => extract_gemini_thinking_delta(val),
         ProviderDialect::CustomOpenAi => extract_openai_chat_reasoning_delta(val),
     }
