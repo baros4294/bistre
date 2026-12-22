@@ -168,7 +168,6 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       IntrinsicWidth(
         child: FolioFadeSlide(
           beginOffset: const Offset(0, -0.02),
-          fade: false,
           child: Focus(
             canRequestFocus: false,
             skipTraversal: true,

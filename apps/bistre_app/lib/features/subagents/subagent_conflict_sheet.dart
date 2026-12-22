@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -10,7 +11,6 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
-import 'subagent_overlay_coordinator.dart' show buildSubagentModalShell;
 
 /// 3-Way Diff & Conflict Preview Sheet for `ConflictPreserved` subagent worktrees (`4A-3`).
 ///
@@ -81,46 +81,43 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
 
-    return buildSubagentModalShell(
-      theme: theme,
-      closeLabel: l10n.t(L10nKey.shellClose),
+    return FolioModalBackdrop(
       debugLabel: 'subagent_conflict_sheet',
-      onClose: widget.onClose,
-      child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16)
-          .pad(
-            bistrePanel(
-              theme.bgElevated,
-              radius: BistreRadius.sheet,
-              border: theme.borderControl,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  BistreSpacing.steb(16, 12, 10, 10).pad(
-                    Row(
-                      children: [
-                        InkText(
-                          l10n.t(L10nKey.subagentConflictTitle),
-                          role: InkTextRole.labelStrong,
-                        ).exp,
-                        bistreCloseButton(
-                          l10n.t(L10nKey.shellClose),
-                          widget.onClose,
-                          size: 14,
-                          dimension: 32,
-                        ),
-                      ],
+      registerInPopoverRegistry: true,
+      onDismiss: widget.onClose,
+      child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16).pad(
+        bistrePanel(
+          theme.bgElevated,
+          radius: BistreRadius.sheet,
+          border: theme.borderControl,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BistreSpacing.steb(16, 12, 10, 10).pad(
+                Row(
+                  children: [
+                    InkText(
+                      l10n.t(L10nKey.subagentConflictTitle),
+                      role: InkTextRole.labelStrong,
+                    ).exp,
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellClose),
+                      widget.onClose,
+                      size: 14,
+                      dimension: 32,
                     ),
-                  ),
-                  const FolioDivider(),
-                  _buildSheetBody(theme, l10n, files, diff).flexible,
-                  const FolioDivider(),
-                  _actionsBar(l10n),
-                ],
+                  ],
+                ),
               ),
-            ).constrain(maxWidth: 680, maxHeight: 620),
-          )
-          .centered,
+              const FolioDivider(),
+              _buildSheetBody(theme, l10n, files, diff).flexible,
+              const FolioDivider(),
+              _actionsBar(l10n),
+            ],
+          ),
+        ).constrain(maxWidth: 680, maxHeight: 620),
+      ),
     );
   }
 

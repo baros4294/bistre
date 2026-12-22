@@ -39,27 +39,32 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     if (runs.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return BistreSpacing.only(t: 4, b: 6).pad(
-      ReadingColumn(
-        child: KeyedSubtree(
-          key: const ValueKey<String>('chat_inline_helper_strip'),
-          child: bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.card,
-            border: theme.borderHairline,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(theme, l10n, runs.length),
-                if (_open) ...[
-                  const FolioDivider(),
-                  for (var i = 0; i < runs.length; i++) ...[
-                    if (i > 0) const FolioDivider(),
-                    _buildHelperRow(context, theme, l10n, runs[i]),
+    return SubagentOverlayHost(
+      controller: widget.controller,
+      child: Builder(
+        builder: (ctx) => BistreSpacing.only(t: 4, b: 6).pad(
+          ReadingColumn(
+            child: KeyedSubtree(
+              key: const ValueKey<String>('chat_inline_helper_strip'),
+              child: bistrePanel(
+                theme.bgSurface,
+                radius: BistreRadius.card,
+                border: theme.borderHairline,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(theme, l10n, runs.length),
+                    if (_open) ...[
+                      const FolioDivider(),
+                      for (var i = 0; i < runs.length; i++) ...[
+                        if (i > 0) const FolioDivider(),
+                        _buildHelperRow(ctx, theme, l10n, runs[i]),
+                      ],
+                    ],
                   ],
-                ],
-              ],
+                ),
+              ),
             ),
           ),
         ),

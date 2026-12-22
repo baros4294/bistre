@@ -46,37 +46,47 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     final ceilingMicros =
         widget.controller.settings.walletDailyCeilingMicros ?? 0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        if (widget.showHeader)
-          InkText(
-            l10n.t(L10nKey.subagentTitle),
-            role: InkTextRole.labelStrong,
-            color: theme.inkSecondary,
-          ),
-        if (tree.isEmpty)
-          InkText.compact(l10n.t(L10nKey.subagentEmpty), color: theme.inkMuted)
-        else
-          for (final node in tree)
-            ..._buildSubtree(theme, l10n, node, ceilingMicros),
-      ],
+    return SubagentOverlayHost(
+      controller: widget.controller,
+      child: Builder(
+        builder: (ctx) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            if (widget.showHeader)
+              InkText(
+                l10n.t(L10nKey.subagentTitle),
+                role: InkTextRole.labelStrong,
+                color: theme.inkSecondary,
+              ),
+            if (tree.isEmpty)
+              InkText.compact(
+                l10n.t(L10nKey.subagentEmpty),
+                color: theme.inkMuted,
+              )
+            else
+              for (final node in tree)
+                ..._buildSubtree(ctx, theme, l10n, node, ceilingMicros),
+          ],
+        ),
+      ),
     );
   }
 
   List<Widget> _buildSubtree(
+    BuildContext ctx,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     SubagentTreeNode node,
     int ceilingMicros,
   ) => [
-    _buildRow(theme, l10n, node, ceilingMicros),
+    _buildRow(ctx, theme, l10n, node, ceilingMicros),
     for (final child in node.children)
-      ..._buildSubtree(theme, l10n, child, ceilingMicros),
+      ..._buildSubtree(ctx, theme, l10n, child, ceilingMicros),
   ];
 
   Widget _buildRow(
+    BuildContext ctx,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     SubagentTreeNode node,
@@ -118,19 +128,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
               ),
               _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
               for (final ap in approvals)
-                buildSubagentApprovalCard(
-                  context,
-                  widget.controller,
-                  profile,
-                  ap,
-                ),
+                buildSubagentApprovalCard(ctx, widget.controller, profile, ap),
               BistreSpacing.only(t: 4).pad(
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
                     ...buildSubagentRunButtons(
-                      context,
+                      ctx,
                       widget.controller,
                       run,
                       conflictFirst: false,
