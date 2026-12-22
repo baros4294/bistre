@@ -30,9 +30,6 @@ where
     W: AsyncWrite + Unpin + Send,
 {
     let logged = engine.replay_events_after(*cursor, REPLAY_PAGE).await?;
-    if logged.is_empty() {
-        return send(writer, daemon_epoch, *cursor, Some(event)).await;
-    }
     let stripped = event.without_content();
     let mut live_event = Some(event);
     for record in logged {
