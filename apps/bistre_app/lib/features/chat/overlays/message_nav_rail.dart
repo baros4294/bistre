@@ -139,47 +139,49 @@ class _MessageNavRailState extends State<MessageNavRail> {
                   padding: BistreSpacing.xy(3, 4),
                   borderRadius: 12,
                   boxShadow: theme.cardShadow,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _railBtn(
-                        BistreUiIcon.chevronUp,
-                        l10n,
-                        L10nKey.chatNavTop,
-                        widget.onJumpTop,
-                      ),
-                      _railBtn(
-                        BistreUiIcon.chevronStart,
-                        l10n,
-                        L10nKey.chatNavPrev,
-                        widget.onJumpPrev,
-                        size: 12,
-                      ),
-                      ValueListenableBuilder<bool>(
-                        valueListenable: _mapOverlay.openListenable,
-                        builder: (_, mapOpen, _) => _railBtn(
-                          BistreUiIcon.branchTree,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _railBtn(
+                          BistreUiIcon.chevronUp,
                           l10n,
-                          L10nKey.chatNavMap,
-                          _toggleMap,
-                          active: mapOpen,
-                          expanded: mapOpen,
+                          L10nKey.chatNavTop,
+                          widget.onJumpTop,
                         ),
-                      ),
-                      _railBtn(
-                        BistreUiIcon.chevronEnd,
-                        l10n,
-                        L10nKey.chatNavNext,
-                        widget.onJumpNext,
-                        size: 12,
-                      ),
-                      _railBtn(
-                        BistreUiIcon.chevronDown,
-                        l10n,
-                        L10nKey.chatJumpToLatest,
-                        widget.onJumpLatest,
-                      ),
-                    ],
+                        _railBtn(
+                          BistreUiIcon.chevronStart,
+                          l10n,
+                          L10nKey.chatNavPrev,
+                          widget.onJumpPrev,
+                          size: 12,
+                        ),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: _mapOverlay.openListenable,
+                          builder: (_, mapOpen, _) => _railBtn(
+                            BistreUiIcon.branchTree,
+                            l10n,
+                            L10nKey.chatNavMap,
+                            _toggleMap,
+                            active: mapOpen,
+                            expanded: mapOpen,
+                          ),
+                        ),
+                        _railBtn(
+                          BistreUiIcon.chevronEnd,
+                          l10n,
+                          L10nKey.chatNavNext,
+                          widget.onJumpNext,
+                          size: 12,
+                        ),
+                        _railBtn(
+                          BistreUiIcon.chevronDown,
+                          l10n,
+                          L10nKey.chatJumpToLatest,
+                          widget.onJumpLatest,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

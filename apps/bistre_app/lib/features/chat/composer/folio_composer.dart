@@ -725,11 +725,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                 ? _buildCompactInputRow(
                                     context: context,
                                     l10n: l10n,
-                                    ctrl: ctrl,
                                     hasActiveMedia:
                                         info != null &&
                                         ctrl.mediaOptions.hasActiveFor(info),
-                                    isPlan: isPlan,
                                     composerField: composerField,
                                     gaugeFor: gaugeFor,
                                   )
@@ -750,12 +748,11 @@ class _FolioComposerState extends State<FolioComposer> {
   Widget _buildCompactInputRow({
     required BuildContext context,
     required BistreLocalizationController l10n,
-    required FolioController ctrl,
     required bool hasActiveMedia,
-    required bool isPlan,
     required Widget composerField,
     required Widget Function(bool) gaugeFor,
   }) {
+    final ctrl = widget.controller;
     final sent = ctrl.contextBreakdown.value.totalSent;
     final limit =
         ctrl.contextBreakdown.value.limitTokens ??
@@ -764,7 +761,6 @@ class _FolioComposerState extends State<FolioComposer> {
     final rowH = 36 * iconScaleOf(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
-      spacing: BistreSpacing.s4,
       children: [
         ComposerTrayToggle(
           open: _trayOpen,
@@ -774,16 +770,23 @@ class _FolioComposerState extends State<FolioComposer> {
               hasActiveMedia,
           onToggle: () => setState(() => _trayOpen = !_trayOpen),
         ),
-        if (isPlan)
-          ComposerPlanModePill(
-            key: const ValueKey('composer_plan_mode_badge'),
-            controller: ctrl,
-            compact: true,
+        if (ctrl.activeThreadMode == 'plan')
+          BistreSpacing.only(s: 4).pad(
+            ComposerPlanModePill(
+              key: const ValueKey('composer_plan_mode_badge'),
+              controller: ctrl,
+              compact: true,
+            ),
           ),
-        if (showGauge) SizedBox(height: rowH, child: gaugeFor(true).centered),
-        composerField
-            .align(AlignmentDirectional.centerStart)
-            .constrain(minHeight: rowH)
+        if (showGauge)
+          BistreSpacing.only(s: 8)
+              .pad(SizedBox(height: rowH, child: gaugeFor(true).centered)),
+        BistreSpacing.only(s: 8, e: 4)
+            .pad(
+              composerField
+                  .align(AlignmentDirectional.centerStart)
+                  .constrain(minHeight: rowH),
+            )
             .exp,
         ListenableBuilder(
           listenable: Listenable.merge([_textController, ctrl.voiceState]),
