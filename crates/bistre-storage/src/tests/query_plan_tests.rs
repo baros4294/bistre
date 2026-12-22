@@ -621,3 +621,82 @@ fn attachment_queries_use_partial_index_without_full_table_scan_or_temp_sort() -
     );
     Ok(())
 }
+
+#[test]
+fn unread_done_summary_uses_kv_meta_range_and_indexed_seeks_with_bounded_vm_steps() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("unread_plan.sqlite"))?;
+    seed_searchable_corpus(&storage, 20, 150)?;
+    {
+        let mut conn = Connection::open(storage.db_path())?;
+        let tx = conn.transaction()?;
+        {
+            let mut ins_run = tx.prepare(
+                "INSERT INTO agent_runs (id, thread_id, mode, status, max_steps, last_heartbeat_ms, created_at_ms, updated_at_ms)
+                 VALUES (?1, ?2, 'act', ?3, 4, 1700000000000, 1700000000000, 1700000000000)",
+            )?;
+            for t in 0..20 {
+                let st = match t % 4 {
+                    0 => "completed",
+                    1 => "failed",
+                    2 => "running",
+                    _ => "cancelled",
+                };
+                ins_run.execute(params![format!("run-{t:03}"), format!("t-plan-{t:03}"), st])?;
+            }
+        }
+        tx.commit()?;
+    }
+    for i in 0..40 {
+        storage.set_kv_meta(format!("thread_todos:t-other-{i:03}"), "[]".to_owned())?;
+    }
+    for (tid, rev) in [
+        ("t-plan-000", "10"),
+        ("t-plan-001", "not-a-num"),
+        ("t-plan-002", "0"),
+        ("t-plan-003", "0"),
+        ("t-plan-004", "999999"),
+        ("deleted-thread", "0"),
+    ] {
+        storage.set_kv_meta(format!("thread.last_viewed_rev:{tid}"), rev.to_owned())?;
+    }
+
+    for analyzed in [false, true] {
+        let reader = Connection::open(storage.db_path())?;
+        if analyzed {
+            reader.execute_batch("ANALYZE;")?;
+        }
+        let plan = explain_plan(&reader, thread_queries::UNREAD_DONE_SUMMARY_SQL, &[])?;
+        assert!(
+            plan.iter()
+                .any(|l| l.contains("SEARCH kv USING INDEX sqlite_autoindex_kv_meta_1"))
+                && plan
+                    .iter()
+                    .any(|l| l.contains("SEARCH n USING COVERING INDEX idx_nodes_thread_rowid"))
+                && plan
+                    .iter()
+                    .any(|l| l.contains("SEARCH ar") && l.contains("idx_agent_runs_thread_status")),
+            "expected indexed SEARCHes (analyzed={analyzed}): {plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|l| l.contains("TEMP B-TREE FOR GROUP BY"))
+                && ["kv_meta", "nodes", "agent_runs", "kv", "n", "ar"]
+                    .iter()
+                    .all(|t| !has_full_table_scan(&plan, t)),
+            "unexpected GROUP BY temp B-tree or full scan (analyzed={analyzed}): {plan:?}"
+        );
+        let mut stmt = reader.prepare(thread_queries::UNREAD_DONE_SUMMARY_SQL)?;
+        let rows: Vec<(String, i64, i64, i64)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<Result<_, _>>()?;
+        let got: Vec<(&str, i64, i64)> = rows.iter().map(|r| (r.0.as_str(), r.2, r.3)).collect();
+        assert_eq!(got, vec![("t-plan-001", 0, 1), ("t-plan-000", 10, 1)]);
+        assert_eq!(stmt.get_status(StatementStatus::FullscanStep), 0);
+        let vm_steps = stmt.get_status(StatementStatus::VmStep);
+        assert!(
+            vm_steps < 1_000,
+            "bounded VmStep (analyzed={analyzed}): {vm_steps}"
+        );
+    }
+    Ok(())
+}
