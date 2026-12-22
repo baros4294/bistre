@@ -164,6 +164,10 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/verify_release_manifest.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
 }
 
 

@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -120,23 +121,20 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final reduce = BistreMotion.shouldReduceMotion(context);
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
-      child: AnimatedSwitcher(
-        duration: reduce ? Duration.zero : BistreMotion.arriving,
+      child: FolioFadeSlide(
+        key: ValueKey<bool>(_mcpPage),
+        beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
         child: _mcpPage
-            ? KeyedSubtree(
-                key: const ValueKey('mcp'),
-                child: buildContextMcpPage(
-                  context,
-                  widget.breakdown,
-                  () => _setPage(false),
-                  onToggleTool: widget.onToggleMcpTool,
-                ),
+            ? buildContextMcpPage(
+                context,
+                widget.breakdown,
+                () => _setPage(false),
+                onToggleTool: widget.onToggleMcpTool,
               )
-            : KeyedSubtree(key: const ValueKey('main'), child: _buildMain()),
+            : _buildMain(),
       ),
     );
   }
