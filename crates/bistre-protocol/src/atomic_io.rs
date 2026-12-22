@@ -4,8 +4,36 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Bounded retry delays for transient Windows `ERROR_SHARING_VIOLATION` / AV scan locks (`D5-8`).
+const SHARING_RETRY_DELAYS_MS: [u64; 5] = [20, 40, 80, 160, 320];
+
+/// Returns `true` when `err` is a transient Windows file-sharing or pending-delete lock error.
+pub fn is_transient_sharing_error(err: &std::io::Error) -> bool {
+    // Win32 ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), ERROR_ACCESS_DENIED (5).
+    matches!(err.raw_os_error(), Some(32 | 33)) || (cfg!(windows) && err.raw_os_error() == Some(5))
+}
+
+/// Renames `src` to `dst`, retrying transient Windows sharing violations with bounded backoff.
+pub fn rename_with_sharing_retry_sync(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut attempt = 0_usize;
+    loop {
+        match std::fs::rename(src, dst) {
+            Ok(()) => return Ok(()),
+            Err(err) if is_transient_sharing_error(&err) => {
+                let Some(&delay_ms) = SHARING_RETRY_DELAYS_MS.get(attempt) else {
+                    return Err(err);
+                };
+                attempt += 1;
+                std::thread::park_timeout(Duration::from_millis(delay_ms));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
 
 /// Returns a unique sibling temporary path in the same directory as `dest` so `rename` stays on
 /// one filesystem and concurrent writers never collide on a fixed `.tmp` name.
@@ -49,13 +77,18 @@ impl Drop for TempFileGuard {
     }
 }
 
-/// Creates `dir` (and missing parents) and enforces owner-only `0o700` permissions on Unix (`A-049`).
+/// Creates `dir` (and missing parents) and enforces owner-only permissions (`0o700` on Unix,
+/// protected `OICI` DACL on Windows) (`A-049`).
 pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(windows)]
+    {
+        crate::win32_acl::restrict_path_owner_only(dir)?;
     }
     Ok(())
 }
@@ -67,8 +100,14 @@ pub fn restrict_file_permissions(path: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
-/// No-op permission hook on non-Unix platforms (Windows user profile ACLs + explicit DACL helpers).
-#[cfg(not(unix))]
+/// Enforces an owner-only protected DACL (rejecting symlinks/reparse points) on Windows (`A-049`).
+#[cfg(windows)]
+pub fn restrict_file_permissions(path: &Path) -> std::io::Result<()> {
+    crate::win32_acl::restrict_path_owner_only(path)
+}
+
+/// No-op permission hook on non-Unix, non-Windows platforms.
+#[cfg(not(any(unix, windows)))]
 pub fn restrict_file_permissions(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
@@ -102,7 +141,7 @@ fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io:
     file.sync_all()?;
     drop(file);
 
-    std::fs::rename(&tmp, dest)?;
+    rename_with_sharing_retry_sync(&tmp, dest)?;
     guard.disarm();
     Ok(())
 }
@@ -112,7 +151,8 @@ pub fn atomic_write_bytes(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     write_atomic_inner(dest, bytes, false)
 }
 
-/// Same as [`atomic_write_bytes`], additionally restricting permissions to `0o600` on Unix.
+/// Same as [`atomic_write_bytes`], additionally restricting permissions to owner-only (`0o600` on
+/// Unix, protected owner-only DACL on Windows).
 pub fn atomic_write_bytes_private(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     write_atomic_inner(dest, bytes, true)
 }
@@ -136,6 +176,46 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn is_transient_sharing_error_matches_expected_os_codes() {
+        assert!(is_transient_sharing_error(
+            &std::io::Error::from_raw_os_error(32)
+        ));
+        assert!(is_transient_sharing_error(
+            &std::io::Error::from_raw_os_error(33)
+        ));
+        assert_eq!(
+            is_transient_sharing_error(&std::io::Error::from_raw_os_error(5)),
+            cfg!(windows)
+        );
+        assert!(!is_transient_sharing_error(
+            &std::io::Error::from_raw_os_error(2)
+        ));
+        assert!(!is_transient_sharing_error(&std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "missing"
+        )));
+    }
+
+    #[test]
+    fn rename_with_sharing_retry_sync_renames_and_propagates_non_transient_errors() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let src = dir.path().join("src.bin");
+        let dst = dir.path().join("dst.bin");
+        atomic_write_bytes(&src, b"payload")?;
+        rename_with_sharing_retry_sync(&src, &dst)?;
+        assert_eq!(std::fs::read(&dst)?, b"payload");
+        assert_eq!(
+            std::fs::metadata(&src).err().map(|e| e.kind()),
+            Some(std::io::ErrorKind::NotFound)
+        );
+
+        let missing = dir.path().join("does-not-exist.bin");
+        let err = rename_with_sharing_retry_sync(&missing, &dst).err();
+        assert_eq!(err.map(|e| e.kind()), Some(std::io::ErrorKind::NotFound));
         Ok(())
     }
 }
