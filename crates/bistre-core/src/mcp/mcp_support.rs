@@ -8,15 +8,37 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use serde_json::{Value, json};
-use tokio::sync::Notify;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use crate::mcp::http_transport::text_signals_expired_session;
 use crate::mcp::mcp_stdio::session_rpc;
-use crate::mcp::stdio_io::{StdioTransport, stdio_err};
+use crate::mcp::stdio_io::StdioTransport;
 use crate::mcp::{MCP_CALL_TIMEOUT, McpServerConfig};
 use crate::mcp_era::ProbeVerdict;
+
+pub(super) fn mcp_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+}
+
+pub(super) fn keyed_async_lock(
+    locks: &Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
+    label: &'static str,
+    key: &str,
+    cap: usize,
+) -> Arc<AsyncMutex<()>> {
+    let mut map = lock_or_recover(locks, label);
+    if let Some(lock) = map.get(key) {
+        return Arc::clone(lock);
+    }
+    if map.len() >= cap {
+        map.retain(|_, lock| Arc::strong_count(lock) > 1);
+    }
+    let lock = Arc::new(AsyncMutex::new(()));
+    map.insert(key.to_owned(), Arc::clone(&lock));
+    lock
+}
 
 /// Maximum byte length for a nested JSON Schema `description` string.
 pub(crate) const MAX_MCP_SCHEMA_DESCRIPTION_BYTES: usize = 512;
@@ -306,10 +328,7 @@ pub(super) async fn verify_idle_liveness(
         .await
     {
         Ok(_) => true,
-        Err(err) => err
-            .detail_code
-            .as_deref()
-            .is_some_and(|d| d.starts_with("mcp_rpc_error_")),
+        Err(err) => is_rpc_answer(&err),
     }
 }
 
@@ -345,7 +364,7 @@ pub(crate) fn check_and_record_stdio_start(server_id: &str, now: Instant) -> Bis
         }
     }
     if window.len() >= MAX_STDIO_STARTS_PER_WINDOW {
-        return Err(stdio_err("mcp_restart_budget_exhausted"));
+        return Err(mcp_err("mcp_restart_budget_exhausted"));
     }
     window.push_back(now);
     Ok(())
@@ -359,32 +378,22 @@ pub(crate) fn reset_stdio_restart_budget(server_id: &str) {
 pub(super) struct StdioTaskRpc<'a> {
     pub(super) server: &'a McpServerConfig,
     pub(super) resolved_env: &'a BTreeMap<String, String>,
-    pub(super) cancel: &'a CancellationToken,
 }
 
 impl crate::mcp_tasks::TaskRpc for StdioTaskRpc<'_> {
-    async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
+    async fn call(
+        &mut self,
+        method: &'static str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
         session_rpc(
             self.server,
             self.resolved_env,
             method,
             params,
             MCP_CALL_TIMEOUT,
-            self.cancel,
-        )
-        .await
-        .map(|(resp, _, _)| resp)
-    }
-
-    async fn cancel_task(&mut self, task_id: &str) -> BistreResult<Value> {
-        let uncanceled = CancellationToken::new();
-        session_rpc(
-            self.server,
-            self.resolved_env,
-            "tasks/cancel",
-            json!({ "taskId": task_id }),
-            MCP_CALL_TIMEOUT,
-            &uncanceled,
+            cancel,
         )
         .await
         .map(|(resp, _, _)| resp)

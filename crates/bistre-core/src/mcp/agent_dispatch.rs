@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::engine_runs::StreamServices;
+use crate::invalid_input;
 use crate::mcp::{McpCallRequest, McpServerConfig};
 use crate::tools::ToolExecutionOutput;
 
@@ -211,12 +212,7 @@ pub(crate) async fn dispatch_mcp_call(
     let inner_args = match args.get("arguments") {
         None | Some(Value::Null) => json!({}),
         Some(v @ Value::Object(_)) => v.clone(),
-        Some(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "mcp_call_arguments_must_be_object",
-            ));
-        }
+        Some(_) => return Err(invalid_input("mcp_call_arguments_must_be_object")),
     };
     invoke_mcp_tool(services, exposed, srv, remote_name, &inner_args, cancel).await
 }
@@ -281,10 +277,7 @@ pub(crate) fn resolve_mcp_call_target<'a>(
     ) {
         find_exposed_by_server_and_tool(catalog, sid, tname).ok_or_else(unknown_mcp_tool)?
     } else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "mcp_call_target_missing",
-        ));
+        return Err(invalid_input("mcp_call_target_missing"));
     };
     let (key, (srv, remote)) = catalog
         .mcp_dispatch

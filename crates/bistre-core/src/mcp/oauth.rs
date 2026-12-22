@@ -5,14 +5,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreResult, lock_or_recover};
+use bistre_protocol::BistreResult;
 use serde::Deserialize;
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::mcp_vault::default_bearer_type;
+use super::mcp_support::keyed_async_lock;
 pub use super::mcp_vault::{
     OAuthTokenSet, delete_oauth_tokens, load_oauth_tokens, save_oauth_tokens,
 };
+use super::mcp_vault::{default_bearer_type, read_vault_utf8};
 use super::oauth_discovery::{MAX_OAUTH_HTTP_BYTES, oauth_err, validate_oauth_endpoint};
 pub use super::oauth_discovery::{
     WwwAuthenticateHint, canonical_resource_uri, parse_www_authenticate,
@@ -28,16 +29,12 @@ static OAUTH_REFRESH_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn refresh_lock_for(server_id: &str) -> Arc<AsyncMutex<()>> {
-    let mut map = lock_or_recover(&OAUTH_REFRESH_LOCKS, "mcp_oauth_refresh_locks");
-    if let Some(lock) = map.get(server_id) {
-        return Arc::clone(lock);
-    }
-    if map.len() >= MAX_OAUTH_REFRESH_LOCKS {
-        map.retain(|_, lock| Arc::strong_count(lock) > 1);
-    }
-    let lock = Arc::new(AsyncMutex::new(()));
-    map.insert(server_id.to_owned(), Arc::clone(&lock));
-    lock
+    keyed_async_lock(
+        &OAUTH_REFRESH_LOCKS,
+        "mcp_oauth_refresh_locks",
+        server_id,
+        MAX_OAUTH_REFRESH_LOCKS,
+    )
 }
 
 struct TokenBinding<'a> {
@@ -233,18 +230,10 @@ pub(crate) async fn resolve_mcp_http_auth(
     vault: &LocalSecretVault,
     server: &McpServerConfig,
 ) -> BistreResult<Option<String>> {
-    match vault.get(&bearer_vault_key(&server.id)) {
-        Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-            Ok(s) if !s.trim().is_empty() => return Ok(Some(s)),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, server = %server.id, "mcp bearer utf8 decode failed"),
-        },
-        Ok(None) => {}
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            server = %server.id,
-            "mcp bearer lookup failed"
-        ),
+    if let Some(s) = read_vault_utf8(vault, &bearer_vault_key(&server.id), &server.id, "bearer")
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Ok(Some(s));
     }
     if server.transport.eq_ignore_ascii_case("stdio") || server.url.trim().is_empty() {
         return Ok(None);

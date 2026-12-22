@@ -6,16 +6,16 @@ use std::path::Path;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::http_session::{McpAuth, McpSession, request};
 pub use super::http_transport::McpHttpTransport;
 use super::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
-use super::mcp_cancel::CancellationToken;
+use super::mcp_support::{CancellationToken, mcp_err};
 use crate::mcp_era::{
-    HttpEra, MAX_MRTR_ROUNDS, complete_result, http_era_key, parse_input_required,
+    HttpEra, MAX_MRTR_ROUNDS, ToolsPaginator, http_era_key, parse_input_required,
     remember_http_era, with_modern_meta, with_mrtr_responses,
 };
 
@@ -186,27 +186,15 @@ async fn discover_http_mcp_server_inner(
     );
     session.open().await?;
     remember_http_era(&session.era_key, &server.id, session.era());
-    let mut raw_tools = Vec::new();
-    let mut cache = crate::mcp_era::ListCache::default();
-    let mut cursor: Option<String> = None;
-    for page in 0..crate::mcp_era::MAX_TOOL_LIST_PAGES {
-        let params = crate::mcp_era::tools_list_params(cursor.as_deref());
+    let mut pager = ToolsPaginator::default();
+    while let Some((page, params)) = pager.next_page() {
         let list_body = request(2 + page, "tools/list", &session.params(params));
         let listed = session.rpc("tools/list", None, &list_body).await;
-        let list_resp = session.settle(listed).await?;
-        let result = complete_result(&list_resp)?;
-        cursor =
-            crate::mcp_era::take_tools_page(result, cursor.as_deref(), &mut raw_tools, &mut cache);
-        if cursor.is_none() {
-            break;
-        }
-    }
-    if cursor.is_some() {
-        tracing::warn!(server = %server.id, "tools/list page limit reached; later tools unlisted");
+        pager.push(&session.settle(listed).await?)?;
     }
     Ok(McpDiscoveryReport {
         negotiated_protocol: session.protocol_version,
-        tools: normalize_and_sort_tools(&server.id, &raw_tools, cache),
+        tools: pager.finish(&server.id),
         quarantined_stdout_lines: Vec::new(),
     })
 }
@@ -252,10 +240,7 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
         detail.push_str(";reason=");
         detail.push_str(&msg);
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::McpRequestFailed,
-        detail,
-    ))
+    Err(mcp_err(detail))
 }
 
 /// Parameters for one MCP `tools/call` invocation.
@@ -387,10 +372,7 @@ where
             break;
         };
         if round == MAX_MRTR_ROUNDS {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::McpRequestFailed,
-                "mcp_mrtr_limit",
-            ));
+            return Err(mcp_err("mcp_mrtr_limit"));
         }
         let Some(answers) = responder(&mrtr.input_requests) else {
             break;
@@ -402,41 +384,23 @@ where
             answers,
         );
     }
-    let result = match crate::mcp_tasks::read_call_answer(&resp)? {
-        crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
-        crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = HttpTaskRpc(&mut session, req_id);
-            let wait = crate::mcp_tasks::MAX_TASK_WAIT;
-            crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, wait, &req.cancel).await?
-        }
-    };
-    Ok(crate::mcp_stdio::parse_mcp_call_result(
-        &result,
-        req.data_dir,
-    ))
+    let mut rpc = HttpTaskRpc(&mut session, req_id);
+    crate::mcp_tasks::resolve_call_output(&resp, &mut rpc, req.data_dir, &req.cancel).await
 }
 
 /// Task polls on the HTTP session that launched the tool call.
 struct HttpTaskRpc<'s, 'a>(&'s mut McpSession<'a>, u64);
 
 impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
-    async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
+    async fn call(
+        &mut self,
+        method: &'static str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
         self.1 += 1;
         let body = request(self.1, method, &self.0.params(params));
-        self.0.rpc(method, None, &body).await
-    }
-
-    async fn cancel_task(&mut self, task_id: &str) -> BistreResult<Value> {
-        self.1 += 1;
-        let body = request(
-            self.1,
-            "tasks/cancel",
-            &self.0.params(json!({ "taskId": task_id })),
-        );
-        let uncanceled = CancellationToken::new();
-        self.0
-            .rpc_with_cancel("tasks/cancel", None, &body, &uncanceled)
-            .await
+        self.0.rpc_with_cancel(method, None, &body, cancel).await
     }
 }
 

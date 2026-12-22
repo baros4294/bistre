@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use super::storage_gc::clean_unused_storage_files;
 use crate::net::is_windows_unc_path;
+use crate::{internal_err, invalid_input};
 
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
 const MAX_LISTED_FILES: usize = 512;
@@ -142,8 +143,7 @@ fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEnt
 
 /// Deletes a single non-protected file strictly inside `data_dir`.
 pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResult<bool> {
-    let protected =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "storage_file_protected");
+    let protected = || invalid_input("storage_file_protected");
     let raw = rel_path.trim().replace('\\', "/");
     if raw.is_empty() || raw.starts_with('/') || raw.contains(':') || is_windows_unc_path(&raw) {
         return Err(protected());
@@ -176,10 +176,7 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
             Ok(false)
         }
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Err(protected()),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "storage_delete_file",
-        )),
+        Err(_) => Err(internal_err("storage_delete_file")),
     }
 }
 
@@ -292,26 +289,24 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
         exported_at_ms: now_ms,
         threads: exported,
     };
-    serde_json::to_string_pretty(&bundle)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_threads_json"))
+    serde_json::to_string_pretty(&bundle).map_err(|_| internal_err("export_threads_json"))
 }
 
 /// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON
 /// inside one atomic SQLite transaction with explicit cap enforcement, version checking (`A-175`),
 /// and attachment confinement (`D3-05`).
 pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
-    let invalid = |detail: &str| BistreError::with_detail(DiagnosticKey::InvalidInput, detail);
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(invalid("import_too_large"));
+        return Err(invalid_input("import_too_large"));
     }
     let bundles: Vec<ExportedThreadBundle> = if let Ok(multi) =
         serde_json::from_str::<ChatArchiveBundle>(raw_json)
     {
         if multi.format_version == 0 || multi.format_version > SUPPORTED_CHAT_ARCHIVE_MAX_VERSION {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                format!("import_unsupported_version:v{}", multi.format_version),
-            ));
+            return Err(invalid_input(format!(
+                "import_unsupported_version:v{}",
+                multi.format_version
+            )));
         }
         multi.threads
     } else if let Ok(single) = serde_json::from_str::<ExportedThreadBundle>(raw_json) {
@@ -322,17 +317,17 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
             nodes: legacy.nodes,
         }]
     } else {
-        return Err(invalid("import_threads_invalid_json"));
+        return Err(invalid_input("import_threads_invalid_json"));
     };
     if bundles.len() > MAX_IMPORT_THREADS {
-        return Err(invalid("import_thread_cap_exceeded"));
+        return Err(invalid_input("import_thread_cap_exceeded"));
     }
 
     let data_dir = storage.db_path().parent();
     let mut prepared = Vec::with_capacity(bundles.len());
     for bundle in bundles {
         if bundle.nodes.len() > MAX_IMPORT_NODES_PER_THREAD {
-            return Err(invalid("import_node_cap_exceeded"));
+            return Err(invalid_input("import_node_cap_exceeded"));
         }
         let mut nodes = Vec::with_capacity(bundle.nodes.len());
         for node in bundle.nodes {

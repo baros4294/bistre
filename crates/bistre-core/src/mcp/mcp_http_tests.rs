@@ -286,7 +286,7 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
     };
     let headers = mcp_headers(&url, None, &spec)?;
     let resp = transport
-        .post_response(&url, headers, &json!({}), Duration::from_secs(5))
+        .open_json_response(&url, headers, Some(&json!({})), Duration::from_secs(5))
         .await?;
     let bomb_err = crate::ssrf::read_capped_mode(resp, &url, 4096, true)
         .await

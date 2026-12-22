@@ -9,7 +9,9 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 
 use crate::catalog::settings_import_guard::scrub_exported_mcp_server;
-use crate::mcp::mcp_vault::{seal_mcp_server_envs, set_server_env_secret, validate_env_key};
+use crate::mcp::mcp_vault::{
+    read_vault_utf8, seal_mcp_server_envs, set_server_env_secret, validate_env_key,
+};
 use crate::mcp::oauth::delete_oauth_tokens;
 use crate::mcp::{MAX_MCP_TOKEN_BYTES, McpHttpTransport, McpServerConfig, bearer_vault_key};
 use crate::mcp_era::{
@@ -171,25 +173,8 @@ fn read_stored_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
 }
 
 fn read_bearer_from_vault(vault: &LocalSecretVault, server_id: &str) -> Option<String> {
-    match vault.get(&bearer_vault_key(server_id)) {
-        Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-            Ok(tok) if !tok.trim().is_empty() => Some(tok),
-            Ok(_) => None,
-            Err(err) => {
-                tracing::warn!(%err, server = %server_id, "mcp bearer utf8 decode failed");
-                None
-            }
-        },
-        Ok(None) => None,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                server = %server_id,
-                "mcp bearer vault read failed"
-            );
-            None
-        }
-    }
+    read_vault_utf8(vault, &bearer_vault_key(server_id), server_id, "bearer")
+        .filter(|tok| !tok.trim().is_empty())
 }
 
 fn spawn_close_legacy_session(

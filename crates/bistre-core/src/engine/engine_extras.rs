@@ -17,7 +17,9 @@ use crate::media::stt_billing::{
 use crate::media_fallback::transcribe_ephemeral_wav;
 use crate::off_worker::blocking;
 use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
-use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
+use crate::{
+    BoxFuture, InProcessEngine, attachments, invalid_input, not_found_err, providers, storage_files,
+};
 
 impl InProcessEngine {
     pub(crate) fn get_provider_api_keys_inner(
@@ -104,9 +106,7 @@ impl InProcessEngine {
             .iter()
             .find(|p| p.id == provider_id)
             .map(crate::registry::CatalogScope::of)
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "provider_missing")
-            })
+            .ok_or_else(|| not_found_err("provider_missing"))
     }
 
     pub(crate) fn send_with_attachments_inner(
@@ -118,10 +118,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let trimmed = user_content.trim();
         if trimmed.is_empty() && attachment_inputs.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_prompt",
-            ));
+            return Err(invalid_input("empty_prompt"));
         }
         let mut stored_attachments = Vec::with_capacity(attachment_inputs.len());
         for input in attachment_inputs {
@@ -146,10 +143,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let trimmed = trimmed_content.trim().to_owned();
         if trimmed.is_empty() && stored_attachments.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_prompt",
-            ));
+            return Err(invalid_input("empty_prompt"));
         }
         let turn = self.prepare_thread_turn(&thread_id)?;
 
@@ -203,10 +197,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let clean = content.trim();
         if clean.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_steer",
-            ));
+            return Err(invalid_input("empty_steer"));
         }
         // Cancel and await the current in-flight run so it commits before we read active_head.
         self.stop_previous_run(&thread_id).await;

@@ -5,12 +5,14 @@
 //! answer. Bistre answers no server requests, so a task that needs input fails closed like an
 //! `input_required` result, and is cancelled.
 
+use std::path::Path;
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde_json::{Value, json};
 
-use crate::mcp::mcp_cancel::CancellationToken;
+use crate::mcp::mcp_support::{CancellationToken, mcp_err};
+use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
 use crate::mcp_era::complete_result;
 
 /// Best-effort budget for sending `tasks/cancel` when a run is cancelled.
@@ -27,10 +29,6 @@ const MIN_POLL: Duration = Duration::from_millis(250);
 const MAX_POLL: Duration = Duration::from_secs(10);
 /// Longest task id accepted from a server.
 const MAX_TASK_ID_CHARS: usize = 256;
-
-fn task_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
-}
 
 /// How a `tools/call` was answered.
 #[derive(Debug, PartialEq)]
@@ -51,12 +49,12 @@ pub(crate) fn read_call_answer(resp: &Value) -> BistreResult<CallAnswer<'_>> {
     {
         return complete_result(resp).map(CallAnswer::Result);
     }
-    let task = result.ok_or_else(|| task_error("mcp_no_result"))?;
+    let task = result.ok_or_else(|| mcp_err("mcp_no_result"))?;
     let task_id = task
         .get("taskId")
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty() && id.chars().count() <= MAX_TASK_ID_CHARS)
-        .ok_or_else(|| task_error("mcp_task_id_invalid"))?;
+        .ok_or_else(|| mcp_err("mcp_task_id_invalid"))?;
     Ok(CallAnswer::Task {
         task_id: task_id.to_owned(),
         poll: poll_interval(task),
@@ -89,15 +87,15 @@ fn read_task_state(resp: &Value) -> BistreResult<TaskState> {
             .filter(|r| r.is_object())
             .cloned()
             .map(TaskState::Done)
-            .ok_or_else(|| task_error("mcp_task_no_result")),
+            .ok_or_else(|| mcp_err("mcp_task_no_result")),
         Some("failed") => match task.get("error") {
             Some(error) => crate::mcp::json_rpc_result(json!({ "error": error }))
-                .and(Err(task_error("mcp_task_failed"))),
-            None => Err(task_error("mcp_task_failed")),
+                .and(Err(mcp_err("mcp_task_failed"))),
+            None => Err(mcp_err("mcp_task_failed")),
         },
-        Some("cancelled") => Err(task_error("mcp_task_cancelled")),
-        Some("input_required") => Err(task_error("mcp_input_required")),
-        _ => Err(task_error("mcp_task_status_unknown")),
+        Some("cancelled") => Err(mcp_err("mcp_task_cancelled")),
+        Some("input_required") => Err(mcp_err("mcp_input_required")),
+        _ => Err(mcp_err("mcp_task_status_unknown")),
     }
 }
 
@@ -108,15 +106,25 @@ pub(crate) trait TaskRpc {
         &mut self,
         method: &'static str,
         params: Value,
+        cancel: &CancellationToken,
     ) -> impl Future<Output = BistreResult<Value>> + Send;
+}
 
-    /// Sends best-effort `tasks/cancel` even after the caller's [`CancellationToken`] has fired.
-    fn cancel_task(&mut self, task_id: &str) -> impl Future<Output = BistreResult<Value>> + Send
-    where
-        Self: Send,
-    {
-        self.call("tasks/cancel", json!({ "taskId": task_id }))
-    }
+/// Resolves a `tools/call` response (either an immediate result or an async task) into a parsed
+/// [`McpToolCallOutput`].
+pub(super) async fn resolve_call_output(
+    resp: &Value,
+    rpc: &mut (impl TaskRpc + Send),
+    data_dir: Option<&Path>,
+    cancel: &CancellationToken,
+) -> BistreResult<McpToolCallOutput> {
+    let result = match read_call_answer(resp)? {
+        CallAnswer::Result(result) => result.clone(),
+        CallAnswer::Task { task_id, poll } => {
+            await_task(rpc, &task_id, poll, MAX_TASK_WAIT, cancel).await?
+        }
+    };
+    Ok(parse_mcp_call_result(&result, data_dir))
 }
 
 /// Follows `task_id` until it ends and returns its result. It polls at the server's interval
@@ -132,29 +140,20 @@ pub(crate) async fn await_task(
     let deadline = tokio::time::Instant::now() + max_wait;
     let mut wait = first_poll;
     loop {
-        if cancel.is_cancelled() {
-            cancel_best_effort(rpc, task_id).await;
-            return Err(task_error("mcp_cancelled"));
-        }
         if tokio::time::Instant::now() + wait > deadline {
             cancel_best_effort(rpc, task_id).await;
-            return Err(task_error("mcp_task_timeout"));
-        }
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => {
-                cancel_best_effort(rpc, task_id).await;
-                return Err(task_error("mcp_cancelled"));
-            }
-            () = tokio::time::sleep(wait) => {}
+            return Err(mcp_err("mcp_task_timeout"));
         }
         let resp = tokio::select! {
             biased;
             () = cancel.cancelled() => {
                 cancel_best_effort(rpc, task_id).await;
-                return Err(task_error("mcp_cancelled"));
+                return Err(mcp_err("mcp_cancelled"));
             }
-            res = rpc.call("tasks/get", json!({ "taskId": task_id })) => res?,
+            res = async {
+                tokio::time::sleep(wait).await;
+                rpc.call("tasks/get", json!({ "taskId": task_id }), cancel).await
+            } => res?,
         };
         match read_task_state(&resp) {
             Ok(TaskState::Done(result)) => return Ok(result),
@@ -170,7 +169,9 @@ pub(crate) async fn await_task(
 }
 
 async fn cancel_best_effort(rpc: &mut (impl TaskRpc + Send), task_id: &str) {
-    match tokio::time::timeout(CANCEL_RPC_TIMEOUT, rpc.cancel_task(task_id)).await {
+    let uncanceled = CancellationToken::new();
+    let req = rpc.call("tasks/cancel", json!({ "taskId": task_id }), &uncanceled);
+    match tokio::time::timeout(CANCEL_RPC_TIMEOUT, req).await {
         Ok(Ok(_)) => {}
         Ok(Err(err)) => {
             tracing::debug!(key = err.key.as_key(), "mcp tasks/cancel not acknowledged");
@@ -198,6 +199,7 @@ mod tests {
             &mut self,
             method: &'static str,
             _params: Value,
+            _cancel: &CancellationToken,
         ) -> impl Future<Output = BistreResult<Value>> + Send {
             self.methods.push(method);
             let answer = if method == "tasks/cancel" {
@@ -206,7 +208,7 @@ mod tests {
                 self.states
                     .pop_front()
                     .map(|state| json!({ "result": state }))
-                    .ok_or_else(|| task_error("script_done"))
+                    .ok_or_else(|| mcp_err("script_done"))
             };
             std::future::ready(answer)
         }

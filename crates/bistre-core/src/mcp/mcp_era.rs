@@ -102,6 +102,7 @@ pub(crate) fn normalize_and_sort_tools_bounded(
 }
 
 pub(crate) use crate::mcp::mcp_support::{BoundedLru, wrap_mcp_result};
+use crate::mcp::mcp_support::{keyed_async_lock, mcp_err};
 
 /// Stable session fingerprint for a stdio MCP server config using a BLAKE3 digest of the sorted
 /// resolved `env` map (never plaintext env secrets, `A-001`).
@@ -218,12 +219,7 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
             let supported = resp
                 .pointer("/result/supportedVersions")
                 .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::McpRequestFailed,
-                        "mcp_discover_no_versions",
-                    )
-                })?;
+                .ok_or_else(|| mcp_err("mcp_discover_no_versions"))?;
             if supported
                 .iter()
                 .any(|v| v.as_str() == Some(MCP_PROTOCOL_2026))
@@ -231,13 +227,10 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
                 return Ok(ProbeVerdict::Modern);
             }
             let list: Vec<&str> = supported.iter().filter_map(Value::as_str).collect();
-            return Err(BistreError::with_detail(
-                DiagnosticKey::McpRequestFailed,
-                format!(
-                    "mcp_protocol_unsupported;reason={}",
-                    crate::finish::sanitize_reason(&list.join(","))
-                ),
-            ));
+            return Err(mcp_err(format!(
+                "mcp_protocol_unsupported;reason={}",
+                crate::finish::sanitize_reason(&list.join(","))
+            )));
         }
         Err(err) => err,
     };
@@ -303,19 +296,49 @@ pub(crate) fn take_tools_page(
 
 /// The `result` of a JSON-RPC answer, accepted only when complete (`resultType` absent or `"complete"`).
 pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
-    let result = resp.get("result").ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_no_result")
-    })?;
+    let result = resp.get("result").ok_or_else(|| mcp_err("mcp_no_result"))?;
     match result.get("resultType").and_then(Value::as_str) {
         None | Some("complete") => Ok(result),
-        Some("input_required") => Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_input_required",
-        )),
-        Some(_) => Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_result_type_unknown",
-        )),
+        Some("input_required") => Err(mcp_err("mcp_input_required")),
+        Some(_) => Err(mcp_err("mcp_result_type_unknown")),
+    }
+}
+
+/// Stateful paginator for `tools/list` (bounded by [`MAX_TOOL_LIST_PAGES`]).
+#[derive(Default)]
+pub(super) struct ToolsPaginator {
+    page: u64,
+    cursor: Option<String>,
+    raw_tools: Vec<Value>,
+    cache: ListCache,
+}
+
+impl ToolsPaginator {
+    pub(super) fn next_page(&mut self) -> Option<(u64, Value)> {
+        if self.page >= MAX_TOOL_LIST_PAGES || (self.page > 0 && self.cursor.is_none()) {
+            return None;
+        }
+        let page = self.page;
+        self.page += 1;
+        Some((page, tools_list_params(self.cursor.as_deref())))
+    }
+
+    pub(super) fn push(&mut self, resp: &Value) -> BistreResult<()> {
+        let result = complete_result(resp)?;
+        self.cursor = take_tools_page(
+            result,
+            self.cursor.as_deref(),
+            &mut self.raw_tools,
+            &mut self.cache,
+        );
+        Ok(())
+    }
+
+    pub(super) fn finish(self, server_id: &str) -> Vec<crate::mcp::McpDiscoveredTool> {
+        if self.cursor.is_some() {
+            tracing::warn!(server = %server_id, "tools/list page limit reached; later tools unlisted");
+        }
+        normalize_and_sort_tools_bounded(server_id, &self.raw_tools, self.cache)
     }
 }
 
@@ -363,16 +386,7 @@ pub(crate) fn bump_auth_epoch(server_id: &str) -> u64 {
 
 /// Per-key lock serializing concurrent `server/discover` / `initialize` and 404 session renewals.
 pub(crate) fn http_init_lock(key: &str) -> Arc<AsyncMutex<()>> {
-    let mut map = lock_or_recover(&HTTP_INIT_LOCKS, "mcp_http_init_locks");
-    if let Some(lock) = map.get(key) {
-        return Arc::clone(lock);
-    }
-    if map.len() >= MAX_HTTP_ERAS {
-        map.retain(|_, lock| Arc::strong_count(lock) > 1);
-    }
-    let lock = Arc::new(AsyncMutex::new(()));
-    map.insert(key.to_owned(), Arc::clone(&lock));
-    lock
+    keyed_async_lock(&HTTP_INIT_LOCKS, "mcp_http_init_locks", key, MAX_HTTP_ERAS)
 }
 
 /// Cache key bound to server id, trimmed URL, and current auth epoch (`A-134`).

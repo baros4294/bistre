@@ -11,10 +11,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
+use crate::mcp::http_transport::is_content_type;
+use crate::mcp::mcp_support::mcp_err;
 use crate::mcp::{McpHttpTransport, McpServerConfig};
 use crate::mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key};
 
@@ -291,15 +293,7 @@ async fn listen_loop(
                         return;
                     }
                     Err(err) => {
-                        failures = failures.saturating_add(1);
-                        tracing::warn!(
-                            key = err.key.as_key(),
-                            detail = err.detail_code.as_deref().unwrap_or_default(),
-                            server = %server.id,
-                            failures,
-                            "mcp listen oauth refresh failed after 401"
-                        );
-                        if failures >= MAX_LISTEN_FAILURES {
+                        if record_listen_failure(&server.id, &mut failures, &err, "oauth refresh") {
                             decline(&server.id, print);
                             return;
                         }
@@ -313,15 +307,7 @@ async fn listen_loop(
                 }
             }
             Err(err) => {
-                failures = failures.saturating_add(1);
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    detail = err.detail_code.as_deref().unwrap_or_default(),
-                    server = %server.id,
-                    failures,
-                    "mcp listen stream failed"
-                );
-                if failures >= MAX_LISTEN_FAILURES {
+                if record_listen_failure(&server.id, &mut failures, &err, "stream") {
                     decline(&server.id, print);
                     return;
                 }
@@ -332,8 +318,22 @@ async fn listen_loop(
     }
 }
 
-fn listen_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+fn record_listen_failure(
+    server_id: &str,
+    failures: &mut u32,
+    err: &bistre_protocol::BistreError,
+    phase: &str,
+) -> bool {
+    *failures = failures.saturating_add(1);
+    tracing::warn!(
+        key = err.key.as_key(),
+        detail = err.detail_code.as_deref().unwrap_or_default(),
+        server = %server_id,
+        failures = *failures,
+        phase,
+        "mcp listen failed"
+    );
+    *failures >= MAX_LISTEN_FAILURES
 }
 
 /// What one stream message means: `None` to keep reading.
@@ -368,16 +368,19 @@ fn dispatch_sse_payload(
     }
 }
 
-fn is_json_content_type(resp: &reqwest::Response) -> bool {
-    resp.headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .is_some_and(|v| {
-            v.to_str().is_ok_and(|ct| {
-                ct.split(';')
-                    .next()
-                    .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
-            })
-        })
+fn drain_sse_payloads(
+    payloads: &[String],
+    framer: &crate::sse::SseFramer,
+    last_event_id: &mut Option<String>,
+    acked: &mut bool,
+    on_change: &(dyn Fn() + Sync),
+) -> Option<StreamEnd> {
+    if let Some(eid) = framer.last_event_id() {
+        *last_event_id = Some(eid.to_owned());
+    }
+    payloads
+        .iter()
+        .find_map(|p| dispatch_sse_payload(p, acked, on_change))
 }
 
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
@@ -399,19 +402,19 @@ pub(crate) async fn listen_once(
         return Ok(StreamEnd::Declined);
     }
     if !status.is_success() {
-        return Err(listen_err("mcp_listen_status"));
+        return Err(mcp_err("mcp_listen_status"));
     }
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;
     let mut acked = false;
-    let is_json = is_json_content_type(&resp);
+    let is_json = is_content_type(resp.headers(), "application/json");
     let mut json_body = Vec::new();
     loop {
         let chunk = match resp.chunk().await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
             Err(err) if acked && err.is_timeout() => return Ok(StreamEnd::Ended),
-            Err(_) => return Err(listen_err("mcp_listen_read")),
+            Err(_) => return Err(mcp_err("mcp_listen_read")),
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_LISTEN_STREAM_BYTES {
@@ -422,33 +425,25 @@ pub(crate) async fn listen_once(
             continue;
         }
         let payloads = framer.push_bytes(&chunk)?;
-        if let Some(eid) = framer.last_event_id() {
-            *last_event_id = Some(eid.to_owned());
-        }
-        for payload in payloads {
-            if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
-                return Ok(end);
-            }
+        if let Some(end) =
+            drain_sse_payloads(&payloads, &framer, last_event_id, &mut acked, on_change)
+        {
+            return Ok(end);
         }
     }
     if is_json {
         let msg: Value =
-            serde_json::from_slice(&json_body).map_err(|_| listen_err("mcp_listen_json"))?;
+            serde_json::from_slice(&json_body).map_err(|_| mcp_err("mcp_listen_json"))?;
         return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
     }
     let tail = framer.finish();
-    if let Some(eid) = framer.last_event_id() {
-        *last_event_id = Some(eid.to_owned());
-    }
-    for payload in tail {
-        if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
-            return Ok(end);
-        }
+    if let Some(end) = drain_sse_payloads(&tail, &framer, last_event_id, &mut acked, on_change) {
+        return Ok(end);
     }
     if acked {
         Ok(StreamEnd::Ended)
     } else {
-        Err(listen_err("mcp_listen_unacknowledged"))
+        Err(mcp_err("mcp_listen_unacknowledged"))
     }
 }
 

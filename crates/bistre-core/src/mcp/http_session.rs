@@ -5,8 +5,9 @@ use std::fmt;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use reqwest::StatusCode;
+use reqwest::header::HeaderMap;
 use serde_json::{Value, json};
 
 use super::client::{
@@ -14,11 +15,12 @@ use super::client::{
     McpHttpTransport, McpServerConfig, json_rpc_result,
 };
 use super::http_transport::{
-    McpHeaderSpec, handle_http_error, header_str, is_event_stream_content_type, mcp_cancelled_err,
-    mcp_headers, read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
+    McpHeaderSpec, handle_http_error, header_str, is_content_type, mcp_headers,
+    read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
 };
 use super::mcp_support::{
     CancellationToken, is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error,
+    mcp_err,
 };
 use crate::mcp_era::{
     HttpEra, ProbeVerdict, cached_http_era, complete_result, forget_http_era, http_era_key,
@@ -152,17 +154,41 @@ impl<'a> McpSession<'a> {
         Ok(())
     }
 
+    fn build_headers(
+        &self,
+        method: &str,
+        tool_name: Option<&str>,
+        session_id: Option<&str>,
+        bearer: Option<&str>,
+        has_json_body: bool,
+        last_event_id: Option<&str>,
+    ) -> BistreResult<HeaderMap> {
+        let spec = McpHeaderSpec {
+            method,
+            tool_name,
+            session_id,
+            protocol_version: &self.protocol_version,
+            has_json_body,
+            last_event_id,
+        };
+        mcp_headers(self.url, bearer, &spec)
+    }
+
+    async fn lock_init(&self) -> BistreResult<tokio::sync::OwnedMutexGuard<()>> {
+        let lock = http_init_lock(&self.era_key);
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(mcp_err("mcp_cancelled")),
+            g = lock.lock_owned() => Ok(g),
+        }
+    }
+
     pub(super) async fn ensure_ready(&mut self) -> BistreResult<()> {
         if let Some(era) = cached_http_era(&self.era_key) {
             self.resume(era);
             return Ok(());
         }
-        let lock = http_init_lock(&self.era_key);
-        let _guard = tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => return Err(mcp_cancelled_err()),
-            g = lock.lock() => g,
-        };
+        let _guard = self.lock_init().await?;
         if let Some(era) = cached_http_era(&self.era_key) {
             self.resume(era);
             return Ok(());
@@ -208,12 +234,7 @@ impl<'a> McpSession<'a> {
     }
 
     async fn renew_legacy_session(&mut self, stale_id: &str) -> BistreResult<()> {
-        let lock = http_init_lock(&self.era_key);
-        let _guard = tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => return Err(mcp_cancelled_err()),
-            g = lock.lock() => g,
-        };
+        let _guard = self.lock_init().await?;
         if let Some(HttpEra::Legacy {
             session_id: Some(fresh),
             protocol_version,
@@ -264,23 +285,22 @@ impl<'a> McpSession<'a> {
         let mut auth_refreshed = false;
         loop {
             if cancel.is_cancelled() {
-                return Err(mcp_cancelled_err());
+                return Err(mcp_err("mcp_cancelled"));
             }
             let sent_sid = self.session_id.clone();
             let sent_bearer = self.resolve_bearer().await?;
-            let spec = McpHeaderSpec {
+            let headers = self.build_headers(
                 method,
                 tool_name,
-                session_id: sent_sid.as_deref(),
-                protocol_version: &self.protocol_version,
-                has_json_body: true,
-                last_event_id: None,
-            };
-            let headers = mcp_headers(self.url, sent_bearer.as_deref(), &spec)?;
+                sent_sid.as_deref(),
+                sent_bearer.as_deref(),
+                true,
+                None,
+            )?;
             let resp = tokio::select! {
                 biased;
-                () = cancel.cancelled() => return Err(mcp_cancelled_err()),
-                res = self.transport.post_response(self.url, headers, body, MCP_SSE_MAX_OPEN) => res?,
+                () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
+                res = self.transport.open_json_response(self.url, headers, Some(body), MCP_SSE_MAX_OPEN) => res?,
             };
             let status = resp.status();
             let resp_headers = resp.headers().clone();
@@ -336,7 +356,7 @@ impl<'a> McpSession<'a> {
         tool_name: Option<&str>,
         cancel: &CancellationToken,
     ) -> BistreResult<Value> {
-        if is_event_stream_content_type(resp.headers()) {
+        if is_content_type(resp.headers(), "text/event-stream") {
             return self
                 .stream_sse_with_resume(resp, req_id, method, tool_name, cancel)
                 .await;
@@ -344,8 +364,7 @@ impl<'a> McpSession<'a> {
         let bytes =
             read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, cancel)
                 .await?;
-        serde_json::from_slice::<Value>(&bytes)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_json"))
+        serde_json::from_slice::<Value>(&bytes).map_err(|_| mcp_err("mcp_json"))
     }
 
     async fn stream_sse_with_resume(
@@ -371,19 +390,18 @@ impl<'a> McpSession<'a> {
                         && last_event_id.as_deref().is_some_and(|s| !s.is_empty()) =>
                 {
                     let bearer = self.resolve_bearer().await?;
-                    let spec = McpHeaderSpec {
+                    let headers = self.build_headers(
                         method,
                         tool_name,
-                        session_id: self.session_id.as_deref(),
-                        protocol_version: &self.protocol_version,
-                        has_json_body: false,
-                        last_event_id: last_event_id.as_deref(),
-                    };
-                    let headers = mcp_headers(self.url, bearer.as_deref(), &spec)?;
+                        self.session_id.as_deref(),
+                        bearer.as_deref(),
+                        false,
+                        last_event_id.as_deref(),
+                    )?;
                     let resumed = tokio::select! {
                         biased;
-                        () = cancel.cancelled() => return Err(mcp_cancelled_err()),
-                        res = self.transport.get_stream(self.url, headers, MCP_SSE_MAX_OPEN) => res?,
+                        () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
+                        res = self.transport.open_json_response(self.url, headers, None, MCP_SSE_MAX_OPEN) => res?,
                     };
                     if !resumed.status().is_success() {
                         return Err(err);
@@ -393,10 +411,7 @@ impl<'a> McpSession<'a> {
                 Err(err) => return Err(err),
             }
         }
-        Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_sse_empty",
-        ))
+        Err(mcp_err("mcp_sse_empty"))
     }
 
     async fn initialize(&mut self) -> BistreResult<Value> {
@@ -416,28 +431,21 @@ impl<'a> McpSession<'a> {
             .get("protocolVersion")
             .and_then(Value::as_str)
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_initialize_no_version",
-                )
-            })?
+            .ok_or_else(|| mcp_err("mcp_initialize_no_version"))?
             .clone_into(&mut self.protocol_version);
         let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-        let spec = McpHeaderSpec {
-            method: "notifications/initialized",
-            tool_name: None,
-            session_id: self.session_id.as_deref(),
-            protocol_version: &self.protocol_version,
-            has_json_body: true,
-            last_event_id: None,
-        };
         let bearer = self.resolve_bearer().await.unwrap_or(None);
-        if let Ok(headers) = mcp_headers(self.url, bearer.as_deref(), &spec)
-            && let Err(err) = self
-                .transport
-                .post_response(self.url, headers, &notif, MCP_CALL_TIMEOUT)
-                .await
+        if let Ok(headers) = self.build_headers(
+            "notifications/initialized",
+            None,
+            self.session_id.as_deref(),
+            bearer.as_deref(),
+            true,
+            None,
+        ) && let Err(err) = self
+            .transport
+            .open_json_response(self.url, headers, Some(&notif), MCP_CALL_TIMEOUT)
+            .await
         {
             tracing::debug!(
                 key = err.key.as_key(),
@@ -451,14 +459,6 @@ impl<'a> McpSession<'a> {
         let Some(id) = self.session_id.take() else {
             return;
         };
-        let spec = McpHeaderSpec {
-            method: "session/close",
-            tool_name: None,
-            session_id: Some(&id),
-            protocol_version: &self.protocol_version,
-            has_json_body: false,
-            last_event_id: None,
-        };
         let bearer = match self.resolve_bearer().await {
             Ok(b) => b,
             Err(err) => {
@@ -466,7 +466,14 @@ impl<'a> McpSession<'a> {
                 None
             }
         };
-        let headers = match mcp_headers(self.url, bearer.as_deref(), &spec) {
+        let headers = match self.build_headers(
+            "session/close",
+            None,
+            Some(&id),
+            bearer.as_deref(),
+            false,
+            None,
+        ) {
             Ok(h) => h,
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "mcp session close skipped");

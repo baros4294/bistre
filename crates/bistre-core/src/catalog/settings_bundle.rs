@@ -27,6 +27,7 @@ use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
 use crate::net::is_windows_unc_path;
 use crate::storage_files::MAX_IMPORT_JSON_BYTES;
+use crate::{internal_err, invalid_input};
 
 const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
@@ -181,8 +182,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         app_skills,
         schedules,
     };
-    serde_json::to_string_pretty(&bundle)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_settings_json"))
+    serde_json::to_string_pretty(&bundle).map_err(|_| internal_err("export_settings_json"))
 }
 
 /// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
@@ -193,16 +193,12 @@ pub fn import_settings_json(
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
+        return Err(invalid_input("import_too_large"));
     }
-    let invalid =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
-    let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
+    let mut value: Value = serde_json::from_str(raw_json)
+        .map_err(|_| invalid_input("import_settings_invalid_json"))?;
     let Some(obj) = value.as_object_mut() else {
-        return Err(invalid());
+        return Err(invalid_input("import_settings_invalid_json"));
     };
     if obj.contains_key("version") {
         // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
@@ -221,19 +217,16 @@ fn import_v1_flat(
     value: Value,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    let invalid =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
-    let known = serde_json::to_value(AppSettings::default()).map_err(|_| invalid())?;
+    let known = serde_json::to_value(AppSettings::default())
+        .map_err(|_| invalid_input("import_settings_invalid_json"))?;
     let (Some(fields), Some(known_fields)) = (value.as_object(), known.as_object()) else {
-        return Err(invalid());
+        return Err(invalid_input("import_settings_invalid_json"));
     };
     if fields.keys().any(|k| !known_fields.contains_key(k)) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_unknown_field",
-        ));
+        return Err(invalid_input("import_unknown_field"));
     }
-    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
+    let mut incoming: AppSettings =
+        serde_json::from_value(value).map_err(|_| invalid_input("import_settings_invalid_json"))?;
     let loosens = storage
         .load_settings()
         .map_or(true, |current| loosens_app_safety(&current, &incoming));
@@ -250,18 +243,14 @@ fn import_v2_bundle(
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
     let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|err| {
-        let msg = err.to_string();
-        if msg.contains("unknown field") {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_unknown_field")
+        if err.to_string().contains("unknown field") {
+            invalid_input("import_unknown_field")
         } else {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json")
+            invalid_input("import_settings_invalid_json")
         }
     })?;
     if bundle.version != BUNDLE_VERSION {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_unsupported_version",
-        ));
+        return Err(invalid_input("import_unsupported_version"));
     }
     if bundle.assistants.len() > MAX_ASSISTANTS
         || bundle.projects.len() > MAX_PROJECTS
@@ -270,10 +259,7 @@ fn import_v2_bundle(
         || bundle.schedules.len() > MAX_SCHEDULES
         || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
+        return Err(invalid_input("import_too_large"));
     }
 
     let current_settings = storage.load_settings();

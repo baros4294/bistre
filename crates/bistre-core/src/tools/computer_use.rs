@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::events::emit;
 use crate::tools::ToolExecutionOutput;
+use crate::{internal_err, invalid_input};
 
 /// Maximum characters accepted by the `type` action.
 pub(crate) const MAX_TYPE_CHARS: usize = 4_000;
@@ -82,12 +83,9 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args
         .get(field)
         .and_then(Value::as_i64)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_coord"))?;
+        .ok_or_else(|| invalid_input("invalid_coord"))?;
     if !(0..=MAX_COORD).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "coord_out_of_bounds",
-        ));
+        return Err(invalid_input("coord_out_of_bounds"));
     }
     Ok(v)
 }
@@ -95,10 +93,7 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
 fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
     if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "scroll_out_of_bounds",
-        ));
+        return Err(invalid_input("scroll_out_of_bounds"));
     }
     Ok(v)
 }
@@ -109,7 +104,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .get("action")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_action"))?;
+        .ok_or_else(|| invalid_input("missing_action"))?;
     let xy = || -> BistreResult<(i64, i64)> {
         Ok((bounded_coord(args, "x")?, bounded_coord(args, "y")?))
     };
@@ -120,23 +115,18 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         "right_click" => xy().map(|(x, y)| ComputerUseAction::RightClick { x, y }),
         "move" => xy().map(|(x, y)| ComputerUseAction::Move { x, y }),
         "type" => {
-            let text = args.get("text").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_text")
-            })?;
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid_input("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "text_out_of_bounds",
-                ));
+                return Err(invalid_input("text_out_of_bounds"));
             }
             if text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
             {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "control_chars_forbidden",
-                ));
+                return Err(invalid_input("control_chars_forbidden"));
             }
             Ok(ComputerUseAction::Type {
                 text: text.to_owned(),
@@ -148,14 +138,9 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_key")
-                })?;
+                .ok_or_else(|| invalid_input("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "key_out_of_bounds",
-                ));
+                return Err(invalid_input("key_out_of_bounds"));
             }
             Ok(ComputerUseAction::Key {
                 key: key.to_owned(),
@@ -167,10 +152,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             delta_x: bounded_scroll(args, "delta_x")?,
             delta_y: bounded_scroll(args, "delta_y")?,
         }),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_computer_action",
-        )),
+        _ => Err(invalid_input("unknown_computer_action")),
     }
 }
 
@@ -284,10 +266,7 @@ impl HostActionBroker {
         {
             let mut map = lock_or_recover(&self.pending, "host_actions");
             if map.len() >= MAX_PENDING_HOST_ACTIONS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "too_many_host_actions",
-                ));
+                return Err(internal_err("too_many_host_actions"));
             }
             map.insert(request_id.clone(), tx);
         }
@@ -317,18 +296,8 @@ impl HostActionBroker {
 
         let response = match waited {
             Ok(Ok(r)) => r,
-            Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "host_bridge_disconnected",
-                ));
-            }
-            Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "host_action_timeout",
-                ));
-            }
+            Ok(Err(_)) => return Err(internal_err("host_bridge_disconnected")),
+            Err(_) => return Err(internal_err("host_action_timeout")),
         };
 
         if cancel_flag.load(Ordering::SeqCst) {
@@ -359,10 +328,7 @@ impl HostActionBroker {
     ) -> BistreResult<ToolExecutionOutput> {
         let cmd = command.trim();
         if cmd.is_empty() || cmd.chars().count() > 16_384 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_shell_command",
-            ));
+            return Err(invalid_input("invalid_shell_command"));
         }
         let clamped_secs = timeout_secs.clamp(1, 300);
         let action_json = json!({

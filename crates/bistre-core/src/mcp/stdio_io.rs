@@ -21,6 +21,7 @@ use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
     ChildContainment, apply_user_env_overlay, no_window_command, spawn_contained,
 };
+use crate::{internal_err, invalid_input};
 
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
 pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
@@ -118,10 +119,7 @@ impl StdioTransport {
     ) -> BistreResult<Arc<Self>> {
         let cmd_str = server.command.trim();
         if cmd_str.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "mcp_stdio_command_empty",
-            ));
+            return Err(invalid_input("mcp_stdio_command_empty"));
         }
         crate::mcp_stdio::check_and_record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
@@ -132,12 +130,14 @@ impl StdioTransport {
             .stderr(Stdio::piped());
         let (mut child, containment) =
             spawn_contained(&mut cmd).map_err(|_| stdio_err("mcp_stdio_spawn"))?;
-        let stdin = child.stdin.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdin")
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdout")
-        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| internal_err("mcp_stdio_stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| internal_err("mcp_stdio_stdout"))?;
         if let Some(stderr) = child.stderr.take() {
             spawn_stderr_drain(stderr);
         }

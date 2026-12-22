@@ -12,20 +12,23 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::mcp::mcp_support::{
     CancellationToken, MAX_STDIO_SESSIONS, StdioTaskRpc, cached_stdio_era, forget_stdio_era,
-    is_reused_process_death, is_transport_idle, remember_stdio_era, verify_idle_liveness,
+    is_reused_process_death, is_rpc_answer, is_transport_idle, remember_stdio_era,
+    verify_idle_liveness,
 };
 pub(crate) use crate::mcp::mcp_support::{
     check_and_record_stdio_start, reset_stdio_restart_budget,
 };
-pub(crate) use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
+pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
+#[cfg(test)]
+use crate::mcp::sanitize::parse_mcp_call_result;
 pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{
     MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig,
-    normalize_and_sort_tools,
 };
 use crate::mcp_era::{
-    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, complete_result, probe_verdict, with_modern_meta,
+    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, ToolsPaginator, complete_result, probe_verdict,
+    with_modern_meta,
 };
 
 async fn open_listen(transport: &StdioTransport) -> BistreResult<()> {
@@ -208,16 +211,17 @@ pub(crate) async fn close_all_stdio_sessions_within(timeout: Duration) -> bool {
     all_clean
 }
 
-fn try_reuse_fresh_session(
+fn find_live_session(
     slot: &Arc<SessionSlot>,
     fingerprint: &str,
+    require_fresh: bool,
 ) -> Option<(Arc<SessionSlot>, Arc<StdioSession>)> {
     let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
         .as_ref()
         .filter(|s| {
             s.fingerprint == fingerprint
                 && s.transport.is_alive()
-                && !is_transport_idle(&s.transport)
+                && (!require_fresh || !is_transport_idle(&s.transport))
         })
         .cloned()?;
     Some((Arc::clone(slot), existing))
@@ -228,12 +232,9 @@ async fn try_reuse_live_session_locked(
     fingerprint: &str,
     cancel: &CancellationToken,
 ) -> Option<(Arc<SessionSlot>, Arc<StdioSession>)> {
-    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
-        .as_ref()
-        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
-        .cloned()?;
+    let (slot_ref, existing) = find_live_session(slot, fingerprint, false)?;
     if verify_idle_liveness(&existing.transport, cancel).await {
-        return Some((Arc::clone(slot), existing));
+        return Some((slot_ref, existing));
     }
     if !cancel.is_cancelled() {
         drop_broken_session(slot, &existing);
@@ -251,7 +252,7 @@ async fn get_or_spawn_session(
     }
     let slot = session_slot(&server.id)?;
     let fingerprint = crate::mcp_era::stdio_session_fingerprint(server, resolved_env);
-    if let Some((s, sess)) = try_reuse_fresh_session(&slot, &fingerprint) {
+    if let Some((s, sess)) = find_live_session(&slot, &fingerprint, true) {
         return Ok((s, sess, true));
     }
     let _init = tokio::select! {
@@ -337,11 +338,7 @@ pub(crate) async fn session_rpc(
             }
             Err(err) => {
                 let cancelled = err.detail_code.as_deref() == Some("mcp_cancelled");
-                let rpc = err
-                    .detail_code
-                    .as_deref()
-                    .is_some_and(|d| d.starts_with("mcp_rpc_error_"));
-                if !rpc && !cancelled {
+                if !is_rpc_answer(&err) && !cancelled {
                     drop_broken_session(&slot, &session);
                     if !slot.closed.load(Ordering::SeqCst)
                         && reused
@@ -383,13 +380,10 @@ pub(crate) async fn discover_stdio_mcp_server_with_env(
     resolved_env: &BTreeMap<String, String>,
 ) -> BistreResult<McpDiscoveryReport> {
     let cancel = CancellationToken::new();
-    let mut raw_tools = Vec::new();
     let mut quarantined = Vec::new();
     let mut negotiated = String::new();
-    let mut cache = crate::mcp_era::ListCache::default();
-    let mut cursor: Option<String> = None;
-    for _ in 0..crate::mcp_era::MAX_TOOL_LIST_PAGES {
-        let params = crate::mcp_era::tools_list_params(cursor.as_deref());
+    let mut pager = ToolsPaginator::default();
+    while let Some((_, params)) = pager.next_page() {
         let (list_resp, era, noise) = session_rpc(
             server,
             resolved_env,
@@ -401,19 +395,11 @@ pub(crate) async fn discover_stdio_mcp_server_with_env(
         .await?;
         negotiated = era;
         quarantined.extend(noise);
-        let result = complete_result(&list_resp)?;
-        cursor =
-            crate::mcp_era::take_tools_page(result, cursor.as_deref(), &mut raw_tools, &mut cache);
-        if cursor.is_none() {
-            break;
-        }
-    }
-    if cursor.is_some() {
-        tracing::warn!(server = %server.id, "tools/list page limit reached; later tools unlisted");
+        pager.push(&list_resp)?;
     }
     Ok(McpDiscoveryReport {
         negotiated_protocol: negotiated,
-        tools: normalize_and_sort_tools(&server.id, &raw_tools, cache),
+        tools: pager.finish(&server.id),
         quarantined_stdout_lines: quarantined,
     })
 }
@@ -449,25 +435,11 @@ pub(crate) async fn call_stdio_mcp_tool_with_env(
         cancel,
     )
     .await?;
-    let result = match crate::mcp_tasks::read_call_answer(&resp)? {
-        crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
-        crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = StdioTaskRpc {
-                server,
-                resolved_env,
-                cancel,
-            };
-            crate::mcp_tasks::await_task(
-                &mut rpc,
-                &task_id,
-                poll,
-                crate::mcp_tasks::MAX_TASK_WAIT,
-                cancel,
-            )
-            .await?
-        }
+    let mut rpc = StdioTaskRpc {
+        server,
+        resolved_env,
     };
-    Ok(parse_mcp_call_result(&result, data_dir))
+    crate::mcp_tasks::resolve_call_output(&resp, &mut rpc, data_dir, cancel).await
 }
 
 #[cfg(test)]

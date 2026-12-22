@@ -172,17 +172,15 @@ struct HangingTaskRpc {
 impl TaskRpc for HangingTaskRpc {
     async fn call(
         &mut self,
-        _method: &'static str,
+        method: &'static str,
         _params: Value,
+        _cancel: &CancellationToken,
     ) -> bistre_protocol::BistreResult<Value> {
+        if method == "tasks/cancel" {
+            self.cancel_calls.fetch_add(1, Ordering::SeqCst);
+            return Ok(json!({ "result": { "resultType": "complete" } }));
+        }
         std::future::pending().await
-    }
-    fn cancel_task(
-        &mut self,
-        _task_id: &str,
-    ) -> impl Future<Output = bistre_protocol::BistreResult<Value>> + Send {
-        self.cancel_calls.fetch_add(1, Ordering::SeqCst);
-        std::future::ready(Ok(json!({ "result": { "resultType": "complete" } })))
     }
 }
 

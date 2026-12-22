@@ -3,7 +3,7 @@
 //! `let _ =` is banned (`AGENTS.md` §2, `just guard`); these helpers name *why* an outcome may be
 //! ignored and make every non-fatal failure visible in the trace log.
 
-use bistre_protocol::{BistreResult, EngineEvent};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
 
@@ -63,4 +63,19 @@ pub(crate) fn ok_opt<T, E>(res: Result<T, E>) -> Option<T> {
         Ok(val) => Some(val),
         Err(_) => None,
     }
+}
+
+/// Constructs an `InvalidInput` error with a detail message.
+pub(crate) fn invalid_input(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
+/// Constructs an `InternalError` error with a detail message.
+pub(crate) fn internal_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+}
+
+/// Constructs a `StorageNotFound` error with a detail message.
+pub(crate) fn not_found_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
 }

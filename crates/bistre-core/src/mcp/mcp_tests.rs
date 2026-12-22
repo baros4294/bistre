@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::mcp_era::cached_http_era;
+use bistre_protocol::DiagnosticKey;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 

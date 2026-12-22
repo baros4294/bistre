@@ -199,9 +199,10 @@ impl OtaManifestV2 {
     /// Parses manifest bytes (after their signature verified). Another `format` is
     /// `diag.ota.manifest_unsupported`; anything malformed is `diag.ota.check_failed`.
     pub(crate) fn parse(bytes: &[u8]) -> BistreResult<Self> {
-        let probe: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_json")
-        })?;
+        let check_err =
+            |d: &'static str| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, d);
+        let probe: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| check_err("manifest_json"))?;
         let format = probe.get("format").and_then(serde_json::Value::as_u64);
         if format != Some(u64::from(MANIFEST_FORMAT)) {
             return Err(BistreError::with_detail(
@@ -209,14 +210,10 @@ impl OtaManifestV2 {
                 format.map_or_else(|| "format_missing".to_owned(), |f| format!("format_{f}")),
             ));
         }
-        let manifest: Self = serde_json::from_value(probe).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_fields")
-        })?;
+        let manifest: Self =
+            serde_json::from_value(probe).map_err(|_| check_err("manifest_fields"))?;
         if crate::ota::semver_util::parse_semver_strict(&manifest.semver).is_none() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::OtaCheckFailed,
-                "manifest_semver",
-            ));
+            return Err(check_err("manifest_semver"));
         }
         Ok(manifest)
     }
@@ -228,21 +225,14 @@ impl OtaManifestV2 {
         now_unix_ms: i64,
         require_expiry: bool,
     ) -> BistreResult<()> {
+        let integrity =
+            |d: &'static str| BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, d);
         if now_unix_ms <= 0 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "ota_clock_invalid",
-            ));
+            return Err(integrity("ota_clock_invalid"));
         }
         match self.expires_at_unix_ms {
-            Some(exp) if exp <= 0 || now_unix_ms >= exp => Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "ota_manifest_expired",
-            )),
-            None if require_expiry => Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "ota_manifest_expiry_missing",
-            )),
+            Some(exp) if exp <= 0 || now_unix_ms >= exp => Err(integrity("ota_manifest_expired")),
+            None if require_expiry => Err(integrity("ota_manifest_expiry_missing")),
             Some(_) | None => Ok(()),
         }
     }
