@@ -78,17 +78,12 @@ class AssistantToolConfig {
         }
       }
     }
+    String? str(String k) => decoded[k] is String ? decoded[k] as String : null;
     return AssistantToolConfig(
-      trustPreset: decoded['trust_preset'] is String
-          ? decoded['trust_preset'] as String
-          : null,
-      webSearchEndpoint: decoded['web_search_endpoint'] is String
-          ? decoded['web_search_endpoint'] as String
-          : null,
+      trustPreset: str('trust_preset'),
+      webSearchEndpoint: str('web_search_endpoint'),
       toolPermissions: perms,
-      workspaceRoot: decoded['workspace_root'] is String
-          ? decoded['workspace_root'] as String
-          : null,
+      workspaceRoot: str('workspace_root'),
     );
   }
 

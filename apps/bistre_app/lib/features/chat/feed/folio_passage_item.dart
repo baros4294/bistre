@@ -130,9 +130,12 @@ class _PassageItemState extends State<PassageItem>
   bool _regenerateArmed = false;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
-  final FolioOverlayController _modelPickerCtrl = FolioOverlayController();
-  final LayerLink _modelPickerLink = LayerLink();
-  final GlobalKey _modelPickerKey = GlobalKey();
+  final FolioOverlayController _headerPickerCtrl = FolioOverlayController();
+  final FolioOverlayController _phonePickerCtrl = FolioOverlayController();
+  final LayerLink _headerPickerLink = LayerLink();
+  final LayerLink _phonePickerLink = LayerLink();
+  final GlobalKey _headerPickerKey = GlobalKey();
+  final GlobalKey _phonePickerKey = GlobalKey();
 
   bool get _canRegenerateWithModel =>
       widget.controller != null && widget.onRegenerateWithModel != null;
@@ -207,7 +210,8 @@ class _PassageItemState extends State<PassageItem>
         ? widget.userName
         : l10n.t(L10nKey.shellRoleUser);
     final usage = isAssistant ? widget.node.usageMeta : null;
-    final actionBar = _buildActionBar(theme, l10n, isAssistant);
+    final phone = isPhoneWidth(context);
+    final actionBar = _buildActionBar(theme, l10n, isAssistant, phone);
 
     final readBody = _editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
@@ -353,7 +357,6 @@ class _PassageItemState extends State<PassageItem>
           )
         : readBody;
 
-    final phone = isPhoneWidth(context);
     final headerActions = phone ? const SizedBox.shrink() : actionBar;
     final speakerHeader = _buildSpeakerHeader(
       theme,
@@ -483,7 +486,7 @@ class _PassageItemState extends State<PassageItem>
                 isAssistant: isAssistant,
                 onStartEdit: _startEdit,
                 onRegenerateWithModel: _canRegenerateWithModel
-                    ? _modelPickerCtrl.show
+                    ? (phone ? _phonePickerCtrl : _headerPickerCtrl).show
                     : null,
               ),
         child: isTouchPlatform
@@ -737,6 +740,7 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
+    bool phone,
   ) {
     final btn = passageActionBuilder(l10n);
     final branch = widget.branchInfo;
@@ -820,9 +824,9 @@ class _PassageItemState extends State<PassageItem>
           if (isAssistant && _canRegenerateWithModel)
             regenerateWithModelTrigger(
               controller: widget.controller!,
-              overlayController: _modelPickerCtrl,
-              link: _modelPickerLink,
-              anchorKey: _modelPickerKey,
+              overlayController: phone ? _phonePickerCtrl : _headerPickerCtrl,
+              link: phone ? _phonePickerLink : _headerPickerLink,
+              anchorKey: phone ? _phonePickerKey : _headerPickerKey,
               onModelSelected: _handleRegenerateWithModel,
             ),
           if (_moreActionsOpen)
@@ -834,7 +838,7 @@ class _PassageItemState extends State<PassageItem>
               editing: _editing,
               onStartEdit: _startEdit,
               onRegenerateWithModel: _canRegenerateWithModel
-                  ? _modelPickerCtrl.show
+                  ? (phone ? _phonePickerCtrl : _headerPickerCtrl).show
                   : null,
             ),
           ?btn(
