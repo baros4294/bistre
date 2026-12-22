@@ -482,6 +482,7 @@ jobs:
           dst="dist/bistre-${RELEASE_TAG}-android-arm64.apk"
           "$apksigner_bin" sign --ks "$ks_tmp" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v4-signing-enabled false \
             --out "$dst" "$src"
           certs="$("$apksigner_bin" verify --print-certs "$dst")"
           signers="$(printf '%s\n' "$certs" | grep -c '^Signer #[0-9]* certificate SHA-256 digest:' || true)"
@@ -498,6 +499,14 @@ jobs:
           bash .github/scripts/verify-android-apk.sh "$dst"
           (cd dist && sha256sum bistre-*.apk > sha256sums-android-arm64.txt)
           cat dist/sha256sums-android-arm64.txt
+          expected_apk="bistre-${RELEASE_TAG}-android-arm64.apk"
+          expected_sums="sha256sums-android-arm64.txt"
+          mapfile -t dist_entries < <(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
+          mapfile -t expected_entries < <(printf '%s\n' "$expected_apk" "$expected_sums" | LC_ALL=C sort)
+          if [ "${#dist_entries[@]}" -ne 2 ] || [ "${dist_entries[0]}" != "${expected_entries[0]}" ] || [ "${dist_entries[1]}" != "${expected_entries[1]}" ]; then
+            echo "ERROR: dist/ must contain only ${expected_apk} and ${expected_sums}; found: ${dist_entries[*]:-<empty>}" >&2
+            exit 1
+          fi
       - name: Attest Android release provenance (Sigstore)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
