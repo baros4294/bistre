@@ -10,6 +10,7 @@ import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller_base.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
@@ -64,11 +65,7 @@ void main() {
         defaultThreadTitle: 'New chat',
         isDevEnvironment: true,
       );
-      expect(identical(ctrl.sessionGateway, gw), isTrue);
-      expect(identical(ctrl.threadGateway, gw), isTrue);
-      expect(identical(ctrl.catalogGateway, gw), isTrue);
-      expect(identical(ctrl.mediaGateway, gw), isTrue);
-      expect(identical(ctrl.prefsGateway, gw), isTrue);
+      expect(identical(ctrl.gateway, gw), isTrue);
       ctrl.dispose();
 
       final health = await gw.getHealth();
@@ -182,13 +179,13 @@ void main() {
 
   test('diagnostic extraction and fixed-point USD formatting/parsing', () {
     expect(
-      FolioController.extractDiagnosticKey(
+      FolioControllerBase.extractDiagKey(
         'AnyhowException(diag.provider.not_configured)',
       ),
       'diag.provider.not_configured',
     );
     expect(
-      FolioController.extractDiagnosticKey('Unexpected'),
+      FolioControllerBase.extractDiagKey('Unexpected'),
       'diag.internal.error',
     );
     expect(formatMicrosUsd(0), r'$0.00');
