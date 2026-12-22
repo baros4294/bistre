@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -236,27 +237,40 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
         if (awaiting) ...[
           const SizedBox(height: 6),
-          if (hasDiff)
-            ToolDiffViewer(
-              diffText: effectiveDiff,
-              callId: e.id,
-              maxHeight: 210,
-            )
-          else if (fullShellCmd.isNotEmpty)
-            _shellCommandBox(theme, l10n, fullShellCmd)
-          else if (cleanOutput.isNotEmpty)
-            _monoScrollBox(theme, clipText(cleanOutput, 1200)),
-          if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
-            const SizedBox(height: 8),
-          ToolApprovalControls(
-            entry: e,
-            isActiveApproval: widget.isActiveApproval,
-            onToolApproval: widget.onToolApproval,
-            onApproveScoped: widget.onApproveScoped,
-            onApproveOnce: widget.onApproveOnce,
-            onApproveChat: widget.onApproveChat,
-            onDeny: widget.onDeny,
-            onStop: widget.onStop,
+          BistreLiveStatus(
+            announcement:
+                '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
+            excludeSemantics: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasDiff)
+                  ToolDiffViewer(
+                    diffText: effectiveDiff,
+                    callId: e.id,
+                    maxHeight: 210,
+                  )
+                else if (fullShellCmd.isNotEmpty)
+                  _shellCommandBox(theme, l10n, fullShellCmd)
+                else if (cleanOutput.isNotEmpty)
+                  _monoScrollBox(theme, clipText(cleanOutput, 1200)),
+                if (hasDiff ||
+                    fullShellCmd.isNotEmpty ||
+                    cleanOutput.isNotEmpty)
+                  const SizedBox(height: 8),
+                ToolApprovalControls(
+                  entry: e,
+                  isActiveApproval: widget.isActiveApproval,
+                  onToolApproval: widget.onToolApproval,
+                  onApproveScoped: widget.onApproveScoped,
+                  onApproveOnce: widget.onApproveOnce,
+                  onApproveChat: widget.onApproveChat,
+                  onDeny: widget.onDeny,
+                  onStop: widget.onStop,
+                ),
+              ],
+            ),
           ),
         ] else if (_expanded && canExpand) ...[
           const SizedBox(height: 4),
