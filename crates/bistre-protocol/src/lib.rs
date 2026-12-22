@@ -11,10 +11,13 @@ use serde::{Deserialize, Serialize};
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
-    ensure_private_dir, open_private_new_file, restrict_file_permissions, sync_file,
-    sync_parent_dir, unique_sibling_tmp,
+    ensure_private_dir, is_transient_sharing_error, open_private_new_file,
+    rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
+    unique_sibling_tmp,
 };
 pub mod dialect;
+#[cfg(windows)]
+pub mod win32_acl;
 pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,

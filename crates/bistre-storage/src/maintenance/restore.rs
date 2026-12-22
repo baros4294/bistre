@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    open_private_new_file, sync_file, sync_parent_dir, unique_sibling_tmp,
+    open_private_new_file, rename_with_sharing_retry_sync, sync_file, sync_parent_dir,
+    unique_sibling_tmp,
 };
 use rusqlite::Connection;
 
@@ -198,7 +199,7 @@ pub(crate) fn swap_live_database(
     staged: StagedDatabaseRestore,
 ) -> BistreResult<SwappedRestoreState> {
     swap_live_database_with_rename(writer_conn, db_path, staged, |src, dst, _| {
-        std::fs::rename(src, dst)
+        rename_with_sharing_retry_sync(src, dst)
     })
 }
 
@@ -308,7 +309,7 @@ fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Conn
     std::io::copy(&mut src, &mut dst).map_err(map_rb("copy_safety"))?;
     dst.sync_all().map_err(map_rb("sync_tmp"))?;
     drop(dst);
-    std::fs::rename(&tmp, db_path).map_err(map_rb("rename_live"))?;
+    rename_with_sharing_retry_sync(&tmp, db_path).map_err(map_rb("rename_live"))?;
     guard.disarm();
     sync_parent_dir(db_path).map_err(map_rb("sync_parent_dir"))?;
     remove_sqlite_sidecars(db_path);

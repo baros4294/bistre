@@ -124,12 +124,13 @@ void main() {
         expect(index.search(q).first, want);
       }
       expect(index.search('sxt'), isEmpty);
-      expect(
-        (fuzzyMatchScore('', 'Anthropic'), fuzzyMatchScore('xyz', 'Anthropic')),
-        (0, null),
-      );
       List<String> rank(List<String> xs, String q) =>
           fuzzyFilter<String>(xs, q, (s) => [s]);
+      expect(rank(const ['OpenRouter', 'Anthropic'], ''), const [
+        'OpenRouter',
+        'Anthropic',
+      ]);
+      expect(rank(const ['Anthropic'], 'xyz'), isEmpty);
       expect(
         rank(const ['OpenRouter', 'OpenAI', 'Anthropic', 'DeepSeek'], 'oai'),
         const ['OpenAI'],

@@ -53,6 +53,8 @@ pub const EXACT_GENERATED_RUST_FILES: &[&str] = &["crates/bistre-ffi/src/frb_gen
 
 /// Audited Rust files permitted to use an audited `unsafe_code` expect attribute.
 pub const AUDITED_UNSAFE_FILES: &[&str] = &[
+    // Audited Win32 owner-only protected DACL shim shared across protocol and crypto.
+    "crates/bistre-protocol/src/win32_acl.rs",
     "crates/bistre-crypto/src/lib.rs",
     "crates/bistre-crypto/src/containment.rs",
     // Audited Win32/POSIX handle verification and no-follow confinement shims.
