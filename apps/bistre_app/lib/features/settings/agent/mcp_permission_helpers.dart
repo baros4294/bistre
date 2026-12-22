@@ -20,14 +20,6 @@ String effectiveMcpServerPermissionFor(FolioControllerBase ctrl, String id) =>
     ctrl.threadStore.toolPermissions['mcp'] ??
     'ask';
 
-String effectiveMcpToolPermissionFor(
-  FolioControllerBase c,
-  String id,
-  String t,
-) =>
-    c.threadStore.toolPermissions[mcpToolPermissionKey(id, t)] ??
-    effectiveMcpServerPermissionFor(c, id);
-
 Future<void> setMcpPermissionOverride(
   FolioControllerBase c,
   String k,
