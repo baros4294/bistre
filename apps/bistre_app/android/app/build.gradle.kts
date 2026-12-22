@@ -126,6 +126,15 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            val robolectricRepoUrl =
+                providers.gradleProperty("robolectric.dependency.repo.url")
+                    .orElse(providers.systemProperty("robolectric.dependency.repo.url"))
+                    .orNull
+            if (!robolectricRepoUrl.isNullOrBlank()) {
+                all {
+                    it.systemProperty("robolectric.dependency.repo.url", robolectricRepoUrl)
+                }
+            }
         }
     }
 

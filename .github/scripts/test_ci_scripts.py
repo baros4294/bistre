@@ -1120,14 +1120,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             sleep_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
             sleep_stub.chmod(0o755)
 
-            def run_case(mode: str) -> tuple[subprocess.CompletedProcess[str], int]:
+            def run_case(mode: str) -> tuple[subprocess.CompletedProcess[str], int, list[str]]:
                 attempts_file = tmp / f"attempts-{mode}.txt"
                 attempts_file.write_text("0\n", encoding="utf-8", newline="\n")
+                args_file = tmp / f"args-{mode}.log"
+                args_file.write_text("", encoding="utf-8", newline="\n")
                 gradlew = tmp / "gradlew"
                 gradlew.write_text(
                     "#!/usr/bin/env bash\n"
                     f'n=$(( $(cat "{attempts_file}") + 1 ))\n'
                     f'echo "$n" > "{attempts_file}"\n'
+                    f'printf "%s\\n" "$*" >> "{args_file}"\n'
                     f'if [ "{mode}" = "transient" ] && [ "$n" -eq 1 ]; then\n'
                     '  echo "org.robolectric.plugins.fetcher.MavenArtifactFetcher: java.io.IOException: HttpURLConnection failed" >&2\n'
                     "  exit 1\n"
@@ -1150,13 +1153,24 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     text=True,
                     check=False,
                 )
-                return proc, int(attempts_file.read_text(encoding="utf-8").strip())
+                invocations = [
+                    line for line in args_file.read_text(encoding="utf-8").splitlines() if line.strip()
+                ]
+                return proc, int(attempts_file.read_text(encoding="utf-8").strip()), invocations
 
-            ok_proc, ok_attempts = run_case("transient")
+            ok_proc, ok_attempts, ok_invocations = run_case("transient")
             self.assertEqual(ok_proc.returncode, 0, msg=ok_proc.stderr)
             self.assertEqual(ok_attempts, 2)
+            self.assertIn(
+                "-Probolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2",
+                ok_invocations[0],
+            )
+            self.assertIn(
+                "-Probolectric.dependency.repo.url=https://repo1.maven.org/maven2",
+                ok_invocations[1],
+            )
 
-            fail_proc, fail_attempts = run_case("assertion")
+            fail_proc, fail_attempts, _ = run_case("assertion")
             self.assertEqual(fail_proc.returncode, 1)
             self.assertEqual(fail_attempts, 1)
 
