@@ -159,51 +159,38 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
         let mut parent = None;
         for turn in 0..6_u32 {
             let (role, body) = if turn % 2 == 0 {
-                (
-                    NodeRole::User,
-                    format!("Question {turn} for chat {i}: how should we keep the WAL small?"),
-                )
+                let q = format!("Question {turn} for chat {i}: how should we keep the WAL small?");
+                (NodeRole::User, q)
             } else {
-                (
-                    NodeRole::Assistant,
-                    format!(
-                        "Answer {turn} for chat {i}.\n\n```rust\nfn checkpoint() -> u32 {{ {turn} }}\n```\n"
-                    ),
-                )
+                let a = format!(
+                    "Answer {turn} for chat {i}.\n\n```rust\nfn checkpoint() -> u32 {{ {turn} }}\n```\n"
+                );
+                (NodeRole::Assistant, a)
             };
-            parent = Some(
-                storage
-                    .append_node(tid.clone(), parent, role, body, None)?
-                    .id,
-            );
+            let node = storage.append_node(tid.clone(), parent, role, body, None)?;
+            parent = Some(node.id);
         }
     }
     Ok(())
 }
 
 fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHandle<()> {
+    use tokio::sync::broadcast::error::RecvError;
     let mut power_rx = engine.power_coordinator().subscribe();
     tokio::spawn(async move {
         loop {
             match power_rx.recv().await {
                 Ok(evt) => {
                     let eng = Arc::clone(&engine);
-                    let res =
-                        tokio::task::spawn_blocking(move || eng.reconcile_power_event(evt)).await;
-                    match res {
+                    match tokio::task::spawn_blocking(move || eng.reconcile_power_event(evt)).await
+                    {
                         Ok(Ok(_)) => {}
-                        Ok(Err(err)) => {
-                            tracing::warn!(key = err.key.as_key(), "power event handling failed");
-                        }
-                        Err(err) => {
-                            tracing::warn!(error = %err, "power event blocking task failed");
-                        }
+                        Ok(Err(e)) => tracing::warn!(key = e.key.as_key(), "power event failed"),
+                        Err(e) => tracing::warn!(error = %e, "power event blocking task failed"),
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "power event listener lagged");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(RecvError::Lagged(skipped)) => tracing::warn!(skipped, "power listener lagged"),
+                Err(RecvError::Closed) => break,
             }
         }
     })
@@ -216,7 +203,19 @@ async fn bootstrap_daemon(
         tracing::error!(error = %err, "failed to create daemon data directory");
         ExitCode::FAILURE
     })?;
+    // Step 1: Run any pending data wipe under WriterLock BEFORE resolving or creating any vault
+    // key, then release WriterLock so a slow or stalled Secret Service never holds `daemon.lock`.
+    if let Err(err) = bistre_core::daemon_launch::run_pending_wipe_under_lock(&cli.data_dir).await {
+        tracing::error!(diagnostic = %err, "pending data wipe failed");
+        return Err(ExitCode::from(
+            u8::from(err.key == bistre_protocol::DiagnosticKey::RuntimeAlreadyRunning) + 1,
+        ));
+    }
+
+    // Step 2: Fast non-interactive vault key check without holding WriterLock.
     let vault_key = bistre_core::vault_key::resolve_vault_key(&cli.data_dir).await;
+
+    // Step 3: Re-acquire WriterLock and open the engine.
     let lock = match WriterLock::try_acquire(&cli.data_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => {

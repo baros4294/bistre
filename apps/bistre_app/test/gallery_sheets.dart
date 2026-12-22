@@ -291,7 +291,7 @@ Widget buildAsidesSheet(FolioController ctrl) {
   return _quadSplit(
     MediaQuery(
       data: const MediaQueryData(
-        size: Size(600, 420),
+        size: Size(650, 580),
         textScaler: TextScaler.linear(2.0),
       ),
       child: SingleChildScrollView(
@@ -320,13 +320,13 @@ Widget buildAsidesSheet(FolioController ctrl) {
     ),
     ClipRect(
       child: MediaQuery(
-        data: const MediaQueryData(size: Size(600, 420)),
+        data: const MediaQueryData(size: Size(650, 380)),
         child: PinnedRepliesModal(controller: ctrl, onClose: () {}),
       ),
     ),
     ClipRect(
       child: MediaQuery(
-        data: const MediaQueryData(size: Size(600, 420)),
+        data: const MediaQueryData(size: Size(650, 380)),
         child: AttachmentViewerModal(
           attachment: previewAtt,
           reduceMotionOverride: true,
@@ -334,6 +334,8 @@ Widget buildAsidesSheet(FolioController ctrl) {
         ),
       ),
     ),
+    topFlex: 3,
+    bottomFlex: 2,
   );
 }
 
@@ -424,9 +426,17 @@ Widget buildSettingsControlsSheet({
   );
 }
 
-Widget _quadSplit(Widget a, Widget b, Widget c, Widget d) => Column(
+Widget _quadSplit(
+  Widget a,
+  Widget b,
+  Widget c,
+  Widget d, {
+  int topFlex = 1,
+  int bottomFlex = 1,
+}) => Column(
   children: [
     Expanded(
+      flex: topFlex,
       child: Row(
         children: [
           Expanded(child: a),
@@ -437,6 +447,7 @@ Widget _quadSplit(Widget a, Widget b, Widget c, Widget d) => Column(
     ),
     const SizedBox(height: 12),
     Expanded(
+      flex: bottomFlex,
       child: Row(
         children: [
           Expanded(child: c),
