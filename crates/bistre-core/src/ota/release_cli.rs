@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use super::ota_manifest::{build_release_manifest, verify_release_dir};
+use super::ota_manifest::build_release_manifest;
 
 #[expect(
     clippy::print_stderr,
@@ -23,7 +23,7 @@ fn done(line: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Runs the OTA manifest v2 release tool (`build` | `verify`).
+/// Runs the OTA manifest v2 release tool (`build`).
 #[doc(hidden)]
 pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
     match args
@@ -65,28 +65,93 @@ pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
                 "manifest.json written for {tag} (expires_at_unix_ms={expiry})"
             ))
         }
-        ["verify", dist, pubkey] => {
-            let dir = Path::new(dist);
-            let bytes = match std::fs::read(dir.join("manifest.json")) {
-                Ok(b) => b,
-                Err(err) => return fail("verify", &err),
-            };
-            let sig = match std::fs::read_to_string(dir.join("manifest.json.minisig")) {
-                Ok(s) => s,
-                Err(err) => return fail("verify", &err),
-            };
-            match verify_release_dir(dir, &bytes, &sig, pubkey) {
-                Ok(m) => done(&format!(
-                    "VERIFIED {} ({} targets)",
-                    m.semver,
-                    m.targets.len()
-                )),
-                Err(err) => fail("verify", &err),
-            }
+        _ => fail("usage", &"build <dist> <tag> <repo> [notes_file]"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ota::ota_manifest::{OtaManifestV2, OtaTarget};
+
+    fn stage_dist(dir: &Path, tag: &str) -> Result<(), Box<dyn std::error::Error>> {
+        for target in OtaTarget::ALL {
+            bistre_protocol::atomic_write_bytes(
+                &dir.join(target.asset_file_name(tag)),
+                format!("payload-{}", target.name()).as_bytes(),
+            )?;
         }
-        _ => fail(
-            "usage",
-            &"build <dist> <tag> <repo> [notes_file] | verify <dist> <pubkey_b64>",
-        ),
+        Ok(())
+    }
+
+    fn argv(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn cli_build_writes_valid_manifest_with_notes() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let tag = format!("v{}", crate::CORE_VERSION);
+        stage_dist(dir.path(), &tag)?;
+        let notes_path = dir.path().join("notes.md");
+        bistre_protocol::atomic_write_bytes(&notes_path, b"Release notes body.\n")?;
+
+        let dist_str = dir.path().to_str().ok_or("utf-8 dist path")?;
+        let notes_str = notes_path.to_str().ok_or("utf-8 notes path")?;
+        let rc = run_ota_manifest_cli(&argv(&[
+            "build",
+            dist_str,
+            &tag,
+            "baros4294/bistre",
+            notes_str,
+        ]));
+        assert_eq!(rc, ExitCode::SUCCESS);
+
+        let bytes = std::fs::read(dir.path().join("manifest.json"))?;
+        let parsed = OtaManifestV2::parse(&bytes)?;
+        assert_eq!(parsed.semver, crate::CORE_VERSION);
+        assert_eq!(parsed.release_notes, "Release notes body.\n");
+        assert_eq!(parsed.targets.len(), OtaTarget::ALL.len());
+        Ok(())
+    }
+
+    #[test]
+    fn cli_build_fails_on_missing_notes_or_tag_mismatch() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let tag = format!("v{}", crate::CORE_VERSION);
+        stage_dist(dir.path(), &tag)?;
+        let dist_str = dir.path().to_str().ok_or("utf-8 dist path")?;
+        let missing_notes = dir.path().join("does-not-exist.md");
+        let missing_str = missing_notes.to_str().ok_or("utf-8 missing path")?;
+
+        assert_eq!(
+            run_ota_manifest_cli(&argv(&[
+                "build",
+                dist_str,
+                &tag,
+                "baros4294/bistre",
+                missing_str,
+            ])),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            run_ota_manifest_cli(&argv(&["build", dist_str, "v0.0.1", "baros4294/bistre"])),
+            ExitCode::FAILURE
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cli_rejects_invalid_or_removed_arguments() {
+        assert_eq!(run_ota_manifest_cli(&argv(&[])), ExitCode::FAILURE);
+        assert_eq!(
+            run_ota_manifest_cli(&argv(&["verify", "dist", "RWQx"])),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            run_ota_manifest_cli(&argv(&["build", "dist", "v1.0.0"])),
+            ExitCode::FAILURE
+        );
     }
 }
