@@ -347,7 +347,15 @@ object TermuxBridge {
         )
     }
 
-    private fun finishWithStageSync(
+    @Volatile
+    internal var syncBackFromTermuxHook: (
+        Context,
+        SafWorkspaceMirror.TermuxStageSession,
+    ) -> SafWorkspaceMirror.SyncReport = { ctx, session ->
+        SafWorkspaceMirror.syncBackFromTermux(ctx, session)
+    }
+
+    internal fun finishWithStageSync(
         appCtx: Context,
         stageSession: SafWorkspaceMirror.TermuxStageSession?,
         ok: Boolean,
@@ -355,26 +363,37 @@ object TermuxBridge {
         callback: (Map<String, Any?>) -> Unit,
     ) {
         if (stageSession == null) {
-            callback(mapOf("ok" to ok, "outputText" to outputText))
+            mainHandler.post {
+                callback(mapOf("ok" to ok, "outputText" to outputText))
+            }
             return
         }
         stagingExecutor.execute {
-            val report = SafWorkspaceMirror.syncBackFromTermux(appCtx, stageSession)
-            val finalOutput = if (report.conflicts.isEmpty()) {
-                outputText
-            } else {
-                val paths = report.conflicts.joinToString(", ") { "${it.relPath} (${it.reason})" }
-                val suffix = "[workspace sync conflict: $paths]"
-                if (outputText.isEmpty()) suffix else "$outputText\n$suffix"
+            val payload = try {
+                val report = syncBackFromTermuxHook(appCtx, stageSession)
+                val finalOutput = if (report.conflicts.isEmpty()) {
+                    outputText
+                } else {
+                    val paths = report.conflicts.joinToString(", ") { "${it.relPath} (${it.reason})" }
+                    val suffix = "[workspace sync conflict: $paths]"
+                    if (outputText.isEmpty()) suffix else "$outputText\n$suffix"
+                }
+                mapOf(
+                    "ok" to (ok && report.conflicts.isEmpty()),
+                    "outputText" to finalOutput,
+                    "syncConflicts" to report.conflicts.map { it.toMap() },
+                )
+            } catch (err: Throwable) {
+                val detail = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+                val errSuffix = "[workspace sync failed: $detail]"
+                val finalOutput = if (outputText.isEmpty()) errSuffix else "$outputText\n$errSuffix"
+                mapOf(
+                    "ok" to false,
+                    "outputText" to finalOutput,
+                )
             }
             mainHandler.post {
-                callback(
-                    mapOf(
-                        "ok" to (ok && report.conflicts.isEmpty()),
-                        "outputText" to finalOutput,
-                        "syncConflicts" to report.conflicts.map { it.toMap() },
-                    ),
-                )
+                callback(payload)
             }
         }
     }
