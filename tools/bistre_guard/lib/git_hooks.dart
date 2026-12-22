@@ -140,6 +140,25 @@ Future<int> runPrePush(Directory repoRoot, List<String> refLines) async {
   return 0;
 }
 
+/// Returns environment overrides for `_runRealFfiRoundtripTest`.
+///
+/// On Linux, injects a test-only `BISTRE_VAULT_PASSPHRASE` when unset or empty
+/// so headless hosts without Secret Service pass and desktop keyrings stay isolated.
+/// Returns `null` on non-Linux hosts or when a non-empty passphrase is already set.
+Map<String, String>? realFfiRoundtripEnvironment({
+  bool? isLinux,
+  Map<String, String>? baseEnvironment,
+}) {
+  final linux = isLinux ?? Platform.isLinux;
+  if (!linux) return null;
+  final env = baseEnvironment ?? Platform.environment;
+  final existing = env['BISTRE_VAULT_PASSPHRASE'];
+  if (existing != null && existing.isNotEmpty) return null;
+  return const <String, String>{
+    'BISTRE_VAULT_PASSPHRASE': 'ci-test-only-vault-passphrase',
+  };
+}
+
 Future<int> _runRealFfiRoundtripTest(Directory repoRoot) async {
   final build = await Process.start(
     'cargo',
@@ -175,6 +194,7 @@ Future<int> _runRealFfiRoundtripTest(Directory repoRoot) async {
       'flutter',
       const <String>['test', 'test/ffi_roundtrip_test.dart'],
       workingDirectory: '${repoRoot.path}/apps/bistre_app',
+      environment: realFfiRoundtripEnvironment(),
       mode: ProcessStartMode.inheritStdio,
       runInShell: Platform.isWindows,
     );
