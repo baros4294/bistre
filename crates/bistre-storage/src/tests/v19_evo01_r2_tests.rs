@@ -455,6 +455,15 @@ fn wallet_meta_spend_filters_job_and_model() {
     );
 }
 
+fn corrupt_fts_shadow(storage: &StorageHandle, shadow_table: &str) -> TestResult {
+    let sql = format!("DELETE FROM {shadow_table} WHERE id = 1");
+    storage.write_tx(move |tx| {
+        tx.execute(&sql, []).map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
 #[test]
 fn search_nodes_word_trigram_and_corrupt_fallbacks() -> TestResult {
     let dir = tempdir()?;
@@ -474,25 +483,32 @@ fn search_nodes_word_trigram_and_corrupt_fallbacks() -> TestResult {
     // Mid-word substring misses `nodes_fts` and falls through to `nodes_fts_tri`.
     assert_eq!(storage.search_nodes("lpha", Some(&thread.id), 10)?.len(), 1);
 
-    // Corrupt `nodes_fts_tri` shadow data -> trigram path falls back to scan.
-    storage.write_tx(|tx| {
-        tx.execute("DELETE FROM nodes_fts_tri_data WHERE id = 1", [])
-            .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+    // Corrupt `nodes_fts_tri` shadow data -> trigram path falls back to scan and persists staleness.
+    corrupt_fts_shadow(&storage, "nodes_fts_tri_data")?;
     assert_eq!(storage.search_nodes("lpha", Some(&thread.id), 10)?.len(), 1);
+    assert!(storage.fts_stale.load(Ordering::Acquire));
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
+    storage.shutdown()?;
 
-    // Corrupt `nodes_fts` shadow data -> word path falls back to scan.
-    storage.write_tx(|tx| {
-        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
-            .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+    // Reopen rebuilds stale FTS indexes and clears `search.fts_stale`.
+    let storage = StorageHandle::open(&db_path)?;
+    assert!(!storage.fts_stale.load(Ordering::Acquire));
+    assert_eq!(storage.get_kv_meta("search.fts_stale")?, None);
+
+    // Corrupt `nodes_fts` shadow data -> word path falls back to scan and persists staleness.
+    corrupt_fts_shadow(&storage, "nodes_fts_data")?;
     assert_eq!(
         storage
             .search_nodes("alphabet", Some(&thread.id), 10)?
             .len(),
         1
+    );
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
     );
 
     // ReadPool::rewarm restores idle readers after drain_idle.
@@ -559,12 +575,13 @@ fn scoped_search_and_memory_fts_corrupt_and_filter_paths() -> TestResult {
         1
     );
 
-    storage.write_tx(|tx| {
-        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
-            .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+    corrupt_fts_shadow(&storage, "nodes_fts_data")?;
     assert_eq!(storage.search_nodes_scoped("beta", &scope_t1, 10)?.len(), 0);
+    assert!(storage.fts_stale.load(Ordering::Acquire));
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
     assert_eq!(
         storage
             .search_nodes_scoped("beta", &blank_ws_scope, 10)?
@@ -615,18 +632,119 @@ fn memory_fts_pinned_mapping_and_corrupt_fallback() -> TestResult {
     assert!(mem_hits.iter().any(|m| m.key == "k_pin" && m.pinned));
     assert!(mem_hits.iter().any(|m| m.key == "k_unpin" && !m.pinned));
 
-    storage.write_tx(|tx| {
-        tx.execute("DELETE FROM memory_entries_fts_data WHERE id = 1", [])
-            .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+    corrupt_fts_shadow(&storage, "memory_entries_fts_data")?;
     assert_eq!(
         storage
             .search_memory_entries("quasar", Some("global"), None, 10)?
             .len(),
         2
     );
-
+    assert!(storage.fts_stale.load(Ordering::Acquire));
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
     storage.shutdown()?;
+
+    // Reopen rebuilds `memory_entries_fts` and clears `search.fts_stale`.
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(!reopened.fts_stale.load(Ordering::Acquire));
+    assert_eq!(reopened.get_kv_meta("search.fts_stale")?, None);
+    assert_eq!(
+        reopened
+            .search_memory_entries("quasar", Some("global"), None, 10)?
+            .len(),
+        2
+    );
+    reopened.shutdown()?;
+    Ok(())
+}
+
+fn count_memory_fts_triggers(storage: &StorageHandle) -> Result<i64, Box<dyn std::error::Error>> {
+    let conn = storage.open_reader()?;
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' \
+         AND name IN ('memory_entries_ai', 'memory_entries_ad', 'memory_entries_au')",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(count)
+}
+
+#[test]
+fn memory_fts_corrupt_recovers_writes_thread_delete_and_rebuilds_on_reopen() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("memory_fts_write_recovery.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "MemThread", ThreadMode::Act, None, None)?;
+    let removable = storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        String::new(),
+        "k_del".to_owned(),
+        "ephemeral nebula".to_owned(),
+        None,
+        false,
+    )?;
+    storage.upsert_memory_entry(
+        None,
+        "thread".to_owned(),
+        thread.id.clone(),
+        "k_thread".to_owned(),
+        "thread scoped nebula".to_owned(),
+        Some(thread.id.clone()),
+        false,
+    )?;
+    // 1. Corrupt `memory_entries_fts` during `upsert_memory_entry` drops triggers and retries.
+    corrupt_fts_shadow(&storage, "memory_entries_fts_data")?;
+    storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        String::new(),
+        "k_keep".to_owned(),
+        "surviving pulsar".to_owned(),
+        None,
+        true,
+    )?;
+    assert_eq!(count_memory_fts_triggers(&storage)?, 0);
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
+    storage.shutdown()?;
+
+    // 2. Reopen restores triggers; corrupt again during `delete_memory_entry`.
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(count_memory_fts_triggers(&storage)?, 3);
+    corrupt_fts_shadow(&storage, "memory_entries_fts_data")?;
+    storage.delete_memory_entry(removable.id)?;
+    assert_eq!(count_memory_fts_triggers(&storage)?, 0);
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
+    storage.shutdown()?;
+
+    // 3. Reopen restores triggers; corrupt again during `delete_thread`.
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(count_memory_fts_triggers(&storage)?, 3);
+    corrupt_fts_shadow(&storage, "memory_entries_fts_data")?;
+    storage.delete_thread(thread.id)?;
+    assert_eq!(count_memory_fts_triggers(&storage)?, 0);
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
+    storage.shutdown()?;
+
+    // 4. Final reopen repairs `memory_entries_fts`, restores triggers, and serves FTS hits.
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(!reopened.fts_stale.load(Ordering::Acquire));
+    assert_eq!(reopened.get_kv_meta("search.fts_stale")?, None);
+    assert_eq!(count_memory_fts_triggers(&reopened)?, 3);
+    let hits = reopened.search_memory_entries("pulsar", Some("global"), None, 10)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits.first().map(|m| m.key.as_str()), Some("k_keep"));
+    reopened.shutdown()?;
     Ok(())
 }

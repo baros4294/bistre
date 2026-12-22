@@ -327,6 +327,18 @@ fn scoped_search_corrupt_vtab_respects_thread_scope_and_memory_search_preserves_
     assert_eq!(mem_hits.len(), 1);
     assert_eq!(mem_hits.first().map(|m| m.pinned), Some(true));
 
+    // Non-corrupt error on memory_entries_fts propagates instead of scanning while FTS is healthy.
+    storage.write(|conn| {
+        conn.execute_batch("DROP TABLE memory_entries_fts;")
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert!(
+        storage
+            .search_memory_entries("quasar_memory_note", Some("global"), None, 10)
+            .is_err()
+    );
+
     // Corrupt nodes_fts_data to trigger SQLITE_CORRUPT_VTAB fallback while keeping thread scope.
     storage.write(|conn| {
         conn.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
@@ -346,18 +358,6 @@ fn scoped_search_corrupt_vtab_respects_thread_scope_and_memory_search_preserves_
     assert_eq!(
         corrupt_hits.first().map(|h| h.thread_id.as_str()),
         Some(t_a.id.as_str())
-    );
-
-    // Non-corrupt error on memory_entries_fts propagates instead of scanning.
-    storage.write(|conn| {
-        conn.execute_batch("DROP TABLE memory_entries_fts;")
-            .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
-    assert!(
-        storage
-            .search_memory_entries("quasar_memory_note", Some("global"), None, 10)
-            .is_err()
     );
     Ok(())
 }
