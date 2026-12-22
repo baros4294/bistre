@@ -6,7 +6,8 @@ export 'bistre_decorations.dart'
         isCompactHeight,
         isCompactViewport,
         isPhoneWidth,
-        kPhoneBreakpoint;
+        kPhoneBreakpoint,
+        tonalAccentSurface;
 
 /// Dynamic typography & reading geometry owned by the end user (zero forced presets).
 @immutable
@@ -241,7 +242,13 @@ class BistreMotion {
 
 /// Canonical corner radii for Bistre surfaces, cards, controls, chips, and pills.
 abstract final class BistreRadius {
-  static const double r4 = 4, r6 = 6, r8 = 8, r10 = 10, r12 = 12, r16 = 16;
+  static const double r4 = 4,
+      r6 = 6,
+      r8 = 8,
+      r10 = 10,
+      r12 = 12,
+      r14 = 14,
+      r16 = 16;
   static const double pill = 999;
 
   static const BorderRadius tiny = BorderRadius.all(Radius.circular(r4)),
@@ -249,8 +256,17 @@ abstract final class BistreRadius {
       control = BorderRadius.all(Radius.circular(r8)),
       card = BorderRadius.all(Radius.circular(r10)),
       surface = BorderRadius.all(Radius.circular(r12)),
+      modal = BorderRadius.all(Radius.circular(r14)),
       sheet = BorderRadius.all(Radius.circular(r16)),
       full = BorderRadius.all(Radius.circular(pill));
+
+  /// Derives a uniform [BorderRadius] from a canonical [BistreRadius] token.
+  static BorderRadius circular(double r) =>
+      BorderRadius.all(Radius.circular(r));
+
+  /// Computes a concentric inner [BorderRadius] inset inside a bordered surface.
+  static BorderRadius concentric(double outer, double inset) =>
+      circular((outer - inset).clamp(0.0, double.infinity));
 }
 
 /// 8pt spacing scale & layout geometry constants.

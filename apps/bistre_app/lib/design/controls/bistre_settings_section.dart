@@ -96,10 +96,10 @@ class BistreSettingsSection extends StatelessWidget {
           FolioSurface(
             tone: FolioTone.elevated,
             padding: EdgeInsetsDirectional.zero,
-            borderRadius: 12,
+            borderRadius: BistreRadius.r12,
             boxShadow: theme.cardShadow,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BistreRadius.concentric(BistreRadius.r12, 1),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -117,7 +117,7 @@ class BistreSettingsSection extends StatelessWidget {
     if (anchorKey == null) return section;
     return BistreSettingAnchor(
       anchorKey: anchorKey!,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BistreRadius.surface,
       child: section,
     );
   }
@@ -152,10 +152,10 @@ class SliverSettingsSection extends StatelessWidget {
                 .pad(_buildSectionHeading(theme, title, subtitle)),
           ),
         DecoratedSliver(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: theme.bgElevated,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.borderHairline),
+            radius: BistreRadius.surface,
+            borderColor: theme.borderHairline,
             boxShadow: theme.cardShadow,
           ),
           sliver: SliverPadding(
@@ -295,7 +295,9 @@ class BistreActionBar extends StatelessWidget {
             children: [if (primary != null) primary!, ...secondary],
           );
         }
-        final stackEvery = constraints.maxWidth < 260 || scale >= 1.5;
+        const narrowRowStackWidth = 260.0;
+        final stackEvery =
+            constraints.maxWidth < narrowRowStackWidth || scale >= 1.5;
         final rows = <Widget>[
           if (primary != null) primary!,
           if (stackEvery)

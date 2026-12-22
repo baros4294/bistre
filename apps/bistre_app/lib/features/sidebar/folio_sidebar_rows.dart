@@ -257,18 +257,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   SidebarSelectionCheckbox(checked: widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
-                  BistreSpacing.only(e: 8).pad(
-                    SizedBox(
-                      width: kRubricMarkWidth,
-                      height: 18,
-                      child: DecoratedBox(
-                        decoration: bistreBox(
-                          color: theme.accentWax,
-                          radius: BistreRadius.tiny,
-                        ),
-                      ),
-                    ),
-                  ),
+                  const RubricMark.bar(),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,

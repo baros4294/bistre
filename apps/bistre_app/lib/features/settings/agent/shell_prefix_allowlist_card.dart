@@ -19,7 +19,7 @@ Widget buildAgentRemovableListRow(
   String? subtitle,
   required String removeLabel,
   required VoidCallback onRemove,
-}) => (const EdgeInsets.only(bottom: 6)).pad(
+}) => (const EdgeInsetsDirectional.only(bottom: 6)).pad(
   Row(
     children: [
       BistreIcon.accent(icon, size: 13),

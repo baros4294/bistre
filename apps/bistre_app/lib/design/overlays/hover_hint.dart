@@ -406,7 +406,7 @@ class _HoverHintState extends State<HoverHint> {
                 key: _surfaceKey,
                 tone: FolioTone.elevated,
                 padding: BistreSpacing.xy(8, 4),
-                borderRadius: 6,
+                borderRadius: BistreRadius.r6,
                 boxShadow: theme.cardShadow,
                 child: InkText.caption(widget.message, color: theme.inkPrimary),
               ).constrain(maxWidth: 260),

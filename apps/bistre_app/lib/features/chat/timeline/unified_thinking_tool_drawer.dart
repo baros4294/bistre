@@ -261,7 +261,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
-          ? _startBorderBox(theme.accentWax, 2, 8, bodyCol)
+          ? tonalAccentSurface(theme, bodyCol, padding: BistreSpacing.xy(12, 8))
           : bodyCol,
     );
   }

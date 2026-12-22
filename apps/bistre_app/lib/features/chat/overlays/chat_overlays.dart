@@ -85,7 +85,6 @@ class PinnedRepliesModal extends StatelessWidget {
     Widget btn(L10nKey key, VoidCallback onPressed) =>
         EngravedButton(label: l10n.t(key), compact: true, onPressed: onPressed);
     return FolioSurface(
-      borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -341,7 +340,7 @@ Widget _foldableCodeBlock(
       open: open,
       child: (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
         FolioSurface(
-          borderRadius: 8,
+          borderRadius: BistreRadius.r8,
           child: InkText(text, role: InkTextRole.codeBlock),
         ),
       ),
@@ -564,7 +563,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           ScrollEdgeFade.singleChild(
             fadeColor: theme.bgElevated,
             child: FolioSurface(
-              borderRadius: 8,
+              borderRadius: BistreRadius.r8,
               child: SelectableRegion(
                 selectionControls: _selection,
                 contextMenuBuilder: buildBistreSelectableContextMenu,
@@ -622,7 +621,7 @@ Widget _overlayModalFrame(
     onTap: () {},
     child: FolioSurface(
       tone: FolioTone.elevated,
-      borderRadius: 12,
+      borderRadius: BistreRadius.r12,
       padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
       boxShadow: theme.floatingShadow,
       child: Column(

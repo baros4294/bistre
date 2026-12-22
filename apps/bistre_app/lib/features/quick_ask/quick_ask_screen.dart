@@ -238,15 +238,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           onTap: _modelPopoverCtrl.toggle,
           semanticsLabel: modelLabel,
           builder: (context, hovered, focused) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
+            padding: BistreSpacing.xy(8, 5),
+            decoration: bistreBox(
               color: hovered
                   ? theme.hoverTint
                   : theme.bgCanvas.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(BistreRadius.r6),
-              border: Border.all(
-                color: focused ? theme.accentBrass : theme.borderHairline,
-              ),
+              radius: BistreRadius.chip,
+              borderColor: focused ? theme.accentBrass : theme.borderHairline,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -278,7 +276,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         : l10n.t(L10nKey.quickAskTitle);
     return Container(
       height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: BistreSpacing.sym(10),
       decoration: BoxDecoration(
         color: theme.bgSurface,
         border: Border(bottom: BorderSide(color: theme.borderHairline)),
@@ -328,7 +326,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     FolioController ctrl,
   ) {
     if (ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
-      return (const EdgeInsets.symmetric(horizontal: 24))
+      return BistreSpacing.sym(24)
           .pad(
             Column(
               mainAxisSize: MainAxisSize.min,
@@ -363,7 +361,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         final toast = ctrl.toast.value;
         if (toast == null) return const SizedBox.shrink();
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: BistreSpacing.xy(12, 6),
           color: theme.bgSurface,
           child: Text(
             l10n.t(toast.key),

@@ -96,42 +96,31 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             closeLabel: l10n.t(L10nKey.shellClose),
             onClose: widget.onClose,
           ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: BistreOverlayFocusTrap(
-                debugLabel: 'subagent_conflict_sheet',
-                registerInPopoverRegistry: true,
-                onDismiss: widget.onClose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 680,
-                    maxHeight: 620,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgElevated,
-                      borderRadius: BistreRadius.sheet,
-                      border: Border.all(color: theme.borderControl),
-                    ),
+          const EdgeInsetsDirectional.all(BistreSpacing.s16)
+              .pad(
+                BistreOverlayFocusTrap(
+                  debugLabel: 'subagent_conflict_sheet',
+                  registerInPopoverRegistry: true,
+                  onDismiss: widget.onClose,
+                  child: bistrePanel(
+                    theme.bgElevated,
+                    radius: BistreRadius.sheet,
+                    border: theme.borderControl,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _header(l10n),
                         const FolioDivider(),
-                        Flexible(
-                          child: _buildSheetBody(theme, l10n, files, diff),
-                        ),
+                        _buildSheetBody(theme, l10n, files, diff).flexible,
                         const FolioDivider(),
                         _actionsBar(l10n),
                       ],
                     ),
-                  ),
+                  ).constrain(maxWidth: 680, maxHeight: 620),
                 ),
-              ),
-            ),
-          ),
+              )
+              .centered,
         ],
       ),
     );
@@ -160,21 +149,21 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     ),
   );
 
-  Widget _header(BistreLocalizationController l10n) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
-    child: Row(
-      children: [
-        Expanded(child: InkText.label(l10n.t(L10nKey.subagentConflictTitle))),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 14,
-          dimension: 32,
-          semanticsLabel: l10n.t(L10nKey.shellClose),
-          onPressed: widget.onClose,
+  Widget _header(BistreLocalizationController l10n) =>
+      BistreSpacing.steb(16, 12, 10, 10).pad(
+        Row(
+          children: [
+            InkText.label(l10n.t(L10nKey.subagentConflictTitle)).exp,
+            BistreIconButton(
+              icon: BistreUiIcon.close,
+              size: 14,
+              dimension: 32,
+              semanticsLabel: l10n.t(L10nKey.shellClose),
+              onPressed: widget.onClose,
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 
   VoidCallback? _closeAfter(Future<void> Function() action) => _busy
       ? null
@@ -294,7 +283,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       textDirection: TextDirection.ltr,
       child: subagentSurfaceBox(
         theme,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsetsDirectional.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

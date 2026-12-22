@@ -89,7 +89,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
   }) {
     final box = bistrePanel(
       color,
-      radius: BorderRadius.circular(6),
+      radius: BistreRadius.chip,
       child: SizedBox(width: width, height: height),
     );
     if (widthFactor == null) return box;
@@ -128,7 +128,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
     if (widget.style == FolioSkeletonStyle.cards) {
       return FolioSurface(
         tone: FolioTone.elevated,
-        borderRadius: 8,
+        borderRadius: BistreRadius.r8,
         child: inner,
       );
     }

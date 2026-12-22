@@ -23,7 +23,6 @@ class FolioWelcomeDesk extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final isPhone = isPhoneWidth(context);
     final needsSetup = !controller.hasConfiguredProvider;
@@ -45,14 +44,9 @@ class FolioWelcomeDesk extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: BistreSpacing.s24,
                     children: [
-                      DecoratedBox(
-                        decoration: rubricMark(theme),
-                        child: BistreSpacing.steb(
-                          BistreSpacing.s12,
-                          BistreSpacing.s4,
-                          BistreSpacing.s8,
-                          BistreSpacing.s4,
-                        ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
+                      RubricMark(
+                        padding: BistreSpacing.steb(12, 4, 8, 4),
+                        child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
                       ),
                       if (needsSetup)
                         ProviderQuickSetupCard(

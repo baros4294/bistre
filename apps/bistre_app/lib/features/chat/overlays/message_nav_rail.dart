@@ -137,7 +137,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 child: FolioSurface(
                   tone: FolioTone.elevated,
                   padding: BistreSpacing.xy(3, 4),
-                  borderRadius: 12,
+                  borderRadius: BistreRadius.r12,
                   boxShadow: theme.cardShadow,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

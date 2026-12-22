@@ -438,12 +438,13 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
           final alpha = (baseAlpha + peak * 0.12).clamp(0.0, 0.35);
           return DecoratedBox(
             key: ValueKey('setting_highlight_pulse_${widget.anchorKey}'),
-            decoration: BoxDecoration(
+            decoration: bistreBox(
               color: theme.accentBrass.withValues(alpha: alpha),
-              borderRadius: widget.borderRadius,
-              border: BorderDirectional(
-                start: BorderSide(color: theme.accentBrass, width: 2.5),
+              radius: widget.borderRadius,
+              borderColor: theme.accentBrass.withValues(
+                alpha: (0.45 + peak * 0.45).clamp(0.0, 1.0),
               ),
+              borderWidth: 1.5,
             ),
             child: child,
           );

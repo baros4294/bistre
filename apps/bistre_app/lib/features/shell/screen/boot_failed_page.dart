@@ -118,7 +118,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: const EdgeInsets.all(BistreSpacing.s24)
+      child: const EdgeInsetsDirectional.all(BistreSpacing.s24)
           .pad(
             Column(
               mainAxisSize: MainAxisSize.min,
@@ -148,7 +148,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
                   onTap: () => unawaited(
                     BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),
                   ),
-                  builder: (_, _, _) => const EdgeInsets.all(4).pad(
+                  builder: (_, _, _) => const EdgeInsetsDirectional.all(4).pad(
                     cap(l10n.t(L10nKey.bootSupportLink), theme.accentBrass),
                   ),
                 ),

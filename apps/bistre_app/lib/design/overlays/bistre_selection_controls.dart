@@ -33,7 +33,7 @@ class BistreSelectionControls extends TextSelectionControls
       child: SizedBox(
         width: _handleHitSize,
         height: _handleHitSize,
-        child: (const EdgeInsets.only(top: 4))
+        child: (const EdgeInsetsDirectional.only(top: 4))
             .pad(
               SizedBox(
                 width: _handleDotSize,
@@ -161,7 +161,6 @@ Widget _bistreContextMenu(
     ),
     child: FolioSurface(
       tone: FolioTone.elevated,
-      borderRadius: 10,
       padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
       child: ScrollEdgeFade.singleChild(
         child: Wrap(
@@ -237,7 +236,7 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints.loose(constraints.biggest)
-          .deflate(const EdgeInsets.all(8));
+          .deflate(BistreSpacing.xy(8, 8).resolve(TextDirection.ltr));
 
   @override
   Offset getPositionForChild(Size size, Size childSize) =>

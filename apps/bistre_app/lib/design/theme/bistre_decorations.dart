@@ -116,6 +116,55 @@ BoxDecoration rubricMark(BistreThemeData theme, {Color? fill}) => BoxDecoration(
   ),
 );
 
+/// Shared internal design primitive for the four legal `rubricMark` surfaces
+/// (`docs/DESIGN.md` §1.1): empty-chat intro, document-mode user prompts, selected sidebar chat,
+/// and active settings category.
+class RubricMark extends StatelessWidget {
+  const RubricMark({super.key, required this.child, this.fill, this.padding})
+    : height = 0;
+
+  /// Standalone inline start-edge rubric bar for rounded row containers where Flutter cannot
+  /// paint a one-sided `BorderDirectional` alongside `borderRadius`.
+  const RubricMark.bar({super.key, this.height = 18})
+    : child = null,
+      fill = null,
+      padding = null;
+
+  final Widget? child;
+  final Color? fill;
+  final EdgeInsetsGeometry? padding;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return child == null
+        ? BistreSpacing.only(e: BistreSpacing.s8).pad(
+            SizedBox(
+              width: kRubricMarkWidth,
+              height: height,
+              child: bistrePanel(theme.accentWax, radius: BistreRadius.tiny),
+            ),
+          )
+        : DecoratedBox(
+            decoration: rubricMark(theme, fill: fill),
+            child: padding?.pad(child!) ?? child,
+          );
+  }
+}
+
+/// Tonal surface container used for active highlights without competing start-edge accent bars.
+Widget tonalAccentSurface(
+  BistreThemeData theme,
+  Widget child, {
+  EdgeInsetsGeometry? padding,
+}) => bistrePanel(
+  theme.accentWax.withValues(alpha: theme.isDark ? 0.12 : 0.08),
+  radius: BistreRadius.card,
+  border: theme.accentWax.withValues(alpha: 0.35),
+  child: padding?.pad(child) ?? child,
+);
+
 /// Current text scale factor (1.0 = 100%).
 double textScaleOf(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(100) / 100;

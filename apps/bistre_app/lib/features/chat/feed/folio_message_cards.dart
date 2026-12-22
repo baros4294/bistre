@@ -354,7 +354,7 @@ class StreamingPassageCard extends StatelessWidget {
                 padding: EdgeInsetsDirectional.all(
                   phone ? BistreSpacing.s12 : BistreSpacing.s16,
                 ),
-                borderRadius: 14,
+                borderRadius: BistreRadius.r14,
                 boxShadow: theme.cardShadow,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

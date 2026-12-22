@@ -413,7 +413,7 @@ class GroundingSourceRow extends StatelessWidget {
     final cited = source.citedText;
     return FolioSurface(
       tone: FolioTone.elevated,
-      borderRadius: 8,
+      borderRadius: BistreRadius.r8,
       padding: BistreSpacing.steb(10, 8, 4, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -235,7 +235,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             builder: (context, hovered, focused) => EaseDecoration(
               decoration: bistreBox(
                 color: _open || hovered ? theme.bgElevated : theme.bgSurface,
-                radius: BorderRadius.circular(8),
+                radius: BistreRadius.control,
                 borderColor: focused || _open
                     ? theme.accentBrass
                     : theme.borderControl,
@@ -287,7 +287,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       preferBelow: !widget.preferAbove,
       surfaceKey: const ValueKey<String>('bistre_dropdown_menu'),
       padding: const EdgeInsetsDirectional.all(5),
-      borderRadius: 10,
+      borderRadius: BistreRadius.r10,
       verticalGap: 4,
       child: Focus(
         canRequestFocus: false,
@@ -332,7 +332,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       builder: (_, _, focused) => DecoratedBox(
         decoration: BoxDecoration(
           color: highlighted || selected ? theme.hoverTint : null,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BistreRadius.chip,
           border: menuFocusBorder(theme, focused: showFocusBorder || focused),
         ),
         child: BistreSpacing.xy(10, 8).pad(

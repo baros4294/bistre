@@ -364,7 +364,7 @@ class _PassageItemState extends State<PassageItem>
                 padding: phone
                     ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
                     : const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
-                borderRadius: 14,
+                borderRadius: BistreRadius.r14,
                 boxShadow: theme.cardShadow,
                 child: contentBody,
               ),
@@ -418,24 +418,20 @@ class _PassageItemState extends State<PassageItem>
       }
     } else if (!isAssistant) {
       inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s12).pad(
-        bistrePanel(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
-          radius: BistreRadius.surface,
-          child:
-              (phone
-                      ? BistreSpacing.steb(12, 10, 12, 12)
-                      : BistreSpacing.steb(16, 12, 14, 14))
-                  .pad(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        speakerHeader,
-                        const SizedBox(height: 6),
-                        contentBody,
-                        if (phone) _phoneBar(actionBar),
-                      ],
-                    ),
-                  ),
+        RubricMark(
+          fill: theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
+          padding: phone
+              ? BistreSpacing.steb(12, 10, 12, 12)
+              : BistreSpacing.steb(16, 12, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              speakerHeader,
+              const SizedBox(height: 6),
+              contentBody,
+              if (phone) _phoneBar(actionBar),
+            ],
+          ),
         ),
       );
     } else {

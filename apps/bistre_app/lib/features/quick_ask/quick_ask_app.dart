@@ -117,11 +117,11 @@ class QuickAskAttachmentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
+      padding: BistreSpacing.xy(8, 3),
+      decoration: bistreBox(
         color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(BistreRadius.r6),
-        border: Border.all(color: theme.borderHairline),
+        radius: BistreRadius.chip,
+        borderColor: theme.borderHairline,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

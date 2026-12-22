@@ -568,7 +568,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         FolioSurface(
           tone: FolioTone.elevated,
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          borderRadius: 12,
+          borderRadius: BistreRadius.r12,
           boxShadow: theme.cardShadow,
           child: LayoutBuilder(
             builder: (context, cardBox) {

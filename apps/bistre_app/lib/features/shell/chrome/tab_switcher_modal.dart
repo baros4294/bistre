@@ -84,7 +84,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             topStart: Radius.circular(18),
             topEnd: Radius.circular(18),
           )
-        : BorderRadiusDirectional.circular(12);
+        : BistreRadius.surface;
 
     final modalMaxW = compact
         ? media.width

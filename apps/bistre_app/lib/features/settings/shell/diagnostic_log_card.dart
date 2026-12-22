@@ -295,7 +295,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FolioSurface(
-                      borderRadius: 8,
+                      borderRadius: BistreRadius.r8,
                       padding: const EdgeInsetsDirectional.all(10),
                       child: SingleChildScrollView(
                         child: SelectableRegion(
