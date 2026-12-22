@@ -104,6 +104,7 @@ class AndroidHostContractTest {
         )
 
         activity.deliverPickerResult(null, AndroidHostContract.PICKER_KIND_FILE, "/data/user/0/note.md")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(1, recorded.size)
         assertEquals(AndroidHostContract.CALLBACK_PENDING_PICKER_RESULT, recorded[0].call.method)
