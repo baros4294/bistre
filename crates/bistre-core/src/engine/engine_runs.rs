@@ -328,14 +328,15 @@ impl DurableRun<'_> {
             );
         }
         if batch.steered
-            && let Some(next) = crate::turn_context::take_steer_lane_messages(
+            && let Some(next) = crate::turn_context::take_steering_in_lane(
                 self.storage,
                 self.events_tx,
                 self.thread_id,
                 self.run_id,
-                self.current_parent_id.clone(),
+                &self.current_parent_id,
                 &mut self.step_index,
                 self.total_cost,
+                Some(bistre_protocol::SteeringLane::Steer),
             )
         {
             return self.apply_steering_result(next);

@@ -1,29 +1,49 @@
 //! Dual-lane steering turn-handoff helpers and turn resource meter formatting.
 
-use bistre_protocol::{EngineEvent, MoneyMicros, SteeringLane, SteeringMessage};
+use bistre_protocol::{EngineEvent, MoneyMicros, SteeringLane};
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
 
 use super::{RunTurn, Steering, emit, emit_diag, evaluate_goal_check_step};
 
-fn commit_drained_steering(
-    run: &RunTurn<'_>,
-    parent_id: String,
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Matches take_steering signature for lane-scoped turn-handoff commit."
+)]
+pub(crate) fn take_steering_in_lane(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: &str,
     step_index: &mut u32,
-    pending: &[SteeringMessage],
+    total_cost: MoneyMicros,
     lane: Option<SteeringLane>,
-) -> Steering {
+) -> Option<Steering> {
+    let tid = thread_id.to_owned();
+    let res = match lane {
+        Some(l) => storage.drain_pending_steering_in_lane(tid, l),
+        None => storage.drain_pending_steering(tid),
+    };
+    let pending = match res {
+        Ok(pending) if pending.is_empty() => return None,
+        Ok(pending) => pending,
+        Err(err) => {
+            emit_diag(events_tx, err.key, "steering_queue_unavailable");
+            return Some(Steering::Failed(None));
+        }
+    };
     let pending_count = if lane.is_some() {
-        run.storage
-            .list_pending_steering(run.thread_id)
+        storage
+            .list_pending_steering(thread_id)
             .map_or(0, |v| u32::try_from(v.len()).unwrap_or(u32::MAX))
     } else {
         0
     };
     emit(
-        run.events_tx,
+        events_tx,
         EngineEvent::SteeringQueueChanged {
-            thread_id: run.thread_id.to_owned(),
+            thread_id: thread_id.to_owned(),
             pending_count,
         },
     );
@@ -36,10 +56,23 @@ fn commit_drained_steering(
         "steered_mid_run": true,
         "steering_lane": lane.map(SteeringLane::as_str),
         crate::goal::TURN_ORIGIN_KEY: "steering",
-        "run_id": run.run_id,
+        "run_id": run_id,
     })
     .to_string();
-    run.continue_with(parent_id, &steer_text, meta, "steering", step_index)
+    let run = RunTurn {
+        storage,
+        events_tx,
+        thread_id,
+        run_id,
+        total_cost,
+    };
+    Some(run.continue_with(
+        parent_id.to_owned(),
+        &steer_text,
+        meta,
+        "steering",
+        step_index,
+    ))
 }
 
 pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -> bool {
@@ -50,21 +83,6 @@ pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -
             false
         }
     }
-}
-
-fn drain_steering(
-    run: &RunTurn<'_>,
-    lane: Option<SteeringLane>,
-) -> Result<Vec<SteeringMessage>, Steering> {
-    let tid = run.thread_id.to_owned();
-    let res = match lane {
-        Some(l) => run.storage.drain_pending_steering_in_lane(tid, l),
-        None => run.storage.drain_pending_steering(tid),
-    };
-    res.map_err(|err| {
-        emit_diag(run.events_tx, err.key, "steering_queue_unavailable");
-        Steering::Failed(None)
-    })
 }
 
 #[expect(
@@ -81,54 +99,19 @@ pub(crate) fn take_steering(
     total_cost: MoneyMicros,
     policy: crate::goal::GoalCheckPolicy,
 ) -> Steering {
-    let run = RunTurn {
-        storage,
-        events_tx,
-        thread_id,
-        run_id,
-        total_cost,
-    };
-    match drain_steering(&run, None) {
-        Err(failed) => failed,
-        Ok(pending) if pending.is_empty() => {
-            evaluate_goal_check_step(&run, parent_id, step_index, policy)
-        }
-        Ok(pending) => commit_drained_steering(&run, parent_id, step_index, &pending, None),
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches take_steering signature for tool-boundary turn-handoff commit."
-)]
-pub(crate) fn take_steer_lane_messages(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    parent_id: String,
-    step_index: &mut u32,
-    total_cost: MoneyMicros,
-) -> Option<Steering> {
-    let lane = SteeringLane::Steer;
-    let run = RunTurn {
-        storage,
-        events_tx,
-        thread_id,
-        run_id,
-        total_cost,
-    };
-    match drain_steering(&run, Some(lane)) {
-        Err(failed) => Some(failed),
-        Ok(pending) if pending.is_empty() => None,
-        Ok(pending) => Some(commit_drained_steering(
-            &run,
-            parent_id,
-            step_index,
-            &pending,
-            Some(lane),
-        )),
-    }
+    take_steering_in_lane(
+        storage, events_tx, thread_id, run_id, &parent_id, step_index, total_cost, None,
+    )
+    .unwrap_or_else(|| {
+        let run = RunTurn {
+            storage,
+            events_tx,
+            thread_id,
+            run_id,
+            total_cost,
+        };
+        evaluate_goal_check_step(&run, parent_id, step_index, policy)
+    })
 }
 
 #[expect(

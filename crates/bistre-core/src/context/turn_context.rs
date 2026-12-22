@@ -533,7 +533,7 @@ fn evaluate_goal_check_step(
 mod steering;
 
 pub(crate) use steering::{
-    format_turn_meter, has_pending_steer_lane, take_steer_lane_messages, take_steering,
+    format_turn_meter, has_pending_steer_lane, take_steering, take_steering_in_lane,
 };
 
 /// Injects one or more completed background shell/subagent wakeups into the branch and starts
