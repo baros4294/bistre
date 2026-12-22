@@ -124,13 +124,16 @@ async fn shutdown_inner_with_hung_run_aborts_and_marks_storage_unclean() -> Test
 
 #[tokio::test]
 async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> TestResult {
+    let _close_all_lock = crate::mcp_stdio::lock_close_all_test().await;
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let notes = dir.path().join("mcp_shutdown_eof.txt");
     let engine = open_test_engine(dir.path())?;
     let server = mock_stdio_server("engine-shutdown-mcp", &notes)?;
+    crate::mcp_stdio::protect_test_stdio_session(&server.id);
     let pid_out = crate::mcp_stdio::call_stdio_mcp_tool(&server, "pid", &json!({}), None).await?;
     assert_ne!(pid_out.text.trim(), "");
+    crate::mcp_stdio::unprotect_test_stdio_session(&server.id);
 
     engine.shutdown().await?;
     let note_text = std::fs::read_to_string(&notes)?;
