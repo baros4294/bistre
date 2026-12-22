@@ -113,8 +113,7 @@ pub(crate) fn materialize_continuation_turns(
                 acc.origin.as_ref().unwrap_or(fallback_origin),
                 thought_notes,
                 *attach_to_assistant_reasoning,
-                plan.hop_index,
-                now_ms,
+                (plan.hop_index, now_ms),
             );
             None
         }
@@ -124,10 +123,8 @@ pub(crate) fn materialize_continuation_turns(
 fn push_synthetic_pair(
     history: &mut Vec<NodeRecord>,
     thread_id: &str,
-    asst_id: String,
-    user_id: String,
-    asst_content: String,
-    asst_meta: Option<String>,
+    (asst_id, user_id): (String, String),
+    (asst_content, asst_meta): (String, Option<String>),
     user_content: String,
     ts: i64,
 ) {
@@ -158,8 +155,7 @@ fn append_tier1d_carryover_turns(
     origin: &TurnOriginMeta,
     thought_notes: &str,
     attach_to_assistant_reasoning: bool,
-    hop_index: u32,
-    now_ms: i64,
+    (hop_index, now_ms): (u32, i64),
 ) {
     // Emit placeholder Assistant + separate User turn when not attaching reasoning_content so role
     // alternation NEVER merges into the original user message (preserving the byte-identical prefix).
@@ -186,10 +182,11 @@ fn append_tier1d_carryover_turns(
     push_synthetic_pair(
         history,
         thread_id,
-        format!("continuation-tier1d-asst-{hop_index}"),
-        format!("continuation-tier1d-user-{hop_index}"),
-        asst_content,
-        Some(meta),
+        (
+            format!("continuation-tier1d-asst-{hop_index}"),
+            format!("continuation-tier1d-user-{hop_index}"),
+        ),
+        (asst_content, Some(meta)),
         user_prompt,
         now_ms,
     );
@@ -245,10 +242,11 @@ fn append_segments_to_history(
         push_synthetic_pair(
             history,
             thread_id,
-            format!("continuation-seg-{seg_i}-asst"),
-            format!("continuation-seg-{seg_i}-user"),
-            content,
-            segment_node_meta(seg, Some(fallback_origin), None),
+            (
+                format!("continuation-seg-{seg_i}-asst"),
+                format!("continuation-seg-{seg_i}-user"),
+            ),
+            (content, segment_node_meta(seg, Some(fallback_origin), None)),
             resume,
             ts,
         );
