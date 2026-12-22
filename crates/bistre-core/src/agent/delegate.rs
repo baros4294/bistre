@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::agent::subagent::{profiles, scheduler, worktree};
 use crate::agent_tools::ActiveToolCatalog;
+use crate::attachment_upload::join_all_ordered;
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::compaction::{
     StageHandoffLedgers, compact_subagent_history_summary, estimate_tokens_for_model,
@@ -34,7 +35,7 @@ use crate::provider_prefs::{
 };
 use crate::providers::{StreamRequestOptions, stream_completion_with_options};
 use crate::replay_policy::{ReplayContext, StoredToolCall, StoredToolResult};
-use crate::subagents::{cap_subagent_summary, format_helper_results, join_in_order};
+use crate::subagents::{cap_subagent_summary, format_helper_results};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -140,7 +141,7 @@ pub(crate) async fn run_helpers(
     let (tasks, handoff_ledgers) =
         prepare_subagent_handoff(storage, thread_id, args, profile.blind_verifier, tasks);
     let host_resources = scheduler::HostResources::probe_live();
-    let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
+    let writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let _build_env = services.subagent_scheduler.build_env(host_resources);
     if let Some(note) = services
         .workspace_env
@@ -187,6 +188,8 @@ pub(crate) async fn run_helpers(
         .collect();
     let use_worktree =
         !caps.read_only && profile.isolation == profiles::SubagentIsolation::Worktree;
+    let writer_semaphore =
+        use_worktree.then(|| Arc::new(tokio::sync::Semaphore::new(writer_cap.max(1))));
     if use_worktree
         && let Some(repo_root) = tools.workspace_root.as_deref()
         && services.workspace_env.lookup(run_id, "git").is_none()
@@ -209,41 +212,57 @@ pub(crate) async fn run_helpers(
         .enumerate()
         .map(|(index, (task, sub_rid))| {
             let tools_base = tools.clone();
+            let writer_sem = writer_semaphore.clone();
             async move {
-                let mut child_tools = tools_base;
-                let mut wt_state = None;
-                if use_worktree
-                    && let Some(repo_root) = child_tools.workspace_root.as_deref()
-                    && let Some(srid) = sub_rid.as_deref()
-                    && let Ok(state) =
-                        worktree::prepare_overlay_worktree(repo_root, &services.data_dir, srid)
-                            .await
-                {
-                    worktree::record_subagent_worktree(storage, srid, &state.worktree_path)?;
-                    let wt_pb = std::path::PathBuf::from(&state.worktree_path);
-                    child_tools.workspace_root = Some(wt_pb.clone());
-                    child_tools.workspace_roots = vec![wt_pb];
-                    wt_state = Some(state);
-                }
-                let helper = Helper {
-                    storage,
-                    services,
-                    events_tx,
-                    ctx,
-                    tools: &child_tools,
-                    handoff_ledgers: handoff_ref,
-                    thread_id,
-                    run_id,
-                    sub_run_id: sub_rid.as_deref(),
-                    child_run_id: Uuid::now_v7().to_string(),
-                    index: index + 1,
-                };
-                let res = helper.run(task).await;
-                let conflict_preserved = match wt_state {
-                    Some(state) => worktree::finish_subagent_worktree(&state, res.is_ok()).await,
-                    None => false,
-                };
-                let final_cost = helper.accumulated_cost();
+                let (res, final_cost, conflict_preserved) =
+                    match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
+                        Ok(_writer_permit) => {
+                            let mut child_tools = tools_base;
+                            let mut wt_state = None;
+                            if use_worktree
+                                && let Some(repo_root) = child_tools.workspace_root.as_deref()
+                                && let Some(srid) = sub_rid.as_deref()
+                                && let Ok(state) = worktree::prepare_overlay_worktree(
+                                    repo_root,
+                                    &services.data_dir,
+                                    srid,
+                                )
+                                .await
+                            {
+                                worktree::record_subagent_worktree(
+                                    storage,
+                                    srid,
+                                    &state.worktree_path,
+                                )?;
+                                let wt_pb = std::path::PathBuf::from(&state.worktree_path);
+                                child_tools.workspace_root = Some(wt_pb.clone());
+                                child_tools.workspace_roots = vec![wt_pb];
+                                wt_state = Some(state);
+                            }
+                            let helper = Helper {
+                                storage,
+                                services,
+                                events_tx,
+                                ctx,
+                                tools: &child_tools,
+                                handoff_ledgers: handoff_ref,
+                                thread_id,
+                                run_id,
+                                sub_run_id: sub_rid.as_deref(),
+                                child_run_id: Uuid::now_v7().to_string(),
+                                index: index + 1,
+                            };
+                            let res = helper.run(task).await;
+                            let conflict_preserved = match wt_state {
+                                Some(state) => {
+                                    worktree::finish_subagent_worktree(&state, res.is_ok()).await
+                                }
+                                None => false,
+                            };
+                            (res, helper.accumulated_cost(), conflict_preserved)
+                        }
+                        Err(err) => (Err(err), MoneyMicros::ZERO, false),
+                    };
                 finish_helper_run_record(
                     storage,
                     events_tx,
@@ -256,7 +275,7 @@ pub(crate) async fn run_helpers(
                 res
             }
         });
-    let results = join_in_order(runs).await;
+    let results = join_all_ordered(runs).await;
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
@@ -489,6 +508,22 @@ pub(crate) fn finish_helper_run_record(
 
 fn cancelled() -> BistreError {
     BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
+}
+
+async fn acquire_writer_permit(
+    semaphore: Option<Arc<tokio::sync::Semaphore>>,
+    cancel_flag: &AtomicBool,
+) -> BistreResult<Option<tokio::sync::OwnedSemaphorePermit>> {
+    let Some(sem) = semaphore else {
+        return Ok(None);
+    };
+    let permit = sem.acquire_owned().await.map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InternalError, "writer_semaphore_closed")
+    })?;
+    if cancel_flag.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    Ok(Some(permit))
 }
 
 struct Helper<'a> {

@@ -104,6 +104,7 @@ pub(crate) fn apply_migration_step(tx: &Transaction<'_>, from_version: u32) -> B
         18 => step("v18_to_v19", crate::schema_v19::apply_v18_to_v19_tx(tx)),
         19 => step("v19_to_v20", crate::schema_v20::apply_v19_to_v20_tx(tx)),
         20 => step("v20_to_v21", crate::schema_v21::apply_v20_to_v21_tx(tx)),
+        21 => step("v21_to_v22", crate::schema_v22::apply_v21_to_v22_tx(tx)),
         _ => Ok(()),
     }
 }
@@ -358,7 +359,7 @@ fn seed_group_once(
 pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointStats> {
     conn.execute_batch("PRAGMA optimize;")
         .map_err(map_sqlite_err)?;
-    durability::checkpoint_truncate_checked(conn, 8)
+    durability::checkpoint_truncate_checked_with_pool(conn, 8, None)
 }
 
 /// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`)
@@ -400,12 +401,12 @@ pub(crate) const SCHEMA_V9_PERF_INDEXES_SQL: &str = "CREATE INDEX IF NOT EXISTS 
 ///   long chat deletes in linear time; `agent_runs(thread_id)` serves the chat delete cascade.
 pub(crate) const SCHEMA_V10_PRIVACY_AND_PARENT_SQL: &str = "DELETE FROM engine_events_log; DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads)); DELETE FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads); CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes (parent_id); CREATE INDEX IF NOT EXISTS idx_agent_runs_thread ON agent_runs (thread_id);";
 
-/// Every FTS trigger (word and trigram index). Dropped together when an index is corrupt and
-/// recreated together by `rebuild_search_index`.
-pub(crate) const SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;";
+/// Every FTS trigger (word, trigram, and CJK delete). Dropped together when an index is corrupt
+/// and recreated together by `rebuild_stale_search_index`.
+pub(crate) const SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_cjk_ad AFTER DELETE ON nodes BEGIN DELETE FROM nodes_fts_cjk WHERE rowid = old.rowid; END;";
 
 /// Drops every FTS trigger (corruption recovery).
-pub(crate) const DROP_SEARCH_TRIGGERS_SQL: &str = "DROP TRIGGER IF EXISTS nodes_ai; DROP TRIGGER IF EXISTS nodes_ad; DROP TRIGGER IF EXISTS nodes_au; DROP TRIGGER IF EXISTS nodes_tri_ai; DROP TRIGGER IF EXISTS nodes_tri_ad; DROP TRIGGER IF EXISTS nodes_tri_au; DROP TRIGGER IF EXISTS memory_entries_ai; DROP TRIGGER IF EXISTS memory_entries_ad; DROP TRIGGER IF EXISTS memory_entries_au;";
+pub(crate) const DROP_SEARCH_TRIGGERS_SQL: &str = "DROP TRIGGER IF EXISTS nodes_ai; DROP TRIGGER IF EXISTS nodes_ad; DROP TRIGGER IF EXISTS nodes_au; DROP TRIGGER IF EXISTS nodes_tri_ai; DROP TRIGGER IF EXISTS nodes_tri_ad; DROP TRIGGER IF EXISTS nodes_tri_au; DROP TRIGGER IF EXISTS nodes_cjk_ad; DROP TRIGGER IF EXISTS memory_entries_ai; DROP TRIGGER IF EXISTS memory_entries_ad; DROP TRIGGER IF EXISTS memory_entries_au;";
 
 /// v10 -> v11 (additive): a trigram index beside the word index, so CJK text (no spaces
 /// between words) and mid-word substrings are searchable. Built once from `nodes`; a stale
