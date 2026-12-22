@@ -8,6 +8,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -524,15 +525,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final visibleNodes = ctrl.visibleBranchNodes;
-    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final w = MediaQuery.sizeOf(context).width;
     return RepaintBoundary(
       child: ListenableBuilder(
         listenable: ctrl.search,
-        builder: (context, _) => Stack(
+        builder: (ctx, _) => Stack(
           fit: StackFit.expand,
           children: [
             CodeWrapScope(
-              wrapByDefault: ctrl.codeWrapFor(viewportWidth),
+              wrapByDefault: ctrl.codeWrapFor(w, textScale: textScaleOf(ctx)),
               overrides: _codeWrapOverrides,
               child: SelectableRegion(
                 selectionControls: _selectionControls,
@@ -564,7 +565,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (visibleNodes.length >= 2 &&
                 (ctrl.messageNavVisibility == 'always' ||
                     (!isPhoneWidth(context) &&
-                        MediaQuery.sizeOf(context).width >=
+                        w >=
                             theme.typography.readingWidthPx.clamp(
                                   BistreSpacing.readingWidthMin,
                                   BistreSpacing.readingWidthMax,
