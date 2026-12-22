@@ -185,6 +185,7 @@ pub(crate) fn insert_fork_plan_rows(
                     node.created_at_ms
                 ])
                 .map_err(map_sqlite_err)?;
+            crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
         }
     }
     if !plan.attachments.is_empty() {

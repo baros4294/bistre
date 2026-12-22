@@ -22,7 +22,7 @@ use crate::client::{
 };
 use crate::locks::{
     DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_and_settle_daemon,
-    wait_until_daemon_ready,
+    wait_until_daemon_ready, wait_until_writer_lock_free, writer_lock_is_free,
 };
 use crate::pool::{IpcMuxPool, MuxCallError};
 use crate::relaunch::{
@@ -31,6 +31,8 @@ use crate::relaunch::{
 
 const EVENT_BUFFER: usize = 1024;
 const INITIAL_HEALTH_CACHE_TTL: Duration = Duration::from_secs(2);
+/// Bounded grace period waiting for `daemon.lock` to clear before performing one spawn retry.
+const DAEMON_LOCK_RETRY_WAIT: Duration = Duration::from_secs(2);
 
 /// Desktop IPC client that forwards raw JSON/binary RPCs to `bistre-daemon` over a persistent
 /// multiplexed Named Pipe / Unix Domain Socket with single-flight relaunch and clean shutdown.
@@ -81,18 +83,17 @@ impl IpcRawClient {
         let endpoint = daemon_ipc_endpoint(&dir);
         let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-        let mut initial_health = probe_and_settle_daemon(&endpoint).await?;
+        let mut initial_health = probe_and_settle_daemon(&endpoint, &dir).await?;
         let relaunch = if let Some(exe) = daemon_exe {
             if initial_health.is_none() {
-                match bistre_crypto::containment::spawn_detached_daemon(&exe, &dir) {
-                    Ok(()) => {
-                        initial_health =
-                            wait_until_daemon_ready(&endpoint, DAEMON_START_WAIT).await;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "daemon could not be started");
-                    }
-                }
+                initial_health = spawn_daemon_with_retry(
+                    &endpoint,
+                    &dir,
+                    DAEMON_START_WAIT,
+                    DAEMON_LOCK_RETRY_WAIT,
+                    || bistre_crypto::containment::spawn_detached_daemon(&exe, &dir),
+                )
+                .await;
             }
             Some(detached_daemon_relauncher(exe, dir.clone()))
         } else {
@@ -331,4 +332,41 @@ fn decode_base64(raw: &str) -> BistreResult<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(raw)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
+}
+
+pub(crate) async fn spawn_daemon_with_retry<F, E>(
+    endpoint: &str,
+    data_dir: &Path,
+    start_wait: Duration,
+    lock_retry_wait: Duration,
+    mut spawn_fn: F,
+) -> Option<AppHealthSnapshot>
+where
+    F: FnMut() -> Result<(), E>,
+    E: std::fmt::Display,
+{
+    if !writer_lock_is_free(data_dir).await
+        && !wait_until_writer_lock_free(data_dir, lock_retry_wait).await
+    {
+        tracing::debug!("daemon.lock still held before initial spawn");
+    }
+    for attempt in 0..2_u8 {
+        match spawn_fn() {
+            Ok(()) => {
+                if let Some(health) = wait_until_daemon_ready(endpoint, start_wait).await {
+                    return Some(health);
+                }
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, attempt, "daemon could not be started");
+                return None;
+            }
+        }
+        if attempt == 0 && wait_until_writer_lock_free(data_dir, lock_retry_wait).await {
+            tracing::info!("daemon.lock cleared after contention race; retrying spawn once");
+            continue;
+        }
+        break;
+    }
+    None
 }

@@ -11,7 +11,14 @@ use bistre_protocol::{
 };
 
 use crate::client::{canonical_data_dir, probe_daemon_alive, request_daemon_shutdown};
-use crate::relaunch::probe_handshake;
+use crate::handshake::{
+    DaemonVersionRelation, compare_daemon_version, probe_handshake, probe_health_legacy,
+};
+
+/// Detail code returned when a running daemon is newer than the connecting client.
+pub const DAEMON_DOWNGRADE_BLOCKED: &str = "daemon_downgrade_blocked";
+/// Detail code returned when a running daemon reports an unparseable version string.
+pub const DAEMON_VERSION_UNPARSEABLE: &str = "daemon_version_unparseable";
 
 /// Workspace semver shared between the desktop IPC client and `bistre-daemon`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -189,48 +196,126 @@ pub fn detached_daemon_relauncher(exe: PathBuf, data_dir: PathBuf) -> DaemonRela
     })
 }
 
-/// Single-connection startup probe combining liveness, protocol/version settling (`A-082`), and
-/// initial health fetch: returns `Ok(Some(health))` when a compatible daemon is already running,
-/// or `Ok(None)` when absent or after an outdated daemon shuts down cleanly.
-pub async fn probe_and_settle_daemon(endpoint: &str) -> BistreResult<Option<AppHealthSnapshot>> {
+/// Single-connection startup probe combining liveness, ordered protocol/semver settling (`A-082`),
+/// and initial health fetch: returns `Ok(Some(health))` when a compatible daemon is already running,
+/// `Ok(None)` when absent or after an older daemon releases `daemon.lock`, or an error when a newer
+/// or unparseable daemon blocks replacement.
+pub async fn probe_and_settle_daemon(
+    endpoint: &str,
+    data_dir: &Path,
+) -> BistreResult<Option<AppHealthSnapshot>> {
+    probe_and_settle_daemon_opt(endpoint, Some(data_dir)).await
+}
+
+pub(crate) async fn probe_and_settle_daemon_opt(
+    endpoint: &str,
+    data_dir: Option<&Path>,
+) -> BistreResult<Option<AppHealthSnapshot>> {
+    probe_and_settle_with_target(endpoint, data_dir, IPC_PROTOCOL_VERSION, CORE_VERSION).await
+}
+
+pub(crate) async fn probe_and_settle_with_target(
+    endpoint: &str,
+    data_dir: Option<&Path>,
+    client_protocol: u32,
+    client_core: &str,
+) -> BistreResult<Option<AppHealthSnapshot>> {
     let handshake = match probe_handshake(endpoint).await {
         Ok(handshake) => handshake,
-        Err(err)
-            if err
-                .detail_code
-                .as_deref()
-                .is_some_and(|d| d.starts_with("ipc_protocol_mismatch")) =>
-        {
-            tracing::info!("daemon protocol version mismatch; requesting immediate restart");
-            stop_outdated_daemon(endpoint).await?;
-            return Ok(None);
-        }
         Err(err) if err.key == DiagnosticKey::DaemonUnavailable => return Ok(None),
         Err(err) => return Err(err),
     };
-    if handshake.protocol_version == IPC_PROTOCOL_VERSION && handshake.core_version == CORE_VERSION
-    {
-        return Ok(Some(handshake.health));
+    match compare_daemon_version(
+        handshake.protocol_version,
+        &handshake.core_version,
+        client_protocol,
+        client_core,
+    ) {
+        DaemonVersionRelation::Compatible => {
+            if let Some(health) = handshake.health {
+                return Ok(Some(health));
+            }
+            let legacy = probe_health_legacy(endpoint).await?;
+            legacy
+                .health
+                .map(Some)
+                .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
+        }
+        DaemonVersionRelation::DaemonOlder => {
+            tracing::info!(
+                daemon = %handshake.core_version,
+                protocol = handshake.protocol_version,
+                app = client_core,
+                expected_protocol = client_protocol,
+                "requesting outdated daemon shutdown before restart"
+            );
+            stop_outdated_daemon(endpoint, data_dir).await?;
+            Ok(None)
+        }
+        DaemonVersionRelation::DaemonNewer => {
+            tracing::warn!(
+                daemon = %handshake.core_version,
+                protocol = handshake.protocol_version,
+                app = client_core,
+                expected_protocol = client_protocol,
+                "refusing to downgrade newer running daemon"
+            );
+            Err(BistreError::with_detail(
+                DiagnosticKey::DaemonUnavailable,
+                DAEMON_DOWNGRADE_BLOCKED,
+            ))
+        }
+        DaemonVersionRelation::Unparseable => {
+            tracing::warn!(
+                daemon = %handshake.core_version,
+                protocol = handshake.protocol_version,
+                app = client_core,
+                "refusing to replace daemon with unparseable version"
+            );
+            Err(BistreError::with_detail(
+                DiagnosticKey::DaemonUnavailable,
+                DAEMON_VERSION_UNPARSEABLE,
+            ))
+        }
     }
-    tracing::info!(
-        daemon = %handshake.core_version,
-        protocol = handshake.protocol_version,
-        app = CORE_VERSION,
-        expected_protocol = IPC_PROTOCOL_VERSION,
-        "requesting outdated daemon shutdown before restart"
-    );
-    stop_outdated_daemon(endpoint).await?;
-    Ok(None)
 }
 
-async fn stop_outdated_daemon(endpoint: &str) -> BistreResult<()> {
+/// Checks whether `daemon.lock` in `data_dir` is currently unlocked via `spawn_blocking`.
+pub(crate) async fn writer_lock_is_free(data_dir: &Path) -> bool {
+    let dir = data_dir.to_path_buf();
+    matches!(
+        tokio::task::spawn_blocking(move || WriterLock::try_acquire(&dir)).await,
+        Ok(Ok(Some(_)))
+    )
+}
+
+/// Polls `WriterLock::try_acquire` off worker threads until `daemon.lock` is free or `limit` elapses.
+pub(crate) async fn wait_until_writer_lock_free(data_dir: &Path, limit: Duration) -> bool {
+    wait_until(limit, || writer_lock_is_free(data_dir), true).await
+}
+
+async fn stop_outdated_daemon(endpoint: &str, data_dir: Option<&Path>) -> BistreResult<()> {
     if let Err(err) = request_daemon_shutdown(endpoint).await {
         tracing::debug!(
             key = err.key.as_key(),
             "outdated daemon shutdown RPC failed"
         );
     }
-    if wait_until(DAEMON_START_WAIT, || probe_daemon_alive(endpoint), false).await {
+    let stopped = wait_until(
+        DAEMON_START_WAIT,
+        || async {
+            if probe_daemon_alive(endpoint).await {
+                return false;
+            }
+            match data_dir {
+                Some(dir) => writer_lock_is_free(dir).await,
+                None => true,
+            }
+        },
+        true,
+    )
+    .await;
+    if stopped {
         return Ok(());
     }
     Err(BistreError::with_detail(
@@ -246,10 +331,15 @@ pub async fn wait_until_daemon_ready(endpoint: &str, limit: Duration) -> Option<
     let mut pause = Duration::from_millis(5);
     loop {
         if let Ok(handshake) = probe_handshake(endpoint).await
-            && handshake.protocol_version == IPC_PROTOCOL_VERSION
-            && handshake.core_version == CORE_VERSION
+            && compare_daemon_version(
+                handshake.protocol_version,
+                &handshake.core_version,
+                IPC_PROTOCOL_VERSION,
+                CORE_VERSION,
+            ) == DaemonVersionRelation::Compatible
+            && let Some(health) = handshake.health
         {
-            return Some(handshake.health);
+            return Some(health);
         }
         if tokio::time::Instant::now() + pause > deadline {
             return None;

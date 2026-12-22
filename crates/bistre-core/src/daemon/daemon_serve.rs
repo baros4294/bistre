@@ -12,9 +12,14 @@ use bistre_protocol::{
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, watch};
 
+#[cfg(test)]
+pub(crate) use super::daemon_events::MAX_REPLAY_EVENTS;
+use super::daemon_events::handle_subscribe_rpc;
 use crate::EngineClient;
 use crate::engine_rpc::{SUBSCRIBE_EVENTS, dispatch_engine_rpc};
-use crate::ipc_client::{DAEMON_SHUTDOWN, IPC_MUX_OPEN, read_ipc_frame, write_ipc_frame};
+use crate::ipc_client::{
+    DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_OPEN, read_ipc_frame, write_ipc_frame,
+};
 use crate::ipc_pool::PersistentFrameReader;
 
 /// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
@@ -90,7 +95,7 @@ impl AttachedApps {
         &self.changed
     }
 
-    pub(super) fn attach(&self) -> AttachGuard<'_> {
+    pub(crate) fn attach(&self) -> AttachGuard<'_> {
         self.count.fetch_add(1, Ordering::SeqCst);
         self.last_activity_ms
             .store(crate::turn_context::utc_now_unix_ms(), Ordering::Release);
@@ -99,7 +104,7 @@ impl AttachedApps {
     }
 }
 
-pub(super) struct AttachGuard<'a>(&'a AttachedApps);
+pub(crate) struct AttachGuard<'a>(&'a AttachedApps);
 
 impl Drop for AttachGuard<'_> {
     fn drop(&mut self) {
@@ -142,6 +147,11 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
     // Allow authenticated `daemon_shutdown` even across minor protocol skew so upgrades stop old daemons cleanly.
     if request.method == DAEMON_SHUTDOWN {
         handle_shutdown_rpc(&mut stream, request_id, apps, shutdown_trigger).await;
+        return;
+    }
+    // Read-only, protocol-agnostic version and health probe (never resets the idle timer).
+    if request.method == DAEMON_VERSION_PROBE {
+        handle_version_probe_rpc(engine, &mut stream, request_id).await;
         return;
     }
     if request.protocol_version != IPC_PROTOCOL_VERSION {
@@ -278,6 +288,35 @@ async fn serve_multiplexed_unary<S>(
     }
 }
 
+async fn handle_version_probe_rpc<S>(engine: &dyn EngineClient, stream: &mut S, request_id: u64)
+where
+    S: AsyncWrite + Unpin + Send,
+{
+    let health = match engine.health().await {
+        Ok(snap) => Some(snap),
+        Err(err) => {
+            tracing::debug!(key = err.key.as_key(), "version probe health fetch failed");
+            None
+        }
+    };
+    let resp = DaemonRpcResponse {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id,
+        payload: serde_json::json!({
+            "protocol_version": IPC_PROTOCOL_VERSION,
+            "core_version": env!("CARGO_PKG_VERSION"),
+            "health": health,
+        }),
+        error: None,
+    };
+    if let Err(err) = write_ipc_frame(stream, &resp).await {
+        tracing::debug!(
+            key = err.key.as_key(),
+            "version probe client disconnected early"
+        );
+    }
+}
+
 async fn handle_shutdown_rpc<S>(
     stream: &mut S,
     request_id: u64,
@@ -324,27 +363,6 @@ where
     }
 }
 
-async fn handle_subscribe_rpc<S>(
-    engine: &dyn EngineClient,
-    stream: S,
-    params: serde_json::Value,
-    apps: &AttachedApps,
-    shutdown_rx: Option<watch::Receiver<bool>>,
-) where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
-    let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
-        Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "rpc_params",
-        )),
-    };
-    if let Err(err) = ended {
-        tracing::debug!(key = err.key.as_key(), "event stream ended");
-    }
-}
-
 async fn write_unary_response<S>(
     stream: &mut S,
     request_id: u64,
@@ -385,7 +403,3 @@ fn error_response(request_id: u64, err: BistreError) -> DaemonRpcResponse {
         error: Some(err),
     }
 }
-
-#[cfg(test)]
-pub(crate) use super::daemon_events::MAX_REPLAY_EVENTS;
-use super::daemon_events::stream_events;

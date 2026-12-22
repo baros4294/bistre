@@ -1,4 +1,4 @@
-//! Event streaming, replay, and live-log deduplication for the IPC daemon.
+//! Event streaming, replay, and live-log deduplication for `bistre-daemon`.
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
@@ -15,6 +15,27 @@ const REPLAY_PAGE: u32 = 200;
 /// Most logged events one replay sends; older ones are skipped, since the newest say where
 /// runs stand now (the app reloads its chats from storage anyway).
 pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
+
+pub(crate) async fn handle_subscribe_rpc<S>(
+    engine: &dyn EngineClient,
+    stream: S,
+    params: serde_json::Value,
+    apps: &AttachedApps,
+    shutdown_rx: Option<watch::Receiver<bool>>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
+        Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
+        Err(_) => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "rpc_params",
+        )),
+    };
+    if let Err(err) = ended {
+        tracing::debug!(key = err.key.as_key(), "event stream ended");
+    }
+}
 
 /// Delivers one live non-streamed-only event alongside any persisted log rows after `cursor`,
 /// matching `event.without_content()` against persisted records so content-bearing events are
@@ -53,7 +74,7 @@ where
 /// event is queued, so a reconnect replays from there; an event logged in the instant between
 /// its log write and its broadcast, exactly when the connection drops, can be missed (the app
 /// reloads chats and runs from storage, so nothing is lost from history).
-pub(crate) async fn stream_events<S>(
+async fn stream_events<S>(
     engine: &dyn EngineClient,
     stream: S,
     after: Option<u64>,
