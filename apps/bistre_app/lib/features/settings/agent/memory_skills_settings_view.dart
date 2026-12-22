@@ -382,6 +382,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                               expanded: _expandedSkillPath == sk.path,
                               onPressed: () => unawaited(_toggleSkill(sk)),
                               child: Row(
+                                spacing: 8,
                                 children: [
                                   Column(
                                     crossAxisAlignment:
@@ -396,7 +397,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                         ),
                                     ],
                                   ).exp,
-                                  const SizedBox(width: 8),
                                   (_expandedSkillPath == sk.path
                                           ? BistreUiIcon.chevronUp
                                           : BistreUiIcon.chevronDown)
@@ -409,7 +409,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             value: ctrl.catalog.isSkillEnabled(sk.name),
                             semanticsLabel: l10n.t(
                               L10nKey.skillsToggleSemantics,
-                              <String, Object?>{'name': sk.name},
+                              {'name': sk.name},
                             ),
                             reduceMotionOverride: ctrl.reduceMotionOverride,
                             onChanged: (enabled) => unawaited(
@@ -430,9 +430,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const SizedBox(height: 8),
-                            const FolioDivider(),
-                            const SizedBox(height: 8),
+                            BistreSpacing.xy(0, 8).pad(const FolioDivider()),
                             SingleChildScrollView(
                               child: InkText(
                                 _expandedSkillBody,

@@ -325,4 +325,60 @@ void registerQuickAskTests() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets(
+    'BistreQuickAskApp applies reduceMotion, rebuilds on OS high contrast, and caches resolved theme',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 440);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final l10n = loadShellCatalogs();
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+        translateKey: l10n.t,
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+
+      await tester.pumpWidget(
+        BistreQuickAskApp(l10nController: l10n, folioController: ctrl),
+      );
+      await tester.pumpAndSettle();
+
+      BuildContext screenContext() =>
+          tester.element(find.byType(QuickAskScreen));
+      expect(MediaQuery.of(screenContext()).disableAnimations, isFalse);
+
+      // Unchanged (AppAppearance, highContrast) reuses the cached BistreThemeData instance.
+      final initialTheme = BistreTheme.of(screenContext());
+      l10n.setLocale('vi');
+      await tester.pump();
+      expect(identical(BistreTheme.of(screenContext()), initialTheme), isTrue);
+
+      // In-app Reduce Motion enables MediaQuery.disableAnimations inside Quick Ask.
+      await ctrl.updateSettings(
+        ctrl.settings.copyWith(reduceMotionOverride: true),
+      );
+      await tester.pump();
+      expect(MediaQuery.of(screenContext()).disableAnimations, isTrue);
+
+      // OS High Contrast updates rebuild Quick Ask and resolve a high-contrast theme.
+      final beforeHighContrast = BistreTheme.of(screenContext());
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+      await tester.pump();
+      final highContrastTheme = BistreTheme.of(screenContext());
+      expect(identical(highContrastTheme, beforeHighContrast), isFalse);
+      expect(highContrastTheme.borderHairline.a, greaterThanOrEqualTo(0.65));
+    },
+  );
 }

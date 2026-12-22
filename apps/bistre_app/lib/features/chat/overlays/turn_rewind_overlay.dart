@@ -257,13 +257,13 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     BistreLocalizationController l,
     EngineNode turn,
   ) {
-    final sel = _selectedTurnId == turn.id;
-    final summary = plainPreview(turn.content);
-    final count = _countFilesForTurn(turn.id, widget.controller);
-    final filesLabel = count > 0
-        ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
-        : null;
-    final accent = sel ? t.accentBrass : t.inkMuted;
+    final sel = _selectedTurnId == turn.id,
+        summary = plainPreview(turn.content),
+        count = _countFilesForTurn(turn.id, widget.controller),
+        filesLabel = count > 0
+            ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
+            : null,
+        accent = sel ? t.accentBrass : t.inkMuted;
     return _padB(
       4,
       BistreInteractive(
@@ -271,16 +271,16 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
           setState(() => _selectedTurnId = turn.id);
           unawaited(_loadPreview(EngineRewindTarget.turn(turn.id)));
         },
-        semanticsLabel: filesLabel != null ? '$summary, $filesLabel' : summary,
+        semanticsLabel: joinSemanticsLabel(summary, filesLabel),
         selected: sel,
         builder: (_, hovered, _) => Container(
           padding: BistreSpacing.xy(10, 8),
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: sel
                 ? t.accentBrass.withValues(alpha: 0.14)
                 : (hovered ? t.bgElevated : t.bgSurface),
-            borderRadius: BistreRadius.control,
-            border: Border.all(color: sel ? t.accentBrass : t.borderHairline),
+            radius: BistreRadius.control,
+            borderColor: sel ? t.accentBrass : t.borderHairline,
           ),
           child: Row(
             spacing: 8,

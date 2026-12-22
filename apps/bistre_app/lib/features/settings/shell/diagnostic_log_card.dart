@@ -83,9 +83,9 @@ class MobileSettingsCard extends StatelessWidget {
                       const SizedBox(width: BistreSpacing.s12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
                         children: [
                           InkText.label(label),
-                          const SizedBox(height: 2),
                           InkText.caption(
                             summary,
                             color: theme.inkSecondary,

@@ -3,9 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../../app/app_appearance.dart';
+import '../../app/bistre_root_app_shell.dart';
 import '../../design/controls/bistre_interactive.dart';
-import '../../design/motion/smooth_scroll.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -32,23 +31,17 @@ class BistreQuickAskApp extends StatefulWidget {
   State<BistreQuickAskApp> createState() => _BistreQuickAskAppState();
 }
 
-class _BistreQuickAskAppState extends State<BistreQuickAskApp>
-    with WidgetsBindingObserver {
+class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
-  BistreThemeData? _lastSyncedTheme;
-  String? _lastTitle;
   VoidCallback? _detachBounds;
   bool _boundsRestored = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _syncSystemBrightness();
     widget.folioController.addListener(_onControllerChanged);
     if (_isDesktop) {
       BistreDesktopHost.ensureChannelHandler();
-      BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
       _detachBounds = BistreQuickAskHost.attachQuickAskBoundsListener(
         _onBoundsChanged,
       );
@@ -57,10 +50,8 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     widget.folioController.removeListener(_onControllerChanged);
     if (_isDesktop) {
-      BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
       _detachBounds?.call();
     }
     super.dispose();
@@ -101,99 +92,13 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
     );
   }
 
-  void _syncSystemBrightness() {
-    final brightness =
-        WidgetsBinding.instance.platformDispatcher.platformBrightness;
-    widget.folioController.setSystemBrightness(brightness == Brightness.dark);
-  }
-
-  @override
-  void didChangePlatformBrightness() => _syncSystemBrightness();
-
-  void _syncDesktopChrome(BistreThemeData theme, String title) {
-    if (!_isDesktop) return;
-    if (_lastTitle != title) {
-      _lastTitle = title;
-      unawaited(BistreDesktopHost.setWindowTitle(title));
-    }
-    if (_lastSyncedTheme != theme) {
-      _lastSyncedTheme = theme;
-      unawaited(
-        BistreDesktopHost.syncWindowTheme(
-          isDark: theme.isDark,
-          captionColor: theme.bgCanvas,
-          textColor: theme.inkPrimary,
-          borderColor: theme.windowBorder,
-        ),
-      );
-    }
-  }
-
-  BistreThemeData _resolveTheme(AppAppearance look, bool highContrast) =>
-      BistreThemeData.resolve(
-        isDark: look.isDark,
-        themeId: look.themeId,
-        accentPreset: look.accentPreset,
-        customAccentHex: look.customAccentHex,
-        typography: look.typography,
-        reducedEffects: look.reducedEffects,
-        syntaxThemeId: look.syntaxThemeId,
-        customTheme: look.customTheme,
-        highContrast: highContrast,
-      );
-
   @override
   Widget build(BuildContext context) {
-    return BistreLocalizations(
-      controller: widget.l10nController,
-      child: ListenableBuilder(
-        listenable: Listenable.merge(<Listenable>[
-          widget.l10nController,
-          widget.folioController.appearance,
-        ]),
-        builder: (context, _) {
-          final look = widget.folioController.appearance.value;
-          final highContrast =
-              MediaQuery.maybeHighContrastOf(context) ??
-              WidgetsBinding
-                  .instance
-                  .platformDispatcher
-                  .accessibilityFeatures
-                  .highContrast;
-          final themeData = _resolveTheme(look, highContrast);
-          final title = widget.l10nController.t(L10nKey.quickAskTitle);
-          _syncDesktopChrome(themeData, title);
-
-          return BistreTheme(
-            data: themeData,
-            child: WidgetsApp(
-              title: title,
-              color: themeData.accentWax,
-              textStyle: BistreTypography.bodyProse(
-                themeData.inkPrimary,
-                config: look.typography,
-              ),
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder:
-                  <T>(RouteSettings settings, WidgetBuilder builder) =>
-                      PageRouteBuilder<T>(
-                        settings: settings,
-                        transitionDuration: BistreMotion.instant,
-                        reverseTransitionDuration: BistreMotion.instant,
-                        pageBuilder: (ctx, _, _) => builder(ctx),
-                      ),
-              builder: (context, child) => Directionality(
-                textDirection: widget.l10nController.textDirection,
-                child: ScrollConfiguration(
-                  behavior: const BistreScrollBehavior(),
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
-              home: QuickAskScreen(controller: widget.folioController),
-            ),
-          );
-        },
-      ),
+    return BistreRootAppShell(
+      l10nController: widget.l10nController,
+      folioController: widget.folioController,
+      appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
+      home: QuickAskScreen(controller: widget.folioController),
     );
   }
 }
@@ -214,20 +119,19 @@ class QuickAskAttachmentChip extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minHeight: 24),
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(BistreRadius.r6),
-        border: Border.all(color: theme.borderHairline),
+        radius: BorderRadius.circular(BistreRadius.r6),
+        borderColor: theme.borderHairline,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 4,
         children: <Widget>[
-          Text(
+          InkText.caption(
             name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: BistreTypography.captionMeta(theme.inkSecondary),
+            color: theme.inkSecondary,
+            singleLine: true,
           ).constrain(maxWidth: 160),
           TapTargetExpander(
             minSize: minTapTarget,

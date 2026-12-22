@@ -43,8 +43,7 @@ class BistreInteractive extends StatefulWidget {
   };
 
   final VoidCallback? onTap;
-  final Widget Function(BuildContext context, bool hovered, bool focused)
-  builder;
+  final Widget Function(BuildContext, bool, bool) builder;
   final String? semanticsLabel, semanticsValue, semanticsHint;
   final bool? selected,
       checked,
@@ -66,8 +65,9 @@ class BistreInteractive extends StatefulWidget {
 class _BistreInteractiveState extends State<BistreInteractive> {
   bool _hovered = false, _focused = false;
 
-  void _activate() {
+  Null _activate() {
     if (widget.enabled) widget.onTap?.call();
+    return null;
   }
 
   void _onHover(bool value) {
@@ -123,10 +123,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       shortcuts: widget.shortcuts ?? BistreInteractive.defaultShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _activate();
-            return null;
-          },
+          onInvoke: (_) => _activate(),
         ),
       },
       child: Semantics(
@@ -187,11 +184,10 @@ class PressableArea extends StatelessWidget {
       pressScale: 1.0,
       builder: (_, _, focused) => DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 2)
-              : null,
+        decoration: bistreBox(
+          radius: borderRadius,
+          borderColor: focused ? theme.accentBrass : null,
+          borderWidth: 2,
         ),
         child: child,
       ),

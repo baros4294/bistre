@@ -51,13 +51,12 @@ class AccentSwatchPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox.square(
-                dimension: 12,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: swatch,
-                    shape: BoxShape.circle,
-                  ),
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: swatch,
+                  shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 7),
@@ -168,10 +167,7 @@ class AppearanceFontPickerList extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         SizedBox(
-          height: math.min(
-            204.0,
-            math.max(72.0, count * 34.0 * textScaleOf(context)),
-          ),
+          height: (count * 34.0 * textScaleOf(context)).clamp(72.0, 204.0),
           child: ScrollEdgeFade(
             fadeColor: theme.bgElevated,
             child: ListView.builder(
@@ -312,10 +308,7 @@ Widget _themePreviewCard(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          width: 24,
-                          child: ColoredBox(color: preview.bgSurface),
-                        ),
+                        Container(width: 24, color: preview.bgSurface),
                         (const EdgeInsetsDirectional.all(8).pad(
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -327,14 +320,12 @@ Widget _themePreviewCard(
                                 singleLine: true,
                               ),
                               const SizedBox(height: 5),
-                              SizedBox(
+                              Container(
                                 width: 40,
                                 height: 4,
-                                child: DecoratedBox(
-                                  decoration: bistreBox(
-                                    color: preview.accentWax,
-                                    radius: BistreRadius.full,
-                                  ),
+                                decoration: bistreBox(
+                                  color: preview.accentWax,
+                                  radius: BistreRadius.full,
                                 ),
                               ),
                             ],

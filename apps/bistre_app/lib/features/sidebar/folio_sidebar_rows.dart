@@ -220,9 +220,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final title = widget.thread.title;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        title = widget.thread.title;
     final entries = widget.selectionMode
         ? const <ContextMenuEntry>[]
         : buildThreadContextMenuEntries(
