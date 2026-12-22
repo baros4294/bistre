@@ -35,11 +35,10 @@ class BistreQuickAskHost {
                   ? L10nKey.shortcutsQuickEntryUnsupported
                   : null));
 
-  static final Set<VoidCallback> _quickAskShownListeners = <VoidCallback>{};
-  static final Set<void Function(QuickAskWindowBounds bounds)>
-  _quickAskBoundsListeners = <void Function(QuickAskWindowBounds bounds)>{};
-  static final Set<void Function(String threadId)>
-  _openThreadFromQuickAskListeners = <void Function(String threadId)>{};
+  static final _quickAskShownListeners = <VoidCallback>{};
+  static final _quickAskBoundsListeners =
+      <void Function(QuickAskWindowBounds)>{};
+  static final _openThreadFromQuickAskListeners = <void Function(String)>{};
 
   @visibleForTesting
   static Future<bool> Function(String method, Map<String, Object?>? args)?
