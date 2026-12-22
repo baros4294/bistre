@@ -94,6 +94,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
+  ValueNotifier<({String? subRunId, int rev})> get subagentTranscriptRevision =>
+      session.subagentTranscriptRevision;
   ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
 
   void reconcileStagedAttachments() {}
@@ -361,7 +363,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String? projectId,
   });
   Future<bool> enqueueSteeringMessage(String text, {String lane = 'steer'});
-  Future<void> removeSteeringMessage(String steeringId);
+  Future<bool> reloadSteering(String tid, {L10nKey? toast});
   Future<void> markThreadViewed(String threadId);
   Future<void> restoreUnreadDone();
   Future<void> restorePendingApprovals();

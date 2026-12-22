@@ -25,7 +25,6 @@ import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
 import 'prompt_library_ops.dart';
-import 'steering/composer_steering_queue.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
 /// Unified floating composer sheet respecting user reading width:
@@ -48,6 +47,8 @@ class FolioComposer extends StatefulWidget {
 }
 
 class _FolioComposerState extends State<FolioComposer> {
+  static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
+
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
@@ -140,14 +141,9 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
-    setState(() {
-      _triggerPrefix = _triggerQuery = '';
-      _triggerSelectedIndex = 0;
-    });
+    _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(
-        _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
-      );
+      _setComposerText(_textController.text.replaceFirst(_mentionTailRe, ''));
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -163,9 +159,7 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(
-      _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token),
-    );
+    _setComposerText(_textController.text.replaceFirst(_mentionTailRe, token));
     widget.focusNode.requestFocus();
   }
 
@@ -223,6 +217,7 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
   /// stays, and the field is never edited during IME composition unless [armStaleGuard] flushes.
   void _clearSentText(String sent, {bool armStaleGuard = false}) {
+    _clearTriggerMenu();
     final value = _textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
       _sentWhileComposing = sent;
@@ -284,6 +279,14 @@ class _FolioComposerState extends State<FolioComposer> {
     ctrl: ctrl,
   );
 
+  void _clearTriggerMenu() {
+    if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
+    setState(() {
+      _triggerPrefix = _triggerQuery = '';
+      _triggerSelectedIndex = 0;
+    });
+  }
+
   Future<void> _submit({
     bool fromSendButton = false,
     String? steeringLane,
@@ -294,6 +297,7 @@ class _FolioComposerState extends State<FolioComposer> {
             ? 'follow_up'
             : 'steer');
     final flushed = fromSendButton && flushImeComposition(_textController);
+    final l10n = BistreLocalizations.of(context);
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
@@ -302,10 +306,7 @@ class _FolioComposerState extends State<FolioComposer> {
           _imeGuard.recentlyEndedComposing()) {
         return;
       }
-      final items = _buildTriggerItems(
-        BistreLocalizations.of(context),
-        widget.controller,
-      );
+      final items = _buildTriggerItems(l10n, widget.controller);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -318,6 +319,7 @@ class _FolioComposerState extends State<FolioComposer> {
       text: text,
       ctrl: widget.controller,
       textController: _textController,
+      l10n: l10n,
       clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
     ))
@@ -642,10 +644,7 @@ class _FolioComposerState extends State<FolioComposer> {
         if (items.isEmpty) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.escape:
-            setState(() {
-              _triggerPrefix = '';
-              _triggerQuery = '';
-            });
+            _clearTriggerMenu();
             return KeyEventResult.handled;
           case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
             final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1;
@@ -752,19 +751,13 @@ class _FolioComposerState extends State<FolioComposer> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (ctrl.pendingSteering.isNotEmpty) ...[
+                          if (ctrl.pendingSteering.isNotEmpty)
                             ComposerSteeringQueue(
-                              items: ctrl.pendingSteering,
-                              onEdit: (item) => unawaited(
-                                _pullQueuedToComposer(steeringId: item.id),
+                              controller: ctrl,
+                              onEdit: (id) => unawaited(
+                                _pullQueuedToComposer(steeringId: id),
                               ),
-                              onPromote: (item) =>
-                                  unawaited(ctrl.promoteQueuedSteering(item)),
-                              onRemove: (id) =>
-                                  unawaited(ctrl.removeSteeringMessage(id)),
                             ),
-                            const FolioDivider(),
-                          ],
                           if (quote != null)
                             ComposerQuoteBanner(
                               quote: quote,

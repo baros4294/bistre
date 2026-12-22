@@ -116,6 +116,99 @@ Widget _goalStrip(
   );
 }
 
+/// Queued steering & follow-up banner rendered above the composer input.
+class ComposerSteeringQueue extends StatelessWidget {
+  const ComposerSteeringQueue({
+    super.key,
+    required this.controller,
+    required this.onEdit,
+  });
+
+  final FolioController controller;
+  final void Function(String steeringId) onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        items = controller.pendingSteering;
+    Widget btn(String k, L10nKey lbl, VoidCallback fn) => EngravedButton(
+      key: ValueKey<String>(k),
+      label: l10n.t(lbl),
+      compact: true,
+      onPressed: fn,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        bistrePanel(
+          theme.bgSurface.withValues(alpha: 0.65),
+          radius: const BorderRadius.vertical(top: Radius.circular(15)),
+          child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                WaxSealBadge(
+                  label: l10n.t(L10nKey.composerSteerQueued, {
+                    'count': items.length,
+                  }),
+                  status: WaxSealStatus.warn,
+                ).align(AlignmentDirectional.centerStart),
+                for (final item in items)
+                  Row(
+                    spacing: 5,
+                    children: [
+                      WaxSealBadge(
+                        key: ValueKey<String>('steering_lane_${item.id}'),
+                        label: l10n.t(
+                          item.isSteerLane
+                              ? L10nKey.composerSteerLaneSteer
+                              : L10nKey.composerSteerLaneFollowUp,
+                        ),
+                        status: item.isSteerLane
+                            ? WaxSealStatus.warn
+                            : WaxSealStatus.neutral,
+                      ),
+                      InkText.caption(
+                        item.content,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                      ).exp,
+                      btn(
+                        'steering_edit_${item.id}',
+                        L10nKey.chatActionEdit,
+                        () => onEdit(item.id),
+                      ),
+                      if (!item.isSteerLane)
+                        btn(
+                          'steering_promote_${item.id}',
+                          L10nKey.composerSteerNextAction,
+                          () =>
+                              unawaited(controller.promoteQueuedSteering(item)),
+                        ),
+                      bistreCloseButton(
+                        l10n.t(L10nKey.shellRemove),
+                        () => unawaited(
+                          controller.removeSteeringMessage(item.id),
+                        ),
+                        size: 12,
+                        dimension: 22,
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const FolioDivider(),
+      ],
+    );
+  }
+}
+
 class ComposerQuoteBanner extends StatelessWidget {
   const ComposerQuoteBanner({
     super.key,

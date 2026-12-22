@@ -368,12 +368,15 @@ mixin FolioRunsMixin on FolioControllerBase {
     notify(StoreMask.thread);
   });
 
-  Future<bool> _refreshSteering(String tid, {L10nKey? toast}) async {
+  @override
+  Future<bool> reloadSteering(String tid, {L10nKey? toast}) async {
     final list = await gateway.listPendingSteering(tid);
     if (session.disposed) return false;
     session.setPendingSteeringFor(tid, list);
     if (toast != null) showToast(toast);
-    notify(StoreMask.sessionComposer);
+    if (threadStore.activeThread?.id == tid) {
+      notify(StoreMask.sessionComposer);
+    }
     return true;
   }
 
@@ -386,29 +389,23 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (clean.isEmpty || tid == null) return false;
     return guardOr(false, () async {
       await gateway.enqueueSteering(threadId: tid, content: clean, lane: lane);
-      return _refreshSteering(tid, toast: L10nKey.toastSteeringQueued);
+      return reloadSteering(tid, toast: L10nKey.toastSteeringQueued);
     }, threadId: tid);
   }
 
-  @override
   Future<void> removeSteeringMessage(String steeringId) =>
-      _runSteeringOp(null, (_) => gateway.deleteSteering(steeringId));
+      _runSteeringOp(null, () => gateway.deleteSteering(steeringId));
 
   Future<void> promoteQueuedSteering(EngineSteeringMessage item) =>
-      _runSteeringOp(item.threadId, (_) => gateway.promoteSteering(item.id));
+      _runSteeringOp(item.threadId, () => gateway.promoteSteering(item.id));
 
-  Future<void> _runSteeringOp(
-    String? threadId,
-    Future<void> Function(String) fn,
-  ) async {
-    final tid = (threadId != null && threadId.isNotEmpty)
-        ? threadId
-        : threadStore.activeThread?.id;
-    if (tid == null) return;
+  Future<void> _runSteeringOp(String? tid, Future<void> Function() fn) async {
+    final id = (tid?.isNotEmpty ?? false) ? tid! : threadStore.activeThread?.id;
+    if (id == null) return;
     await guardBool(() async {
-      await fn(tid);
-      await _refreshSteering(tid);
-    }, threadId: tid);
+      await fn();
+      await reloadSteering(id);
+    }, threadId: id);
   }
 
   Future<EngineSteeringMessage?> pullSteeringMessageToComposer({
@@ -421,7 +418,7 @@ mixin FolioRunsMixin on FolioControllerBase {
         tid,
         steeringId: steeringId,
       );
-      await _refreshSteering(tid);
+      await reloadSteering(tid);
       return taken;
     }, threadId: tid);
   }
