@@ -3773,6 +3773,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "composer.prompts.empty_library": {
+      "message": "لا توجد قوالب محفوظة بعد.",
+      "context": "Empty state shown in prompt picker when the user has not saved any prompts yet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "composer.prompts.export": {
       "message": "تصدير",
       "context": "Button in prompt picker to export custom prompts to JSON",

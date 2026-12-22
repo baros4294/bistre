@@ -456,6 +456,7 @@ enum L10nKey {
   composerPromptsEditorEditTitle('composer.prompts.editor_edit_title'),
   composerPromptsEditorNewTitle('composer.prompts.editor_new_title'),
   composerPromptsEmpty('composer.prompts.empty'),
+  composerPromptsEmptyLibrary('composer.prompts.empty_library'),
   composerPromptsExport('composer.prompts.export'),
   composerPromptsFillTitle('composer.prompts.fill_title'),
   composerPromptsHide('composer.prompts.hide'),
