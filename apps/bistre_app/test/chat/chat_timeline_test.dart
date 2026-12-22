@@ -133,7 +133,7 @@ void main() {
         'path': 'lib/main.dart',
         'old_string': 'oldLine()',
         'new_string': 'newLine()',
-      }),
+      }, l),
       allOf(
         contains('--- lib/main.dart'),
         contains('-oldLine()'),

@@ -56,6 +56,7 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
     // A `2025-03-26` server answers `initialize` with its own version, not the client's.
     let march_2025 = args.iter().any(|a| a == "v2025-03-26");
     let hang_ping = args.iter().any(|a| a == "hang_ping");
+    let ignore_eof = args.iter().any(|a| a == "ignore_eof");
     let mut task_polls = 0_u32;
     let mut held_id: Option<Value> = None;
     let note = |text: &str| -> std::io::Result<()> {
@@ -166,6 +167,16 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
         }
         out.flush()?;
     }
+    if ignore_eof {
+        note("eof_ignored")?;
+        for _ in 0..400 {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "The mock server is its own synchronous child process; nothing async runs on this thread."
+            )]
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     note("eof")
 }
 
@@ -245,11 +256,20 @@ fn instant_result(name: &str, msg: &Value) -> Option<Value> {
 }
 
 /// Closes the test's session when the test ends (pass or fail), so its child pipes let the
-/// test runtime shut down.
+/// test runtime shut down. Also protects the session from unrelated `close_all_stdio_sessions`
+/// calls running concurrently in the same `cargo test` process.
 struct SessionGuard(String);
+
+impl SessionGuard {
+    fn new(server_id: String) -> Self {
+        super::protect_test_stdio_session(&server_id);
+        Self(server_id)
+    }
+}
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
+        super::unprotect_test_stdio_session(&self.0);
         close_stdio_session(&self.0);
     }
 }
@@ -303,7 +323,7 @@ async fn pid_of(server: &McpServerConfig) -> Result<String, Box<dyn std::error::
 #[tokio::test]
 async fn discovery_reads_every_tools_page() -> Result<(), Box<dyn std::error::Error>> {
     let server = mock_server("paged-tools", None)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let report = discover_stdio_mcp_server(&server).await?;
     let names: Vec<&str> = report.tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["echo", "pid"]);
@@ -313,7 +333,7 @@ async fn discovery_reads_every_tools_page() -> Result<(), Box<dyn std::error::Er
 #[tokio::test]
 async fn calls_share_one_session_per_server() -> Result<(), Box<dyn std::error::Error>> {
     let server = mock_server("r15-session", None)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let first = pid_of(&server).await?;
     for _ in 0..5 {
         assert_eq!(pid_of(&server).await?, first);
@@ -326,7 +346,7 @@ async fn calls_share_one_session_per_server() -> Result<(), Box<dyn std::error::
 #[tokio::test]
 async fn server_requests_are_answered_not_taken_as_responses() -> TestResult {
     let server = mock_server("r43-requests", None)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "server_requests", &json!({}), None).await?;
     let answers: Vec<Value> = out
         .text
@@ -358,7 +378,7 @@ async fn a_broken_session_is_killed_and_replaced() -> TestResult {
     let dir = tempfile::tempdir()?;
     let beat = dir.path().join("beat.txt");
     let server = mock_server("r16-reconnect", Some(&beat))?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let before = pid_of(&server).await?;
     let started = std::time::Instant::now();
     let res = call_stdio_mcp_tool(&server, "huge", &json!({}), None).await;
@@ -380,7 +400,7 @@ async fn a_broken_session_is_killed_and_replaced() -> TestResult {
 #[tokio::test]
 async fn a_crashed_server_is_restarted_for_the_next_call() -> TestResult {
     let server = mock_server("crash-restart", None)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let before = pid_of(&server).await?;
     let res = call_stdio_mcp_tool(&server, "die", &json!({}), None).await;
     let err = res.err().ok_or("a crashed call fails")?;
@@ -407,7 +427,7 @@ async fn wait_for_note(path: &Path, prefix: &str) -> Option<String> {
 #[tokio::test]
 async fn a_modern_server_gets_meta_on_every_request_and_no_handshake() -> TestResult {
     let server = mock_server_era("modern-meta", None, true)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
     assert_eq!(out.text, "2026-07-28");
     Ok(())
@@ -418,7 +438,7 @@ async fn a_modern_server_gets_meta_on_every_request_and_no_handshake() -> TestRe
 #[tokio::test]
 async fn a_modern_session_listens_for_tool_list_changes() -> TestResult {
     let server = mock_server_era("modern-listen", None, true)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     call_stdio_mcp_tool(&server, "pid", &json!({}), None).await?;
     assert!(crate::mcp_refresh::list_changed("modern-listen"));
     Ok(())
@@ -428,7 +448,7 @@ async fn a_modern_session_listens_for_tool_list_changes() -> TestResult {
 #[tokio::test]
 async fn a_legacy_server_falls_back_to_initialize() -> TestResult {
     let server = mock_server("legacy-meta", None)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
     assert_eq!(out.text, "none");
     Ok(())
@@ -439,7 +459,7 @@ async fn a_legacy_server_falls_back_to_initialize() -> TestResult {
 #[tokio::test]
 async fn a_task_handle_is_polled_until_the_tool_finishes() -> TestResult {
     let server = mock_server_era("tasks", None, true)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "long", &json!({}), None).await?;
     assert_eq!(out.text, "long done");
     Ok(())
@@ -450,7 +470,7 @@ async fn a_task_handle_is_polled_until_the_tool_finishes() -> TestResult {
 async fn a_2025_03_26_server_is_used_at_its_own_version() -> TestResult {
     let mut server = mock_server("march-2025", None)?;
     server.args.push("v2025-03-26".to_owned());
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let report = discover_stdio_mcp_server(&server).await?;
     assert_eq!(report.negotiated_protocol, "2025-03-26");
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
@@ -462,7 +482,7 @@ async fn a_2025_03_26_server_is_used_at_its_own_version() -> TestResult {
 #[tokio::test]
 async fn an_input_required_result_fails_closed() -> TestResult {
     let server = mock_server_era("needs-input", None, true)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let res = call_stdio_mcp_tool(&server, "needs_input", &json!({}), None).await;
     let err = res.err().ok_or("an interim result is not a tool result")?;
     assert_eq!(err.detail_code.as_deref(), Some("mcp_input_required"));
@@ -475,7 +495,7 @@ async fn a_dropped_call_sends_cancelled_to_the_server() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("cancel-on-drop", Some(&notes))?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let args = json!({});
     let pending = call_stdio_mcp_tool(&server, "slow", &args, None);
     let waited = tokio::time::timeout(Duration::from_millis(1500), pending).await;
@@ -490,6 +510,7 @@ async fn closing_a_session_lets_the_server_exit_on_its_own() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("graceful-close", Some(&notes))?;
+    let _session = SessionGuard::new(server.id.clone());
     pid_of(&server).await?;
     close_stdio_session(&server.id);
     assert!(wait_for_note(&notes, "eof").await.is_some());
@@ -501,7 +522,7 @@ async fn concurrent_calls_demux_without_blocking_and_cancel_preserves_framing() 
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("demux-cancel", Some(&notes))?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let first_pid = pid_of(&server).await?;
     let empty_args = json!({});
     let hold_fut = call_stdio_mcp_tool(&server, "hold", &empty_args, None);
@@ -529,15 +550,18 @@ async fn concurrent_calls_demux_without_blocking_and_cancel_preserves_framing() 
 
 #[tokio::test]
 async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
+    let _close_all_lock = super::lock_close_all_test().await;
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("busy_eof.txt");
     let server = mock_server("busy-close", Some(&notes))?;
+    super::protect_test_stdio_session(&server.id);
     pid_of(&server).await?;
     let srv_bg = server.clone();
     let inflight =
         tokio::spawn(async move { call_stdio_mcp_tool(&srv_bg, "slow", &json!({}), None).await });
     tokio::time::sleep(Duration::from_millis(120)).await;
-    crate::mcp_stdio::close_all_stdio_sessions();
+    super::unprotect_test_stdio_session(&server.id);
+    assert!(crate::mcp_stdio::close_all_stdio_sessions().await);
     let res = tokio::time::timeout(Duration::from_secs(5), inflight).await??;
     assert_eq!(
         res.err().and_then(|e| e.detail_code).as_deref(),
@@ -555,7 +579,7 @@ async fn vault_env_overlay_passes_secrets_blocks_ld_preload_and_hashes_fingerpri
         Some(bistre_crypto::VaultKey::generate()?),
     )?;
     let mut server = mock_server("vault-env-stdio", None)?;
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     server
         .env
         .insert("LD_PRELOAD".to_owned(), "/tmp/evil.so".to_owned());
@@ -585,7 +609,7 @@ async fn vault_env_overlay_passes_secrets_blocks_ld_preload_and_hashes_fingerpri
 async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
     let mut server = mock_server("ping-stall", None)?;
     server.args.push("hang_ping".to_owned());
-    let _session = SessionGuard(server.id.clone());
+    let _session = SessionGuard::new(server.id.clone());
     let before = pid_of(&server).await?;
     let env = std::collections::BTreeMap::new();
     let err = crate::mcp_stdio::ping_stdio_session(&server, &env, Duration::from_millis(150))
@@ -595,5 +619,27 @@ async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
     assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_timeout"));
     let after = pid_of(&server).await?;
     assert_ne!(before, after);
+    Ok(())
+}
+
+#[tokio::test]
+async fn close_all_stdio_sessions_within_timeout_aborts_and_kills_unresponsive_server() -> TestResult
+{
+    let _close_all_lock = super::lock_close_all_test().await;
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("ignore_eof.txt");
+    let mut server = mock_server("hang-eof", Some(&notes))?;
+    server.args.push("ignore_eof".to_owned());
+    super::protect_test_stdio_session(&server.id);
+    let _pid = pid_of(&server).await?;
+    super::unprotect_test_stdio_session(&server.id);
+
+    let clean = crate::mcp_stdio::close_all_stdio_sessions_within(Duration::from_millis(150)).await;
+    assert!(!clean);
+    match std::fs::read_to_string(&notes) {
+        Ok(content) => assert!(!content.contains("eof\n")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
     Ok(())
 }

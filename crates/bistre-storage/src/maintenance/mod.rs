@@ -30,7 +30,14 @@ impl StorageHandle {
             return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
         }
         if format.eq_ignore_ascii_case("html") {
-            return export::export_thread_html(self, &thread);
+            let locale = match self.load_settings() {
+                Ok(settings) => export::HtmlExportLocale::from_locale(&settings.locale),
+                Err(err) => {
+                    tracing::warn!(%err, "failed to load settings for HTML export; defaulting to en");
+                    export::HtmlExportLocale::from_locale("en")
+                }
+            };
+            return export::export_thread_html(self, &thread, &locale);
         }
         export::export_thread_markdown(self, &thread)
     }

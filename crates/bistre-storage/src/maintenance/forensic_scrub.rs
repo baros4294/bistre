@@ -50,7 +50,7 @@ pub(crate) fn scrub_fts5_for_forensic_delete(
     let tables: &[&str] = if fts_word_secure_delete {
         &["nodes_fts_tri"]
     } else {
-        &["nodes_fts", "nodes_fts_tri"]
+        &["nodes_fts", "nodes_fts_cjk", "nodes_fts_tri"]
     };
     for table in tables {
         if !fts_table_exists(conn, table)? {
@@ -211,10 +211,16 @@ pub(crate) fn run_writer_loop(
                                 "pending forensic scrub during shutdown failed"
                             );
                         }
-                        if mark_clean && let Err(err) = mark_clean_shutdown_on(conn) {
+                        let marker_res = match (mark_clean, clean_shutdown_active) {
+                            (true, _) => mark_clean_shutdown_on(conn),
+                            (false, true) => clear_clean_shutdown_on(conn),
+                            (false, false) => Ok(()),
+                        };
+                        if let Err(err) = marker_res {
                             tracing::warn!(
                                 key = err.key.as_key(),
-                                "could not persist storage.clean_shutdown marker"
+                                mark_clean,
+                                "clean_shutdown update failed"
                             );
                         }
                         run_reclaim_storage(conn)

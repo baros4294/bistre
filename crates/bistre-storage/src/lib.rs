@@ -49,7 +49,9 @@ use durability::{
 #[cfg(test)]
 use maintenance::restore;
 use maintenance::{backup, forensic_scrub, post_boot};
-use migrations::{schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21};
+use migrations::{
+    schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22,
+};
 use read_pool::{PooledReader, ReadPool};
 use schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -93,7 +95,7 @@ pub use thread_queries::{
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 21;
+pub const CURRENT_SCHEMA_VERSION: u32 = 22;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -453,6 +455,13 @@ impl StorageHandle {
     /// drains pooled readers and the single-writer actor, persists `storage.clean_shutdown = 1`,
     /// then truncates the WAL file.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
+        self.shutdown_with_clean(true)
+    }
+
+    /// Stops deferred post-boot maintenance, flushes any pending forensic scrub, drains pooled
+    /// readers and the single-writer actor, persists or clears `storage.clean_shutdown` according
+    /// to `clean`, then truncates the WAL file.
+    pub fn shutdown_with_clean(&self, clean: bool) -> BistreResult<CheckpointStats> {
         self.post_boot.cancel_and_join();
         if let Err(err) = self.flush_forensic_scrub() {
             tracing::warn!(
@@ -462,27 +471,19 @@ impl StorageHandle {
         }
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let reply_rx = self.send_shutdown(true);
-        let stats = reply_rx
-            .recv()
-            .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
-        let mut guard = lock_or_recover(&self.writer_thread, "writer_thread");
-        if let Some(handle) = guard.take() {
+        let stats = self.send_shutdown(clean).recv();
+        let stats =
+            stats.unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
+        if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
             join_writer(handle);
         }
         stats
     }
 
     fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        if self
-            .writer_tx
-            .send(WriterMessage::Shutdown {
-                reply: reply_tx,
-                mark_clean,
-            })
-            .is_err()
-        {
+        let (reply, reply_rx) = mpsc::sync_channel(1);
+        let msg = WriterMessage::Shutdown { reply, mark_clean };
+        if self.writer_tx.send(msg).is_err() {
             tracing::debug!("storage writer already stopped");
         }
         reply_rx
@@ -494,8 +495,7 @@ impl Drop for StorageHandle {
         self.post_boot.cancel_and_join();
         self.event_ring.clear();
         self.read_pool.drain_idle();
-        let mut guard = lock_or_recover(&self.writer_thread, "writer_thread");
-        if let Some(handle) = guard.take() {
+        if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
             let _reply_rx = self.send_shutdown(false);
             join_writer(handle);
         }

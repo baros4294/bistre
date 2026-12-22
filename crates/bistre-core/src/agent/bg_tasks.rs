@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{
     BackgroundTaskRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey,
-    EngineEvent, ToolRiskTier, lock_or_recover,
+    EngineEvent, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
 use tokio::io::AsyncWriteExt as _;
@@ -22,7 +22,8 @@ use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::agent::bg_task_io::{
-    MAX_TAIL_BYTES, OutputAccumulator, compact_label, pump_pipe, read_confined_task_log,
+    MAX_TAIL_BYTES, OutputAccumulator, compact_label, drain_join_set,
+    format_background_handle_output, format_sync_shell_output, pump_pipe, read_confined_task_log,
     spill_overflow_log, tail_utf8,
 };
 use crate::events::{emit, note_write};
@@ -171,6 +172,7 @@ pub struct BackgroundTaskManager {
     storage: Arc<StorageHandle>,
     events_tx: broadcast::Sender<EngineEvent>,
     state: Arc<Mutex<ManagerState>>,
+    supervisors: Mutex<tokio::task::JoinSet<()>>,
 }
 
 impl std::fmt::Debug for BackgroundTaskManager {
@@ -197,6 +199,7 @@ impl BackgroundTaskManager {
             storage,
             events_tx,
             state: Arc::new(Mutex::new(ManagerState::default())),
+            supervisors: Mutex::new(tokio::task::JoinSet::new()),
         }
     }
 
@@ -342,6 +345,7 @@ impl BackgroundTaskManager {
             done_tx,
         };
         spawn_task_supervisor(
+            &self.supervisors,
             sup_ctx,
             child,
             containment,
@@ -614,6 +618,18 @@ impl BackgroundTaskManager {
         }
     }
 
+    /// Signals all running background tasks to stop and awaits supervisor completion up to
+    /// `timeout`, aborting stragglers on expiry. Returns `true` when every supervisor finished
+    /// before the deadline.
+    pub async fn kill_all_and_drain(&self, timeout: Duration) -> bool {
+        self.kill_all();
+        let mut supervisors = std::mem::take(&mut *lock_or_recover(
+            &self.supervisors,
+            "bg_task_supervisors",
+        ));
+        drain_join_set(&mut supervisors, timeout, "background task supervisors").await
+    }
+
     /// Lists persisted background tasks (with live in-memory output tails merged in).
     pub(crate) fn list_tasks(
         &self,
@@ -786,7 +802,12 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tracks child supervisor task in JoinSet with explicit containment and pipe handles."
+)]
 fn spawn_task_supervisor(
+    supervisors: &Mutex<tokio::task::JoinSet<()>>,
     sup_ctx: SupervisorContext,
     child: tokio::process::Child,
     containment: crate::process_util::ChildContainment,
@@ -794,7 +815,9 @@ fn spawn_task_supervisor(
     child_stderr: Option<tokio::process::ChildStderr>,
     kill_rx: oneshot::Receiver<()>,
 ) {
-    tokio::spawn(async move {
+    let mut set = lock_or_recover(supervisors, "bg_task_supervisors");
+    while set.try_join_next().is_some() {}
+    set.spawn(async move {
         let log_path = sup_ctx.log_dir.join(format!("{}.log", sup_ctx.task_id));
         let result = supervise_child(
             child,
@@ -811,62 +834,6 @@ fn spawn_task_supervisor(
         .await;
         finalize_supervised_task(&sup_ctx, result);
     });
-}
-
-fn format_background_handle_output(
-    task_id: &str,
-    clean_label: &str,
-    is_daemon: bool,
-    live_tail: &str,
-    started: Instant,
-) -> ToolExecutionOutput {
-    let mode_note = if is_daemon {
-        "Daemon task is running in background (will stay alive until stopped)."
-    } else {
-        "Command is running in background. End your turn now without polling; Bistre will wake you automatically with the exit code and output when it finishes."
-    };
-    let mut msg =
-        format!("Background task started: {task_id} ({clean_label})\nStatus: running\n{mode_note}");
-    if !live_tail.trim().is_empty() {
-        msg.push_str("\n\nInitial output:\n");
-        msg.push_str(live_tail.trim());
-    }
-    ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok: true,
-        summary: format!("background: {clean_label}"),
-        output_text: msg,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
-}
-
-fn format_sync_shell_output(
-    rec: BackgroundTaskRecord,
-    clean_label: &str,
-    started: Instant,
-) -> ToolExecutionOutput {
-    let ok = rec.status == BackgroundTaskStatus::Completed;
-    let code = rec.exit_code.unwrap_or(-1);
-    let out_text = if rec.output_tail.trim().is_empty() {
-        format!("(exit code {code})")
-    } else {
-        rec.output_tail
-    };
-    ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok,
-        summary: format!("shell ({code}): {clean_label}"),
-        output_text: out_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
 }
 
 #[expect(

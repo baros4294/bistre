@@ -332,7 +332,7 @@ pub(crate) fn prepare_mcp_servers_kv_write(
     transport: &McpHttpTransport,
     next_raw: String,
 ) -> BistreResult<String> {
-    crate::mcp_stdio::close_all_stdio_sessions();
+    drop(crate::mcp_stdio::start_close_all_stdio_sessions());
     crate::mcp_listen::stop_all();
     let previous = read_stored_servers(storage);
     let mut next_servers = match serde_json::from_str::<Vec<McpServerConfig>>(&next_raw) {

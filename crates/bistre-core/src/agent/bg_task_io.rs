@@ -8,13 +8,15 @@ use std::time::{Duration, Instant};
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, open_confined};
 use bistre_protocol::{
-    BackgroundTaskRecord, BistreError, DiagnosticKey, EngineEvent, lock_or_recover,
+    BackgroundTaskRecord, BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent,
+    ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::events::{emit, note_write};
+use crate::tools::ToolExecutionOutput;
 
 /// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
 pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
@@ -185,26 +187,100 @@ pub(crate) fn format_task_list(tasks: &[BackgroundTaskRecord]) -> String {
     tasks
         .iter()
         .map(|t| {
-            format!(
-                "- {} [{}] {}{}",
-                t.id,
-                t.status.as_str(),
-                t.label,
-                if t.is_daemon { " (daemon)" } else { "" }
-            )
+            let suffix = if t.is_daemon { " (daemon)" } else { "" };
+            format!("- {} [{}] {}{suffix}", t.id, t.status.as_str(), t.label)
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 pub(crate) fn format_task_status(rec: &BackgroundTaskRecord) -> String {
+    let code = rec
+        .exit_code
+        .map_or_else(|| "-".to_owned(), |c| c.to_string());
     format!(
-        "Task {} ({})\nStatus: {}\nExit code: {}\n\n{}",
+        "Task {} ({})\nStatus: {}\nExit code: {code}\n\n{}",
         rec.id,
         rec.label,
         rec.status.as_str(),
-        rec.exit_code
-            .map_or_else(|| "-".to_owned(), |c| c.to_string()),
         rec.output_tail
     )
+}
+
+fn shell_output(
+    ok: bool,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        ok,
+        summary,
+        output_text,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        media_attachments: Vec::new(),
+    }
+}
+
+pub(crate) fn format_background_handle_output(
+    task_id: &str,
+    clean_label: &str,
+    is_daemon: bool,
+    live_tail: &str,
+    started: Instant,
+) -> ToolExecutionOutput {
+    let mode_note = if is_daemon {
+        "Daemon task is running in background (will stay alive until stopped)."
+    } else {
+        "Command is running in background. End your turn now without polling; Bistre will wake you automatically with the exit code and output when it finishes."
+    };
+    let mut msg =
+        format!("Background task started: {task_id} ({clean_label})\nStatus: running\n{mode_note}");
+    if !live_tail.trim().is_empty() {
+        msg.push_str("\n\nInitial output:\n");
+        msg.push_str(live_tail.trim());
+    }
+    shell_output(true, format!("background: {clean_label}"), msg, started)
+}
+
+pub(crate) fn format_sync_shell_output(
+    rec: BackgroundTaskRecord,
+    clean_label: &str,
+    started: Instant,
+) -> ToolExecutionOutput {
+    let ok = rec.status == BackgroundTaskStatus::Completed;
+    let code = rec.exit_code.unwrap_or(-1);
+    let out = if rec.output_tail.trim().is_empty() {
+        format!("(exit code {code})")
+    } else {
+        rec.output_tail
+    };
+    shell_output(ok, format!("shell ({code}): {clean_label}"), out, started)
+}
+
+/// Drains `set` up to `timeout`, aborting and briefly awaiting stragglers on expiry.
+pub(crate) async fn drain_join_set(
+    set: &mut tokio::task::JoinSet<()>,
+    timeout: Duration,
+    label: &'static str,
+) -> bool {
+    let drain = async { while set.join_next().await.is_some() {} };
+    if tokio::time::timeout(timeout, drain).await.is_ok() {
+        return true;
+    }
+    tracing::warn!(
+        remaining = set.len(),
+        "{label} did not stop in time; aborting"
+    );
+    if tokio::time::timeout(Duration::from_millis(100), set.shutdown())
+        .await
+        .is_err()
+    {
+        tracing::debug!("aborted {label} did not yield promptly");
+    }
+    false
 }

@@ -23,7 +23,7 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
   static const Set<String> positionalTextTargets = <String>{'Text', 'InkText'};
 
   static const Map<String, Set<String>> namedStringArgs = <String, Set<String>>{
-    'TextSpan': <String>{'text'},
+    'TextSpan': <String>{'text', 'semanticsLabel'},
     'Semantics': <String>{
       'label',
       'hint',
@@ -38,7 +38,7 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     'EngravedButton': <String>{'label', 'semanticsLabel'},
     'WaxSealBadge': <String>{'label'},
     'InkChip': <String>{'label', 'semanticsLabel'},
-    'QuillInput': <String>{'placeholder', 'semanticsLabel'},
+    'QuillInput': <String>{'placeholder', 'semanticsLabel', 'errorText'},
     'EngravedIcon': <String>{'semanticsLabel'},
     'BistreSlider': <String>{'semanticsLabel'},
     'BistreSwitch': <String>{'semanticsLabel'},
@@ -182,7 +182,7 @@ class _HardcodedStringVisitor extends SimpleAstVisitor<void> {
 
   void _checkCall(AstNode node, ArgumentList args) {
     final target = extractCallTarget(node, collectImportPrefixes(node));
-    if (target == null || target.ctorName != null) return;
+    if (target == null) return;
     for (final v in ForbidHardcodedUiStringsRule.findViolations(
       target.typeName,
       args,

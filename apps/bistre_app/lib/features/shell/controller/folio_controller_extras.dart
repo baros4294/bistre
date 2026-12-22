@@ -315,7 +315,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
   Future<int> importMcpJsonText(String rawJson) =>
       runNonFatal('mcp_import', () async {
-        final entries = parseMcpJsonEntries(rawJson);
+        final entries = parseMcpJsonEntries(
+          rawJson,
+          fallbackName: tKey(L10nKey.settingsAgentMcpImportedDefault),
+        );
         if (entries.isEmpty) return 0;
         for (final entry in entries) {
           await addMcpServer(entry.server);
@@ -387,7 +390,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
           ? decoded
           : const <String, Object?>{};
     } on FormatException {
-      await reply(false, 'Malformed host action payload.');
+      await reply(false, tKey(L10nKey.hostActionMalformedPayload));
       return;
     }
     if (parsed['action'] == 'termux_shell') {
@@ -395,11 +398,15 @@ mixin FolioExtrasMixin on FolioControllerBase {
         command: parsed['command'] as String? ?? '',
         workDir: parsed['work_dir'] as String?,
         timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
+        translateKey: tKey,
       );
       await reply(res.ok, res.outputText);
       return;
     }
-    final res = await BistreDesktopHost.runComputerUseAction(parsed);
+    final res = await BistreDesktopHost.runComputerUseAction(
+      parsed,
+      translateKey: tKey,
+    );
     await reply(
       res['ok'] as bool? ?? false,
       res['outputText'] as String? ?? '',

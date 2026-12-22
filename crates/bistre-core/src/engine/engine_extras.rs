@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
-    ModelCatalogInfo, NodeRecord, NodeRole, StorageFileEntry, lock_or_recover,
+    ModelCatalogInfo, NodeRecord, NodeRole, StorageFileEntry,
 };
 
 use crate::events::{emit, note_write};
@@ -519,33 +519,7 @@ impl InProcessEngine {
 
     pub(crate) async fn shutdown_inner(&self) -> BistreResult<()> {
         const RUN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-        self.live_voice.stop_all();
-        self.bg_tasks.kill_all();
-        {
-            let guard = lock_or_recover(&self.cancellations, "cancellations");
-            for flag in guard.values() {
-                providers::trigger_cancel(flag);
-            }
-        }
-        for wake in lock_or_recover(&self.wakers, "wakers").values() {
-            wake.notify_one();
-        }
-        let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
-        let drained = tokio::time::timeout(RUN_DRAIN_TIMEOUT, async {
-            while runs.join_next().await.is_some() {}
-        })
-        .await;
-        if drained.is_err() {
-            tracing::warn!(
-                remaining = runs.len(),
-                "runs did not stop in time; aborting"
-            );
-            runs.abort_all();
-        }
-        crate::mcp_stdio::close_all_stdio_sessions();
-        crate::mcp_listen::stop_all();
-        self.pricing.stop_sync().await;
-        self.storage.shutdown()?;
-        Ok(())
+        self.shutdown_inner_with_timeouts(RUN_DRAIN_TIMEOUT, None)
+            .await
     }
 }

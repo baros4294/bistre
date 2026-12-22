@@ -7,58 +7,63 @@ const int kMaxMathSpokenDepth = 16;
 
 const int _kMaxFallbackTailChars = 96;
 
-/// Non-Greek symbol overrides; Greek letters and direct TeX names are derived from `kMathSymbols`.
-const Map<String, String> _kSpokenOverrides = <String, String>{
-  '∏': 'product',
-  '∫': 'integral',
-  '∮': 'contour integral',
-  '∂': 'partial derivative',
-  '∞': 'infinity',
-  '±': 'plus or minus',
-  '∓': 'minus or plus',
-  '·': 'dot',
-  '÷': 'divided by',
-  '≤': 'less than or equal to',
-  '≥': 'greater than or equal to',
-  '≠': 'not equal to',
-  '≈': 'approximately equal to',
-  '≡': 'equivalent to',
-  '∼': 'similar to',
-  '∝': 'proportional to',
-  '→': 'right arrow',
-  '←': 'left arrow',
-  '⇒': 'implies',
-  '⇐': 'implied by',
-  '⇔': 'if and only if',
-  '∈': 'element of',
-  '∉': 'not an element of',
-  '⊂': 'subset of',
-  '⊆': 'subset or equal to',
-  '∪': 'union',
-  '∩': 'intersection',
-  '∀': 'for all',
-  '∃': 'there exists',
-  'ℝ': 'real numbers',
-  'ℕ': 'natural numbers',
-  'ℤ': 'integers',
-  'ℂ': 'complex numbers',
-  '+': 'plus',
-  '-': 'minus',
-  '=': 'equals',
-  '<': 'less than',
-  '>': 'greater than',
+/// Localized symbol overrides; Greek letters and direct TeX names are derived from `kMathSymbols`.
+const Map<String, L10nKey> _kSpokenOverrideKeys = <String, L10nKey>{
+  '∑': L10nKey.chatMathSpokenSymSum,
+  '∏': L10nKey.chatMathSpokenSymProduct,
+  '∫': L10nKey.chatMathSpokenSymIntegral,
+  '∮': L10nKey.chatMathSpokenSymContourIntegral,
+  '∂': L10nKey.chatMathSpokenSymPartialDerivative,
+  '∞': L10nKey.chatMathSpokenSymInfinity,
+  '±': L10nKey.chatMathSpokenSymPlusOrMinus,
+  '∓': L10nKey.chatMathSpokenSymMinusOrPlus,
+  '×': L10nKey.chatMathSpokenSymTimes,
+  '·': L10nKey.chatMathSpokenSymDot,
+  '÷': L10nKey.chatMathSpokenSymDividedBy,
+  '≤': L10nKey.chatMathSpokenSymLessThanOrEqual,
+  '≥': L10nKey.chatMathSpokenSymGreaterThanOrEqual,
+  '≠': L10nKey.chatMathSpokenSymNotEqual,
+  '≈': L10nKey.chatMathSpokenSymApprox,
+  '≡': L10nKey.chatMathSpokenSymEquivalentTo,
+  '∼': L10nKey.chatMathSpokenSymSimilarTo,
+  '∝': L10nKey.chatMathSpokenSymProportionalTo,
+  '→': L10nKey.chatMathSpokenSymRightArrow,
+  '←': L10nKey.chatMathSpokenSymLeftArrow,
+  '⇒': L10nKey.chatMathSpokenSymImplies,
+  '⇐': L10nKey.chatMathSpokenSymImpliedBy,
+  '⇔': L10nKey.chatMathSpokenSymIfAndOnlyIf,
+  '∈': L10nKey.chatMathSpokenSymElementOf,
+  '∉': L10nKey.chatMathSpokenSymNotElementOf,
+  '⊂': L10nKey.chatMathSpokenSymSubsetOf,
+  '⊆': L10nKey.chatMathSpokenSymSubsetOrEqual,
+  '∪': L10nKey.chatMathSpokenSymUnion,
+  '∩': L10nKey.chatMathSpokenSymIntersection,
+  '∀': L10nKey.chatMathSpokenSymForAll,
+  '∃': L10nKey.chatMathSpokenSymThereExists,
+  'ℝ': L10nKey.chatMathSpokenSymRealNumbers,
+  'ℕ': L10nKey.chatMathSpokenSymNaturalNumbers,
+  'ℤ': L10nKey.chatMathSpokenSymIntegers,
+  'ℂ': L10nKey.chatMathSpokenSymComplexNumbers,
+  '+': L10nKey.chatMathSpokenSymPlus,
+  '-': L10nKey.chatMathSpokenSymMinus,
+  '=': L10nKey.chatMathSpokenSymEquals,
+  '<': L10nKey.chatMathSpokenSymLessThan,
+  '>': L10nKey.chatMathSpokenSymGreaterThan,
 };
 
-final Map<String, String> _kSpokenSymbols = () {
-  final map = <String, String>{..._kSpokenOverrides};
+final Map<String, ({String name, bool isUpper})> _kSpokenGreekAndTex = () {
+  final map = <String, ({String name, bool isUpper})>{};
   for (final e in kMathSymbols.entries) {
     final sym = e.value;
-    if (sym.trim().isEmpty || map.containsKey(sym) || e.key.contains('{')) {
+    if (sym.trim().isEmpty ||
+        _kSpokenOverrideKeys.containsKey(sym) ||
+        map.containsKey(sym) ||
+        e.key.contains('{')) {
       continue;
     }
     final name = e.key.substring(1);
     final isUpper = name.codeUnitAt(0) >= 65 && name.codeUnitAt(0) <= 90;
-    map[sym] = isUpper ? 'capital ${name.toLowerCase()}' : name;
+    map[sym] = (name: isUpper ? name.toLowerCase() : name, isUpper: isUpper);
   }
   return map;
 }();
@@ -196,6 +201,66 @@ final class _MathSpokenWriter {
       'content': spokenRows.join('; '),
     });
   }
+
+  String _speakText(String raw) {
+    if (raw.isEmpty) return '';
+    final out = StringBuffer();
+    for (final rune in raw.runes) {
+      final ch = String.fromCharCode(rune);
+      final overrideKey = _kSpokenOverrideKeys[ch];
+      if (overrideKey != null) {
+        out.write(' ${l10n.t(overrideKey)} ');
+      } else if (_kSpokenGreekAndTex[ch] case final greek?) {
+        final spoken = greek.isUpper
+            ? l10n.t(L10nKey.chatMathSpokenCapital, {'letter': greek.name})
+            : greek.name;
+        out.write(' $spoken ');
+      } else {
+        out.write(ch);
+      }
+    }
+    return _normalizeSpoken(out.toString());
+  }
+
+  String _fallbackPlainNodes(List<MathNode> nodes) {
+    final out = StringBuffer();
+    _collectFallbackList(nodes, out, 0);
+    final s = _normalizeSpoken(out.toString());
+    return s.length <= _kMaxFallbackTailChars
+        ? s
+        : s.substring(0, _kMaxFallbackTailChars).trimRight();
+  }
+
+  void _collectFallbackList(List<MathNode> list, StringBuffer out, int level) {
+    if (out.length >= _kMaxFallbackTailChars || level > 4) return;
+    for (final node in list) {
+      if (out.length >= _kMaxFallbackTailChars) return;
+      _collectFallbackNode(node, out, level);
+    }
+  }
+
+  void _collectFallbackNode(MathNode node, StringBuffer out, int level) {
+    switch (node) {
+      case MathTextNode(:final text):
+        final spoken = _speakText(text);
+        if (spoken.isNotEmpty) out.write(out.isEmpty ? spoken : ' $spoken');
+      case MathFracNode(:final num, :final den):
+        _collectFallbackList(num, out, level + 1);
+        _collectFallbackList(den, out, level + 1);
+      case MathSqrtNode(:final body):
+        _collectFallbackList(body, out, level + 1);
+      case MathScriptNode(:final base, :final sup, :final sub):
+        _collectFallbackNode(base, out, level + 1);
+        if (sub != null) _collectFallbackList(sub, out, level + 1);
+        if (sup != null) _collectFallbackList(sup, out, level + 1);
+      case MathMatrixNode(:final rows):
+        for (final row in rows) {
+          for (final cell in row) {
+            _collectFallbackList(cell, out, level + 1);
+          }
+        }
+    }
+  }
 }
 
 bool _hasCompound(List<MathNode> nodes) => nodes.any(
@@ -211,57 +276,6 @@ bool _isSimpleRadicand(List<MathNode> body) {
       !_hasCompound(num) && !_hasCompound(den),
     _ => false,
   };
-}
-
-String _speakText(String raw) {
-  if (raw.isEmpty) return '';
-  final out = StringBuffer();
-  for (final rune in raw.runes) {
-    final ch = String.fromCharCode(rune);
-    final mapped = _kSpokenSymbols[ch];
-    out.write(mapped != null ? ' $mapped ' : ch);
-  }
-  return _normalizeSpoken(out.toString());
-}
-
-String _fallbackPlainNodes(List<MathNode> nodes) {
-  final out = StringBuffer();
-  _collectFallbackList(nodes, out, 0);
-  final s = _normalizeSpoken(out.toString());
-  return s.length <= _kMaxFallbackTailChars
-      ? s
-      : s.substring(0, _kMaxFallbackTailChars).trimRight();
-}
-
-void _collectFallbackList(List<MathNode> list, StringBuffer out, int level) {
-  if (out.length >= _kMaxFallbackTailChars || level > 4) return;
-  for (final node in list) {
-    if (out.length >= _kMaxFallbackTailChars) return;
-    _collectFallbackNode(node, out, level);
-  }
-}
-
-void _collectFallbackNode(MathNode node, StringBuffer out, int level) {
-  switch (node) {
-    case MathTextNode(:final text):
-      final spoken = _speakText(text);
-      if (spoken.isNotEmpty) out.write(out.isEmpty ? spoken : ' $spoken');
-    case MathFracNode(:final num, :final den):
-      _collectFallbackList(num, out, level + 1);
-      _collectFallbackList(den, out, level + 1);
-    case MathSqrtNode(:final body):
-      _collectFallbackList(body, out, level + 1);
-    case MathScriptNode(:final base, :final sup, :final sub):
-      _collectFallbackNode(base, out, level + 1);
-      if (sub != null) _collectFallbackList(sub, out, level + 1);
-      if (sup != null) _collectFallbackList(sup, out, level + 1);
-    case MathMatrixNode(:final rows):
-      for (final row in rows) {
-        for (final cell in row) {
-          _collectFallbackList(cell, out, level + 1);
-        }
-      }
-  }
 }
 
 String _normalizeSpoken(String input) => input

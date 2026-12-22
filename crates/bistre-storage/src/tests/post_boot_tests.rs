@@ -376,3 +376,37 @@ fn clean_fast_path_rejects_truncated_database_file() -> TestResult {
     );
     Ok(())
 }
+
+/// `shutdown_with_clean(false)` clears `storage.clean_shutdown` even when no writes occurred
+/// since a clean reopen, so the next launch runs `UncleanQuickCheck`.
+#[test]
+fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("unclean_explicit.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert_eq!(
+            storage.startup_integrity_mode(),
+            StartupIntegrityMode::CleanFastPath
+        );
+        assert_eq!(
+            storage.get_kv_meta(KV_CLEAN_SHUTDOWN_KEY)?,
+            Some("1".to_owned())
+        );
+        storage.shutdown_with_clean(false)?;
+    }
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        reopened.startup_integrity_mode(),
+        StartupIntegrityMode::UncleanQuickCheck
+    );
+    assert_eq!(reopened.get_kv_meta(KV_CLEAN_SHUTDOWN_KEY)?, None);
+    reopened.shutdown()?;
+    Ok(())
+}
