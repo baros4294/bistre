@@ -373,26 +373,16 @@ fn reserve(
     if crate::net::is_loopback_url(&turn.provider.base_url) {
         return Ok(None);
     }
-    let settings = turn.storage.load_settings().map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })?;
-    let chat_cap = crate::provider_prefs::load_thread_spend_limit(turn.storage, turn.thread_id)?;
-    let capped = settings.wallet_daily_ceiling_micros.is_some() || chat_cap.is_some();
-    if estimate.is_none()
-        && capped
-        && !crate::turn_context::unpriced_allowed(turn.services, turn.thread_id)
-    {
-        return Err(fail(DiagnosticKey::WalletPriceUnknown, "price_unknown"));
-    }
-    crate::wallet::SpendReservation::reserve_with_chat_cap(
+    let estimate = estimate.or_else(|| {
+        crate::turn_context::unpriced_allowed(turn.services, turn.thread_id)
+            .then_some(MoneyMicros::ZERO)
+    });
+    crate::wallet::SpendReservation::reserve_capped(
         turn.storage,
-        Some(turn.thread_id.to_owned()),
+        Some(turn.thread_id),
         turn.provider.id.clone(),
         turn.model.to_owned(),
-        estimate.unwrap_or(MoneyMicros::ZERO),
-        settings.wallet_daily_ceiling_micros,
-        crate::turn_context::utc_day_start_unix_ms(),
-        chat_cap,
+        estimate,
         SpendPurpose::Chat,
     )
     .map(Some)
