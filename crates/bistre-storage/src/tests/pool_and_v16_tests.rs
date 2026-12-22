@@ -2,8 +2,8 @@
 //! fixes, lazy checkpoint metadata, batched unread summary, and atomic crash recovery.
 
 use bistre_protocol::{
-    CronJobRecord, NodeRole, RunStatus, RunStepKind, SpendPurpose, ThreadMode, ToolRiskTier,
-    UnattendedPolicy,
+    CronJobRecord, DiagnosticKey, EngineEvent, NodeRole, RunStatus, RunStepKind, SpendPurpose,
+    ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use rusqlite::{Connection, params};
 use tempfile::tempdir;
@@ -487,5 +487,94 @@ fn test_support_legacy_attachment_helpers_seed_and_sum_bytes()
     assert_eq!(refs.len(), 2);
     assert_eq!(refs.first().map(|r| r.sha256.as_str()), Some("aaaa"));
     assert_eq!(refs.get(1).map(|r| r.storage_rel_path.as_str()), Some("ee"));
+    Ok(())
+}
+
+/// Atomic recovery must keep `batch.recovered_runs`, `engine_events_log`, and SQLite rows
+/// aligned for active subagent (`interrupted`/`daemon_restart`) and non-subagent (`failed`) runs,
+/// while leaving parked `stopped` subagent runs untouched.
+#[test]
+fn atomic_recovery_aligns_subagent_and_non_subagent_status_across_stores() -> TestResult {
+    fn summary(r: &bistre_protocol::AgentRunRecord) -> (RunStatus, Option<&str>, Option<&str>) {
+        (r.status, r.stop_reason.as_deref(), r.error_key.as_deref())
+    }
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("subagent-recovery.sqlite"))?;
+    let thread = storage.create_thread(None, "SubagentCrash", ThreadMode::Act, None, None)?;
+    let make_run = |owner: Option<&str>, status: Option<RunStatus>, stop_reason: Option<&str>| {
+        let created = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: UnattendedPolicy::default(),
+            worktree_path: None,
+        })?;
+        storage.update_agent_run(
+            created.id,
+            AgentRunUpdate {
+                status,
+                worktree_owner: owner.map(|v| Some(v.to_owned())),
+                stop_reason: stop_reason.map(|v| Some(v.to_owned())),
+                ..AgentRunUpdate::default()
+            },
+        )
+    };
+
+    let subagent = make_run(Some("subagent"), None, None)?;
+    let cron = make_run(Some("cron"), None, None)?;
+    let default_run = make_run(None, None, None)?;
+    let stopped_subagent = make_run(Some("subagent"), Some(RunStatus::Stopped), Some("parked"))?;
+
+    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch.recovered_runs.len(), 3);
+
+    let logged = storage.read_engine_events_after(0, 20)?;
+    let logged_runs: Vec<_> = logged
+        .into_iter()
+        .filter_map(|rec| match rec.event {
+            EngineEvent::RunStateChanged { run } => Some(run),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(logged_runs.len(), 3);
+
+    let err_key = Some(DiagnosticKey::RunInterrupted.as_key());
+    let cases = [
+        (&subagent.id, RunStatus::Interrupted, Some("daemon_restart")),
+        (&cron.id, RunStatus::Failed, None),
+        (&default_run.id, RunStatus::Failed, None),
+    ];
+    for (run_id, expected_status, expected_stop_reason) in cases {
+        let expected = (expected_status, expected_stop_reason, err_key);
+        let in_batch = batch
+            .recovered_runs
+            .iter()
+            .find(|r| r.id == *run_id)
+            .ok_or("missing recovered run in batch")?;
+        let in_db = storage
+            .get_agent_run(run_id)?
+            .ok_or("missing recovered run in sqlite")?;
+        let in_log = logged_runs
+            .iter()
+            .find(|r| r.id == *run_id)
+            .ok_or("missing recovered run in engine_events_log")?;
+        assert_eq!(summary(in_batch), expected);
+        assert_eq!(summary(&in_db), expected);
+        assert_eq!(summary(in_log), expected);
+    }
+
+    assert!(
+        batch
+            .recovered_runs
+            .iter()
+            .all(|r| r.id != stopped_subagent.id)
+    );
+    assert!(logged_runs.iter().all(|r| r.id != stopped_subagent.id));
+    let parked = storage
+        .get_agent_run(&stopped_subagent.id)?
+        .ok_or("missing stopped subagent run")?;
+    assert_eq!(summary(&parked), (RunStatus::Stopped, Some("parked"), None));
     Ok(())
 }
