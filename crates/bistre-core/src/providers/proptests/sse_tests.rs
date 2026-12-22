@@ -145,7 +145,7 @@ fn id_field_records_valid_values_and_rejects_nul_or_oversized() -> BistreResult<
     let at_cap = format!("id: {max_valid}\n");
     framer.push_bytes(at_cap.as_bytes())?;
     assert_eq!(framer.last_event_id(), Some(max_valid.as_str()));
-    assert!(framer.finish().is_empty());
+    assert_eq!(framer.finish(), Vec::<String>::new());
     Ok(())
 }
 
@@ -157,10 +157,10 @@ fn sse_control_and_comment_lines_set_sse_flag_without_buffering_plain_body() -> 
         b"retry: 3000\n",
     ] {
         let mut framer = SseFramer::new();
-        assert!(framer.push_bytes(sample)?.is_empty());
+        assert_eq!(framer.push_bytes(sample)?, Vec::<String>::new());
         assert!(framer.saw_sse_field);
-        assert!(framer.plain_body.is_empty());
-        assert!(framer.finish().is_empty());
+        assert_eq!(framer.plain_body, "");
+        assert_eq!(framer.finish(), Vec::<String>::new());
     }
     Ok(())
 }
