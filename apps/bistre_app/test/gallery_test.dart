@@ -23,14 +23,16 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'gallery_scenes_responsive.dart';
+import 'gallery_scenes_settings.dart';
+import 'gallery_scenes_surfaces.dart';
 import 'gallery_sheets.dart';
-import 'gallery_spend_fixture.dart';
 import 'support/fake_context.dart' show kTestChatModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 
-/// Maximum committed Linux baselines permitted under the lean pairwise budget.
-const int kMaxGalleryBaselines = 40;
+/// Maximum committed Linux baselines permitted under the expanded pairwise budget.
+const int kMaxGalleryBaselines = 96;
 
 void main() {
   testWidgets('gallery: 2-way pairwise covering matrix and golden bijection', (
@@ -44,7 +46,9 @@ void main() {
     await _shootPairwiseCore(g);
     await _shootShellStates(g, now);
     await _shootPopovers(g);
-    await _shootSettings(g);
+    await shootSettingsGalleryScenes(g);
+    await shootSurfaceGalleryScenes(g);
+    await shootResponsiveAndAccessibilityGalleryScenes(g);
     await _shootStress(g);
     await _shootCompositeSheets(tester, g);
 
@@ -265,74 +269,6 @@ Future<void> _shootPopovers(GalleryShooter g) async {
   );
 }
 
-Future<void> _shootSettings(GalleryShooter g) async {
-  await g.shoot(
-    'settings-providers',
-    fixtures: seedMultiKeyProvider,
-    prepare: (s) => _openTab(s, SettingsTab.providers),
-  );
-  await g.shoot(
-    'settings-assistants-narrow-640',
-    size: GallerySize.narrow640,
-    prepare: (s) => _openTab(s, SettingsTab.assistants),
-  );
-  await g.shoot(
-    'settings-projects-editor-phone-ar-200',
-    size: GallerySize.phone,
-    textScale: 2.0,
-    locale: 'ar',
-    fixtures: (gw) => gw.seedProject(),
-    prepare: (s) async {
-      s.ctrl.openProjectSettings('p-novel');
-      await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
-    'settings-appearance-desktop-200',
-    theme: 'dark_slate',
-    textScale: 2.0,
-    prepare: (s) => _openTab(s, SettingsTab.appearance),
-  );
-  await g.shoot(
-    'settings-appearance-phone-200',
-    size: GallerySize.phone,
-    textScale: 2.0,
-    theme: 'day',
-    prepare: (s) => _openTab(s, SettingsTab.appearance),
-  );
-  await g.shoot(
-    'settings-trust-capped',
-    fixtures: (gw) => gw.on<EngineWalletSpendBreakdown>(
-      'getWalletSpendBreakdown',
-      (_) => kGalleryCappedSpendBreakdown,
-    ),
-    prepare: (s) async {
-      await s.ctrl.updateSettings(
-        s.ctrl.settings.copyWith(walletDailyCeilingMicros: 5000000),
-        quiet: true,
-      );
-      await _openTab(s, SettingsTab.trust);
-    },
-  );
-  await g.shoot(
-    'settings-agent',
-    fixtures: seedContextAndSkills,
-    prepare: (s) async {
-      await (
-        s.ctrl.setWorkspaceRootPath('/workspace/bistre'),
-        s.ctrl.ensureLibraryLoaded(),
-      ).wait;
-      await s.ctrl.refreshMemorySkillsAndCron();
-      await _openTab(s, SettingsTab.agent);
-    },
-  );
-  await g.shoot(
-    'settings-updates',
-    theme: 'warm_ivory',
-    prepare: (s) => _openTab(s, SettingsTab.updates),
-  );
-}
-
 Future<void> _shootStress(GalleryShooter g) async {
   await g.shoot(
     'stress-long-strings-phone-200',
@@ -410,7 +346,7 @@ Future<void> _shootAsidesSheet(
     g.written,
     g.problems,
     'sheet-asides-and-overlays.png',
-    const Size(1280, 880),
+    const Size(1360, 1020),
     BistreThemeData.warmSepia,
     buildAsidesSheet(ctrl),
     afterPump: () async {
@@ -485,11 +421,6 @@ Future<void> _shootSettingsControlsSheet(
   modelFocus.dispose();
   ctrl.dispose();
   await gw.shutdown();
-}
-
-Future<void> _openTab(GalleryScene s, SettingsTab tab) async {
-  s.ctrl.openSettings(tab);
-  await s.tester.pumpAndSettle();
 }
 
 Future<void> _openLongChat(GalleryScene s) async {
