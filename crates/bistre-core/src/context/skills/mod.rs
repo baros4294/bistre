@@ -344,6 +344,16 @@ fn read_skill_md_confined(skill_md_path: &Path) -> String {
     .map_or_else(String::new, |(text, _)| text)
 }
 
+/// Input parameters for toggling a skill's global or per-thread enabled state.
+pub(crate) struct SkillToggleRequest<'a> {
+    /// Opaque skill slug (e.g. `ws0:foo`, `app:bar`, `user:baz`).
+    pub(crate) slug: &'a str,
+    /// Target enabled state.
+    pub(crate) enabled: bool,
+    /// Optional thread ID for a per-thread override (`None` toggles globally).
+    pub(crate) thread_id: Option<&'a str>,
+}
+
 /// Sets global or per-thread enable/disable state for one opaque skill slug.
 pub(crate) fn set_skill_enabled(
     storage: &StorageHandle,
@@ -358,9 +368,11 @@ pub(crate) fn set_skill_enabled(
         storage,
         data_dir,
         workspace_roots,
-        slug,
-        enabled,
-        thread_id,
+        &SkillToggleRequest {
+            slug,
+            enabled,
+            thread_id,
+        },
         home.as_deref(),
     )
 }
@@ -370,28 +382,26 @@ pub(crate) fn set_skill_enabled_with_home(
     storage: &StorageHandle,
     data_dir: &Path,
     workspace_roots: &[PathBuf],
-    slug: &str,
-    enabled: bool,
-    thread_id: Option<&str>,
+    req: &SkillToggleRequest<'_>,
     home_dir: Option<&Path>,
 ) -> BistreResult<SkillStateEntry> {
-    let clean_slug = slug.trim();
+    let clean_slug = req.slug.trim();
     if clean_slug.is_empty() {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "skill_slug_empty",
         ));
     }
-    if let Some(tid) = thread_id {
+    if let Some(tid) = req.thread_id {
         let key = format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}");
         let mut map = load_bool_map(storage, &key)?;
-        map.insert(clean_slug.to_owned(), enabled);
+        map.insert(clean_slug.to_owned(), req.enabled);
         let serialized = serde_json::to_string(&map)
             .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
         storage.set_kv_meta(key, serialized)?;
     } else {
         let mut set = load_string_set(storage, KV_GLOBAL_DISABLED)?;
-        if enabled {
+        if req.enabled {
             set.remove(clean_slug);
         } else {
             set.insert(clean_slug.to_owned());
@@ -403,7 +413,8 @@ pub(crate) fn set_skill_enabled_with_home(
         storage.set_kv_meta(KV_GLOBAL_DISABLED.to_owned(), serialized)?;
     }
 
-    let all = list_skills_state_with_home(storage, data_dir, workspace_roots, thread_id, home_dir)?;
+    let all =
+        list_skills_state_with_home(storage, data_dir, workspace_roots, req.thread_id, home_dir)?;
     all.into_iter()
         .find(|e| e.slug == clean_slug)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))

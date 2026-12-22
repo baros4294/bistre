@@ -10,8 +10,8 @@ use crate::agent_context::{
     WorkspaceToolRun, append_agent_prompt_context_with_home, run_workspace_file_tool,
 };
 use crate::context::skills::{
-    dispatch_skill_load_with_home, dispatch_skill_resource_with_home, list_skills_state_with_home,
-    set_skill_enabled_with_home,
+    SkillToggleRequest, dispatch_skill_load_with_home, dispatch_skill_resource_with_home,
+    list_skills_state_with_home, set_skill_enabled_with_home,
 };
 use crate::tools::ReadLedger;
 
@@ -22,6 +22,18 @@ fn write_file(path: &Path, text: &str) -> TestResult {
         std::fs::create_dir_all(parent)?;
     }
     bistre_protocol::atomic_write_bytes(path, text.as_bytes())?;
+    Ok(())
+}
+
+fn assert_tokens_in_order(haystack: &str, tokens: &[&str]) -> TestResult {
+    let mut prev = 0_usize;
+    for token in tokens {
+        let pos = haystack
+            .find(token)
+            .ok_or_else(|| format!("missing {token}"))?;
+        assert!(pos >= prev, "out of order: {token}");
+        prev = pos;
+    }
     Ok(())
 }
 
@@ -71,22 +83,17 @@ fn static_precedence_and_trust_off_load_layered_rules() -> TestResult {
     assert!(!off_prompt.contains("CODEX_GLOBAL_RULE"), "{off_prompt}");
     assert!(!off_prompt.contains("SCOPED_API_RULE"), "{off_prompt}");
 
-    let ordered_default = [
-        "APP_GLOBAL_RULE",
-        "WS_AGENTS_RULE",
-        "WS_CLAUDE_RULE",
-        "WS_OVERRIDE_RULE",
-        "WS_LOCAL_RULE",
-        "UNCONDITIONAL_STYLE",
-    ];
-    let mut prev = 0_usize;
-    for token in ordered_default {
-        let pos = off_prompt
-            .find(token)
-            .ok_or_else(|| format!("missing {token}"))?;
-        assert!(pos >= prev, "out of order: {token}");
-        prev = pos;
-    }
+    assert_tokens_in_order(
+        &off_prompt,
+        &[
+            "APP_GLOBAL_RULE",
+            "WS_AGENTS_RULE",
+            "WS_CLAUDE_RULE",
+            "WS_OVERRIDE_RULE",
+            "WS_LOCAL_RULE",
+            "UNCONDITIONAL_STYLE",
+        ],
+    )?;
 
     storage.set_kv_meta(EXTERNAL_USER_DIRS_META_KEY.to_owned(), "true".to_owned())?;
     let mut opt_in_prompt = "Base".to_owned();
@@ -97,22 +104,17 @@ fn static_precedence_and_trust_off_load_layered_rules() -> TestResult {
         &mut opt_in_prompt,
         Some(&home),
     );
-    let ordered_ext = [
-        "APP_GLOBAL_RULE",
-        "CODEX_GLOBAL_RULE",
-        "CLAUDE_GLOBAL_RULE",
-        "XDG_GLOBAL_RULE",
-        "PI_GLOBAL_RULE",
-        "WS_AGENTS_RULE",
-    ];
-    let mut prev_ext = 0_usize;
-    for token in ordered_ext {
-        let pos = opt_in_prompt
-            .find(token)
-            .ok_or_else(|| format!("missing {token}"))?;
-        assert!(pos >= prev_ext, "out of order: {token}");
-        prev_ext = pos;
-    }
+    assert_tokens_in_order(
+        &opt_in_prompt,
+        &[
+            "APP_GLOBAL_RULE",
+            "CODEX_GLOBAL_RULE",
+            "CLAUDE_GLOBAL_RULE",
+            "XDG_GLOBAL_RULE",
+            "PI_GLOBAL_RULE",
+            "WS_AGENTS_RULE",
+        ],
+    )?;
     Ok(())
 }
 
@@ -297,15 +299,7 @@ fn cross_harness_workspace_skills_dedup_and_load_with_opaque_slugs() -> TestResu
     Ok(())
 }
 
-#[test]
-fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> TestResult {
-    let tmp = tempdir()?;
-    let data_dir = tmp.path().join("data");
-    let home = tmp.path().join("home");
-    let ws = tmp.path().join("ws");
-    std::fs::create_dir_all(&data_dir)?;
-    std::fs::create_dir_all(&ws)?;
-
+fn seed_user_global_skills(home: &Path) -> TestResult {
     write_file(
         &home.join(".agents/skills/user-agents/SKILL.md"),
         "---\nname: user-agents\ndescription: User agents skill\n---\nUSER_AGENTS_BODY",
@@ -317,7 +311,18 @@ fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> Test
     write_file(
         &home.join(".claude/skills/user-claude/ref.txt"),
         "USER_RESOURCE_OK",
-    )?;
+    )
+}
+
+#[test]
+fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> TestResult {
+    let tmp = tempdir()?;
+    let data_dir = tmp.path().join("data");
+    let home = tmp.path().join("home");
+    let ws = tmp.path().join("ws");
+    std::fs::create_dir_all(&data_dir)?;
+    std::fs::create_dir_all(&ws)?;
+    seed_user_global_skills(&home)?;
 
     let storage = StorageHandle::open_test_ephemeral(data_dir.join("user_skills.sqlite"))?;
     storage.set_kv_meta("agent.workspace_root".to_owned(), ws.display().to_string())?;
@@ -351,9 +356,11 @@ fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> Test
         &storage,
         &data_dir,
         &roots,
-        "user:user-agents",
-        false,
-        Some(&thread.id),
+        &SkillToggleRequest {
+            slug: "user:user-agents",
+            enabled: false,
+            thread_id: Some(&thread.id),
+        },
         Some(&home),
     )?;
     assert!(disabled.not_sent);
