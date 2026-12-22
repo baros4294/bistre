@@ -186,4 +186,65 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'realFfiRoundtripEnvironment injects test passphrase on Linux when unset',
+    () {
+      expect(
+        realFfiRoundtripEnvironment(
+          isLinux: true,
+          baseEnvironment: const <String, String>{},
+        ),
+        equals(const <String, String>{
+          'BISTRE_VAULT_PASSPHRASE': 'ci-test-only-vault-passphrase',
+        }),
+      );
+    },
+  );
+
+  test(
+    'realFfiRoundtripEnvironment injects test passphrase on Linux when empty',
+    () {
+      expect(
+        realFfiRoundtripEnvironment(
+          isLinux: true,
+          baseEnvironment: const <String, String>{
+            'BISTRE_VAULT_PASSPHRASE': '',
+          },
+        ),
+        equals(const <String, String>{
+          'BISTRE_VAULT_PASSPHRASE': 'ci-test-only-vault-passphrase',
+        }),
+      );
+    },
+  );
+
+  test('realFfiRoundtripEnvironment preserves preset passphrase on Linux', () {
+    expect(
+      realFfiRoundtripEnvironment(
+        isLinux: true,
+        baseEnvironment: const <String, String>{
+          'BISTRE_VAULT_PASSPHRASE': 'custom-caller-passphrase',
+        },
+      ),
+      isNull,
+    );
+  });
+
+  test('realFfiRoundtripEnvironment returns null on non-Linux hosts', () {
+    expect(
+      realFfiRoundtripEnvironment(
+        isLinux: false,
+        baseEnvironment: const <String, String>{},
+      ),
+      isNull,
+    );
+    expect(
+      realFfiRoundtripEnvironment(
+        isLinux: false,
+        baseEnvironment: const <String, String>{'BISTRE_VAULT_PASSPHRASE': ''},
+      ),
+      isNull,
+    );
+  });
 }
