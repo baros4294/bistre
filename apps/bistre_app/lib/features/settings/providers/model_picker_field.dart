@@ -192,10 +192,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     final clean = id.trim();
     if (!isImeComposing(widget.textController.value) &&
         widget.textController.text != clean) {
-      widget.textController.value = TextEditingValue(
-        text: clean,
-        selection: TextSelection.collapsed(offset: clean.length),
-      );
+      widget.textController.setTextCollapsed(clean);
     }
     _openedWith = clean;
     _close(restoreFocus: true);
@@ -360,7 +357,6 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
             offset: Offset(shift, v.openBelow ? 4 : -4),
             child: FolioFadeSlide(
               beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
-              fade: false,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               child: TapRegion(
                 groupId: _tapGroup,

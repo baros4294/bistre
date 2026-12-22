@@ -15,11 +15,13 @@ export 'folio_skeleton_rows.dart';
 
 /// Shared async panel renderer for [AsyncPanelState].
 ///
-/// Renders [FolioSkeletonRows] on initial load, an indeterminate [FolioProgressBar] above
-/// dimmed prior content while refreshing, [emptyBuilder] when settled empty, and an inline
-/// error card pairing a geometric [BistreStatusMark] with a localized `Retry` button on error.
-/// Loading, empty, and error state transitions are announced via [BistreLiveStatus].
+/// Renders [FolioSkeletonRows] on initial load, an indeterminate [FolioProgressBar] inside a
+/// reserved top slot above prior content while refreshing (zero vertical layout shift and zero
+/// offscreen `OpacityLayer`), [emptyBuilder] when settled empty, and an inline error card
+/// pairing a geometric [BistreStatusMark] with a localized `Retry` button on error.
+/// Loading, refreshing, empty, and error state transitions are announced via [BistreLiveStatus].
 class FolioAsyncPanel<T> extends StatelessWidget {
+  static const double _kProgressSlotHeight = 2.5;
   const FolioAsyncPanel({
     super.key,
     required this.state,
@@ -89,6 +91,12 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     final defaultErrorText =
         errorMessage ?? l10n.t(L10nKey.asyncPanelLoadFailed);
 
+    Widget withTopSlot(Widget slot, T data) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [slot, builder(context, data)],
+    );
+
     final (announcement, content) = switch (state) {
       AsyncPanelLoading<T>() => (
         loadingText,
@@ -101,23 +109,19 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       ),
       AsyncPanelRefreshing<T>(:final data) => (
         loadingText,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FolioProgressBar(
-              progress: null,
-              reduceMotionOverride: reduceMotionOverride,
-              semanticsLabel: loadingText,
-            ),
-            FadeTransition(
-              opacity: const AlwaysStoppedAnimation<double>(0.65),
-              child: builder(context, data),
-            ),
-          ],
+        withTopSlot(
+          FolioProgressBar(
+            progress: null,
+            reduceMotionOverride: reduceMotionOverride,
+            semanticsLabel: loadingText,
+          ),
+          data,
         ),
       ),
-      AsyncPanelReady<T>(:final data) => ('', builder(context, data)),
+      AsyncPanelReady<T>(:final data) => (
+        '',
+        withTopSlot(const SizedBox(height: _kProgressSlotHeight), data),
+      ),
       AsyncPanelEmpty<T>() => (emptyAnnouncement ?? '', emptyBuilder(context)),
       AsyncPanelError<T>(:final message) => (
         errorAnnouncement ?? message ?? defaultErrorText,
