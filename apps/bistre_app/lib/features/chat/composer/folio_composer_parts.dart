@@ -11,8 +11,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/agent/mcp_permission_helpers.dart'
     show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
-import 'composer_folder_button.dart';
-import 'composer_prompt_session.dart';
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
@@ -428,40 +426,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
     prompts: ctrl.userPromptTemplates,
   );
   return <ComposerTriggerItem>[...filtered, ...promptItems];
-}
-
-final RegExp _kAtMentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
-
-/// Applies a selected `/` or `@` trigger menu [token] to the composer.
-void applyComposerTriggerOption({
-  required String token,
-  required FolioController ctrl,
-  required TextEditingController textController,
-  required FocusNode focusNode,
-  required BistreLocalizationController l10n,
-  required GlobalKey<ComposerPromptHostState> promptHostKey,
-  required ValueChanged<String> setComposerText,
-  required bool Function() isMounted,
-}) {
-  if (token == '@mount') {
-    setComposerText(textController.text.replaceFirst(_kAtMentionTailRe, ''));
-    unawaited(chooseChatFolder(ctrl, token, add: false));
-    return;
-  }
-  if (tryApplyPromptTriggerToken(ctrl, token, promptHostKey)) return;
-  if (token.startsWith('/')) {
-    runComposerSlashCommand(
-      token: token,
-      ctrl: ctrl,
-      textController: textController,
-      focusNode: focusNode,
-      l10n: l10n,
-      isMounted: isMounted,
-    );
-    return;
-  }
-  setComposerText(textController.text.replaceFirst(_kAtMentionTailRe, token));
-  focusNode.requestFocus();
 }
 
 /// The composer chips the active model's catalog entry calls for. Each shows for what the
