@@ -61,7 +61,7 @@ impl CachedCapability {
             "heal_gemini_step_list" => Some(Self::GeminiStepList),
             "heal_gemini_turn_list" => Some(Self::GeminiTurnList),
             "heal_strip_stream_options" => Some(Self::NoStreamOptions),
-            "heal_toggle_max_tokens_field" => Some(Self::UseMaxCompletionTokens),
+            "heal_use_max_completion_tokens" => Some(Self::UseMaxCompletionTokens),
             "heal_strip_sampling_params" => Some(Self::NoSamplingWithThinking),
             "heal_strip_thinking_display" => Some(Self::NoAnthropicThinkingDisplay),
             "heal_thinking_level_to_budget" => Some(Self::GeminiThinkingBudget),
