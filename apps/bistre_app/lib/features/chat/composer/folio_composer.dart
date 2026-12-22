@@ -532,7 +532,7 @@ class _FolioComposerState extends State<FolioComposer> {
                               quote: quote,
                               onClear: ctrl.clearQuote,
                             ),
-                          if (_triggerPrefix.isNotEmpty)
+                          if (_triggerPrefix.isNotEmpty) ...[
                             ListenableBuilder(
                               listenable: ctrl.catalog,
                               builder: (context, _) {
@@ -569,6 +569,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                 );
                               },
                             ),
+                          ],
                           if (ctrl.attachments.isNotEmpty) ...[
                             BistreSpacing.steb(
                               BistreSpacing.s12,

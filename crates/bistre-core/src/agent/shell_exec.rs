@@ -13,49 +13,10 @@ const SCRIPT_SHIM_EXTENSIONS: &[&str] = &[
     "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "com", "hta", "msc",
 ];
 
-const NEVER_GRANTED_EXES: &[&str] = &[
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "fish",
-    "cmd",
-    "pwsh",
-    "powershell",
-    "python",
-    "python3",
-    "node",
-    "deno",
-    "bun",
-    "perl",
-    "ruby",
-    "php",
-    "lua",
-    "awk",
-    "sed",
-    "find",
-    "xargs",
-    "env",
-    "sudo",
-    "su",
-    "doas",
-    "pkexec",
-    "rm",
-    "rmdir",
-    "del",
-    "chmod",
-    "chown",
-    "dd",
-    "mkfs",
-    "curl",
-    "wget",
-    "nc",
-    "ncat",
-    "ssh",
-    "scp",
-    "rsync",
-    "tar",
-];
+const NEVER_GRANTED_EXES: &str = "
+    sh bash zsh dash fish cmd pwsh powershell python python3 node deno bun perl ruby php lua
+    awk sed find xargs env sudo su doas pkexec rm rmdir del chmod chown dd mkfs curl wget nc
+    ncat ssh scp rsync tar";
 
 const SCOPED_TOOL_EXES: &[&str] = &[
     "cargo", "rustc", "rustup", "flutter", "dart", "git", "just", "npm", "pnpm", "yarn", "pytest",
@@ -345,7 +306,9 @@ pub fn parse_direct_invocation_syntax(raw_cmd: &str, windows: bool) -> Option<Pa
         return None;
     }
     let exe_stem = normalize_exe_stem(exe_raw);
-    if NEVER_GRANTED_EXES.contains(&exe_stem.as_str())
+    if NEVER_GRANTED_EXES
+        .split_ascii_whitespace()
+        .any(|e| e == exe_stem)
         || exe_stem.starts_with("python")
         || !SCOPED_TOOL_EXES.contains(&exe_stem.as_str())
     {
