@@ -263,9 +263,9 @@ fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
         .iter()
         .rev()
         .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
-    let Ok(meta) = serde_json::from_str::<Value>(last_asst.provider_meta_json.as_deref()?) else {
-        return None;
-    };
+    let meta = crate::ok_opt(serde_json::from_str::<Value>(
+        last_asst.provider_meta_json.as_deref()?,
+    ))?;
     let usage = meta.get("usage")?;
     let input = usage
         .get("input_tokens")
@@ -276,14 +276,13 @@ fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let total_in = input.saturating_add(cached);
-    if total_in == 0 {
-        return None;
-    }
-    let pct = cached.saturating_mul(100) / total_in;
-    match u8::try_from(pct.min(100)) {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    }
+    (total_in > 0)
+        .then(|| {
+            crate::ok_opt(u8::try_from(
+                (cached.saturating_mul(100) / total_in).min(100),
+            ))
+        })
+        .flatten()
 }
 
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.

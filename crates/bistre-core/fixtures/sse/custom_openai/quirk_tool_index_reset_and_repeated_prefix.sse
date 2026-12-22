@@ -1,0 +1,10 @@
+data: {"id":"cmpl_q_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"re","arguments":""}}]}}]}
+
+data: {"id":"cmpl_q_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"path\":\"a.rs\",}"}}]}}]}
+
+data: {"id":"cmpl_q_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"write","arguments":"{\"path\":\"b.rs\""}}]}}]}
+
+data: {"id":"cmpl_q_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_bad","type":"function","function":{"name":"bad_args","arguments":"[1,2,3]"}}]}}]}
+
+data: {"id":"cmpl_q_1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+

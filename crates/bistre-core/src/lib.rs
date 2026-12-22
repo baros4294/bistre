@@ -69,6 +69,8 @@ pub(crate) use providers::{
     provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
 };
 
+pub(crate) use events::ok_opt;
+
 /// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
 macro_rules! compile_static_regex {
     ($pat:expr, $context:expr) => {
@@ -115,7 +117,10 @@ pub use platform::diag_log::{
     record_slow_cold_start, record_slow_query,
 };
 #[doc(hidden)]
-pub use providers::{sse::SseFramer, wire_stream::StreamState};
+pub use providers::{
+    sse::{SseFrame, SseFramer},
+    wire_stream::StreamState,
+};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -665,23 +670,21 @@ impl InProcessEngine {
         }
         self.active_runs.fetch_add(1, Ordering::SeqCst);
         let power_lease = self.power.acquire_run_lease(format!("Bistre run {title}"));
-        let started_ev = EngineEvent::RunStarted {
-            thread_id: thread_id.to_owned(),
-            node_id: stream_node_id.to_owned(),
-        };
-        emit_logged(
-            &self.storage,
-            &self.events_tx,
-            Some(thread_id.to_owned()),
-            started_ev,
+        let (started_ev, run_ev) = (
+            EngineEvent::RunStarted {
+                thread_id: thread_id.to_owned(),
+                node_id: stream_node_id.to_owned(),
+            },
+            EngineEvent::RunStateChanged { run: durable_run },
         );
-        let run_ev = EngineEvent::RunStateChanged { run: durable_run };
-        emit_logged(
-            &self.storage,
-            &self.events_tx,
-            Some(thread_id.to_owned()),
-            run_ev,
-        );
+        for ev in [started_ev, run_ev] {
+            emit_logged(
+                &self.storage,
+                &self.events_tx,
+                Some(thread_id.to_owned()),
+                ev,
+            );
+        }
         emit(
             &self.events_tx,
             EngineEvent::PowerStatusChanged {
