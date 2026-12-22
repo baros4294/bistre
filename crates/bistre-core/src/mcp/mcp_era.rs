@@ -19,7 +19,7 @@ pub(crate) const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// JSON-RPC error codes the MCP spec reserves for itself (`UnsupportedProtocolVersion` = `-32022`).
 const MCP_SPEC_ERROR_CODES: RangeInclusive<i64> = -32099..=-32020;
 /// Most HTTP servers whose era (and legacy session) is remembered at once.
-const MAX_HTTP_ERAS: usize = 64;
+pub(crate) const MAX_HTTP_ERAS: usize = 64;
 /// Maximum byte length for a discovered MCP tool name (`D1-04`).
 const MAX_MCP_TOOL_NAME_BYTES: usize = 128;
 /// Maximum byte length for a discovered MCP tool description (`D1-04`).

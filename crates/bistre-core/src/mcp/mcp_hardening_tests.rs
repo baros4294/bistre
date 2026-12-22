@@ -18,16 +18,18 @@ use crate::mcp::client::{
 };
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::mcp::mcp_era::{
-    HttpEra, auth_epoch, bump_auth_epoch, cached_http_era, http_era_key, remember_http_era,
-    wrap_mcp_result,
+    HttpEra, MAX_HTTP_ERAS, auth_epoch, bump_auth_epoch, cached_http_era, http_era_key,
+    remember_http_era, wrap_mcp_result,
 };
 use crate::mcp::mcp_listen::{StreamEnd, listen_once};
 use crate::mcp::mcp_refresh::effective_bearer_token;
 use crate::mcp::mcp_stdio::{
     call_stdio_mcp_tool_with_env, close_stdio_session, mark_stdio_session_idle_for_test,
-    reset_stdio_restart_budget,
+    protect_test_stdio_session, reset_stdio_restart_budget, unprotect_test_stdio_session,
 };
-use crate::mcp::mcp_support::{MAX_MCP_SCHEMA_DESCRIPTION_BYTES, MAX_MCP_SCHEMA_PATTERN_BYTES};
+use crate::mcp::mcp_support::{
+    BoundedLru, HTTP_ERAS_TEST_LOCK, MAX_MCP_SCHEMA_DESCRIPTION_BYTES, MAX_MCP_SCHEMA_PATTERN_BYTES,
+};
 use crate::mcp::mcp_tasks::{TaskRpc, await_task};
 use crate::mcp::oauth::{OAuthTokenSet, force_refresh_oauth_access_token, save_oauth_tokens};
 use crate::mcp::sanitize::sanitize_mcp_input_schema;
@@ -439,13 +441,17 @@ async fn sse_drop_resumes_with_last_event_id_for_tool_call_and_listen() -> TestR
 
 #[tokio::test]
 async fn single_call_cancellation_does_not_teardown_shared_legacy_session() -> TestResult {
+    let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}});
+    let warm_ok =
+        json!({"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"warm"}]}});
     let call_ok =
-        json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"still-alive"}]}});
+        json!({"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"still-alive"}]}});
     let mock = MockServer::start(vec![
         Scripted::status(404),
         Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "shared-sess-1"),
         Scripted::status(202),
+        Scripted::json(200, &warm_ok),
         Scripted::sse("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n")
             .then_hang(),
         Scripted::json(200, &call_ok),
@@ -455,6 +461,16 @@ async fn single_call_cancellation_does_not_teardown_shared_legacy_session() -> T
     let dir = tempdir()?;
     let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
     let transport = McpHttpTransport::new();
+
+    let warm_req = McpCallRequest {
+        tool_name: "warm",
+        arguments: &json!({}),
+        data_dir: None,
+        cancel: CancellationToken::new(),
+    };
+    let warm = call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &warm_req).await?;
+    assert_eq!(warm.text, "warm");
+    assert!(cached_http_era(&http_era_key(&cfg)).is_some());
 
     let cancel = CancellationToken::new();
     let cancel_bg = cancel.clone();
@@ -499,6 +515,7 @@ async fn stdio_serializes_idle_ping_caches_era_retries_death_and_cancels_promptl
     let dir = tempdir()?;
     let log = dir.path().join("stdio-hardening.log");
     let cfg = mock_stdio_server("stdio-hardening-srv", Some(&log))?;
+    protect_test_stdio_session(&cfg.id);
     reset_stdio_restart_budget(&cfg.id);
 
     // 1. Initial call probes era once and establishes session.
@@ -542,6 +559,7 @@ async fn stdio_serializes_idle_ping_caches_era_retries_death_and_cancels_promptl
     assert!(t0.elapsed() < Duration::from_millis(250));
 
     close_stdio_session(&cfg.id);
+    unprotect_test_stdio_session(&cfg.id);
     let lines = std::fs::read_to_string(&log)?;
     assert_eq!(lines.lines().filter(|l| *l == "ping").count(), 1);
     assert_eq!(lines.lines().filter(|l| *l == "discover").count(), 1);
@@ -550,42 +568,51 @@ async fn stdio_serializes_idle_ping_caches_era_retries_death_and_cancels_promptl
 
 #[test]
 fn lru_eviction_at_65_servers_evicts_only_least_recently_used_entry() {
+    // Exercise 65-entry LRU eviction on dedicated BoundedLru instances sized to MAX_HTTP_ERAS
+    // so parallel tests sharing global HTTP_ERAS / AUTH_EPOCHS are never evicted mid-flight.
     let prefix = "lru-65-srv";
-    for i in 0..64 {
-        let id = format!("{prefix}-{i}");
-        bump_auth_epoch(&id);
-        remember_http_era(&format!("{prefix}-key-{i}"), &id, HttpEra::Modern);
+    let mut epochs: BoundedLru<u64> = BoundedLru::new(MAX_HTTP_ERAS);
+    let mut eras: BoundedLru<HttpEra> = BoundedLru::new(MAX_HTTP_ERAS);
+    for i in 0..MAX_HTTP_ERAS {
+        epochs.insert(format!("{prefix}-{i}"), 1);
+        eras.insert(format!("{prefix}-key-{i}"), HttpEra::Modern);
     }
     // Touch entry 0 so entry 1 becomes the least recently used.
-    assert_eq!(auth_epoch(&format!("{prefix}-0")), 1);
+    assert_eq!(epochs.get(&format!("{prefix}-0")).copied(), Some(1));
     assert_eq!(
-        cached_http_era(&format!("{prefix}-key-0")),
+        eras.get(&format!("{prefix}-key-0")).cloned(),
         Some(HttpEra::Modern)
     );
 
     // Adding a 65th server evicts only entry 1, preserving entry 0 and entries 2..64.
-    bump_auth_epoch(&format!("{prefix}-64"));
-    remember_http_era(
-        &format!("{prefix}-key-64"),
-        &format!("{prefix}-64"),
-        HttpEra::Modern,
+    epochs.insert(format!("{prefix}-{MAX_HTTP_ERAS}"), 1);
+    eras.insert(format!("{prefix}-key-{MAX_HTTP_ERAS}"), HttpEra::Modern);
+
+    assert_eq!(epochs.get(&format!("{prefix}-1")), None);
+    assert_eq!(eras.get(&format!("{prefix}-key-1")), None);
+    assert_eq!(epochs.get(&format!("{prefix}-0")).copied(), Some(1));
+    assert_eq!(
+        eras.get(&format!("{prefix}-key-0")).cloned(),
+        Some(HttpEra::Modern)
+    );
+    assert_eq!(epochs.get(&format!("{prefix}-63")).copied(), Some(1));
+    assert_eq!(
+        eras.get(&format!("{prefix}-key-63")).cloned(),
+        Some(HttpEra::Modern)
+    );
+    assert_eq!(epochs.get(&format!("{prefix}-64")).copied(), Some(1));
+    assert_eq!(
+        eras.get(&format!("{prefix}-key-64")).cloned(),
+        Some(HttpEra::Modern)
     );
 
-    assert_eq!(auth_epoch(&format!("{prefix}-1")), 0);
-    assert_eq!(cached_http_era(&format!("{prefix}-key-1")), None);
-    assert_eq!(auth_epoch(&format!("{prefix}-0")), 1);
-    assert_eq!(
-        cached_http_era(&format!("{prefix}-key-0")),
-        Some(HttpEra::Modern)
-    );
-    assert_eq!(auth_epoch(&format!("{prefix}-63")), 1);
-    assert_eq!(
-        cached_http_era(&format!("{prefix}-key-63")),
-        Some(HttpEra::Modern)
-    );
-    assert_eq!(auth_epoch(&format!("{prefix}-64")), 1);
-    assert_eq!(
-        cached_http_era(&format!("{prefix}-key-64")),
-        Some(HttpEra::Modern)
-    );
+    // Smoke-check the global AUTH_EPOCHS and HTTP_ERAS caches on a single isolated key.
+    let _shared = HTTP_ERAS_TEST_LOCK.blocking_read();
+    let smoke_id = format!("{prefix}-global-smoke");
+    let smoke_key = format!("{prefix}-global-key");
+    let before = auth_epoch(&smoke_id);
+    bump_auth_epoch(&smoke_id);
+    assert_eq!(auth_epoch(&smoke_id), before + 1);
+    remember_http_era(&smoke_key, &smoke_id, HttpEra::Modern);
+    assert_eq!(cached_http_era(&smoke_key), Some(HttpEra::Modern));
 }

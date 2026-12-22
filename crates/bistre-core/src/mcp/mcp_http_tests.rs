@@ -316,6 +316,7 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
 
 #[tokio::test]
 async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> TestResult {
+    let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     for url in ["http://127.0.0.1:8080/mcp", "https://localhost/mcp"] {
         let err = validate_remote_mcp_url(url, false)
             .err()
@@ -365,6 +366,7 @@ async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> Tes
 
 #[tokio::test]
 async fn kv_write_seals_stdio_env_and_settings_export_scrubs_cli_secrets() -> TestResult {
+    let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     let dir = tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

@@ -390,3 +390,35 @@ impl crate::mcp_tasks::TaskRpc for StdioTaskRpc<'_> {
         .map(|(resp, _, _)| resp)
     }
 }
+
+#[cfg(test)]
+pub(crate) static HTTP_ERAS_TEST_LOCK: LazyLock<tokio::sync::RwLock<()>> =
+    LazyLock::new(|| tokio::sync::RwLock::new(()));
+
+#[cfg(test)]
+static PROTECTED_TEST_SESSIONS: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+
+#[cfg(test)]
+static CLOSE_ALL_TEST_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+#[cfg(test)]
+pub(crate) fn protect_test_stdio_session(server_id: &str) {
+    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").insert(server_id.to_owned());
+}
+
+#[cfg(test)]
+pub(crate) fn unprotect_test_stdio_session(server_id: &str) {
+    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").remove(server_id);
+}
+
+#[cfg(test)]
+pub(crate) fn is_protected_test_stdio_session(server_id: &str) -> bool {
+    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").contains(server_id)
+}
+
+#[cfg(test)]
+pub(crate) async fn lock_close_all_test() -> tokio::sync::MutexGuard<'static, ()> {
+    CLOSE_ALL_TEST_LOCK.lock().await
+}
