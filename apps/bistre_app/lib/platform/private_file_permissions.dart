@@ -24,21 +24,22 @@ typedef _U16P = ffi.Pointer<ffi.Uint16>;
 typedef _U32P = ffi.Pointer<ffi.Uint32>;
 typedef _I32P = ffi.Pointer<ffi.Int32>;
 typedef _VP = ffi.Pointer<ffi.Void>;
+typedef _IP = ffi.IntPtr;
+typedef _I32 = ffi.Int32;
+typedef _U32 = ffi.Uint32;
 
 bool _restrictPosixModeSync(String path, int mode) {
   try {
     final lib = ffi.DynamicLibrary.process();
-    final malloc = lib
-        .lookupFunction<_U8P Function(ffi.IntPtr), _U8P Function(int)>(
-          'malloc',
-        );
+    final malloc = lib.lookupFunction<_U8P Function(_IP), _U8P Function(int)>(
+      'malloc',
+    );
     final free = lib
         .lookupFunction<ffi.Void Function(_U8P), void Function(_U8P)>('free');
     final chmod = lib
-        .lookupFunction<
-          ffi.Int32 Function(_U8P, ffi.Uint32),
-          int Function(_U8P, int)
-        >('chmod');
+        .lookupFunction<_I32 Function(_U8P, _U32), int Function(_U8P, int)>(
+          'chmod',
+        );
     final bytes = utf8.encode(path);
     final ptr = malloc(bytes.length + 1);
     if (ptr == ffi.nullptr) return false;
@@ -66,70 +67,64 @@ class _Win32Sec {
     ffi.DynamicLibrary.open('advapi32.dll'),
   );
 
-  final ffi.DynamicLibrary kernel32;
-  final ffi.DynamicLibrary advapi32;
-  late final int heap = kernel32
-      .lookupFunction<ffi.IntPtr Function(), int Function()>(
-        'GetProcessHeap',
-      )();
+  final ffi.DynamicLibrary kernel32, advapi32;
+  late final int heap = kernel32.lookupFunction<_IP Function(), int Function()>(
+    'GetProcessHeap',
+  )();
   late final heapAlloc = kernel32
       .lookupFunction<
-        _VP Function(ffi.IntPtr, ffi.Uint32, ffi.IntPtr),
+        _VP Function(_IP, _U32, _IP),
         _VP Function(int, int, int)
       >('HeapAlloc');
   late final heapFree = kernel32
       .lookupFunction<
-        ffi.Int32 Function(ffi.IntPtr, ffi.Uint32, _VP),
+        _I32 Function(_IP, _U32, _VP),
         int Function(int, int, _VP)
       >('HeapFree');
   late final localFree = kernel32
       .lookupFunction<_VP Function(_VP), _VP Function(_VP)>('LocalFree');
   late final closeHandle = kernel32
-      .lookupFunction<ffi.Int32 Function(ffi.IntPtr), int Function(int)>(
-        'CloseHandle',
-      );
+      .lookupFunction<_I32 Function(_IP), int Function(int)>('CloseHandle');
   late final getCurrentProcess = kernel32
-      .lookupFunction<ffi.IntPtr Function(), int Function()>(
-        'GetCurrentProcess',
-      );
+      .lookupFunction<_IP Function(), int Function()>('GetCurrentProcess');
   late final openProcessToken = advapi32
       .lookupFunction<
-        ffi.Int32 Function(ffi.IntPtr, ffi.Uint32, ffi.Pointer<ffi.IntPtr>),
-        int Function(int, int, ffi.Pointer<ffi.IntPtr>)
+        _I32 Function(_IP, _U32, ffi.Pointer<_IP>),
+        int Function(int, int, ffi.Pointer<_IP>)
       >('OpenProcessToken');
   late final getTokenInfo = advapi32
       .lookupFunction<
-        ffi.Int32 Function(ffi.IntPtr, ffi.Uint32, _VP, ffi.Uint32, _U32P),
+        _I32 Function(_IP, _U32, _VP, _U32, _U32P),
         int Function(int, int, _VP, int, _U32P)
       >('GetTokenInformation');
   late final convertSid = advapi32
       .lookupFunction<
-        ffi.Int32 Function(_VP, ffi.Pointer<_U16P>),
+        _I32 Function(_VP, ffi.Pointer<_U16P>),
         int Function(_VP, ffi.Pointer<_U16P>)
       >('ConvertSidToStringSidW');
   late final convertSddl = advapi32
       .lookupFunction<
-        ffi.Int32 Function(_U16P, ffi.Uint32, ffi.Pointer<_VP>, _U32P),
+        _I32 Function(_U16P, _U32, ffi.Pointer<_VP>, _U32P),
         int Function(_U16P, int, ffi.Pointer<_VP>, _U32P)
       >('ConvertStringSecurityDescriptorToSecurityDescriptorW');
   late final getSdDacl = advapi32
       .lookupFunction<
-        ffi.Int32 Function(_VP, _I32P, ffi.Pointer<_VP>, _I32P),
+        _I32 Function(_VP, _I32P, ffi.Pointer<_VP>, _I32P),
         int Function(_VP, _I32P, ffi.Pointer<_VP>, _I32P)
       >('GetSecurityDescriptorDacl');
   late final setNamedSec = advapi32
       .lookupFunction<
-        ffi.Uint32 Function(_U16P, ffi.Uint32, ffi.Uint32, _VP, _VP, _VP, _VP),
+        _U32 Function(_U16P, _U32, _U32, _VP, _VP, _VP, _VP),
         int Function(_U16P, int, int, _VP, _VP, _VP, _VP)
       >('SetNamedSecurityInfoW');
 
-  ffi.Pointer<ffi.Void> allocZero(int bytes) => heapAlloc(heap, 0x08, bytes);
+  _VP allocZero(int bytes) => heapAlloc(heap, 0x08, bytes);
 
-  void freeHeap(ffi.Pointer<ffi.Void> ptr) {
+  void freeHeap(_VP ptr) {
     if (ptr != ffi.nullptr) heapFree(heap, 0, ptr);
   }
 
-  ffi.Pointer<ffi.Uint16> toUtf16(String text) {
+  _U16P toUtf16(String text) {
     final units = text.codeUnits;
     final ptr = allocZero((units.length + 1) * 2).cast<ffi.Uint16>();
     if (ptr == ffi.nullptr) return ptr;

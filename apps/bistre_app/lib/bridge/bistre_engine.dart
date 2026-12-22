@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 
-import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
@@ -14,6 +13,7 @@ import 'engine_records.dart';
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
+import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
 export 'engine_events.dart';
@@ -33,7 +33,8 @@ class FrbBistreEngineGateway
         FrbPromptRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
-        FrbSubagentRpcMixin
+        FrbSubagentRpcMixin,
+        FrbVaultRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -41,38 +42,27 @@ class FrbBistreEngineGateway
   final ExternalLibrary? _externalLibrary;
   bool _libInitialized = false;
 
-  Future<Object?> _raw(String m, [List<Object?> p = const []]) async =>
-      jsonDecode(
-        await frb.rpcCall(
-          method: m,
-          paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
-        ),
-      );
-
-  Future<void> _void(String m, [List<Object?> p = const []]) => _raw(m, p);
+  Future<void> _void(String m, [List<Object?> p = const []]) => frbRpcRaw(m, p);
   Future<bool> _bool(String m, [List<Object?> p = const []]) async =>
-      (await _raw(m, p))! as bool;
+      (await frbRpcRaw(m, p))! as bool;
   Future<int> _int(String m, [List<Object?> p = const []]) async =>
-      ((await _raw(m, p))! as num).toInt();
+      ((await frbRpcRaw(m, p))! as num).toInt();
   Future<int?> _optInt(String m, [List<Object?> p = const []]) async =>
-      ((await _raw(m, p)) as num?)?.toInt();
+      ((await frbRpcRaw(m, p)) as num?)?.toInt();
   Future<String> _str(String m, [List<Object?> p = const []]) async =>
-      (await _raw(m, p))! as String;
+      (await frbRpcRaw(m, p))! as String;
   Future<String?> _optStr(String m, [List<Object?> p = const []]) async =>
-      (await _raw(m, p)) as String?;
+      (await frbRpcRaw(m, p)) as String?;
   Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
-      ((await _raw(m, p))! as List<Object?>).cast<String>();
+      ((await frbRpcRaw(m, p))! as List<Object?>).cast<String>();
 
-  Future<T> _obj<T>(
-    String m,
-    T Function(_J) f, [
-    List<Object?> p = const [],
-  ]) async => f((await _raw(m, p))! as _J);
+  Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
+      frbRpcObj(m, f, p);
   Future<T?> _optObj<T>(
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => switch (await _raw(m, p)) {
+  ]) async => switch (await frbRpcRaw(m, p)) {
     final _J v => f(v),
     _ => null,
   };
@@ -80,7 +70,7 @@ class FrbBistreEngineGateway
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => [for (final e in (await _raw(m, p))! as List) f(e! as _J)];
+  ]) async => [for (final e in (await frbRpcRaw(m, p))! as List) f(e! as _J)];
 
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineNode.fromJson, p);
@@ -108,15 +98,7 @@ class FrbBistreEngineGateway
       await BistreRustLib.init(externalLibrary: _externalLibrary);
       _libInitialized = true;
     }
-    final key = await obtainAndroidVaultKey();
-    try {
-      return EngineHealth.fromJson(
-        jsonDecode(await frb.initRuntime(dataDir: dataDir, vaultKey: key))
-            as _J,
-      );
-    } finally {
-      wipeVaultKeyBytes(key);
-    }
+    return initRuntimeWithVaultKey(dataDir);
   }
 
   @override
@@ -550,7 +532,7 @@ class FrbBistreEngineGateway
       _void('save_draft', [id, text]);
   @override
   Future<String?> loadDraft(String id) async =>
-      ((await _raw('load_draft', [id])) as Map?)?['text'] as String?;
+      ((await frbRpcRaw('load_draft', [id])) as Map?)?['text'] as String?;
 
   @override
   Future<EngineSettings> loadSettings() => _settings('load_settings');
@@ -586,7 +568,7 @@ class FrbBistreEngineGateway
   Future<String?> pendingUpdateVersion() => _optStr('pending_update_version');
   @override
   Future<String> installStagedUpdate() async =>
-      ((await _raw('install_staged_update'))! as Map)['android_apk_path']
+      ((await frbRpcRaw('install_staged_update'))! as Map)['android_apk_path']
           as String? ??
       '';
 
@@ -681,7 +663,7 @@ class FrbBistreEngineGateway
   @override
   Future<List<EngineGroundingSource>> listThreadGrounding(String tid) async => [
     for (final r
-        in ((await _raw('list_thread_grounding', [tid]))! as List)
+        in ((await frbRpcRaw('list_thread_grounding', [tid]))! as List)
             .whereType<_J>())
       for (final s in (r['sources'] as List? ?? const []).whereType<_J>())
         EngineGroundingSource(
