@@ -5,6 +5,8 @@ pub(crate) mod custom_headers;
 pub(crate) mod effort_levels;
 pub(crate) mod error_policy;
 pub(crate) mod finish;
+pub(crate) mod gemini;
+pub use gemini::cache as gemini_cache;
 pub(crate) mod idle_timeout;
 pub mod privacy_policy;
 pub(crate) mod provider_backoff;

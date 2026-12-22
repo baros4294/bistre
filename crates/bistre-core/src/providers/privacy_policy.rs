@@ -29,7 +29,7 @@ const MAX_EXTRA_BODY_MERGE_DEPTH: usize = 16;
 
 /// How the API key travels (Advanced > Authentication).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum AuthMode {
+pub enum AuthMode {
     /// The dialect's own header (`Authorization: Bearer`, `x-api-key`, `x-goog-api-key`).
     #[default]
     Native,
@@ -119,6 +119,8 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub disable_prompt_cache: bool,
     /// Converts historical tool calls into compact plain text when tools are disabled.
     pub flatten_tool_history: bool,
+    /// Optional explicit Gemini `cachedContents/<id>` resource name for `generateContent` reuse.
+    pub gemini_cached_content: Option<&'a str>,
 }
 
 impl Default for StreamRequestOptions<'_> {
@@ -157,6 +159,7 @@ impl Default for StreamRequestOptions<'_> {
             disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: false,
+            gemini_cached_content: None,
         }
     }
 }

@@ -254,36 +254,9 @@ pub(crate) fn branch_context_breakdown(
         reserve_tokens,
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
-        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
+        prompt_cache_hit_pct:
+            crate::context::turn_context::cache_metrics::latest_prompt_cache_hit_pct(&history),
     })
-}
-
-fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
-    let last_asst = history
-        .iter()
-        .rev()
-        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
-    let Ok(meta) = serde_json::from_str::<Value>(last_asst.provider_meta_json.as_deref()?) else {
-        return None;
-    };
-    let usage = meta.get("usage")?;
-    let input = usage
-        .get("input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let cached = usage
-        .get("cached_input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let total_in = input.saturating_add(cached);
-    if total_in == 0 {
-        return None;
-    }
-    let pct = cached.saturating_mul(100) / total_in;
-    match u8::try_from(pct.min(100)) {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    }
 }
 
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.

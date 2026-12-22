@@ -522,7 +522,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::User | NodeRole::CompactionSummary => {
-                if crate::goal::is_goal_reminder(node)
+                if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")
                 {

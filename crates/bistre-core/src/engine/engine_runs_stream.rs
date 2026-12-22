@@ -91,6 +91,7 @@ impl DurableRun<'_> {
             disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
+            gemini_cached_content: None,
         }
     }
 

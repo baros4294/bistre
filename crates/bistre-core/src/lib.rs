@@ -92,16 +92,17 @@ pub(crate) use tools::{
 pub use bistre_crypto::VaultKey;
 pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
-#[doc(hidden)]
-pub use context::compaction::{
-    TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
-    project_effective_history,
-};
-#[doc(hidden)]
-pub use context::grounding::extract_markdown_link_sources;
-#[doc(hidden)]
-pub use context::tokenizer::count_tokens as bench_count_tokens;
 pub use context::tokenizer::is_initialized as tokenizer_is_initialized;
+#[doc(hidden)]
+pub use context::{
+    compaction::{
+        TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
+        project_effective_history,
+    },
+    grounding::extract_markdown_link_sources,
+    tokenizer::count_tokens as bench_count_tokens,
+    turn_context::cache_eval,
+};
 pub use context_breakdown::ContextBreakdown;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,

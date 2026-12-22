@@ -119,8 +119,8 @@ pub(crate) fn enforce_role_alternation_parsed(
         };
         if let Some((prev, prev_has_tools)) = out.last_mut()
             && replay_role(prev.role) == Some(side)
-            && !crate::goal::is_goal_reminder(prev)
-            && !crate::goal::is_goal_reminder(&node)
+            && !crate::turn_context::is_ephemeral_trailing_context(prev)
+            && !crate::turn_context::is_ephemeral_trailing_context(&node)
             && !(!side && (*prev_has_tools || has_tool_calls))
         {
             coalesce_same_side(prev, &node);

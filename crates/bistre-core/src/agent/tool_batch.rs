@@ -593,22 +593,18 @@ pub(crate) async fn execute_tool_batch(
                         duration_ms,
                     }
                 });
-                emit(
+                crate::agent::prefix::emit_tool_done_and_sync_fold(
+                    storage,
                     events_tx,
-                    EngineEvent::ToolExecutionUpdated {
-                        thread_id: thread_id.to_owned(),
-                        run_id: run_id.to_owned(),
-                        call_id: call.call_id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments_json: call.arguments_json.clone(),
-                        risk_tier: out.risk_tier,
-                        status: step_status.to_owned(),
-                        summary: out.summary.clone(),
-                        output_text: spilled,
-                        diff_text: out.diff_text.clone(),
-                        checkpoint_id: out.checkpoint_id.clone(),
-                        duration_ms,
-                    },
+                    thread_id,
+                    run_id,
+                    call,
+                    &parsed_args,
+                    &out,
+                    step_status,
+                    spilled,
+                    duration_ms,
+                    &mut parent_id,
                 );
                 parent_id = finish_tool_post_dispatch(
                     storage,

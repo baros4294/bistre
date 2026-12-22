@@ -562,10 +562,6 @@ where
                     .push(bistre_protocol::dialect::ANTHROPIC_BETA_FILES.to_owned());
             }
             if effective_opts.anthropic_server_compaction
-                && history.len() >= 8
-                && history
-                    .iter()
-                    .any(|n| n.role == bistre_protocol::NodeRole::Tool)
                 && !effective_opts
                     .anthropic_beta_headers
                     .iter()

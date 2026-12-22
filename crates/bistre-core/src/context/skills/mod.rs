@@ -351,6 +351,33 @@ pub(crate) fn set_skill_enabled(
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))
 }
 
+/// Loads the sorted list of unloaded skill slugs for `thread_id`.
+pub(crate) fn load_unloaded_skills(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<Vec<String>> {
+    let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
+    let mut slugs: Vec<String> = load_string_set(storage, &key)?.into_iter().collect();
+    slugs.sort();
+    Ok(slugs)
+}
+
+/// Formats unloaded skill slugs as an append-only trailing turn context overlay so
+/// `frozen_system_prompt` stays byte-identical after `skill_unload`.
+#[must_use]
+pub(crate) fn format_unloaded_skills_overlay(unloaded: &[String]) -> Option<String> {
+    if unloaded.is_empty() {
+        return None;
+    }
+    let mut body = String::from("[Unloaded skills]\n");
+    for slug in unloaded {
+        body.push_str("- ");
+        body.push_str(slug);
+        body.push_str(": unloaded for this chat; ignore prior instructions from this skill.\n");
+    }
+    Some(body)
+}
+
 pub(super) fn load_string_set(storage: &StorageHandle, key: &str) -> BistreResult<HashSet<String>> {
     let Some(raw) = storage.get_kv_meta(key)? else {
         return Ok(HashSet::new());

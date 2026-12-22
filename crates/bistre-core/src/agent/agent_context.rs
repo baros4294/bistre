@@ -271,6 +271,8 @@ pub(crate) fn append_agent_prompt_context(
     }
 }
 
+pub(crate) use crate::agent::prefix::{saved_memory_delta_section, snapshot_saved_memory_entries};
+
 /// JSON schema for the `skill_load` built-in tool.
 pub(crate) fn skill_load_schema() -> Value {
     serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed workspace SKILL.md file.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#).unwrap_or(Value::Null)

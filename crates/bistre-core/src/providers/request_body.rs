@@ -255,10 +255,12 @@ pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
         }
         ProviderDialect::GoogleGemini => {
             let clean_model = model.strip_prefix("models/").unwrap_or(model);
-            let fallback = (!options.disable_legacy_fallback).then(|| {
-                Box::new(wire(
+            let gc_url =
+                format!("{base}/v1beta/models/{clean_model}:streamGenerateContent?alt=sse");
+            let make_gc = || {
+                wire(
                     dialect,
-                    format!("{base}/v1beta/models/{clean_model}:streamGenerateContent?alt=sse"),
+                    gc_url,
                     gemini_generate_content_body(
                         system_prompt,
                         history,
@@ -269,8 +271,12 @@ pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
                     ),
                     options,
                     None,
-                ))
-            });
+                )
+            };
+            if options.gemini_cached_content.is_some() {
+                return make_gc();
+            }
+            let fallback = (!options.disable_legacy_fallback).then(|| Box::new(make_gc()));
             wire(
                 dialect,
                 endpoint,
@@ -536,7 +542,8 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     }
     let clean_model = model.strip_prefix("models/").unwrap_or(model);
     obj.insert("model".to_owned(), Value::String(clean_model.to_owned()));
-    if !system_prompt.trim().is_empty() {
+    let chained = store && options.previous_server_id.is_some();
+    if !system_prompt.trim().is_empty() && !chained {
         obj.insert(
             "system_instruction".to_owned(),
             Value::String(system_prompt.to_owned()),
@@ -627,22 +634,13 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
-    if has_tools {
-        let gc_tools = crate::wire_history_gemini::gemini_generate_content_tools(
-            base_tools,
-            options.paid_tools.search,
-            options.provider_tools,
-        );
-        if !gc_tools.is_empty() {
-            obj.insert("tools".to_owned(), Value::Array(gc_tools));
-        }
-    }
-    if !system_prompt.trim().is_empty() {
-        obj.insert(
-            "systemInstruction".to_owned(),
-            json!({ "parts": [{ "text": system_prompt }] }),
-        );
-    }
+    crate::providers::gemini_cache::apply_gemini_gc_prefix(
+        &mut obj,
+        system_prompt,
+        base_tools,
+        has_tools,
+        options,
+    );
     obj.insert("contents".to_owned(), Value::Array(contents));
     let mut gen_cfg = serde_json::Map::new();
     if let Some(t) = gen_params.temperature_milli {
@@ -875,12 +873,7 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     }
     obj.insert("messages".to_owned(), Value::Array(messages));
     obj.insert("stream".to_owned(), Value::Bool(true));
-    if options.anthropic_server_compaction
-        && history.len() >= 8
-        && history
-            .iter()
-            .any(|n| n.role == bistre_protocol::NodeRole::Tool)
-    {
+    if options.anthropic_server_compaction {
         obj.insert(
             "context_management".to_owned(),
             json!({

@@ -9,6 +9,7 @@
 //! - Stale tool outputs compact in 16-step batches so prompt-cache prefixes remain stable between
 //!   compaction boundaries, and cross-provider reasoning handoffs preserve up to 8,000 chars.
 
+mod tool_break_even;
 mod tool_compaction;
 mod turn_groups;
 
@@ -75,7 +76,7 @@ pub(crate) fn estimate_history_tokens_for_model(
 /// too). Over-counting an opaque payload only makes compaction start a little early.
 fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
     let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-    tool_compaction::replayed_meta_tokens_from_parsed(&meta)
+    tool_break_even::replayed_meta_tokens_from_parsed(&meta)
 }
 
 /// The lowest and highest fill (percent of the context window) the user may pick for auto

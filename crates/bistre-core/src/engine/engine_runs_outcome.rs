@@ -166,15 +166,8 @@ impl DurableRun<'_> {
             .total_cost
             .saturating_add(res.usage.estimated_cost_micros);
         self.any_cost_known |= cost.is_some();
-        let total_prompt_tokens = if self.provider.dialect == ProviderDialect::Anthropic {
-            res.usage
-                .input_tokens
-                .saturating_add(res.usage.cached_input_tokens)
-                .saturating_add(res.usage.cache_creation_input_tokens)
-                .saturating_add(res.usage.cache_creation_1h_input_tokens)
-        } else {
-            res.usage.input_tokens.max(res.usage.cached_input_tokens)
-        };
+        let total_prompt_tokens =
+            total_prompt_tokens_for_dialect(self.provider.dialect, &res.usage);
         let ctx_this_turn = if res.usage.initial_input_tokens > 0 {
             res.usage
                 .initial_input_tokens
@@ -418,5 +411,26 @@ impl DurableRun<'_> {
             combined,
             &mut self.failed_key,
         )
+    }
+}
+
+/// Computes total prompt tokens for `dialect` without double-counting Anthropic 1h cache writes
+/// or OpenAI/Gemini cached tokens.
+#[must_use]
+pub fn total_prompt_tokens_for_dialect(
+    dialect: ProviderDialect,
+    usage: &bistre_protocol::UsageMetrics,
+) -> u64 {
+    if dialect == ProviderDialect::Anthropic {
+        usage
+            .input_tokens
+            .saturating_add(usage.cached_input_tokens)
+            .saturating_add(
+                usage
+                    .cache_creation_input_tokens
+                    .max(usage.cache_creation_1h_input_tokens),
+            )
+    } else {
+        usage.input_tokens.max(usage.cached_input_tokens)
     }
 }
