@@ -31,7 +31,7 @@ class FloatingVoicePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder(
-      valueListenable: controller.voiceState,
+      valueListenable: controller.voiceControlsState,
       builder: (context, _, _) => _buildBody(context),
     );
   }
@@ -56,25 +56,14 @@ class FloatingVoicePill extends StatelessWidget {
         mediaWidth >= 480 &&
         scaledBody <= 20;
 
-    final statusText = hasError
+    final fallbackStatusText = hasError
         ? l10n.tRawKey(ctrl.liveVoiceError!)
-        : isLive && ctrl.liveVoiceTranscript.isNotEmpty
-        ? l10n.t(L10nKey.composerLiveVoiceLine, {
-            'speaker': l10n.t(
-              ctrl.liveVoiceTranscriptIsUser
-                  ? L10nKey.shellRoleUser
-                  : L10nKey.shellRoleAssistant,
-            ),
-            'text': l10n.isolate(ctrl.liveVoiceTranscript),
-          })
         : l10n.t(
-            isLive
-                ? (ctrl.liveVoiceState == 'connecting'
-                      ? L10nKey.composerLiveVoiceConnecting
-                      : L10nKey.voicePillListening)
-                : (ctrl.dictationPaused
-                      ? L10nKey.voicePillPaused
-                      : L10nKey.voicePillListening),
+            isLive && ctrl.liveVoiceState == 'connecting'
+                ? L10nKey.composerLiveVoiceConnecting
+                : !isLive && ctrl.dictationPaused
+                ? L10nKey.voicePillPaused
+                : L10nKey.voicePillListening,
           );
 
     return FolioSurface(
@@ -94,23 +83,33 @@ class FloatingVoicePill extends StatelessWidget {
           else
             SizedBox.square(
               dimension: 7,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hasError ? theme.statusErr : theme.inkMuted,
-                  shape: BoxShape.circle,
-                ),
+              child: bistrePanel(
+                hasError ? theme.statusErr : theme.inkMuted,
+                radius: BistreRadius.full,
               ),
             ),
           const SizedBox(width: BistreSpacing.s8),
           Flexible(
             flex: 2,
-            child: BistreLiveStatus.text(
-              statusText,
-              color: hasError ? theme.statusErr : theme.inkPrimary,
-              singleLine: true,
-              debounce: hasError
-                  ? Duration.zero
-                  : BistreLiveStatus.defaultDebounce,
+            child: ValueListenableBuilder<int>(
+              valueListenable: ctrl.liveVoiceTranscriptNotifier,
+              builder: (_, _, _) => BistreLiveStatus.text(
+                !hasError && isLive && ctrl.liveVoiceTranscript.isNotEmpty
+                    ? l10n.t(L10nKey.composerLiveVoiceLine, {
+                        'speaker': l10n.t(
+                          ctrl.liveVoiceTranscriptIsUser
+                              ? L10nKey.shellRoleUser
+                              : L10nKey.shellRoleAssistant,
+                        ),
+                        'text': l10n.isolate(ctrl.liveVoiceTranscript),
+                      })
+                    : fallbackStatusText,
+                color: hasError ? theme.statusErr : theme.inkPrimary,
+                singleLine: true,
+                debounce: hasError
+                    ? Duration.zero
+                    : BistreLiveStatus.defaultDebounce,
+              ),
             ),
           ),
           if (showHandsFreeSeal) ...[
@@ -205,13 +204,7 @@ class FloatingVoicePill extends StatelessWidget {
       onPressed: onPressed,
     );
     if (circled) {
-      btn = DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          shape: BoxShape.circle,
-        ),
-        child: btn,
-      );
+      btn = bistrePanel(theme.bgSurface, radius: BistreRadius.full, child: btn);
     }
     return HoverHint(message: label, child: btn);
   }

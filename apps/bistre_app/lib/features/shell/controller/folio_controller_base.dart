@@ -81,7 +81,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   LiveTurnNotifier get liveTurn => session.liveTurn;
   ValueNotifier<UpdateDownloadProgress?> get updateDownloadProgress =>
       catalog.updateDownloadProgress;
-  ValueNotifier<int> get voiceState => media.voiceState;
+  ValueNotifier<String?> get speakingNodeIdNotifier =>
+      media.speakingNodeIdNotifier;
+  ValueNotifier<int> get voiceControlsState => media.voiceControlsState;
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;

@@ -12,15 +12,22 @@ import 'folio_controller_models.dart';
 /// Standalone store for voice dictation, read-aloud TTS, Live Voice sessions,
 /// composer attachments, and media preview/playback state.
 class MediaVoiceStore extends ChangeNotifier {
-  /// Leaf notifier for voice/dictation/read-aloud state so live transcripts never rebuild the shell.
-  final ValueNotifier<int> voiceState = ValueNotifier<int>(0);
+  /// Leaf notifiers for read-aloud TTS, voice controls, and Live Voice captions.
+  final speakingNodeIdNotifier = ValueNotifier<String?>(null);
+  final voiceControlsState = ValueNotifier<int>(0);
+  final liveVoiceTranscriptNotifier = ValueNotifier<int>(0);
 
-  String? speakingNodeId, liveVoiceSessionId;
+  String? liveVoiceSessionId;
   bool dictatingActive = false, liveVoiceConnecting = false;
   String liveVoiceState = 'idle';
   String? liveVoiceError;
   String liveVoiceTranscript = '';
   bool liveVoiceTranscriptIsUser = false;
+
+  String? get speakingNodeId => speakingNodeIdNotifier.value;
+  set speakingNodeId(String? value) {
+    if (!_disposed) speakingNodeIdNotifier.value = value;
+  }
 
   static const String _kFallbackThreadKey = '__none__';
 
@@ -102,7 +109,9 @@ class MediaVoiceStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    voiceState.dispose();
+    speakingNodeIdNotifier.dispose();
+    voiceControlsState.dispose();
+    liveVoiceTranscriptNotifier.dispose();
     super.dispose();
   }
 }

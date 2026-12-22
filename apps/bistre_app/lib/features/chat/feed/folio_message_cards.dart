@@ -19,7 +19,7 @@ import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
-    show PassageBranchPager, buildPassageMenuEntries;
+    show PassageBranchPager, buildPassageMenuEntries, buildPassageSpeakButton;
 
 class PinnedContextBanner extends StatelessWidget {
   const PinnedContextBanner({super.key, required this.onClear});
