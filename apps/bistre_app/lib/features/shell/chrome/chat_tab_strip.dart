@@ -159,7 +159,7 @@ class _ChatTab extends StatelessWidget {
               radius: BistreRadius.chip,
               border: hasFocusWithin
                   ? theme.accentBrass
-                  : (selected ? theme.borderHairline : null),
+                  : (selected ? theme.borderControl : null),
               borderWidth: hasFocusWithin ? 2 : 1,
               child: BistreSpacing.steb(10, 2, 2, 2).pad(
                 Row(
