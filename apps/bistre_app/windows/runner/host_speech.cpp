@@ -13,6 +13,7 @@ namespace {
 // the hard safety bound without cutting them off at 12 seconds.
 constexpr ULONGLONG kDictationIdleTimeoutMs = 30000;
 constexpr ULONGLONG kDictationMaxDurationMs = 300000;
+constexpr ULONGLONG kDictationStopFlushMs = 500;
 constexpr DWORD kTtsStatusPollMs = 250;
 
 std::atomic<bool> g_dictation_running{false};
@@ -226,6 +227,20 @@ std::wstring DictateOnce(HANDLE cancel) {
             dictation_active = false;
             DrainRecoEvents(context, &heard, &hypothesis, &stream_ended,
                             nullptr);
+            // Allow SAPI to deliver a pending final recognition after deactivation.
+            const ULONGLONG flush_deadline =
+                GetTickCount64() + kDictationStopFlushMs;
+            while (heard.empty() && !stream_ended) {
+              const ULONGLONG flush_now = GetTickCount64();
+              if (flush_now >= flush_deadline) break;
+              const DWORD flush_wait =
+                  static_cast<DWORD>(flush_deadline - flush_now);
+              if (WaitForSingleObject(notify, flush_wait) != WAIT_OBJECT_0) {
+                break;
+              }
+              DrainRecoEvents(context, &heard, &hypothesis, &stream_ended,
+                              nullptr);
+            }
             break;
           } else {
             break;

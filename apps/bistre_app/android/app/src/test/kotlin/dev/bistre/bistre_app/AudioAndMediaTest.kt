@@ -232,6 +232,58 @@ class AudioAndMediaTest {
         capture.destroy()
     }
 
+    @Test
+    fun streamingPlayWavBytesQueuesChunksSequentiallyAndClearsOnStop() {
+        val pendingIo = ArrayDeque<Runnable>()
+        val manualExecutor = Executor { runnable -> pendingIo.addLast(runnable) }
+        val created = mutableListOf<FakePlayerHandle>()
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = manualExecutor,
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = {},
+            playerFactory = { FakePlayerHandle().also { created.add(it) } },
+        )
+
+        val emptyRes = RecordingResult()
+        player.playWavBytes(ByteArray(0), waitForCompletion = false, result = emptyRes)
+        assertEquals(listOf(false), emptyRes.successValues)
+
+        val r1 = RecordingResult()
+        val r2 = RecordingResult()
+        val r3 = RecordingResult()
+        player.playWavBytes(byteArrayOf(1, 2, 3, 4), waitForCompletion = false, result = r1)
+        player.playWavBytes(byteArrayOf(5, 6, 7, 8), waitForCompletion = false, result = r2)
+        player.playWavBytes(byteArrayOf(9, 10, 11, 12), waitForCompletion = false, result = r3)
+        assertEquals(listOf(true), r1.successValues)
+        assertEquals(listOf(true), r2.successValues)
+        assertEquals(listOf(true), r3.successValues)
+
+        while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, created.size)
+        val first = created[0]
+        first.firePrepared()
+        assertEquals(1, first.startCount)
+        assertEquals(0, first.releaseCount)
+
+        first.fireCompletion()
+        while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, created.size)
+        val second = created[1]
+        second.firePrepared()
+        assertEquals(1, second.startCount)
+
+        player.stop()
+        while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, created.size)
+        assertTrue(second.releaseCount >= 1)
+        assertTrue(tempAudioFiles().isEmpty())
+        player.destroy()
+    }
+
     private fun tempAudioFiles(): List<File> =
         app.cacheDir.listFiles()?.filter { it.name.startsWith("bistre_audio_") }.orEmpty()
 
@@ -239,11 +291,14 @@ class AudioAndMediaTest {
         var startCount = 0
         var releaseCount = 0
         private var onPrepared: (() -> Unit)? = null
+        private var onCompletion: (() -> Unit)? = null
         override fun setDataSource(path: String) {}
         override fun setOnPreparedListener(listener: () -> Unit) {
             onPrepared = listener
         }
-        override fun setOnCompletionListener(listener: () -> Unit) {}
+        override fun setOnCompletionListener(listener: () -> Unit) {
+            onCompletion = listener
+        }
         override fun setOnErrorListener(listener: () -> Unit) {}
         override fun prepareAsync() {}
         override fun start() {
@@ -254,6 +309,9 @@ class AudioAndMediaTest {
         }
         fun firePrepared() {
             onPrepared?.invoke()
+        }
+        fun fireCompletion() {
+            onCompletion?.invoke()
         }
     }
 

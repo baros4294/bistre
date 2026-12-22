@@ -1,6 +1,12 @@
-import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, ValueNotifier, VoidCallback;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../platform/desktop_host.dart';
 import 'folio_controller_models.dart';
 
 /// Standalone store for voice dictation, read-aloud TTS, Live Voice sessions,
@@ -99,4 +105,48 @@ class MediaVoiceStore extends ChangeNotifier {
     voiceState.dispose();
     super.dispose();
   }
+}
+
+/// Captures 16 kHz 16-bit mono PCM chunks from the host microphone until [done]
+/// completes or the 30-second cap is reached. Returns `null` if mic startup fails,
+/// empty bytes if cancelled without transcription, or captured PCM bytes otherwise.
+Future<Uint8List?> captureDictationMicPcm({
+  required Completer<bool> done,
+  required bool Function() isActive,
+  required VoidCallback onCleared,
+  int maxBytes = 16000 * 2 * 30,
+}) async {
+  final pcm = BytesBuilder(copy: false);
+  BistreDesktopHost.attachMicPcmListener((pcmBase64) {
+    if (!isActive() || done.isCompleted) return;
+    try {
+      final chunk = base64Decode(pcmBase64);
+      final remaining = maxBytes - pcm.length;
+      if (remaining > 0) {
+        pcm.add(
+          chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
+        );
+      }
+      if (pcm.length >= maxBytes && !done.isCompleted) done.complete(true);
+    } on FormatException {
+      // Ignore malformed PCM chunk.
+    }
+  });
+  void clear() {
+    BistreDesktopHost.detachMicPcmListener();
+    onCleared();
+  }
+
+  if (!await BistreDesktopHost.startMicCapture()) {
+    clear();
+    return null;
+  }
+  final timeout = Timer(const Duration(seconds: 30), () {
+    if (!done.isCompleted) done.complete(true);
+  });
+  final shouldTranscribe = await done.future;
+  timeout.cancel();
+  clear();
+  await BistreDesktopHost.stopMicCapture();
+  return shouldTranscribe ? pcm.takeBytes() : Uint8List(0);
 }

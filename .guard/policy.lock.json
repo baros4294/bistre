@@ -35,7 +35,7 @@
   ],
   "dir_file_count_allowlist": {},
   "subsystem_sloc_ratchets": {
-    "apps/bistre_app/lib": 80746,
+    "apps/bistre_app/lib": 80846,
     "apps/bistre_app/test/support": 4724,
     "crates/bistre-core": 62210,
     "crates/bistre-daemon": 2942,

@@ -7,6 +7,77 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 
+typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
+
+@visibleForTesting
+LinuxPlayWavFn? debugLinuxPlayWavOverride;
+
+int _linuxWavGeneration = 0;
+Future<void> _linuxWavTail = Future<void>.value();
+int _linuxWavQueued = 0;
+const int _kMaxLinuxQueuedWavChunks = 64;
+
+Future<bool> playWavBytesImpl(
+  MethodChannel channel,
+  List<int> wavBytes, {
+  bool waitForCompletion = false,
+}) async {
+  if (wavBytes.isEmpty) return false;
+  if (Platform.isLinux) {
+    return playLinuxWavBytesImpl(
+      wavBytes,
+      waitForCompletion: waitForCompletion,
+    );
+  }
+  if (!(Platform.isWindows || Platform.isAndroid)) return false;
+  try {
+    return await channel.invokeMethod<bool>('playWavBytes', {
+          'bytes': Uint8List.fromList(wavBytes),
+          'waitForCompletion': waitForCompletion,
+        }) ??
+        false;
+  } on PlatformException catch (e) {
+    debugPrint('[bistre] playWavBytes failed: ${e.code}');
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
+Future<bool> playLinuxWavBytesImpl(
+  List<int> wavBytes, {
+  bool waitForCompletion = false,
+}) async {
+  if (wavBytes.isEmpty) return false;
+  final bytes = wavBytes is Uint8List ? wavBytes : Uint8List.fromList(wavBytes);
+  final play =
+      debugLinuxPlayWavOverride ??
+      (Uint8List data) => core.linuxPlayWavBytes(wavBytes: data);
+  if (waitForCompletion) {
+    final gen = ++_linuxWavGeneration;
+    _linuxWavQueued = 0;
+    try {
+      return await play(bytes) && _linuxWavGeneration == gen;
+    } on Object catch (e) {
+      debugPrint('[bistre] linuxPlayWavBytes failed: $e');
+      return false;
+    }
+  }
+  if (_linuxWavQueued >= _kMaxLinuxQueuedWavChunks) return false;
+  final gen = _linuxWavGeneration;
+  _linuxWavQueued++;
+  _linuxWavTail = _linuxWavTail.then((_) async {
+    _linuxWavQueued = (_linuxWavQueued - 1).clamp(0, _kMaxLinuxQueuedWavChunks);
+    if (_linuxWavGeneration != gen) return;
+    try {
+      await play(bytes);
+    } on Object catch (e) {
+      debugPrint('[bistre] linuxPlayWavBytes failed: $e');
+    }
+  });
+  return true;
+}
+
 String linuxAutostartEntryImpl(String executable) {
   // Desktop Entry `Exec` quoting: the path in double quotes; `"`, `` ` `` and `$` take a
   // backslash, and a backslash is written four times (string escaping, then quoting).
@@ -59,6 +130,8 @@ Future<bool> speakTextAloudImpl(
 }
 
 Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
+  _linuxWavGeneration++;
+  _linuxWavQueued = 0;
   if (Platform.isLinux) {
     try {
       await core.linuxHostCall(action: 'stop_speaking', argsJson: '{}');

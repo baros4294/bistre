@@ -61,7 +61,7 @@ class FlutterWindow : public Win32Window {
   bool QueueWav(
       const std::vector<uint8_t>& wav,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> wait_result);
-  void ReapCompletedPlayChunks(const WAVEHDR* done_hdr);
+  void ReapCompletedPlayChunks(const WAVEHDR* done_hdr, bool close_if_idle);
   void HandleWaveOutClosed();
   void StopPlayback();
   // The system voice (SAPI) reads text; the call completes when it finishes or is stopped.
