@@ -115,6 +115,17 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
     Ok(())
 }
 
+/// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
+pub(crate) fn open_configured_writer(
+    db_path: &Path,
+    create_if_missing: bool,
+) -> BistreResult<Connection> {
+    let conn = open_writer_connection(db_path, create_if_missing)?;
+    configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
+    conn.set_prepared_statement_cache_capacity(64);
+    Ok(conn)
+}
+
 /// Opens a writer connection without `SQLITE_OPEN_URI` so raw paths containing `?`/`#` work (`A-173`).
 pub(crate) fn open_writer_connection(
     db_path: &Path,
@@ -218,9 +229,7 @@ pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
 /// Attempts to reopen the writer connection without `SQLITE_OPEN_CREATE` (`A-121`)
 /// after a transient `SQLITE_IOERR`, preventing silent creation of an unmigrated DB.
 pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
-    match open_writer_connection(db_path, false).and_then(|fresh| {
-        configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite).map(|()| fresh)
-    }) {
+    match open_configured_writer(db_path, false) {
         Ok(fresh) => {
             *conn = fresh;
             tracing::warn!("reopened sqlite writer connection after io error");

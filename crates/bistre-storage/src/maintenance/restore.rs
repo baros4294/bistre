@@ -9,12 +9,11 @@ use bistre_protocol::{
 };
 use rusqlite::Connection;
 
-use crate::backup::vacuum_into_atomic;
+use crate::backup::{prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic};
 use crate::boot_snapshot::health_on;
 use crate::durability::{
-    ConnectionRole, append_os_suffix, configure_sqlite_connection, enable_fts5_secure_delete,
-    harden_sqlite_sidecars, map_sqlite_err, open_writer_connection, storage_downgrade_error,
-    verify_db_integrity,
+    append_os_suffix, enable_fts5_secure_delete, fts_table_exists, harden_sqlite_sidecars,
+    map_sqlite_err, open_configured_writer, storage_downgrade_error, verify_db_integrity,
 };
 use crate::schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -31,22 +30,24 @@ const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 /// Maximum automatic pre-restore safety snapshots retained beside `bistre.sqlite`.
 const KEEP_PRE_RESTORE_BACKUPS: usize = 2;
 
+fn io_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
+}
+
+fn invalid_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
 pub(crate) fn check_restore_size_bounds(len: u64, max_bytes: u64) -> BistreResult<()> {
     if len < MIN_SQLITE_HEADER_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_invalid_sqlite_file",
-        ));
+        return Err(invalid_err("restore_invalid_sqlite_file"));
     }
     check_restore_max_bytes(len, max_bytes)
 }
 
 pub(crate) fn check_restore_max_bytes(len: u64, max_bytes: u64) -> BistreResult<()> {
     if len > max_bytes {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_file_too_large",
-        ));
+        return Err(invalid_err("restore_file_too_large"));
     }
     Ok(())
 }
@@ -73,13 +74,10 @@ pub(crate) fn stage_and_validate_backup(
 ) -> BistreResult<StagedRestore> {
     let meta = std::fs::symlink_metadata(src_path).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => BistreError::new(DiagnosticKey::StorageNotFound),
-        _ => BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_stat_source"),
+        _ => io_err("restore_stat_source"),
     })?;
     if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_source_not_regular_file",
-        ));
+        return Err(invalid_err("restore_source_not_regular_file"));
     }
     check_restore_size_bounds(meta.len(), MAX_RESTORE_DB_BYTES)?;
 
@@ -91,47 +89,34 @@ pub(crate) fn stage_and_validate_backup(
 }
 
 fn copy_and_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
-    let mut src = std::fs::File::open(src_path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_open_src"))?;
+    let mut src = std::fs::File::open(src_path).map_err(|_| io_err("restore_open_src"))?;
     let mut magic = [0_u8; 16];
-    src.read_exact(&mut magic).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "restore_invalid_sqlite_file")
-    })?;
+    src.read_exact(&mut magic)
+        .map_err(|_| invalid_err("restore_invalid_sqlite_file"))?;
     if &magic != SQLITE_MAGIC {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_invalid_sqlite_file",
-        ));
+        return Err(invalid_err("restore_invalid_sqlite_file"));
     }
 
     let mut dst = std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(tmp_path)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_create_stage")
-        })?;
-    restrict_file_permissions(tmp_path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_perms"))?;
+        .map_err(|_| io_err("restore_create_stage"))?;
+    restrict_file_permissions(tmp_path).map_err(|_| io_err("restore_perms"))?;
 
-    dst.write_all(&magic).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_copy_failed")
-    })?;
+    dst.write_all(&magic)
+        .map_err(|_| io_err("restore_copy_failed"))?;
     let remaining_cap = MAX_RESTORE_DB_BYTES.saturating_sub(16);
     let mut bounded = src.take(remaining_cap.saturating_add(1));
-    let copied = std::io::copy(&mut bounded, &mut dst).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_copy_failed")
-    })?;
+    let copied =
+        std::io::copy(&mut bounded, &mut dst).map_err(|_| io_err("restore_copy_failed"))?;
     check_restore_max_bytes(copied, remaining_cap)?;
-    dst.sync_all().map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_stage_sync")
-    })?;
+    dst.sync_all().map_err(|_| io_err("restore_stage_sync"))?;
     Ok(())
 }
 
 fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
-    let mut conn = open_writer_connection(staged_path, false)?;
-    configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
+    let mut conn = open_configured_writer(staged_path, false)?;
     let user_version: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_err)?;
@@ -142,10 +127,7 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
         ));
     }
     if user_version == 0 || !has_core_bistre_tables(&conn)? {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_not_bistre_db",
-        ));
+        return Err(invalid_err("restore_not_bistre_db"));
     }
     verify_db_integrity(&conn, staged_path)?;
     let _migrated = run_migrations(&mut conn, staged_path)?;
@@ -159,24 +141,18 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
     conn.execute_batch("PRAGMA journal_mode = DELETE;")
         .map_err(map_sqlite_err)?;
     drop(conn);
-    remove_sidecars(staged_path);
+    remove_sqlite_sidecars(staged_path);
     std::fs::OpenOptions::new()
         .write(true)
         .open(staged_path)
         .and_then(|f| f.sync_all())
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_stage_sync")
-        })?;
+        .map_err(|_| io_err("restore_stage_sync"))?;
     Ok(())
 }
 
 fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
     for table in ["threads", "nodes", "kv_meta"] {
-        if !crate::durability::query_exists(
-            conn,
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-            table,
-        )? {
+        if !fts_table_exists(conn, table)? {
             return Ok(false);
         }
     }
@@ -186,34 +162,49 @@ fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
 /// Saves a pre-restore safety snapshot, swaps the staged DB onto `db_path`, and reopens the
 /// writer connection (rolling back from the safety snapshot if swap or reopen fails).
 pub(crate) fn swap_live_database(
-    writer_conn: &mut Connection,
+    writer_conn: &mut Option<Connection>,
+    db_path: &Path,
+    staged: StagedRestore,
+) -> BistreResult<SwappedRestoreState> {
+    swap_live_database_with_rename(writer_conn, db_path, staged, |src, dst, _| {
+        std::fs::rename(src, dst)
+    })
+}
+
+pub(crate) fn swap_live_database_with_rename(
+    writer_conn: &mut Option<Connection>,
     db_path: &Path,
     mut staged: StagedRestore,
+    rename_fn: impl FnOnce(&Path, &Path, &Path) -> std::io::Result<()>,
 ) -> BistreResult<SwappedRestoreState> {
     let safety_path = append_os_suffix(db_path, &format!(".pre-restore-{}.bak", now_unix_ms()));
-    vacuum_into_atomic(writer_conn, &safety_path, DiagnosticKey::StorageIoError)?;
+    {
+        let conn = writer_conn
+            .as_ref()
+            .ok_or_else(crate::writer_poisoned_error)?;
+        vacuum_into_atomic(conn, &safety_path, DiagnosticKey::StorageIoError)?;
+    }
 
     // Release OS file handles on `db_path` before renaming (required on Windows).
-    let placeholder = Connection::open_in_memory().map_err(map_sqlite_err)?;
-    let old_conn = core::mem::replace(writer_conn, placeholder);
-    drop(old_conn);
-    remove_sidecars(db_path);
+    drop(writer_conn.take());
+    remove_sqlite_sidecars(db_path);
 
-    if let Err(err) = std::fs::rename(&staged.tmp_path, db_path) {
+    if let Err(err) = rename_fn(&staged.tmp_path, db_path, &safety_path) {
         tracing::error!(error = %err, "atomic rename during database restore failed; rolling back");
-        rollback_from_safety(writer_conn, db_path, &safety_path);
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            "restore_swap_rename",
-        ));
+        return finish_swap_failure(
+            writer_conn,
+            db_path,
+            &safety_path,
+            io_err("restore_swap_rename"),
+        );
     }
     staged.guard.disarm();
 
     match reopen_restored_writer(db_path) {
         Ok((fresh, health, seed_cursor, fts_stale)) => {
-            *writer_conn = fresh;
+            *writer_conn = Some(fresh);
             harden_sqlite_sidecars(db_path);
-            prune_pre_restore_backups(db_path, KEEP_PRE_RESTORE_BACKUPS);
+            prune_numbered_backups(db_path, ".pre-restore-", KEEP_PRE_RESTORE_BACKUPS);
             Ok(SwappedRestoreState {
                 safety_backup_path: safety_path,
                 health,
@@ -223,16 +214,31 @@ pub(crate) fn swap_live_database(
         }
         Err(err) => {
             tracing::error!(error = %err, "reopening restored database failed; rolling back");
-            rollback_from_safety(writer_conn, db_path, &safety_path);
-            Err(err)
+            finish_swap_failure(writer_conn, db_path, &safety_path, err)
+        }
+    }
+}
+
+fn finish_swap_failure(
+    writer_conn: &mut Option<Connection>,
+    db_path: &Path,
+    safety_path: &Path,
+    swap_err: BistreError,
+) -> BistreResult<SwappedRestoreState> {
+    match rollback_from_safety(db_path, safety_path) {
+        Ok(restored) => {
+            *writer_conn = Some(restored);
+            Err(swap_err)
+        }
+        Err(rollback_err) => {
+            tracing::error!(%swap_err, %rollback_err, "restore rollback failed; poisoning writer");
+            Err(rollback_err)
         }
     }
 }
 
 fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHealth, u64, bool)> {
-    let mut fresh = open_writer_connection(db_path, false)?;
-    configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite)?;
-    fresh.set_prepared_statement_cache_capacity(64);
+    let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
     crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
     crate::maintenance::post_boot::record_full_integrity_verified_on(&fresh, now_unix_ms())?;
@@ -243,58 +249,13 @@ fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHe
     Ok((fresh, health, seed_cursor, fts_stale))
 }
 
-fn rollback_from_safety(writer_conn: &mut Connection, db_path: &Path, safety_path: &Path) {
-    remove_sidecars(db_path);
-    if let Err(copy_err) = std::fs::copy(safety_path, db_path) {
-        tracing::error!(error = %copy_err, "failed to copy pre-restore safety snapshot during rollback");
-    }
-    if let Ok(fresh) = open_writer_connection(db_path, false)
-        && configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite).is_ok()
-    {
-        *writer_conn = fresh;
-    }
-}
-
-fn remove_sidecars(path: &Path) {
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let sidecar = append_os_suffix(path, suffix);
-        if let Err(err) = std::fs::remove_file(&sidecar) {
-            tracing::debug!(error = %err, "restore sidecar removal skipped");
-        }
-    }
-}
-
-fn prune_pre_restore_backups(db_path: &Path, keep_latest: usize) {
-    let Some(parent) = db_path.parent() else {
-        return;
-    };
-    let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
-        return;
-    };
-    let prefix = format!("{db_name}.pre-restore-");
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return;
-    };
-    let mut backups: Vec<(i64, PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        if let Some(ts_str) = name_str
-            .strip_prefix(&prefix)
-            .and_then(|rest| rest.strip_suffix(".bak"))
-            && let Ok(ts) = ts_str.parse::<i64>()
-        {
-            backups.push((ts, entry.path()));
-        }
-    }
-    backups.sort_by_key(|a| std::cmp::Reverse(a.0));
-    for (_, path) in backups.into_iter().skip(keep_latest) {
-        if let Err(err) = std::fs::remove_file(&path) {
-            tracing::debug!(error = %err, "pre-restore backup removal skipped");
-        }
-    }
+fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Connection> {
+    remove_sqlite_sidecars(db_path);
+    std::fs::copy(safety_path, db_path).map_err(|err| {
+        tracing::error!(error = %err, "failed to copy pre-restore safety snapshot during rollback");
+        io_err("restore_rollback_copy")
+    })?;
+    open_configured_writer(db_path, false)
 }
 
 pub(crate) fn build_restore_result(swapped: &SwappedRestoreState) -> RestoreDatabaseResult {
