@@ -651,7 +651,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                   children: [
                     identityHeader,
                     const SizedBox(height: BistreSpacing.s12),
-                    BistreActionBar(secondary: actions, breakpoint: 460),
+                    BistreActionBar(secondary: actions),
                   ],
                 );
               }

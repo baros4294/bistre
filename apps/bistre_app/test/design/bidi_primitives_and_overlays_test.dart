@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'responsive_primitives_cases.dart';
 
 Widget _focusBtn(FocusNode node, String label, VoidCallback onTap) =>
     BistreInteractive(
@@ -626,4 +627,6 @@ void main() {
       expect(afterFocus.hasFocus, isTrue);
     },
   );
+
+  registerResponsivePrimitivesCases();
 }

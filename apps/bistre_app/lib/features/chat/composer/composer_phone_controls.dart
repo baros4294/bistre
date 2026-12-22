@@ -5,6 +5,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -65,7 +66,7 @@ class ComposerCircleAction extends StatelessWidget {
                 ? theme.hoverTint
                 : theme.bgSurface;
             return SizedBox.square(
-              dimension: size,
+              dimension: size * iconScaleOf(context),
               child: EaseDecoration(
                 decoration: BoxDecoration(
                   color: bg,

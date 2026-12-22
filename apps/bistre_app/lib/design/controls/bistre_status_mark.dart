@@ -6,6 +6,7 @@ import '../layout/label_control_layout.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
 /// Shared calm elevated diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
@@ -73,13 +74,19 @@ class DiagnosticBannerSurface extends StatelessWidget {
         ),
         child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                  top: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
+                ),
+                child: SizedBox.square(
+                  dimension: 6,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
               ),

@@ -308,6 +308,12 @@ class HeaderTitleRow extends StatelessWidget {
                       role: InkTextRole.titleMedium,
                       singleLine: true,
                       softWrap: false,
+                      textAlign:
+                          contentDirection(thread?.title ?? '') != null &&
+                              contentDirection(thread?.title ?? '') !=
+                                  Directionality.of(context)
+                          ? TextAlign.end
+                          : TextAlign.start,
                     ),
                   ),
                 ),
@@ -338,6 +344,43 @@ class HeaderTitleRow extends StatelessWidget {
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
       ],
+    );
+  }
+}
+
+/// Interactive header model subtitle with inline trailing chevron that stays attached on wrap.
+class HeaderModelSubtitle extends StatelessWidget {
+  const HeaderModelSubtitle({
+    super.key,
+    required this.label,
+    required this.maxLines,
+  });
+
+  final String label;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Text.rich(
+      TextSpan(
+        text: label,
+        style: BistreTypography.captionMeta(
+          theme.inkSecondary,
+          config: theme.typography,
+        ),
+        children: [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 4),
+              child: BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
+            ),
+          ),
+        ],
+      ),
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

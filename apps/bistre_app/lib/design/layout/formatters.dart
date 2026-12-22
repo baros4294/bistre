@@ -54,6 +54,41 @@ String formatLocalizedUsd(
   isolateLtr: l10n.textDirection == TextDirection.rtl,
 );
 
+/// Whole percent, the same on the ring and in the breakdown panel (40 for 39.8). A share
+/// that is not empty never reads 0, and one that is not full never reads 100.
+String contextPercent(int tokens, int limit, {bool isolateLtr = false}) {
+  final String raw;
+  if (tokens <= 0 || limit <= 0) {
+    raw = '0';
+  } else if (tokens >= limit) {
+    raw = '${(tokens * 100 / limit).round()}';
+  } else {
+    final pct = (tokens * 100 / limit).round();
+    raw = pct < 1 ? '<1' : '${pct > 99 ? 99 : pct}';
+  }
+  return isolateLtr ? bidiIsolateLtr(raw) : raw;
+}
+
+/// Isolates a numeric percentage group (`<1%`, `40%`) in RTL so `<` never mirrors to `>` and `%` stays trailing.
+String isolateRtlPercent(
+  BistreLocalizationController l10n,
+  String text,
+  String pct,
+) => l10n.textDirection == TextDirection.rtl
+    ? text.replaceFirst('$pct%', bidiIsolateLtr('$pct%'))
+    : text;
+
+/// Formats a localized context percentage key with RTL-safe `<1%` isolation.
+String formatContextPercent(
+  BistreLocalizationController l10n,
+  L10nKey key,
+  int tokens,
+  int limit,
+) {
+  final pct = contextPercent(tokens, limit);
+  return isolateRtlPercent(l10n, l10n.t(key, {'percent': pct}), pct);
+}
+
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.
 String normalizeTrustPreset(String raw) => switch (raw) {
   'off' => 'off',

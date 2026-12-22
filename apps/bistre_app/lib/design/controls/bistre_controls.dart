@@ -689,12 +689,6 @@ class BistreSegmentedControl<T> extends StatelessWidget {
             );
             final content = fitsSingleRow
                 ? row(expand)
-                : options.length <= 4
-                ? Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [for (final opt in options) tile(opt)],
-                  )
                 : ScrollEdgeFade.singleChild(
                     axis: Axis.horizontal,
                     child: row(false),
@@ -791,7 +785,7 @@ class _SegmentTile<T> extends StatelessWidget {
               : (hovered ? theme.hoverTint : null),
           borderRadius: BistreRadius.chip,
           border: Border.all(
-            color: selected
+            color: selected && theme.cardShadow.isEmpty
                 ? theme.borderControl
                 : theme.borderControl.withValues(alpha: 0),
           ),

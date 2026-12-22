@@ -278,7 +278,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           ),
           const SizedBox(height: 10),
           BistreActionBar(
-            breakpoint: 480,
             primary: EngravedButton(
               key: const Key('sync.conflict.pull'),
               label: l10n.t(L10nKey.settingsSyncPull),
@@ -310,7 +309,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     FolioController ctrl,
   ) => (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
     BistreActionBar(
-      breakpoint: 520,
       primary: EngravedButton(
         key: const Key('sync.save'),
         label: l10n.t(L10nKey.settingsSyncSave),

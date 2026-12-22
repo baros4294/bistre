@@ -702,21 +702,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                             semanticsLabel: modelSubtitle,
                             expanded: open,
                             onPressed: _providerPopoverCtrl.toggle,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                InkText.caption(
-                                  modelSubtitle,
-                                  color: theme.inkSecondary,
-                                  maxLines: stackActions || !isWide ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ).flexible,
-                                const SizedBox(width: 4),
-                                BistreUiIcon.chevronDown.glyph(
-                                  11,
-                                  theme.inkMuted,
-                                ),
-                              ],
+                            child: HeaderModelSubtitle(
+                              label: modelSubtitle,
+                              maxLines: stackActions || !isWide ? 2 : 1,
                             ),
                           ),
                         ),
@@ -737,7 +725,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   );
                   final leadingRow = SidebarDockSlideFollower(
                     leadingFactor: 1.0,
-                    child: Row(children: leading),
+                    child: Row(
+                      crossAxisAlignment: stackActions
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      children: leading,
+                    ),
                   );
                   if (stackActions) {
                     return Column(
