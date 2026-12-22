@@ -12,6 +12,40 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
+/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
+Widget subagentOverlayScrim(
+  BistreThemeData theme, {
+  required String closeLabel,
+  required VoidCallback onClose,
+}) => Positioned.fill(
+  child: Semantics(
+    button: true,
+    label: closeLabel,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onClose,
+      child: ColoredBox(color: theme.scrim),
+    ),
+  ),
+);
+
+/// Bordered surface card shared across subagent inspector, drawer, and conflict views.
+Widget subagentSurfaceBox(
+  BistreThemeData theme, {
+  required Widget child,
+  EdgeInsetsGeometry padding = const EdgeInsetsDirectional.all(8),
+  BorderRadiusGeometry radius = BistreRadius.control,
+  Color? color,
+  Color? borderColor,
+}) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: color ?? theme.bgSurface,
+    borderRadius: radius,
+    border: Border.all(color: borderColor ?? theme.borderHairline),
+  ),
+  child: Padding(padding: padding, child: child),
+);
+
 /// Header bar for [SubagentLiveDrawer] with profile, status, held-by badge,
 /// Stop/Continue button, Conflict launcher, and Close button.
 class SubagentDrawerHeader extends StatelessWidget {
@@ -46,23 +80,20 @@ class SubagentDrawerHeader extends StatelessWidget {
               Expanded(
                 child: InkText.label(l10n.t(L10nKey.subagentDrawerTitle)),
               ),
-              if (run.isActive)
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionStop),
-                  compact: true,
-                  destructive: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => unawaited(onControl('stop')),
-                )
-              else
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionContinue),
-                  compact: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => unawaited(onControl('continue')),
+              EngravedButton(
+                label: l10n.t(
+                  run.isActive
+                      ? L10nKey.subagentActionStop
+                      : L10nKey.subagentActionContinue,
                 ),
+                compact: true,
+                destructive: run.isActive,
+                onPressed: sendingControl
+                    ? null
+                    : () => unawaited(
+                        onControl(run.isActive ? 'stop' : 'continue'),
+                      ),
+              ),
               const SizedBox(width: 6),
               BistreIconButton(
                 icon: BistreUiIcon.close,
@@ -213,37 +244,30 @@ class _SubagentEntrySlice extends StatelessWidget {
         : roleLower == 'orchestrator'
         ? l10n.t(L10nKey.subagentHeldByOrchestrator)
         : null;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (actorBadge != null) ...[
-              InkText.caption(actorBadge, color: theme.accentBrass),
-              const SizedBox(height: 3),
-            ],
-            InkText(
-              entry.content,
-              role: entry.toolName != null
-                  ? InkTextRole.codeBlock
-                  : InkTextRole.bodyCompact,
-              color: theme.inkPrimary,
-            ),
-            if (entry.truncated) ...[
-              const SizedBox(height: 4),
-              InkText.caption(
-                l10n.t(L10nKey.subagentDrawerTruncated),
-                color: theme.inkMuted,
-              ),
-            ],
+    return subagentSurfaceBox(
+      theme,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (actorBadge != null) ...[
+            InkText.caption(actorBadge, color: theme.accentBrass),
+            const SizedBox(height: 3),
           ],
-        ),
+          InkText(
+            entry.content,
+            role: entry.toolName != null
+                ? InkTextRole.codeBlock
+                : InkTextRole.bodyCompact,
+            color: theme.inkPrimary,
+          ),
+          if (entry.truncated) ...[
+            const SizedBox(height: 4),
+            InkText.caption(
+              l10n.t(L10nKey.subagentDrawerTruncated),
+              color: theme.inkMuted,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -270,45 +294,36 @@ class SubagentDirectComposer extends StatelessWidget {
 
   Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
     onKeyEvent: onKeyEvent,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderControl),
+    child: subagentSurfaceBox(
+      theme,
+      borderColor: theme.borderControl,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 10,
+        vertical: 8,
       ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 10,
-          vertical: 8,
-        ),
-        child: Stack(
-          children: [
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (_, val, _) => val.text.isEmpty
-                  ? IgnorePointer(
-                      child: InkText(
-                        placeholder,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkMuted,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+      child: Stack(
+        children: [
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (_, val, _) => val.text.isEmpty
+                ? IgnorePointer(
+                    child: InkText.compact(placeholder, color: theme.inkMuted),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          EditableText(
+            controller: controller,
+            focusNode: focusNode,
+            style: BistreTypography.bodyCompact(
+              theme.inkPrimary,
+              config: theme.typography,
             ),
-            EditableText(
-              controller: controller,
-              focusNode: focusNode,
-              style: BistreTypography.bodyCompact(
-                theme.inkPrimary,
-                config: theme.typography,
-              ),
-              cursorColor: theme.accentBrass,
-              backgroundCursorColor: theme.bgSurface,
-              maxLines: 3,
-              minLines: 1,
-            ),
-          ],
-        ),
+            cursorColor: theme.accentBrass,
+            backgroundCursorColor: theme.bgSurface,
+            maxLines: 3,
+            minLines: 1,
+          ),
+        ],
       ),
     ),
   );
