@@ -41,6 +41,13 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     with PaletteModalStateMixin<GlobalSearchModal> {
   static const Duration _kDebounce = Duration(milliseconds: 120);
 
+  static final _kCjkChar = RegExp(
+    r'[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF66-\uFF9F\u{20000}-\u{2CEAF}]',
+    unicode: true,
+  );
+  static bool _canDispatch(String q) =>
+      q.runes.length >= 2 || (q.runes.length == 1 && _kCjkChar.hasMatch(q));
+
   @override
   String get initialPaletteQuery => widget.initialQuery;
   @override
@@ -57,7 +64,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   @override
   void initState() {
     super.initState();
-    if (widget.initialQuery.trim().isNotEmpty) {
+    if (_canDispatch(widget.initialQuery.trim())) {
       _panelState = const _SearchState.loading();
       unawaited(_runSearch());
     }
@@ -79,7 +86,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
 
   void _scheduleSearch() {
     _debounce?.cancel();
-    if (queryController.text.trim().isEmpty) {
+    if (!_canDispatch(queryController.text.trim())) {
       _searchSeq++;
       return _setPanel(const _SearchState.empty());
     }
@@ -91,7 +98,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     _debounce?.cancel();
     final q = queryController.text.trim();
     final seq = ++_searchSeq;
-    if (q.isEmpty) return _setPanel(const _SearchState.empty());
+    if (!_canDispatch(q)) return _setPanel(const _SearchState.empty());
     _setPanel(_panelState.busy, reset: false);
     try {
       final hits = await widget.controller.searchGlobalMessages(
@@ -115,7 +122,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
 
   void _applyFilter(VoidCallback update) {
     setState(update);
-    if (queryController.text.trim().isNotEmpty) unawaited(_runSearch());
+    if (_canDispatch(queryController.text.trim())) unawaited(_runSearch());
   }
 
   void _activateHit(EngineSearchHit hit) {
@@ -266,8 +273,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
             textAlign: TextAlign.center,
           ),
         );
-    if (queryController.text.trim().isEmpty) {
-      return note(l10n.t(L10nKey.searchEmptyPrompt));
+    final trimmed = queryController.text.trim();
+    if (!_canDispatch(trimmed)) {
+      return note(
+        l10n.t(
+          trimmed.isEmpty
+              ? L10nKey.searchEmptyPrompt
+              : L10nKey.searchMinCharsPrompt,
+        ),
+      );
     }
     final emptyLabel = l10n.t(L10nKey.shellSearchResults, {'count': 0});
     final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;

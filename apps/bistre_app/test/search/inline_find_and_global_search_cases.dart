@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'global_search_async_panel_cases.dart';
+import 'inline_find_perf_cases.dart';
 
 Finder _inlineFindEditable(ShellHarness s) => find.descendant(
   of: find.byWidgetPredicate(
@@ -293,7 +294,7 @@ void registerInlineFindAndGlobalSearchTests() {
             c.visibleBranchNodes.any((n) => n.id == oldestMatchId),
             isTrue,
           );
-          expect(c.activeSearchMatch?.nodeId, oldestMatchId);
+          expect(c.search.activeMatch?.nodeId, oldestMatchId);
         });
       },
     );
@@ -344,9 +345,88 @@ void registerInlineFindAndGlobalSearchTests() {
           expect(c.activeThread?.id, 't-alpha');
           expect(c.searchPanelOpen, isTrue);
           expect(c.searchQuery, 'deploy');
-          expect(c.activeSearchMatch?.nodeId, 'n-alpha-ast');
+          expect(c.search.activeMatch?.nodeId, 'n-alpha-ast');
+        });
+      },
+    );
+
+    testWidgets(
+      'GlobalSearchModal guards 1-char non-CJK queries while allowing 1-char CJK, 2+ non-CJK, and 1-char inline find',
+      (t) async {
+        final gw = seedFilteredSearchGateway();
+        gw.nodes.add(
+          EngineNode(
+            id: 'n-beta-cjk',
+            threadId: 't-beta',
+            role: 'user',
+            content: '重要な設計メモとアーキテクチャ',
+            createdAtMs: DateTime.now().millisecondsSinceEpoch - 1000,
+          ),
+        );
+
+        await withShell(t, gw: gw, (s) async {
+          final c = s.controller;
+          c.openGlobalSearch();
+          await pumpFrames(t, 4);
+
+          final baselineCalls = gw.callsTo('searchNodes').length;
+          await t.enterText(globalSearchEditable(s), 'd');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+
+          expect(find.text(s.t(L10nKey.searchMinCharsPrompt)), findsOneWidget);
+          expect(gw.callsTo('searchNodes').length, baselineCalls);
+          expect(find.byType(GlobalSearchHitCard), findsNothing);
+
+          // Picking a filter dropdown with a 1-char non-CJK query still dispatches 0 calls.
+          await pickGlobalSearchDropdownOption(
+            t,
+            'global_search_role_filter',
+            s.t(L10nKey.shellRoleAssistant),
+          );
+          expect(gw.callsTo('searchNodes').length, baselineCalls);
+
+          // Reset role filter before testing 1-char CJK query.
+          await pickGlobalSearchDropdownOption(
+            t,
+            'global_search_role_filter',
+            s.t(L10nKey.searchFilterAllRoles),
+          );
+
+          // 1-character CJK query dispatches immediately and renders results.
+          await t.enterText(globalSearchEditable(s), '設');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+          expect(gw.callsTo('searchNodes').length, greaterThan(baselineCalls));
+          expect(find.byType(GlobalSearchHitCard), findsOneWidget);
+
+          // 2-character non-CJK query dispatches and renders results.
+          final afterCjkCalls = gw.callsTo('searchNodes').length;
+          await t.enterText(globalSearchEditable(s), 'de');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+          expect(gw.callsTo('searchNodes').length, greaterThan(afterCjkCalls));
+          expect(find.byType(GlobalSearchHitCard), findsNWidgets(3));
+
+          // Close global search and verify inline thread find still dispatches 1-char non-CJK.
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await pumpFrames(t, 4);
+          expect(c.globalSearchOpen, isFalse);
+
+          final beforeInlineCalls = gw.callsTo('searchNodes').length;
+          c.toggleSearchPanel();
+          await pumpFrames(t, 4);
+          await t.enterText(_inlineFindEditable(s), 'd');
+          await t.pump(const Duration(milliseconds: 250));
+          await pumpFrames(t, 4);
+          expect(
+            gw.callsTo('searchNodes').length,
+            greaterThan(beforeInlineCalls),
+          );
+          expect(c.searchMatches, isNotEmpty);
         });
       },
     );
   });
+  registerInlineFindPerfTests();
 }

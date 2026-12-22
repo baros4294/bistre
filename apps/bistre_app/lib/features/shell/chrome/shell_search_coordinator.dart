@@ -13,48 +13,59 @@ typedef InlineFindMatch = ({
   bool isLoaded,
 });
 
+const Duration _kInlineScanDebounce = Duration(milliseconds: 50);
+
 List<InlineFindMatch> buildInlineFindMatches({
   required String query,
   required List<EngineNode> visibleNodes,
   required List<EngineSearchHit> ftsHits,
 }) {
-  final trimmed = query.trim();
-  if (trimmed.isEmpty) return const [];
-  final loadedOrder = <String, int>{};
-  final matches = <InlineFindMatch>[];
-  void add(String id, int occ, int ts, bool loaded) => matches.add((
-    nodeId: id,
-    occurrenceInNode: occ,
-    createdAtMs: ts,
-    isLoaded: loaded,
-  ));
+  final compiled = compileSearchQuery(query);
+  if (compiled == null) return const [];
+  final loadedIds = <String>{};
+  final nodeMatches =
+      <
+        ({String nodeId, int count, int createdAtMs, bool isLoaded, int? order})
+      >[];
+  void addNode(String id, int count, int ts, bool loaded, int? order) =>
+      nodeMatches.add((
+        nodeId: id,
+        count: count,
+        createdAtMs: ts,
+        isLoaded: loaded,
+        order: order,
+      ));
   for (var i = 0; i < visibleNodes.length; i++) {
     final node = visibleNodes[i];
-    loadedOrder[node.id] = i;
+    loadedIds.add(node.id);
     if (node.role.startsWith('tool')) continue;
-    for (var occ = 0; occ < countSearchMatches(node.content, trimmed); occ++) {
-      add(node.id, occ, node.createdAtMs, true);
-    }
+    final count = countCompiledSearchMatches(node.content, compiled);
+    if (count > 0) addNode(node.id, count, node.createdAtMs, true, i);
   }
   final seenUnloaded = <String>{};
   for (final hit in ftsHits) {
-    if (!loadedOrder.containsKey(hit.nodeId) && seenUnloaded.add(hit.nodeId)) {
-      add(hit.nodeId, 0, hit.createdAtMs, false);
+    if (!loadedIds.contains(hit.nodeId) && seenUnloaded.add(hit.nodeId)) {
+      addNode(hit.nodeId, 1, hit.createdAtMs, false, null);
     }
   }
-  matches.sort((a, b) {
+  nodeMatches.sort((a, b) {
     final timeCmp = a.createdAtMs.compareTo(b.createdAtMs);
     if (timeCmp != 0) return timeCmp;
-    final aOrder = loadedOrder[a.nodeId], bOrder = loadedOrder[b.nodeId];
-    if (aOrder != null && bOrder != null && aOrder != bOrder) {
-      return aOrder.compareTo(bOrder);
+    if (a.order != null && b.order != null && a.order != b.order) {
+      return a.order!.compareTo(b.order!);
     }
-    final idCmp = a.nodeId.compareTo(b.nodeId);
-    return idCmp != 0
-        ? idCmp
-        : a.occurrenceInNode.compareTo(b.occurrenceInNode);
+    return a.nodeId.compareTo(b.nodeId);
   });
-  return matches;
+  return <InlineFindMatch>[
+    for (final n in nodeMatches)
+      for (var occ = 0; occ < n.count; occ++)
+        (
+          nodeId: n.nodeId,
+          occurrenceInNode: occ,
+          createdAtMs: n.createdAtMs,
+          isLoaded: n.isLoaded,
+        ),
+  ];
 }
 
 int resolveInlineFindIndex({
@@ -81,7 +92,6 @@ mixin FolioSearchMixin on FolioControllerBase {
   List<EngineSearchHit> get searchHits => threadStore.search.hits;
   List<InlineFindMatch> get searchMatches => threadStore.search.matches;
   int get activeSearchMatchIndex => threadStore.search.activeMatchIndex;
-  InlineFindMatch? get activeSearchMatch => threadStore.search.activeMatch;
 
   (List<InlineFindMatch>, int) _publishInlineMatches(
     String query, {
@@ -120,7 +130,18 @@ mixin FolioSearchMixin on FolioControllerBase {
     final seq = ++threadStore.searchSeq;
     final trimmed = query.trim();
     final tid = threadStore.activeThread?.id;
-    if (trimmed.isEmpty) return search.clear();
+    if (trimmed.isEmpty) {
+      search.clear();
+      return;
+    }
+    bool stale() =>
+        seq != threadStore.searchSeq ||
+        session.disposed ||
+        threadStore.activeThread?.id != tid;
+    if (preferredNodeId == null) {
+      await Future<void>.delayed(_kInlineScanDebounce);
+      if (stale()) return;
+    }
     final (immediate, immediateIdx) = _publishInlineMatches(
       trimmed,
       ftsHits: const [],
@@ -130,19 +151,20 @@ mixin FolioSearchMixin on FolioControllerBase {
       unawaited(revealNode(tid, immediate[immediateIdx].nodeId));
     }
     if (tid == null) return;
-    await Future<void>.delayed(ThreadStore.searchDebounce);
-    if (seq != threadStore.searchSeq || session.disposed) return;
+    final ftsDelay = preferredNodeId == null
+        ? ThreadStore.searchDebounce - _kInlineScanDebounce
+        : ThreadStore.searchDebounce;
+    await Future<void>.delayed(ftsDelay);
+    if (stale()) return;
     await guardVoid(() async {
       final hits = await gateway.searchNodes(
         trimmed,
         threadId: tid,
         limit: 200,
       );
-      if (seq != threadStore.searchSeq ||
-          session.disposed ||
-          threadStore.activeThread?.id != tid) {
-        return;
-      }
+      if (stale()) return;
+      final visibleIds = <String>{for (final n in visibleBranchNodes) n.id};
+      if (!hits.any((h) => !visibleIds.contains(h.nodeId))) return;
       final (merged, nextIdx) = _publishInlineMatches(
         trimmed,
         ftsHits: hits,
