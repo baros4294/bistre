@@ -1255,14 +1255,33 @@ jobs:
           # JVM Kotlin/Robolectric unit tests never load libbistre_ffi.so; skip native Rust builds so
           # Flutter's debug Gradle task does not request unsupported 32-bit armv7 Rust targets.
           printf '{"skip_native":true}\n' > ../.dart_tool/bistre_hook_mode.json
-          trap 'rm -f ../.dart_tool/bistre_hook_mode.json' EXIT
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
+          trap 'rm -f ../.dart_tool/bistre_hook_mode.json "$log_tmp"' EXIT
           echo "::group::./gradlew testDebugUnitTest -Ptarget-platform=android-arm64"
-          set +e
-          ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64 2>&1 | tee "$log_tmp"
-          rc="${PIPESTATUS[0]}"
-          set -e
+          max_attempts=3
+          attempt=1
+          rc=0
+          while [ "$attempt" -le "$max_attempts" ]; do
+            : > "$log_tmp"
+            set +e
+            ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            if [ "$rc" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -lt "$max_attempts" ] \
+              && grep -Fq 'MavenArtifactFetcher' "$log_tmp" \
+              && grep -Eq 'java\.io\.IOException|IOException|HttpURLConnection|SocketTimeoutException|UnknownHostException' "$log_tmp"; then
+              backoff=$((attempt * 5))
+              echo "::warning::Transient Robolectric MavenArtifactFetcher network error on attempt ${attempt}/${max_attempts}; retrying in ${backoff}s." >&2
+              sleep "$backoff"
+              attempt=$((attempt + 1))
+              continue
+            fi
+            break
+          done
           echo "::endgroup::"
           t1="$(date +%s)"
           dur=$((t1 - t0))
