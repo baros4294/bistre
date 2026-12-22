@@ -37,11 +37,7 @@ pub(crate) const SEARCH_TRI_ALL_SQL: &str = search_sql!("nodes_fts_tri");
 
 const MAX_SEARCH_TERMS: usize = 16;
 
-pub(crate) fn prepare_query(
-    query: &str,
-    limit: u32,
-    max: u32,
-) -> Option<(String, Vec<String>, i64)> {
+pub fn prepare_query(query: &str, limit: u32, max: u32) -> Option<(String, Vec<String>, i64)> {
     let trimmed = strip_nul_bytes(query).trim().to_owned();
     let terms = split_mixed_terms(&trimmed);
     (!terms.is_empty()).then(|| (trimmed, terms, i64::from(limit.clamp(1, max))))
@@ -273,7 +269,7 @@ fn append_node_filters(
     q.col(n, "created_at_ms <=", f.created_before_ms.map(Value::from));
 }
 
-pub(crate) fn escape_like_pattern(term: &str) -> String {
+pub fn escape_like_pattern(term: &str) -> String {
     let mut escaped = String::with_capacity(term.len().saturating_add(4));
     escaped.push('%');
     for c in term.chars() {
@@ -286,7 +282,7 @@ pub(crate) fn escape_like_pattern(term: &str) -> String {
     escaped
 }
 
-pub(crate) fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
+pub fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
     if raw.contains('\0') {
         raw.replace('\0', " ").into()
     } else {
@@ -304,12 +300,12 @@ fn join_fts_tokens(raw: &str, sep: &str) -> String {
 }
 
 /// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
-pub(crate) fn sanitize_fts_query(raw: &str) -> String {
+pub fn sanitize_fts_query(raw: &str) -> String {
     join_fts_tokens(raw, " ")
 }
 
 /// Quotes user terms as a ranked BM25 `OR` FTS5 query for fallback recall.
-pub(crate) fn sanitize_fts_or_query(raw: &str) -> String {
+pub fn sanitize_fts_or_query(raw: &str) -> String {
     join_fts_tokens(raw, " OR ")
 }
 
