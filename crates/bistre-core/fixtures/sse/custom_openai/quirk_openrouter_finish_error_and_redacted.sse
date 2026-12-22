@@ -1,0 +1,6 @@
+data: {"id":"cmpl_or_1","choices":[{"index":0,"delta":{"reasoning":"[REDACTED]"}}]}
+
+data: {"id":"cmpl_or_1","choices":[{"index":0,"delta":{"content":"Partial answer"}}]}
+
+data: {"id":"cmpl_or_1","choices":[{"index":0,"delta":{},"finish_reason":"error"}]}
+
