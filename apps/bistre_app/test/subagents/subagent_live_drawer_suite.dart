@@ -1,13 +1,18 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/bistre_safe_area.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,6 +23,7 @@ EngineAgentRun _drawerSubRun({
   String threadId = 'thread-1',
   String status = 'running',
   String? heldBy,
+  String? worktreePath,
 }) => EngineAgentRun(
   id: id,
   threadId: threadId,
@@ -33,6 +39,7 @@ EngineAgentRun _drawerSubRun({
   costMicros: 250000,
   spawnDepth: 1,
   heldBy: heldBy,
+  worktreePath: worktreePath,
   createdAtMs: 1000,
   updatedAtMs: 16000,
 );
@@ -375,6 +382,71 @@ void registerSubagentLiveDrawerTests() {
       expect(calls.single.named['decision'], 'approve_once');
       expect(calls.single.named['feedback'], 'Run unit tests only');
       expect(calls.single.named['saveAllowlist'], true);
+    },
+  );
+
+  testWidgets(
+    'SubagentLiveDrawer and SubagentConflictSheet mount via FolioOverlay, FolioModalBackdrop, BistreSafeArea(includeKeyboard: true), and BistreMotion.travelling',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Overlay', updatedAtMs: 2000);
+      final run = _drawerSubRun(
+        id: 'sub-overlay',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-ov',
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        SingleChildScrollView(
+          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+      expect(find.byType(FolioOverlay), findsNWidgets(2));
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await pumpFrames(t, 4);
+      final drawerBackdrop = t.widget<FolioModalBackdrop>(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+      );
+      expect(drawerBackdrop.duration, BistreMotion.travelling);
+      expect(drawerBackdrop.slideBeginOffset, const Offset(1, 0));
+      final drawerSafe = t.widget<BistreSafeArea>(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(BistreSafeArea),
+        ),
+      );
+      expect(drawerSafe.includeKeyboard, isTrue);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpFrames(t, 4);
+      expect(find.byType(SubagentLiveDrawer), findsNothing);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+      expect(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+        findsOneWidget,
+      );
+      final conflictSafe = t.widget<BistreSafeArea>(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(BistreSafeArea),
+        ),
+      );
+      expect(conflictSafe.includeKeyboard, isTrue);
     },
   );
 }
