@@ -301,7 +301,8 @@ mod tests {
         restrict_file_permissions,
     };
     use windows_sys::Win32::Security::Authorization::{
-        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
+        GetNamedSecurityInfoW,
     };
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -363,7 +364,45 @@ mod tests {
         text
     }
 
-    fn assert_owner_only_protected_dacl(sddl: &str, user_sid: &str, expect_oici: bool) {
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 SDDL trustee SID canonicalization in unit test."
+    )]
+    fn canonicalize_sddl_trustee(trustee: &str) -> io::Result<String> {
+        let wide_trustee: Vec<u16> = trustee.encode_utf16().chain(core::iter::once(0)).collect();
+        let mut sid: *mut c_void = ptr::null_mut();
+        // SAFETY: `wide_trustee` is NUL-terminated UTF-16 and `sid` receives a LocalAlloc'd SID.
+        if unsafe { ConvertStringSidToSidW(wide_trustee.as_ptr(), &raw mut sid) } == 0
+            || sid.is_null()
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut wide_sid: *mut u16 = ptr::null_mut();
+        // SAFETY: `sid` is valid until `LocalFree` below and `wide_sid` is a valid out-pointer.
+        let ok = unsafe { ConvertSidToStringSidW(sid, &raw mut wide_sid) };
+        // SAFETY: `sid` was allocated by `ConvertStringSidToSidW` with `LocalAlloc`.
+        unsafe { LocalFree(sid) };
+        if ok == 0 || wide_sid.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let mut len = 0_usize;
+        // SAFETY: `ConvertSidToStringSidW` returns a NUL-terminated UTF-16 string.
+        while unsafe { *wide_sid.add(len) } != 0 && len < 256 {
+            len += 1;
+        }
+        // SAFETY: `len` UTF-16 units starting at `wide_sid` were just walked and are initialized.
+        let text = String::from_utf16(unsafe { core::slice::from_raw_parts(wide_sid, len) })
+            .map_err(|_| io::Error::other("canonicalize_sddl_trustee_utf16"));
+        // SAFETY: `wide_sid` was allocated by `ConvertSidToStringSidW` with `LocalAlloc`.
+        unsafe { LocalFree(wide_sid.cast()) };
+        text
+    }
+
+    fn assert_owner_only_protected_dacl(
+        sddl: &str,
+        user_sid: &str,
+        expect_oici: bool,
+    ) -> io::Result<()> {
         assert!(
             sddl.starts_with("D:P"),
             "expected protected DACL (D:P), got: {sddl}"
@@ -399,11 +438,18 @@ mod tests {
             let flags = fields.get(1).copied().unwrap_or("");
             let has_oici = flags.contains("OI") && flags.contains("CI");
             let trustee = fields.get(5).copied();
+            let is_system = trustee == Some("SY");
+            let canonical_trustee = match trustee {
+                Some(raw) if !is_system && raw != user_sid => Some(canonicalize_sddl_trustee(raw)?),
+                _ => None,
+            };
+            let is_user =
+                trustee == Some(user_sid) || canonical_trustee.as_deref() == Some(user_sid);
             assert!(
-                trustee == Some(user_sid) || trustee == Some("SY"),
-                "unexpected trustee SID {trustee:?} in {sddl}"
+                is_user || is_system,
+                "unexpected trustee SID {trustee:?} (resolved {canonical_trustee:?}, expected {user_sid} or SY) in {sddl}"
             );
-            if trustee == Some(user_sid) {
+            if is_user {
                 saw_user = true;
                 saw_user_oici |= has_oici;
             } else {
@@ -423,6 +469,7 @@ mod tests {
                 "missing OICI inheritance flags for SYSTEM (SY) in {sddl}"
             );
         }
+        Ok(())
     }
 
     #[test]
@@ -433,18 +480,18 @@ mod tests {
         let priv_dir = tmp.path().join("private_dir");
         ensure_private_dir(&priv_dir)?;
         let dir_sddl = read_dacl_sddl(&priv_dir)?;
-        assert_owner_only_protected_dacl(&dir_sddl, &sid, true);
+        assert_owner_only_protected_dacl(&dir_sddl, &sid, true)?;
 
         let plain_file = priv_dir.join("plain.dat");
         atomic_write_bytes(&plain_file, b"hello")?;
         restrict_file_permissions(&plain_file)?;
         let file_sddl = read_dacl_sddl(&plain_file)?;
-        assert_owner_only_protected_dacl(&file_sddl, &sid, false);
+        assert_owner_only_protected_dacl(&file_sddl, &sid, false)?;
 
         let atomic_priv = priv_dir.join("secret.dat");
         atomic_write_bytes_private(&atomic_priv, b"secret")?;
         let atomic_sddl = read_dacl_sddl(&atomic_priv)?;
-        assert_owner_only_protected_dacl(&atomic_sddl, &sid, false);
+        assert_owner_only_protected_dacl(&atomic_sddl, &sid, false)?;
         Ok(())
     }
 
