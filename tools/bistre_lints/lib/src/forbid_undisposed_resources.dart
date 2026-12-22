@@ -25,15 +25,6 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
 
   static const Set<String> _imageDescriptorCtors = <String>{'encoded', 'raw'};
 
-  /// Temporary shrinking pre-2B baseline for legacy undisposed allocations.
-  static const Set<String> _pre2bUndisposedAllowlist = <String>{
-    'apps/bistre_app/lib/design/controls/bistre_dropdown.dart',
-    'apps/bistre_app/lib/design/controls/bistre_controls.dart',
-    'apps/bistre_app/lib/features/chat/markdown/mermaid_canvas_view.dart',
-    'apps/bistre_app/lib/features/settings/agent/agent_tools_settings_view.dart',
-    'apps/bistre_app/lib/features/settings/appearance/shortcuts_settings_view.dart',
-  };
-
   ForbidUndisposedResourcesRule()
     : super(
         name: 'bistre_forbid_undisposed_resources',
@@ -92,10 +83,6 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
   }) {
     if (isBannedDirectCodecCall(node)) {
       return true;
-    }
-    if (repoRelPath != null &&
-        _pre2bUndisposedAllowlist.contains(repoRelPath)) {
-      return false;
     }
     if (!isTrackedAllocation(node, importPrefixes: importPrefixes)) {
       return false;
