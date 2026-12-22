@@ -1,0 +1,199 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "tests map errors to empty values that the following assertions reject"
+)]
+
+use super::*;
+
+fn frames(chunks: &[&[u8]]) -> Vec<String> {
+    let mut framer = SseFramer::new();
+    let mut out = Vec::new();
+    for c in chunks {
+        out.extend(framer.push_bytes(c).unwrap_or_default());
+    }
+    out.extend(framer.finish());
+    out
+}
+
+/// A long line arriving in many chunks is scanned once, not once per chunk (a quadratic
+/// rescan made a 64 MiB line take minutes). 16 MiB in 16 KiB chunks must take well under
+/// two seconds even in a debug build.
+#[test]
+fn a_long_line_in_many_chunks_is_scanned_in_linear_time() -> BistreResult<()> {
+    let mut framer = SseFramer::new();
+    framer.push_bytes(b"data: ")?;
+    let chunk = vec![b'a'; 16 * 1024];
+    for _ in 0..1024 {
+        framer.push_bytes(&chunk)?;
+        // The next search starts after every byte already searched, so each byte is
+        // scanned once and the whole line costs time linear in its length.
+        assert_eq!(framer.scanned, framer.pending.len());
+    }
+    let got = framer.push_bytes(b"\n\n")?;
+    assert_eq!(got.len(), 1);
+    assert_eq!(got.first().map(String::len), Some(16 * 1024 * 1024));
+    Ok(())
+}
+
+#[test]
+fn single_line_json_dispatches_without_blank_separator() {
+    let mut framer = SseFramer::new();
+    let got = framer.push_bytes(b"data: {\"a\":1}\n").unwrap_or_default();
+    assert_eq!(got, vec!["{\"a\":1}".to_owned()]);
+    let arr = framer
+        .push_bytes(b"data: [1,{\"b\":2}]\n")
+        .unwrap_or_default();
+    assert_eq!(arr, vec!["[1,{\"b\":2}]".to_owned()]);
+}
+
+#[test]
+fn unbalanced_multiline_json_with_outer_braces_buffers_until_blank_line() {
+    let mut framer = SseFramer::new();
+    // Line 1 starts with `{` and ends with `}`, but nesting depth is still 1.
+    let first = framer
+        .push_bytes(b"data: {\"nested\":{\"k\":1}\n")
+        .unwrap_or_default();
+    assert_eq!(first, Vec::<String>::new());
+    let second = framer
+        .push_bytes(b"data: ,\"tail\":2}\n\n")
+        .unwrap_or_default();
+    assert_eq!(
+        second,
+        vec!["{\"nested\":{\"k\":1}\n,\"tail\":2}".to_owned()]
+    );
+}
+
+#[test]
+fn escaped_quotes_and_braces_in_strings_dispatch_immediately() {
+    let mut framer = SseFramer::new();
+    let payload = r#"{"t":"quote \" and brace } and slash \\","ok":true}"#;
+    let line = format!("data: {payload}\n");
+    let got = framer.push_bytes(line.as_bytes()).unwrap_or_default();
+    assert_eq!(got, vec![payload.to_owned()]);
+    // Unterminated string ending with `}` must not dispatch early.
+    let partial = framer
+        .push_bytes(b"data: {\"t\":\"unterminated}\n")
+        .unwrap_or_default();
+    assert_eq!(partial, Vec::<String>::new());
+    let rest = framer
+        .push_bytes(b"data: still_str\"}\n\n")
+        .unwrap_or_default();
+    assert_eq!(
+        rest,
+        vec!["{\"t\":\"unterminated}\nstill_str\"}".to_owned()]
+    );
+}
+
+#[test]
+fn multi_line_frames_wait_for_blank_line_and_bom_is_stripped_once() {
+    let got = frames(&[
+        b"\xEF\xBB\xBFdata: {\"a\":\n",
+        b"data: 1}\n\n",
+        b"data: [DONE]\n\n",
+    ]);
+    assert_eq!(got, vec!["{\"a\":\n1}".to_owned(), "[DONE]".to_owned()]);
+}
+
+#[test]
+fn split_crlf_and_split_utf8_never_corrupt_frames() {
+    let got = frames(&[
+        b"data: {\"t\":\"\xE1",
+        b"\xBA\xA1\"}\r",
+        b"\n\r\n",
+        b": ping\r\n",
+    ]);
+    assert_eq!(got, vec!["{\"t\":\"\u{1EA1}\"}".to_owned()]);
+}
+
+#[test]
+fn plain_json_body_fallback_when_stream_is_ignored() {
+    let got = frames(&[b"{\"choices\":[{\"message\":", b"{\"content\":\"hi\"}}]}\n"]);
+    assert_eq!(got.len(), 1);
+    assert!(got.first().is_some_and(|s| s.contains("\"hi\"")));
+}
+
+#[test]
+fn buffer_cap_is_enforced() {
+    let mut framer = SseFramer::new();
+    let big = vec![b'x'; MAX_SSE_BUFFER_BYTES + 1];
+    assert!(framer.push_bytes(&big).is_err());
+}
+
+#[test]
+fn streaming_text_buffer_holds_back_split_crlf() {
+    let mut buf = StreamingTextBuffer::new();
+    let mut text = String::new();
+    for d in ["line one\r", "\nline two\r", "line three\r"] {
+        text.push_str(&buf.push(d));
+    }
+    text.push_str(&buf.finish());
+    assert_eq!(text, "line one\nline two\nline three\n");
+}
+
+#[test]
+fn id_field_records_valid_values_and_rejects_nul_or_oversized() -> BistreResult<()> {
+    let mut framer = SseFramer::new();
+    assert_eq!(framer.last_event_id(), None);
+    framer.push_bytes(b"id: evt-1\n")?;
+    assert_eq!(framer.last_event_id(), Some("evt-1"));
+    framer.push_bytes(b"id: bad\0id\n")?;
+    assert_eq!(framer.last_event_id(), Some("evt-1"));
+    let oversized = format!("id: {}\n", "x".repeat(4097));
+    framer.push_bytes(oversized.as_bytes())?;
+    assert_eq!(framer.last_event_id(), Some("evt-1"));
+    let max_valid = "y".repeat(4096);
+    let at_cap = format!("id: {max_valid}\n");
+    framer.push_bytes(at_cap.as_bytes())?;
+    assert_eq!(framer.last_event_id(), Some(max_valid.as_str()));
+    assert!(framer.finish().is_empty());
+    Ok(())
+}
+
+#[test]
+fn sse_control_and_comment_lines_set_sse_flag_without_buffering_plain_body() -> BistreResult<()> {
+    for sample in [
+        b": keepalive\n".as_slice(),
+        b"event: ping\n",
+        b"retry: 3000\n",
+    ] {
+        let mut framer = SseFramer::new();
+        assert!(framer.push_bytes(sample)?.is_empty());
+        assert!(framer.saw_sse_field);
+        assert!(framer.plain_body.is_empty());
+        assert!(framer.finish().is_empty());
+    }
+    Ok(())
+}
+
+proptest::proptest! {
+    /// However the network splits the bytes, the framer yields the same events.
+    #[test]
+    fn chunk_boundaries_never_change_the_events(
+        events in proptest::collection::vec("[a-z0-9 ]{0,24}", 1..8),
+        cuts in proptest::collection::vec(0_usize..400, 0..12),
+    ) {
+        let stream = events
+            .iter()
+            .map(|e| format!("data: {{\"t\":\"{e}\"}}\n\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        let bytes = stream.as_bytes();
+        let whole = frames(&[bytes]);
+        let mut points: Vec<usize> = cuts.into_iter().map(|c| c % (bytes.len() + 1)).collect();
+        points.sort_unstable();
+        points.dedup();
+        let mut pieces: Vec<&[u8]> = Vec::new();
+        let mut start = 0;
+        for p in points {
+            if let Some(slice) = bytes.get(start..p) {
+                pieces.push(slice);
+            }
+            start = p;
+        }
+        if let Some(tail) = bytes.get(start..) {
+            pieces.push(tail);
+        }
+        proptest::prop_assert_eq!(frames(&pieces), whole.clone());
+        proptest::prop_assert_eq!(whole.len(), events.len());
+    }
+}
