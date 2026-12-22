@@ -90,44 +90,31 @@ pub(crate) fn recover_tool_intents_in_tx(
     tx: &Transaction<'_>,
     now_ms: i64,
 ) -> BistreResult<(u32, Vec<ToolExecutionIntent>)> {
-    let indeterminate = tx
-        .execute(
-            "UPDATE tool_execution_intents
-             SET state = 'indeterminate', updated_at_ms = ?1
-             WHERE state = 'executing' AND replay_safe = 0",
-            [now_ms],
-        )
-        .map_err(map_sqlite_err)?;
-
-    tx.execute(
-        "UPDATE tool_execution_intents
-         SET state = 'failed', updated_at_ms = ?1
-         WHERE state = 'pending' AND replay_safe = 0",
+    let indeterminate = crate::thread_repo::exec_cached(
+        tx,
+        "UPDATE tool_execution_intents SET state = 'indeterminate', updated_at_ms = ?1 WHERE state = 'executing' AND replay_safe = 0",
         [now_ms],
-    )
-    .map_err(map_sqlite_err)?;
-
+    )?;
+    crate::thread_repo::exec_cached(
+        tx,
+        "UPDATE tool_execution_intents SET state = 'failed', updated_at_ms = ?1 WHERE state = 'pending' AND replay_safe = 0",
+        [now_ms],
+    )?;
     let mut replayable: Vec<ToolExecutionIntent> = crate::query_all(
         tx,
-        "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
-         FROM tool_execution_intents
-         WHERE state IN ('pending', 'executing') AND replay_safe = 1
-         ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
+        "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms FROM tool_execution_intents WHERE state IN ('pending', 'executing') AND replay_safe = 1 ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
         [],
         map_tool_intent_row,
     )?;
-
     if replayable
         .iter()
         .any(|intent| intent.state == ToolIntentState::Executing)
     {
-        tx.execute(
-            "UPDATE tool_execution_intents
-             SET state = 'pending', updated_at_ms = ?1
-             WHERE state = 'executing' AND replay_safe = 1",
+        crate::thread_repo::exec_cached(
+            tx,
+            "UPDATE tool_execution_intents SET state = 'pending', updated_at_ms = ?1 WHERE state = 'executing' AND replay_safe = 1",
             [now_ms],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
         for intent in &mut replayable {
             if intent.state == ToolIntentState::Executing {
                 intent.state = ToolIntentState::Pending;
@@ -135,7 +122,6 @@ pub(crate) fn recover_tool_intents_in_tx(
             }
         }
     }
-
     Ok((u32::try_from(indeterminate).unwrap_or(u32::MAX), replayable))
 }
 
@@ -143,15 +129,9 @@ pub(crate) fn upsert_tool_intent_on(
     conn: &Connection,
     intent: &ToolExecutionIntent,
 ) -> BistreResult<()> {
-    conn.execute(
-        "INSERT INTO tool_execution_intents
-             (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(run_id, tool_call_id) DO UPDATE SET
-             idempotency_key = excluded.idempotency_key,
-             replay_safe = excluded.replay_safe,
-             state = excluded.state,
-             updated_at_ms = excluded.updated_at_ms",
+    crate::thread_repo::exec_cached(
+        conn,
+        "INSERT INTO tool_execution_intents (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(run_id, tool_call_id) DO UPDATE SET idempotency_key = excluded.idempotency_key, replay_safe = excluded.replay_safe, state = excluded.state, updated_at_ms = excluded.updated_at_ms",
         params![
             intent.run_id,
             intent.tool_call_id,
@@ -161,8 +141,7 @@ pub(crate) fn upsert_tool_intent_on(
             intent.updated_at_ms,
         ],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 pub(crate) fn transition_tool_intent_on(
@@ -172,14 +151,11 @@ pub(crate) fn transition_tool_intent_on(
     state: ToolIntentState,
     now_ms: i64,
 ) -> BistreResult<bool> {
-    let updated = conn
-        .execute(
-            "UPDATE tool_execution_intents
-             SET state = ?3, updated_at_ms = ?4
-             WHERE run_id = ?1 AND tool_call_id = ?2",
-            params![run_id, tool_call_id, state.as_str(), now_ms],
-        )
-        .map_err(map_sqlite_err)?;
+    let updated = crate::thread_repo::exec_cached(
+        conn,
+        "UPDATE tool_execution_intents SET state = ?3, updated_at_ms = ?4 WHERE run_id = ?1 AND tool_call_id = ?2",
+        params![run_id, tool_call_id, state.as_str(), now_ms],
+    )?;
     Ok(updated > 0)
 }
 

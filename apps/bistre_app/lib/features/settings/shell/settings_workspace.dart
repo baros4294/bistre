@@ -268,13 +268,15 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     required VoidCallback onPressed,
     bool active = false,
     bool accent = false,
+    bool? expanded,
   }) => BistreSpacing.only(s: 30, b: accent ? 4 : 2).pad(
     PressFeedback(
       pressScale: kRowPressScale,
       hoverScale: 1,
       child: PressableArea(
         label: label,
-        selected: active,
+        selected: expanded == null ? active : null,
+        expanded: expanded,
         onPressed: onPressed,
         child: bistrePanel(
           active
@@ -361,6 +363,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                       expanded: isExpanded,
                     ),
                     accent: true,
+                    expanded: isExpanded,
                     onPressed: () => setState(() {
                       if (!_expandedTabs.add(t.$1)) _expandedTabs.remove(t.$1);
                     }),
