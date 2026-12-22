@@ -131,6 +131,73 @@ void registerTurnRewindTests() {
       });
     },
   );
+
+  testWidgets(
+    'slash /diff opens Studio Files filtered to edited files and toggles inline ToolDiffViewer',
+    (t) async {
+      final gw = seedTripGateway(twoTurns: true)
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => const <EngineCheckpoint>[
+            EngineCheckpoint(
+              id: 'cp-created',
+              threadId: 'thread-1',
+              filePath: 'src/new.dart',
+              preHashBlake3: kAbsentFileDigest,
+              postHashBlake3: 'bbb',
+              createdAtMs: 100,
+            ),
+            EngineCheckpoint(
+              id: 'cp-edited',
+              threadId: 'thread-1',
+              filePath: 'src/app.dart',
+              preHashBlake3: 'aaa',
+              postHashBlake3: 'ccc',
+              createdAtMs: 200,
+              preImageBytes: 12,
+            ),
+          ],
+        )
+        ..on<String?>(
+          'getCheckpointDiff',
+          (c) => c.named['checkpointId'] == 'cp-edited'
+              ? '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,2 @@\n-oldLine\n+newLine1\n+newLine2\n'
+              : null,
+        );
+      await openChatShell(t, gw, (s) async {
+        s.controller.threadStore.workspaceRootPath = '/tmp/ws';
+        final input = find.byType(EditableText).first;
+        await t.tap(input);
+        await pumpFrames(t);
+        await t.enterText(input, '/diff');
+        await pumpFrames(t, 4);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await pumpFrames(t, 12);
+
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
+        expect(s.controller.studioPaneOpen, isTrue);
+        expect(s.controller.studioFilesFilter, 'edited');
+        expect(find.byType(ChatFilesTab), findsOneWidget);
+        expect(find.text('src/app.dart'), findsOneWidget);
+        expect(find.text('src/new.dart'), findsNothing);
+        expect(
+          find.text(s.t(L10nKey.toolDiffAdded, {'count': 2})),
+          findsOneWidget,
+        );
+        expect(
+          find.text(s.t(L10nKey.toolDiffRemoved, {'count': 1})),
+          findsOneWidget,
+        );
+
+        final toggle = _key('checkpoint_diff_toggle_cp-edited');
+        expect(toggle, findsOneWidget);
+        expect(find.byType(ToolDiffViewer), findsNothing);
+        await tapVisible(t, toggle);
+        await pumpFrames(t, 6);
+        expect(find.byType(ToolDiffViewer), findsOneWidget);
+      });
+    },
+  );
 }
 
 RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)

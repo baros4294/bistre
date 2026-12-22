@@ -28,6 +28,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listBackgroundTasks': _empty<EngineBackgroundTask>,
   'listCheckpoints': _empty<EngineCheckpoint>,
   'getCheckpointBlob': _c<Uint8List?>(null),
+  'getCheckpointDiff': _c<String?>(null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,

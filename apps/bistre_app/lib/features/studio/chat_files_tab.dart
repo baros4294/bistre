@@ -42,7 +42,16 @@ class ChatFilesTab extends StatefulWidget {
 }
 
 class _ChatFilesTabState extends State<ChatFilesTab> {
-  ChatFileFilter _filter = ChatFileFilter.all;
+  final Set<String> _expandedDiffIds = <String>{};
+  final Map<String, String?> _loadedDiffs = <String, String?>{};
+  final Set<String> _loadingDiffIds = <String>{};
+
+  ChatFileFilter get _filter => switch (widget.controller.studioFilesFilter) {
+    'sent' => ChatFileFilter.sent,
+    'made' => ChatFileFilter.made,
+    'edited' => ChatFileFilter.edited,
+    _ => ChatFileFilter.all,
+  };
 
   @override
   void initState() {
@@ -60,6 +69,31 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   void _refresh() {
     unawaited(widget.controller.refreshChatFiles());
     unawaited(widget.controller.refreshCheckpoints());
+  }
+
+  String? _diffForCheckpoint(EngineCheckpoint cp) {
+    for (final e in widget.controller.toolActivities.reversed) {
+      if (e.checkpointId == cp.id && (e.diffText?.trim().isNotEmpty ?? false)) {
+        return e.diffText;
+      }
+    }
+    if (_loadedDiffs.containsKey(cp.id)) return _loadedDiffs[cp.id];
+    if (_loadingDiffIds.length < 20 && _loadingDiffIds.add(cp.id)) {
+      unawaited(_fetchCheckpointDiff(cp.id));
+    }
+    return null;
+  }
+
+  Future<void> _fetchCheckpointDiff(String checkpointId) async {
+    try {
+      final diff = await widget.controller.loadCheckpointDiff(checkpointId);
+      if (mounted) setState(() => _loadedDiffs[checkpointId] = diff);
+    } catch (e) {
+      widget.controller.noteNonFatal('checkpoint_diff', e);
+      if (mounted) setState(() => _loadedDiffs[checkpointId] = null);
+    } finally {
+      _loadingDiffIds.remove(checkpointId);
+    }
   }
 
   Widget _buildItems(
@@ -156,7 +190,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           alignStart: true,
           semanticsLabel: l10n.t(L10nKey.studioTabFiles),
           selected: _filter,
-          onSelected: (v) => setState(() => _filter = v),
+          onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
           options: <BistreDropdownOption<ChatFileFilter>>[
             for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
               (ChatFileFilter.all, L10nKey.studioFilesAll),
@@ -210,6 +244,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ),
       if (range.isNotEmpty) range,
     ]);
+    final diff = _diffForCheckpoint(cp);
+    final hasDiff = diff != null && diff.trim().isNotEmpty;
+    final counts = hasDiff ? memoizedDiffLineCounts(cp.id, diff) : null;
+    final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
     return FolioSurface(
       tone: FolioTone.elevated,
       child: Column(
@@ -243,6 +281,16 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 ),
                 color: accent,
               ),
+              if (counts != null) ...[
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
+                  color: theme.statusOk,
+                ),
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
+                  color: theme.statusErr,
+                ),
+              ],
               if (meta.isNotEmpty) InkText.caption(meta),
             ],
           ),
@@ -251,6 +299,22 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             spacing: 6,
             runSpacing: 6,
             children: [
+              if (hasDiff)
+                EngravedButton(
+                  key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
+                  label: l10n.t(
+                    expanded
+                        ? L10nKey.studioFilesHideDiff
+                        : L10nKey.studioFilesShowDiff,
+                  ),
+                  compact: true,
+                  leading: BistreUiIcon.code.glyph(12, theme.inkSecondary),
+                  onPressed: () => setState(() {
+                    if (!_expandedDiffIds.remove(cp.id)) {
+                      _expandedDiffIds.add(cp.id);
+                    }
+                  }),
+                ),
               EngravedButton(
                 label: l10n.t(L10nKey.studioCommentAdd),
                 compact: true,
@@ -269,6 +333,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ),
             ],
           ),
+          if (expanded) ...[
+            const SizedBox(height: 8),
+            ToolDiffViewer(diffText: diff, callId: cp.id, maxHeight: 240),
+          ],
         ],
       ),
     );

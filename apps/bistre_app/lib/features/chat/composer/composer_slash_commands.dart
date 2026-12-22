@@ -56,6 +56,11 @@ Future<bool> runComposerArgumentCommand({
     await ctrl.setActiveThreadMode('plan');
     return true;
   }
+  if (trimmed == '/diff') {
+    clearSentText(text);
+    ctrl.openStudioDiff();
+    return true;
+  }
   final match = _kArgCommandRe.firstMatch(text);
   if (match == null) return false;
   final name = match.group(1)!;

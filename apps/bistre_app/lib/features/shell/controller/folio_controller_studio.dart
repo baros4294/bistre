@@ -22,6 +22,37 @@ mixin FolioStudioMixin on FolioControllerBase {
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
   bool get rewindMenuOpen => prefs.rewindMenuOpen;
   String? get rewindCheckpointId => prefs.rewindCheckpointId;
+  String get studioFilesFilter => prefs.studioFilesFilter;
+  int get studioFilesRevealVersion => prefs.studioFilesRevealVersion;
+
+  void setStudioFilesFilter(String filter) {
+    if (prefs.studioFilesFilter == filter) return;
+    prefs.studioFilesFilter = filter;
+    notify(StoreMask.prefs);
+  }
+
+  void openStudioDiff() {
+    prefs.studioFilesFilter = 'edited';
+    prefs.studioFilesRevealVersion++;
+    unawaited(refreshCheckpoints());
+    if (!prefs.studioPaneOpen) {
+      prefs.studioPaneOpen = true;
+      prefs.inspectorOpen = false;
+      unawaited(refreshRunsAndPower());
+      unawaited(refreshThreadSummary());
+    }
+    notify(StoreMask.prefs);
+  }
+
+  Future<String?> loadCheckpointDiff(String checkpointId) {
+    final root = workspaceRootPath.trim();
+    if (root.isEmpty) return Future<String?>.value();
+    return gateway.getCheckpointDiff(
+      workspaceRoot: root,
+      checkpointId: checkpointId,
+    );
+  }
+
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
   List<EngineNode> get allThreadNodes => threadStore.nodes;

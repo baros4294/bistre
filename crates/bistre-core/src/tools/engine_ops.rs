@@ -24,6 +24,11 @@ pub trait EngineRewindClient: Send + Sync {
         workspace_root: String,
         target: RewindTarget,
     ) -> BoxFuture<'_, BistreResult<RewindPreview>>;
+    fn get_checkpoint_diff(
+        &self,
+        workspace_root: String,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<String>>>;
     #[expect(
         clippy::too_many_arguments,
         reason = "Matches JSON-RPC wire signature for execute_rewind."
@@ -49,6 +54,9 @@ macro_rules! with_rewind_rpc_table {
             Work Idempotent fn preview_rewind(
                 thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget,
             ) -> bistre_protocol::RewindPreview;
+            Reply Idempotent fn get_checkpoint_diff(
+                workspace_root: String, checkpoint_id: String,
+            ) -> Option<String>;
             Work Mutating fn execute_rewind(
                 thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget,
                 mode: bistre_protocol::RewindMode, overwrite_conflict_paths: Vec<String>,
@@ -73,6 +81,10 @@ pub(crate) async fn dispatch_rewind_rpc(
         "preview_rewind" => {
             let (tid, ws, tgt) = parse_params(params)?;
             to_payload(&engine.preview_rewind(tid, ws, tgt).await?)
+        }
+        "get_checkpoint_diff" => {
+            let (ws, id) = parse_params(params)?;
+            to_payload(&engine.get_checkpoint_diff(ws, id).await?)
         }
         "execute_rewind" => {
             let (tid, ws, tgt, mode, ov, sk) = parse_params(params)?;
@@ -128,6 +140,24 @@ impl EngineRewindClient for InProcessEngine {
                     &thread_id,
                     &target,
                     active,
+                )
+            })
+            .await
+        })
+    }
+
+    fn get_checkpoint_diff(
+        &self,
+        workspace_root: String,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<String>>> {
+        Box::pin(async move {
+            let storage = Arc::clone(&self.storage);
+            crate::off_worker::blocking(move || {
+                tools::rewind::checkpoint_forward_diff(
+                    &storage,
+                    Path::new(&workspace_root),
+                    &checkpoint_id,
                 )
             })
             .await

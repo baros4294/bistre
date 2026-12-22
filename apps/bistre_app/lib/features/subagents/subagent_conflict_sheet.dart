@@ -10,6 +10,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_timeline_view.dart';
 import 'subagent_models.dart';
 
 /// 3-Way Diff & Conflict Preview Sheet for `ConflictPreserved` subagent worktrees (`4A-3`).
@@ -177,7 +178,11 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       children: [
         Expanded(
           child: InkText(
-            l10n.t(L10nKey.subagentConflictTitle),
+            l10n.t(
+              widget.details.isReviewPending
+                  ? L10nKey.subagentReviewTitle
+                  : L10nKey.subagentConflictTitle,
+            ),
             role: InkTextRole.labelStrong,
           ),
         ),
@@ -315,36 +320,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         color: theme.inkMuted,
       );
     }
-    final lines = diff.split('\n');
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final line in lines)
-                InkText(
-                  bidiIsolateLtr(line),
-                  role: InkTextRole.codeBlock,
-                  color: line.startsWith('+') && !line.startsWith('+++')
-                      ? theme.statusOk
-                      : line.startsWith('-') && !line.startsWith('---')
-                      ? theme.statusErr
-                      : line.startsWith('@@')
-                      ? theme.accentBrass
-                      : theme.inkPrimary,
-                ),
-            ],
-          ),
-        ),
-      ),
+    return ToolDiffViewer(
+      diffText: diff,
+      callId: 'wt_${widget.details.subRunId}',
+      maxHeight: 340,
     );
   }
 }

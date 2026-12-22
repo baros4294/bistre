@@ -30,6 +30,7 @@ class SubagentConflictDetails {
     required this.filesChanged,
     required this.testStatus,
     this.worktreePath,
+    this.isReviewPending = false,
   });
 
   final String subRunId;
@@ -37,6 +38,7 @@ class SubagentConflictDetails {
   final List<String> filesChanged;
   final String testStatus;
   final String? worktreePath;
+  final bool isReviewPending;
 }
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
@@ -103,6 +105,7 @@ L10nKey subagentStatusKey(String status) => switch (status.toLowerCase()) {
   'cancelled' ||
   'indeterminate_halt' => L10nKey.subagentStatusInterrupted,
   'completed' => L10nKey.subagentStatusCompleted,
+  'review_pending' => L10nKey.subagentStatusReviewPending,
   'conflict_preserved' => L10nKey.subagentStatusConflictPreserved,
   _ => L10nKey.subagentStatusFailed,
 };
@@ -112,7 +115,8 @@ Color subagentStatusColor(BistreThemeData theme, String status) =>
       'running' ||
       'waiting_for_tasks' ||
       'backoff_wait' ||
-      'sleep_paused' => theme.accentBrass,
+      'sleep_paused' ||
+      'review_pending' => theme.accentBrass,
       'waiting_approval' ||
       'awaiting_approval' ||
       'conflict_preserved' => theme.statusWarn,

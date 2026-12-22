@@ -44,7 +44,14 @@ pub(crate) struct SubagentWorktreeState {
     pub(crate) used_git_worktree: bool,
 }
 
-/// Outcome of applying a worker's diff back to the parent workspace.
+/// Read-only diff and changed file paths computed from a preserved subagent worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorktreePreview {
+    pub(crate) unified_diff: String,
+    pub(crate) files_changed: Vec<String>,
+}
+
+/// Outcome of applying or checking a worker's diff against the parent workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WorktreeApplyOutcome {
     Clean {
@@ -261,10 +268,81 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
-/// `source_root` via `git apply --3way`; aborts cleanly with zero conflict markers on conflict.
-pub(crate) async fn apply_worktree_diff(
+async fn stage_and_diff_worktree(
+    git_exe: &Path,
+    wt: &Path,
+    base: &str,
+) -> BistreResult<WorktreePreview> {
+    // Stage worker untracked files so `git diff <base>` captures new files too.
+    let mut add_cmd = git_cmd(git_exe, wt);
+    add_cmd.args(["add", "-A"]);
+    run_git_best_effort(add_cmd, "worktree_stage").await;
+
+    let mut diff_cmd = git_cmd(git_exe, wt);
+    diff_cmd.args(["diff", "--cached", base]);
+    let diff_out = run_bounded(diff_cmd, GIT_WORKTREE_TIMEOUT)
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_diff"))?;
+    let unified_diff = String::from_utf8_lossy(&diff_out.stdout).into_owned();
+    if unified_diff.trim().is_empty() {
+        return Ok(WorktreePreview {
+            unified_diff: String::new(),
+            files_changed: Vec::new(),
+        });
+    }
+
+    let mut names_cmd = git_cmd(git_exe, wt);
+    names_cmd.args(["diff", "--cached", "--name-only", base]);
+    let names_out = run_bounded(names_cmd, GIT_WORKTREE_TIMEOUT)
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_diff"))?;
+    let files_changed = String::from_utf8_lossy(&names_out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(WorktreePreview {
+        unified_diff,
+        files_changed,
+    })
+}
+
+fn path_exists_sync(target: &Path) -> bool {
+    std::fs::symlink_metadata(target).is_ok()
+}
+
+/// Computes worker-only unified diff and changed file paths without modifying `source_root`.
+pub(crate) async fn preview_worktree_diff(
     state: &SubagentWorktreeState,
+) -> BistreResult<WorktreePreview> {
+    if !state.used_git_worktree {
+        return Ok(WorktreePreview {
+            unified_diff: String::new(),
+            files_changed: Vec::new(),
+        });
+    }
+    let Some(git_exe) = resolve_trusted_system_exe("git") else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "git_unavailable",
+        ));
+    };
+    let wt = Path::new(&state.worktree_path);
+    let wt_check = wt.to_path_buf();
+    if !crate::off_worker::blocking(move || Ok(path_exists_sync(&wt_check))).await? {
+        return Ok(WorktreePreview {
+            unified_diff: String::new(),
+            files_changed: Vec::new(),
+        });
+    }
+    let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
+    stage_and_diff_worktree(&git_exe, wt, base).await
+}
+
+async fn apply_or_check_worktree_diff(
+    state: &SubagentWorktreeState,
+    apply_patch: bool,
 ) -> BistreResult<WorktreeApplyOutcome> {
     if !state.used_git_worktree {
         return Ok(WorktreeApplyOutcome::NoChanges);
@@ -278,24 +356,13 @@ pub(crate) async fn apply_worktree_diff(
     let wt = Path::new(&state.worktree_path);
     let src = Path::new(&state.source_root);
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
-
-    // Stage worker untracked files so `git diff <base>` captures new files too.
-    let mut add_cmd = git_cmd(&git_exe, wt);
-    add_cmd.args(["add", "-A"]);
-    run_git_best_effort(add_cmd, "worktree_stage").await;
-
-    let mut diff_cmd = git_cmd(&git_exe, wt);
-    diff_cmd.args(["diff", "--cached", base]);
-    let diff_out = run_bounded(diff_cmd, GIT_WORKTREE_TIMEOUT)
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_diff"))?;
-    let unified_diff = String::from_utf8_lossy(&diff_out.stdout).into_owned();
-    if unified_diff.trim().is_empty() {
+    let preview = stage_and_diff_worktree(&git_exe, wt, base).await?;
+    if preview.unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
 
     let patch_file = wt.join(".bistre-worker.patch");
-    let patch_bytes = unified_diff.as_bytes().to_vec();
+    let patch_bytes = preview.unified_diff.as_bytes().to_vec();
     let patch_path_c = patch_file.clone();
     crate::off_worker::blocking(move || {
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
@@ -314,8 +381,13 @@ pub(crate) async fn apply_worktree_diff(
     if !check_out.status.success() {
         let reason = String::from_utf8_lossy(&check_out.stderr).trim().to_owned();
         return Ok(WorktreeApplyOutcome::ConflictPreserved {
-            unified_diff,
+            unified_diff: preview.unified_diff,
             reason,
+        });
+    }
+    if !apply_patch {
+        return Ok(WorktreeApplyOutcome::Clean {
+            unified_diff: preview.unified_diff,
         });
     }
 
@@ -327,11 +399,28 @@ pub(crate) async fn apply_worktree_diff(
     if !apply_out.status.success() {
         let reason = String::from_utf8_lossy(&apply_out.stderr).trim().to_owned();
         return Ok(WorktreeApplyOutcome::ConflictPreserved {
-            unified_diff,
+            unified_diff: preview.unified_diff,
             reason,
         });
     }
-    Ok(WorktreeApplyOutcome::Clean { unified_diff })
+    Ok(WorktreeApplyOutcome::Clean {
+        unified_diff: preview.unified_diff,
+    })
+}
+
+/// Checks worker-only `unified_diff` against `source_root` without mutating it.
+pub(crate) async fn check_worktree_diff(
+    state: &SubagentWorktreeState,
+) -> BistreResult<WorktreeApplyOutcome> {
+    apply_or_check_worktree_diff(state, false).await
+}
+
+/// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
+/// `source_root` via `git apply --3way`; aborts cleanly with zero conflict markers on conflict.
+pub(crate) async fn apply_worktree_diff(
+    state: &SubagentWorktreeState,
+) -> BistreResult<WorktreeApplyOutcome> {
+    apply_or_check_worktree_diff(state, true).await
 }
 
 fn remove_dir_if_present_sync(target: &Path) -> bool {
@@ -383,7 +472,8 @@ pub(crate) async fn discard_subagent_worktree(
 }
 
 /// Bounded GC: prunes ONLY expired `Completed`, `Failed`, or `Interrupted` worktrees under
-/// `subagent-worktrees/`; NEVER touches active, `Stopped`, `ConflictPreserved`, or `cron-worktrees/`.
+/// `subagent-worktrees/`; NEVER touches active, `Stopped`, `ReviewPending`, `ConflictPreserved`,
+/// or `cron-worktrees/`.
 pub(crate) async fn gc_expired_subagent_worktrees(
     storage: &StorageHandle,
     data_dir: &Path,
@@ -403,6 +493,7 @@ pub(crate) async fn gc_expired_subagent_worktrees(
                     | RunStatus::SleepPaused
                     | RunStatus::IndeterminateHalt
                     | RunStatus::Stopped
+                    | RunStatus::ReviewPending
                     | RunStatus::ConflictPreserved
             )
         })
@@ -440,28 +531,36 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
     pruned
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn overlay_prunes_secrets_and_heavy_build_dirs() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempdir()?;
-        let src = dir.path().join("src");
-        let dst = dir.path().join("dst");
-        std::fs::create_dir_all(src.join(".ssh"))?;
-        std::fs::create_dir_all(src.join("target"))?;
-        std::fs::create_dir_all(src.join("code"))?;
-        bistre_protocol::atomic_write_bytes_private(&src.join(".ssh/id_rsa"), b"secret")?;
-        bistre_protocol::atomic_write_bytes_private(&src.join("target/big.bin"), b"artifact")?;
-        bistre_protocol::atomic_write_bytes_private(&src.join("code/lib.rs"), b"pub fn ok() {}")?;
-
-        let mut copied = 0;
-        overlay_dirty_tree(&src, &dst, &src, &HashSet::new(), &mut copied, 0)?;
-        assert!(std::fs::symlink_metadata(dst.join("code/lib.rs")).is_ok());
-        assert!(std::fs::symlink_metadata(dst.join(".ssh")).is_err());
-        assert!(std::fs::symlink_metadata(dst.join("target")).is_err());
-        Ok(())
+/// Evaluates a finished subagent worktree: retains it as `ReviewPending` or `ConflictPreserved`
+/// when changes exist, or cleans it up automatically on failure or empty diff.
+pub(crate) async fn finalize_subagent_worktree(
+    state: &SubagentWorktreeState,
+    run_succeeded: bool,
+) -> Option<RunStatus> {
+    let src_root = Path::new(&state.source_root);
+    let wt_path = Path::new(&state.worktree_path);
+    if !run_succeeded {
+        if let Err(err) = cleanup_subagent_worktree(src_root, wt_path).await {
+            tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
+        }
+        return None;
+    }
+    match check_worktree_diff(state).await {
+        Ok(WorktreeApplyOutcome::ConflictPreserved { .. }) => Some(RunStatus::ConflictPreserved),
+        Ok(WorktreeApplyOutcome::Clean { .. }) => Some(RunStatus::ReviewPending),
+        Ok(WorktreeApplyOutcome::NoChanges) => {
+            if let Err(err) = cleanup_subagent_worktree(src_root, wt_path).await {
+                tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
+            }
+            None
+        }
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "worktree diff check failed");
+            None
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_tests.rs"]
+mod tests;

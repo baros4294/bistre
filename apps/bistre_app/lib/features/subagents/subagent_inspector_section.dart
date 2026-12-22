@@ -65,7 +65,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         controller: widget.controller,
         run: run,
         onClose: _closeDrawer,
-        onOpenConflict: run.isConflictPreserved
+        onOpenConflict: run.hasPendingWorktreeReview
             ? () => unawaited(_openConflictSheet(run))
             : null,
       ),
@@ -77,21 +77,18 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
         ? run.subRunId!
         : run.id;
-    String unifiedDiff = run.partialTextBuffer;
+    String unifiedDiff = '';
+    List<String> filesChanged = const <String>[];
+    String? worktreePath = run.worktreePath;
     try {
-      final slice = await widget.controller.gateway.listSubagentTranscript(
-        subRunId: subRunId,
-        mode: 'slice',
-        maxChars: 4000,
+      final preview = await widget.controller.gateway.previewSubagentWorktree(
+        subRunId,
       );
-      for (final e in slice.entries.reversed) {
-        if (e.content.contains('--- ') && e.content.contains('+++ ')) {
-          unifiedDiff = e.content;
-          break;
-        }
-      }
+      unifiedDiff = preview.unifiedDiff;
+      filesChanged = preview.filesChanged;
+      worktreePath = preview.worktreePath ?? worktreePath;
     } catch (e) {
-      widget.controller.noteNonFatal('subagent_conflict_diff', e);
+      widget.controller.noteNonFatal('subagent_worktree_preview', e);
     }
     if (!mounted) return;
     _closeConflict();
@@ -102,9 +99,12 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final details = SubagentConflictDetails(
       subRunId: subRunId,
       unifiedDiff: unifiedDiff,
-      filesChanged: parseChangedFilesFromDiff(unifiedDiff),
+      filesChanged: filesChanged.isNotEmpty
+          ? filesChanged
+          : parseChangedFilesFromDiff(unifiedDiff),
       testStatus: run.stopReason ?? run.status,
-      worktreePath: run.worktreePath,
+      worktreePath: worktreePath,
+      isReviewPending: run.isReviewPending,
     );
     _conflictEntry = OverlayEntry(
       builder: (_) => SubagentConflictSheet(
@@ -431,9 +431,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
               ? null
               : () => unawaited(_quickControl(run, 'continue')),
         ),
-      if (run.isConflictPreserved)
+      if (run.hasPendingWorktreeReview)
         EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictOpen),
+          label: l10n.t(
+            run.isReviewPending
+                ? L10nKey.subagentReviewOpen
+                : L10nKey.subagentConflictOpen,
+          ),
           compact: true,
           primary: true,
           onPressed: () => unawaited(_openConflictSheet(run)),

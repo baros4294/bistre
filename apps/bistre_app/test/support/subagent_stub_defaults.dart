@@ -46,6 +46,13 @@ Object? dispatchSubagentStubDefault(
         message: 'ok',
       );
     }),
+    'previewSubagentWorktree' => g(
+      () => EngineWorktreePreviewResult(
+        subRunId: s(0),
+        status: 'review_pending',
+        unifiedDiff: '',
+      ),
+    ),
     'applySubagentWorktree' => g(
       () => EngineWorktreeConflictResult(
         subRunId: s(0),

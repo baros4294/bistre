@@ -30,6 +30,38 @@ struct FilePlan {
     checkpoint_ids: Vec<String>,
 }
 
+/// Computes a read-only forward unified diff (`pre-image -> current disk file`) for one
+/// workspace checkpoint, returning `None` for binary files or when no diff remains.
+pub(crate) fn checkpoint_forward_diff(
+    storage: &StorageHandle,
+    workspace_root: &Path,
+    checkpoint_id: &str,
+) -> BistreResult<Option<String>> {
+    if workspace_root.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    let Some(cp) = storage.get_workspace_checkpoint(checkpoint_id)? else {
+        return Ok(None);
+    };
+    let (disk_bytes, digest) = read_disk_state(workspace_root, &cp.file_path)?;
+    if digest == cp.before_blake3 {
+        return Ok(None);
+    }
+    let pre_bytes = if cp.before_blake3 == ABSENT_FILE_DIGEST {
+        &[][..]
+    } else {
+        cp.pre_image_blob.as_slice()
+    };
+    let (Ok(pre), Ok(cur)) = (
+        std::str::from_utf8(pre_bytes),
+        std::str::from_utf8(disk_bytes.as_deref().unwrap_or(&[])),
+    ) else {
+        return Ok(None);
+    };
+    let diff = compute_unified_diff(pre, cur);
+    Ok((!diff.trim().is_empty()).then_some(diff))
+}
+
 /// Computes a diff-backed, conflict-checked preview for a turn or single-checkpoint rewind.
 pub(crate) fn preview_workspace_rewind(
     storage: &StorageHandle,

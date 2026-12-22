@@ -225,6 +225,16 @@ pub(crate) async fn run_helpers(
                     let wt_pb = std::path::PathBuf::from(&state.worktree_path);
                     child_tools.workspace_root = Some(wt_pb.clone());
                     child_tools.workspace_roots = vec![wt_pb];
+                    note_write(
+                        "helper_worktree_path",
+                        storage.update_agent_run(
+                            srid.to_owned(),
+                            AgentRunUpdate {
+                                worktree_path: Some(Some(state.worktree_path.clone())),
+                                ..AgentRunUpdate::default()
+                            },
+                        ),
+                    );
                     wt_state = Some(state);
                 }
                 let helper = Helper {
@@ -240,53 +250,16 @@ pub(crate) async fn run_helpers(
                     index: index + 1,
                 };
                 let res = helper.run(task).await;
-                if let Some(state) = wt_state {
-                    let src_root = std::path::Path::new(&state.source_root);
-                    let wt_path = std::path::Path::new(&state.worktree_path);
-                    if res.is_ok() {
-                        match crate::agent::subagent::worktree::apply_worktree_diff(&state).await {
-                            Ok(
-                                crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved { .. },
-                            ) => {
-                                if let Some(srid) = sub_rid.as_deref()
-                                    && let Err(err) = storage.update_agent_run(
-                                        srid.to_owned(),
-                                        AgentRunUpdate {
-                                            status: Some(RunStatus::ConflictPreserved),
-                                            ..AgentRunUpdate::default()
-                                        },
-                                    )
-                                {
-                                    tracing::warn!(
-                                        key = err.key.as_key(),
-                                        sub_run_id = srid,
-                                        "failed to mark conflict_preserved"
-                                    );
-                                }
-                            }
-                            Ok(_) => {
-                                if let Err(err) =
-                                    crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                                        src_root, wt_path,
-                                    )
-                                    .await
-                                {
-                                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                                }
-                            }
-                            Err(err) => {
-                                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-                            }
-                        }
-                    } else if let Err(err) =
-                        crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                            src_root, wt_path,
+                let status_override = match wt_state.as_ref() {
+                    Some(state) => {
+                        crate::agent::subagent::worktree::finalize_subagent_worktree(
+                            state,
+                            res.is_ok(),
                         )
                         .await
-                    {
-                        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
                     }
-                }
+                    None => None,
+                };
                 let final_cost = helper.accumulated_cost();
                 finish_helper_run_record(
                     storage,
@@ -295,6 +268,7 @@ pub(crate) async fn run_helpers(
                     &res,
                     ctx.cancel_flag.load(Ordering::SeqCst),
                     final_cost,
+                    status_override,
                 );
                 res
             }
@@ -378,6 +352,7 @@ fn launch_background_helpers(
                 &res,
                 cancel_c.load(Ordering::SeqCst),
                 final_cost,
+                None,
             );
             subagent_guard.finish_with_wakeup(CompletedWakeup {
                 kind: WakeupKind::Subagent,
@@ -452,6 +427,10 @@ fn start_helper_run_record(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit storage, event bus, run result, cost, and optional worktree status override."
+)]
 fn finish_helper_run_record(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -459,8 +438,9 @@ fn finish_helper_run_record(
     res: &BistreResult<String>,
     cancelled: bool,
     cost_micros: MoneyMicros,
+    status_override: Option<RunStatus>,
 ) -> (BackgroundTaskStatus, String) {
-    let (bg_status, run_status, summary_text, err_key) = match res {
+    let (bg_status, default_status, summary_text, err_key) = match res {
         Ok(s) => (
             BackgroundTaskStatus::Completed,
             RunStatus::Completed,
@@ -480,6 +460,7 @@ fn finish_helper_run_record(
             Some(err.key.as_key().to_owned()),
         ),
     };
+    let run_status = status_override.unwrap_or(default_status);
     if let Some(id) = sub_run_id {
         match storage.update_agent_run(
             id.to_owned(),

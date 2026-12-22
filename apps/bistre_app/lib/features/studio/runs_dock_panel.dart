@@ -38,15 +38,28 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
+  int _lastFilesRevealVersion = 0;
 
   @override
   Listenable get listenedController => widget.controller;
   @override
-  void onListenedControllerChanged() => _syncNextRequestForActiveThread();
+  void onListenedControllerChanged() {
+    _syncNextRequestForActiveThread();
+    _syncFilesReveal();
+  }
+
+  void _syncFilesReveal() {
+    final ver = widget.controller.studioFilesRevealVersion;
+    if (ver != _lastFilesRevealVersion) {
+      _lastFilesRevealVersion = ver;
+      _sectionOverrides['files'] = true;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _syncFilesReveal();
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }

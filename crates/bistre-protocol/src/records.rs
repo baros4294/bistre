@@ -402,6 +402,7 @@ pub enum RunStatus {
     Cancelled,
     Stopped,
     Interrupted,
+    ReviewPending,
     ConflictPreserved,
 }
 
@@ -420,6 +421,7 @@ impl RunStatus {
             Self::Cancelled => "cancelled",
             Self::Stopped => "stopped",
             Self::Interrupted => "interrupted",
+            Self::ReviewPending => "review_pending",
             Self::ConflictPreserved => "conflict_preserved",
         }
     }
@@ -437,6 +439,7 @@ impl RunStatus {
             "cancelled" => Self::Cancelled,
             "stopped" => Self::Stopped,
             "interrupted" => Self::Interrupted,
+            "review_pending" => Self::ReviewPending,
             "conflict_preserved" => Self::ConflictPreserved,
             _ => Self::Failed,
         }

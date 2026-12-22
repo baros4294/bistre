@@ -3,7 +3,7 @@
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus, SkillStateEntry,
     SubagentControlRequest, SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice,
-    ToolApprovalDecision, WorktreeConflictResult,
+    ToolApprovalDecision, WorktreeConflictResult, WorktreePreviewResult,
 };
 
 use super::engine_impl::async_methods;
@@ -82,6 +82,39 @@ impl InProcessEngine {
             EngineEvent::RunStateChanged { run: updated },
         );
         Ok(())
+    }
+
+    pub fn preview_subagent_worktree(
+        &self,
+        sub_run_id: String,
+    ) -> BoxFuture<'_, BistreResult<WorktreePreviewResult>> {
+        Box::pin(async move {
+            let run = self
+                .storage
+                .get_agent_run(&sub_run_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+            let wt_path = run
+                .worktree_path
+                .clone()
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or_else(|| wt_dir.display().to_string());
+            let state = worktree::SubagentWorktreeState {
+                sub_run_id: sub_run_id.clone(),
+                source_root: repo_root.display().to_string(),
+                worktree_path: wt_path.clone(),
+                base_commit_sha: None,
+                used_git_worktree: true,
+            };
+            let preview = worktree::preview_worktree_diff(&state).await?;
+            Ok(WorktreePreviewResult {
+                sub_run_id,
+                status: run.status,
+                unified_diff: preview.unified_diff,
+                files_changed: preview.files_changed,
+                worktree_path: Some(wt_path),
+            })
+        })
     }
 
     pub fn manage_subagent_worktree(

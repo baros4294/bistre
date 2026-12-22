@@ -248,6 +248,8 @@ void runComposerSlashCommand({
       unawaited(ctrl.compactActiveThread());
     case '/tree':
       ctrl.openSessionTree();
+    case '/diff':
+      ctrl.openStudioDiff();
     case '/clear':
       unawaited(ctrl.createNewFolio());
     case '/rewind':
@@ -367,6 +369,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
             L10nKey.composerSlashTreeDesc,
             BistreUiIcon.branchTree,
           ),
+          entry('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
           entry('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
           if (!ctrl.isStreaming &&
               ctrl.visibleBranchNodes.any((n) => n.role == 'user'))

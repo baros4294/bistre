@@ -259,7 +259,9 @@ class EngineAgentRun {
       status == 'sleep_paused';
   bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
   bool get isIndeterminateHalt => status == 'indeterminate_halt';
+  bool get isReviewPending => status == 'review_pending';
   bool get isConflictPreserved => status == 'conflict_preserved';
+  bool get hasPendingWorktreeReview => isReviewPending || isConflictPreserved;
 
   static EngineAgentRun fromJson(Map<String, Object?> m) => EngineAgentRun(
     id: jsonStr(m, 'id'),

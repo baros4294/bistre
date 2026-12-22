@@ -22,6 +22,7 @@ abstract interface class EngineSubagentGateway {
   Future<EngineSubagentControlResult> controlSubagent(
     EngineSubagentControlRequest request,
   );
+  Future<EngineWorktreePreviewResult> previewSubagentWorktree(String subRunId);
   Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId);
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(String subRunId);
   Future<int> gcSubagentWorktrees();
@@ -78,6 +79,12 @@ mixin FrbSubagentRpcMixin {
   ) => _subObj('control_subagent', [
     request.toJson(),
   ], EngineSubagentControlResult.fromJson);
+
+  Future<EngineWorktreePreviewResult> previewSubagentWorktree(
+    String subRunId,
+  ) => _subObj('preview_subagent_worktree', [
+    subRunId,
+  ], EngineWorktreePreviewResult.fromJson);
 
   Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId) =>
       _subObj('apply_subagent_worktree', [
@@ -265,6 +272,30 @@ class EngineSubagentControlResult {
                 m['inspect']! as Map<String, Object?>,
               )
             : null,
+      );
+}
+
+/// Structured read-only diff preview of a preserved subagent worktree.
+class EngineWorktreePreviewResult {
+  const EngineWorktreePreviewResult({
+    required this.subRunId,
+    required this.status,
+    required this.unifiedDiff,
+    this.filesChanged = const <String>[],
+    this.worktreePath,
+  });
+
+  final String subRunId, status, unifiedDiff;
+  final List<String> filesChanged;
+  final String? worktreePath;
+
+  static EngineWorktreePreviewResult fromJson(Map<String, Object?> m) =>
+      EngineWorktreePreviewResult(
+        subRunId: jsonStr(m, 'sub_run_id'),
+        status: jsonStr(m, 'status', 'review_pending'),
+        unifiedDiff: jsonStr(m, 'unified_diff'),
+        filesChanged: jsonStrList(m, 'files_changed'),
+        worktreePath: m['worktree_path'] as String?,
       );
 }
 

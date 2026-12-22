@@ -500,7 +500,7 @@ macro_rules! in_process_methods {
 
 use bistre_protocol::{
     SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
-    SubagentTranscriptSlice, WorktreeConflictResult,
+    SubagentTranscriptSlice, WorktreeConflictResult, WorktreePreviewResult,
 };
 
 impl EngineClient for InProcessEngine {

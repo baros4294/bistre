@@ -366,3 +366,42 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
     assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn get_checkpoint_diff_returns_forward_diff_without_modifying_disk() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"alpha\nbeta\n")?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Diff", ThreadMode::Act, None, None)?;
+    let out = tool_edit_with_mode(
+        &engine.storage,
+        &ws,
+        &thread.id,
+        Some("r1"),
+        None,
+        "note.txt",
+        "beta",
+        "gamma\ndelta",
+        None,
+        false,
+    )?;
+    assert!(out.ok);
+    let cp_id = out.checkpoint_id.ok_or("missing checkpoint id")?;
+    let diff = engine
+        .get_checkpoint_diff(ws.to_string_lossy().into_owned(), cp_id)
+        .await?
+        .ok_or("missing checkpoint diff")?;
+    assert!(diff.contains("-beta"));
+    assert!(diff.contains("+gamma"));
+    assert!(diff.contains("+delta"));
+    assert_eq!(
+        std::fs::read_to_string(ws.join("note.txt"))?,
+        "alpha\ngamma\ndelta\n"
+    );
+    Ok(())
+}
