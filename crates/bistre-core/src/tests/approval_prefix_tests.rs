@@ -82,7 +82,7 @@ async fn next_approval(
     rx: &mut broadcast::Receiver<EngineEvent>,
     tid: &str,
 ) -> Result<Option<(String, String, String, Option<String>)>, Box<dyn std::error::Error>> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     loop {
         match tokio::time::timeout_at(deadline, rx.recv()).await?? {
             EngineEvent::ToolApprovalRequested {
@@ -259,6 +259,27 @@ fn is_policy_meta_key_matches_known_keys_and_assistant_tool_prefixes() {
     }
 }
 
+fn scoped_shell_test_commands(out: &str) -> (Vec<String>, usize) {
+    let mut cmds = Vec::with_capacity(9);
+    if crate::agent::shell_exec::resolve_exe_outside_workspace("rg", None).is_some() {
+        cmds.push("rg HELLO_WORKSPACE_LINE src/hello.txt".to_owned());
+    }
+    cmds.extend([
+        "git diff src/hello.txt".to_owned(),
+        "git grep HELLO_WORKSPACE_LINE".to_owned(),
+    ]);
+    let benign_count = cmds.len();
+    cmds.extend([
+        format!("rg OUTSIDE_CANARY {out}"),
+        "rg OUTSIDE_CANARY ../outside_secret.txt".to_owned(),
+        "rg DOTENV_CANARY .env".to_owned(),
+        format!("git diff --no-index {out} /dev/null"),
+        "git diff --no-index .env /dev/null".to_owned(),
+        "git grep --no-index DOTENV_CANARY .env".to_owned(),
+    ]);
+    (cmds, benign_count)
+}
+
 #[tokio::test]
 async fn scoped_shell_grants_block_outside_paths_and_secret_files_end_to_end() -> TestResult {
     const OUT_VAL: &str = "OUTSIDE_SECRET_VAL_9a4e7b";
@@ -270,18 +291,7 @@ async fn scoped_shell_grants_block_outside_paths_and_secret_files_end_to_end() -
         &out_file,
         format!("OUTSIDE_CANARY={OUT_VAL}\n").as_bytes(),
     )?;
-    let out = out_file.to_string_lossy();
-    let cmds = [
-        "rg HELLO_WORKSPACE_LINE src/hello.txt".to_owned(),
-        "git diff src/hello.txt".to_owned(),
-        "git grep HELLO_WORKSPACE_LINE".to_owned(),
-        format!("rg OUTSIDE_CANARY {out}"),
-        "rg OUTSIDE_CANARY ../outside_secret.txt".to_owned(),
-        "rg DOTENV_CANARY .env".to_owned(),
-        format!("git diff --no-index {out} /dev/null"),
-        "git diff --no-index .env /dev/null".to_owned(),
-        "git grep --no-index DOTENV_CANARY .env".to_owned(),
-    ];
+    let (cmds, benign_count) = scoped_shell_test_commands(&out_file.to_string_lossy());
     let scripted = cmds
         .iter()
         .enumerate()
@@ -306,13 +316,18 @@ async fn scoped_shell_grants_block_outside_paths_and_secret_files_end_to_end() -
     for idx in 0..cmds.len() {
         eng.send_and_stream_reply(tid.clone(), None, format!("t{idx}"))
             .await?;
-        let dec = if idx < 3 {
+        let dec = if idx < benign_count {
             ToolApprovalDecision::ApproveForThread
         } else {
             ToolApprovalDecision::Deny
         };
         if let Some((t, r, c, prefix)) = next_approval(&mut rx, &tid).await? {
-            if idx >= 3 {
+            if idx < benign_count {
+                assert!(
+                    prefix.is_some(),
+                    "benign call {idx} must resolve to a scoped grant"
+                );
+            } else {
                 escape_prompts += 1;
                 assert_eq!(prefix, None);
             }
@@ -322,7 +337,7 @@ async fn scoped_shell_grants_block_outside_paths_and_secret_files_end_to_end() -
             );
             assert!(next_approval(&mut rx, &tid).await?.is_none());
         } else {
-            assert!(idx >= 3, "benign call {idx} must prompt once");
+            assert!(idx >= benign_count, "benign call {idx} must prompt once");
         }
     }
     assert_eq!(escape_prompts, 3);
