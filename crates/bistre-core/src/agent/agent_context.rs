@@ -215,20 +215,15 @@ pub(crate) fn append_agent_prompt_context_with_home(
 
     match storage.list_memory_entries(None) {
         Ok(entries) => {
-            let mut mem = String::new();
-            for e in entries
+            let mem = entries
                 .iter()
                 .filter(|e| e.scope == "global" || e.scope_id == thread_id || e.pinned)
-            {
-                mem.push_str("- ");
-                mem.push_str(&e.key);
-                mem.push_str(": ");
-                mem.push_str(e.content.trim());
-                mem.push('\n');
-            }
+                .map(|e| format!("- {}: {}", e.key, e.content.trim()))
+                .collect::<Vec<_>>()
+                .join("\n");
             if !mem.is_empty() {
                 let bounded =
-                    truncate_utf8(format!("[Saved memory]\n{mem}"), MAX_SAVED_MEMORY_BYTES);
+                    truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
                 append_prompt_section(prompt, &bounded);
             }
         }
@@ -270,6 +265,35 @@ fn ok_tool_output(
     }
 }
 
+fn req_trimmed<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
+}
+
+fn format_memory_entries(
+    items: &[bistre_protocol::MemoryEntryRecord],
+    empty_msg: &str,
+    verb: &str,
+) -> ToolExecutionOutput {
+    let output_text = if items.is_empty() {
+        empty_msg.to_owned()
+    } else {
+        items
+            .iter()
+            .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    ok_tool_output(
+        "agent_memory",
+        ToolRiskTier::Tier0ReadOnly,
+        format!("{verb} {} memory entries", items.len()),
+        output_text,
+    )
+}
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
     storage: &StorageHandle,
@@ -289,60 +313,25 @@ pub(crate) fn run_agent_memory(
     match action {
         "list" => {
             let items = storage.list_memory_entries(scope_opt)?;
-            let lines: Vec<String> = items
-                .iter()
-                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
-                .collect();
-            let output_text = if lines.is_empty() {
-                "(no saved memory entries)".to_owned()
-            } else {
-                lines.join("\n")
-            };
-            Ok(ok_tool_output(
-                "agent_memory",
-                ToolRiskTier::Tier0ReadOnly,
-                format!("Listed {} memory entries", items.len()),
-                output_text,
+            Ok(format_memory_entries(
+                &items,
+                "(no saved memory entries)",
+                "Listed",
             ))
         }
         "search" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let query = req_trimmed(args, "query")?;
             let scope_id = (scope_opt == Some("thread")).then_some(thread_id);
             let items = storage.search_memory_entries(query, scope_opt, scope_id, 12)?;
-            let lines: Vec<String> = items
-                .iter()
-                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
-                .collect();
-            let output_text = if lines.is_empty() {
-                "(no matching memory entries)".to_owned()
-            } else {
-                lines.join("\n")
-            };
-            Ok(ok_tool_output(
-                "agent_memory",
-                ToolRiskTier::Tier0ReadOnly,
-                format!("Matched {} memory entries", items.len()),
-                output_text,
+            Ok(format_memory_entries(
+                &items,
+                "(no matching memory entries)",
+                "Matched",
             ))
         }
         "save" => {
-            let key = args
-                .get("key")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let raw_content = args
-                .get("content")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let key = req_trimmed(args, "key")?;
+            let raw_content = req_trimmed(args, "content")?;
             let rejected = args
                 .get("rejected_approach")
                 .and_then(Value::as_bool)
@@ -382,12 +371,7 @@ pub(crate) fn run_agent_memory(
             ))
         }
         "delete" => {
-            let id = args
-                .get("id")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let id = req_trimmed(args, "id")?;
             storage.delete_memory_entry(id.to_owned())?;
             Ok(ok_tool_output(
                 "agent_memory",

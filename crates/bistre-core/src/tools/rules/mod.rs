@@ -16,9 +16,9 @@ use crate::tools::skills::{
     MAX_INSTRUCTION_READ_BYTES, has_reparse_component, read_confined_utf8_capped,
 };
 
-pub(crate) use crate::tools::rules_inject::{
-    append_lazy_rules_for_tool, build_static_instructions_block,
-};
+mod inject;
+
+pub(crate) use self::inject::{append_lazy_rules_for_tool, build_static_instructions_block};
 
 /// Deterministic precedence order for root and nested directory instruction files.
 pub(crate) const RULE_FILENAMES: &[&str] = &[
@@ -379,5 +379,4 @@ fn walk_claude_rules_dir(canon_root: &Path, rel_dir: &Path, depth: usize, out: &
 }
 
 #[cfg(test)]
-#[path = "rules_tests.rs"]
 mod tests;

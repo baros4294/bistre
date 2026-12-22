@@ -104,24 +104,15 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .and_then(Value::as_str)
         .map(str::trim)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_action"))?;
+    let xy = || -> BistreResult<(i64, i64)> {
+        Ok((bounded_coord(args, "x")?, bounded_coord(args, "y")?))
+    };
     match action {
         "screenshot" => Ok(ComputerUseAction::Screenshot),
-        "click" => Ok(ComputerUseAction::Click {
-            x: bounded_coord(args, "x")?,
-            y: bounded_coord(args, "y")?,
-        }),
-        "double_click" => Ok(ComputerUseAction::DoubleClick {
-            x: bounded_coord(args, "x")?,
-            y: bounded_coord(args, "y")?,
-        }),
-        "right_click" => Ok(ComputerUseAction::RightClick {
-            x: bounded_coord(args, "x")?,
-            y: bounded_coord(args, "y")?,
-        }),
-        "move" => Ok(ComputerUseAction::Move {
-            x: bounded_coord(args, "x")?,
-            y: bounded_coord(args, "y")?,
-        }),
+        "click" => xy().map(|(x, y)| ComputerUseAction::Click { x, y }),
+        "double_click" => xy().map(|(x, y)| ComputerUseAction::DoubleClick { x, y }),
+        "right_click" => xy().map(|(x, y)| ComputerUseAction::RightClick { x, y }),
+        "move" => xy().map(|(x, y)| ComputerUseAction::Move { x, y }),
         "type" => {
             let text = args.get("text").and_then(Value::as_str).ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_text")
@@ -168,23 +159,24 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
 /// Returns `true` only when `kv_meta["settings.ui_prefs"]` explicitly enables `computerUseEnabled`.
 /// Fails closed (`false`) on missing or unreadable preferences.
 pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
-    match storage.get_kv_meta("settings.ui_prefs") {
-        Ok(Some(raw)) if !raw.trim().is_empty() => match serde_json::from_str::<Value>(&raw) {
-            Ok(v) => v
-                .get("computerUseEnabled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            Err(err) => {
-                tracing::warn!(%err, "ui_prefs json unreadable; computer_use stays disabled");
-                false
-            }
-        },
-        Ok(_) => false,
+    let raw = match storage.get_kv_meta("settings.ui_prefs") {
+        Ok(Some(raw)) if !raw.trim().is_empty() => raw,
+        Ok(_) => return false,
         Err(err) => {
             tracing::warn!(
                 key = err.key.as_key(),
                 "ui_prefs unreadable; computer_use stays disabled"
             );
+            return false;
+        }
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(v) => v
+            .get("computerUseEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        Err(err) => {
+            tracing::warn!(%err, "ui_prefs json unreadable; computer_use stays disabled");
             false
         }
     }

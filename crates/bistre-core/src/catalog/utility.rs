@@ -17,11 +17,11 @@ use bistre_protocol::{
 use uuid::Uuid;
 
 use crate::credentials::KeyRing;
-use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
+use crate::engine_runs::utc_now_unix_ms;
 use crate::events::emit;
 use crate::provider_prefs::{
     DefaultModelsPrefs, ProviderAdvancedPrefs, load_default_models, load_provider_advanced,
-    load_provider_overrides, load_thread_spend_limit,
+    load_provider_overrides,
 };
 use crate::{InProcessEngine, compaction, net, providers, wallet};
 
@@ -197,6 +197,16 @@ impl InProcessEngine {
         slot_model: &str,
         thread_id: Option<&str>,
     ) -> BistreResult<(ProviderProfile, String)> {
+        fn non_empty(s: &str) -> Option<&str> {
+            let t = s.trim();
+            (!t.is_empty()).then_some(t)
+        }
+        fn match_model<'a>(selected_id: &str, pid: &str, model: &'a str) -> Option<&'a str> {
+            let pid = pid.trim();
+            (pid.is_empty() || pid == selected_id)
+                .then(|| non_empty(model))
+                .flatten()
+        }
         let is_usable =
             |p: &ProviderProfile| p.is_enabled && (!p.requires_api_key() || p.has_api_key);
         let thread = thread_id
@@ -209,75 +219,53 @@ impl InProcessEngine {
             }
             None => None,
         };
-        // When no explicit global provider is configured, follow the chat's own target
-        // (thread override -> assistant default -> active global provider) so background
-        // title/summary requests use the same working provider as the chat.
-        let requested_pid = (!defaults.global_provider_id.trim().is_empty())
-            .then(|| defaults.global_provider_id.trim().to_owned())
-            .or_else(|| {
-                thread
-                    .as_ref()
-                    .and_then(|t| t.provider_id_override.clone())
-                    .filter(|s| !s.trim().is_empty())
-            })
-            .or_else(|| {
-                assistant
-                    .as_ref()
-                    .map(|a| a.default_provider_id.trim().to_owned())
-                    .filter(|s| !s.is_empty())
-            })
-            .or_else(|| {
-                (!settings.active_provider_id.trim().is_empty())
-                    .then(|| settings.active_provider_id.trim().to_owned())
-            });
+        let requested_pid = [
+            Some(defaults.global_provider_id.as_str()),
+            thread
+                .as_ref()
+                .and_then(|t| t.provider_id_override.as_deref()),
+            assistant.as_ref().map(|a| a.default_provider_id.as_str()),
+            Some(settings.active_provider_id.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(non_empty);
         let selected = requested_pid
-            .as_deref()
-            .and_then(|pid| {
-                profiles
-                    .iter()
-                    .find(|p| p.id == pid && is_usable(p))
-                    .cloned()
-            })
-            .or_else(|| profiles.iter().find(|p| is_usable(p)).cloned())
+            .and_then(|pid| profiles.iter().find(|p| p.id == pid && is_usable(p)))
+            .or_else(|| profiles.iter().find(|p| is_usable(p)))
+            .cloned()
             .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
-        let m = if !follow_global && !slot_model.is_empty() {
-            slot_model.to_owned()
-        } else if !defaults.global_model_id.trim().is_empty()
-            && (defaults.global_provider_id.is_empty()
-                || defaults.global_provider_id == selected.id)
-        {
-            defaults.global_model_id.trim().to_owned()
-        } else if let Some(tm) = thread
-            .as_ref()
-            .filter(|t| {
-                t.provider_id_override
-                    .as_deref()
-                    .map(str::trim)
-                    .is_none_or(|pid| pid.is_empty() || pid == selected.id)
+        let m = (!follow_global)
+            .then(|| non_empty(slot_model))
+            .flatten()
+            .or_else(|| {
+                match_model(
+                    &selected.id,
+                    &defaults.global_provider_id,
+                    &defaults.global_model_id,
+                )
             })
-            .and_then(|t| t.model_id_override.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            tm.to_owned()
-        } else if let Some(am) = assistant
-            .as_ref()
-            .filter(|a| {
-                let pid = a.default_provider_id.trim();
-                pid.is_empty() || pid == selected.id
+            .or_else(|| {
+                let t = thread.as_ref()?;
+                match_model(
+                    &selected.id,
+                    t.provider_id_override.as_deref().unwrap_or(""),
+                    t.model_id_override.as_deref().unwrap_or(""),
+                )
             })
-            .map(|a| a.default_model_id.trim())
-            .filter(|s| !s.is_empty())
-        {
-            am.to_owned()
-        } else if !settings.active_model_id.trim().is_empty()
-            && (settings.active_provider_id.is_empty()
-                || settings.active_provider_id == selected.id)
-        {
-            settings.active_model_id.trim().to_owned()
-        } else {
-            selected.default_model.trim().to_owned()
-        };
+            .or_else(|| {
+                let a = assistant.as_ref()?;
+                match_model(&selected.id, &a.default_provider_id, &a.default_model_id)
+            })
+            .or_else(|| {
+                match_model(
+                    &selected.id,
+                    &settings.active_provider_id,
+                    &settings.active_model_id,
+                )
+            })
+            .unwrap_or_else(|| selected.default_model.trim())
+            .to_owned();
         Ok((selected, m))
     }
 
@@ -293,46 +281,19 @@ impl InProcessEngine {
         if net::is_loopback_url(&provider.base_url) {
             return Ok(None);
         }
-        let settings = self.storage.load_settings().map_err(|err| {
-            BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-        })?;
-        let chat_cap = match thread_id {
-            Some(tid) => load_thread_spend_limit(&self.storage, tid)?,
-            None => None,
-        };
-        let capped = settings.wallet_daily_ceiling_micros.is_some() || chat_cap.is_some();
         let est_usage = UsageMetrics {
             input_tokens: est_input,
             ..UsageMetrics::default()
         };
-        let estimate = match providers::estimate_cost_micros(provider, rates, &est_usage) {
-            Some(cost) => cost,
-            None if capped => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::WalletPriceUnknown,
-                    "price_unknown",
-                ));
-            }
-            None => MoneyMicros::ZERO,
-        };
-        wallet::SpendReservation::reserve_with_chat_cap(
+        wallet::SpendReservation::reserve_capped(
             &self.storage,
-            thread_id.map(str::to_owned),
+            thread_id,
             provider.id.clone(),
             model.to_owned(),
-            estimate,
-            settings.wallet_daily_ceiling_micros,
-            utc_day_start_unix_ms(),
-            chat_cap,
+            providers::estimate_cost_micros(provider, rates, &est_usage),
             slot.purpose(),
         )
         .map(Some)
-        .map_err(|err| match err.key {
-            DiagnosticKey::WalletCeilingExceeded => err,
-            other => {
-                BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key())
-            }
-        })
     }
 
     pub(crate) async fn run_utility_completion(
@@ -480,6 +441,21 @@ impl InProcessEngine {
         })
     }
 
+    fn active_thread_branch(
+        &self,
+        thread_id: &str,
+        active_head: Option<&str>,
+    ) -> BistreResult<Vec<NodeRecord>> {
+        if let Some(leaf) = active_head {
+            return self.storage.list_branch(thread_id, leaf);
+        }
+        let nodes = self.storage.list_nodes(thread_id)?;
+        match nodes.last().map(|n| n.id.as_str()) {
+            Some(leaf) => self.storage.list_branch(thread_id, leaf),
+            None => Ok(nodes),
+        }
+    }
+
     /// Generates and persists a short title for `thread_id` using the Default models Title slot.
     pub(crate) async fn generate_thread_title_inner(
         &self,
@@ -489,15 +465,7 @@ impl InProcessEngine {
             .storage
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let branch = if let Some(leaf) = thread.active_head_node_id.as_deref() {
-            self.storage.list_branch(thread_id, leaf)?
-        } else {
-            let nodes = self.storage.list_nodes(thread_id)?;
-            match nodes.last().map(|n| n.id.as_str()) {
-                Some(leaf) => self.storage.list_branch(thread_id, leaf)?,
-                None => nodes,
-            }
-        };
+        let branch = self.active_thread_branch(thread_id, thread.active_head_node_id.as_deref())?;
         let first_user = branch
             .iter()
             .find(|n| n.role == NodeRole::User && !n.content.trim().is_empty())
@@ -696,15 +664,7 @@ impl InProcessEngine {
             .storage
             .get_thread(thread_id)?
             .and_then(|t| t.active_head_node_id);
-        let branch = if let Some(leaf) = active_leaf.as_deref() {
-            self.storage.list_branch(thread_id, leaf)?
-        } else {
-            let nodes = self.storage.list_nodes(thread_id)?;
-            match nodes.last().map(|n| n.id.as_str()) {
-                Some(leaf) => self.storage.list_branch(thread_id, leaf)?,
-                None => nodes,
-            }
-        };
+        let branch = self.active_thread_branch(thread_id, active_leaf.as_deref())?;
         let keep = usize::try_from(keep_recent_turns).unwrap_or(4);
         let resolved_summary = match custom_summary {
             Some(text) if !text.trim().is_empty() => Some(text),
