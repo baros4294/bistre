@@ -616,3 +616,47 @@ fn cjk_bigram_search_stays_fast_across_20k_nodes() -> BistreResult<()> {
     }
     Ok(())
 }
+
+#[test]
+fn cjk_query_verify_and_scan_order_branches_are_exact() {
+    let cases: [(&[&str], &str, &[&str]); 5] = [
+        (&["設"], "\"設\"", &[]),
+        (&["設計"], "\"設計\"", &[]),
+        (&["設計図"], "\"設計\" \"計図\"", &["設計図"]),
+        (&["設a"], "\"設\"", &["設a"]),
+        (&["AI", "設計"], "\"設計\"", &["AI"]),
+    ];
+    for (raw_terms, expected_fts, expected_verify) in cases {
+        let owned: Vec<String> = raw_terms.iter().map(|s| (*s).to_owned()).collect();
+        let got = crate::schema_v22::build_cjk_fts_query(&owned);
+        assert_eq!(
+            got,
+            Some((expected_fts.to_owned(), expected_verify.to_vec()))
+        );
+    }
+
+    let terms = vec!["xy".to_owned()];
+    let unscoped_unfiltered =
+        crate::search::build_scan_query(&terms, None, &SearchNodesFilter::default(), 10);
+    assert!(
+        unscoped_unfiltered
+            .sql
+            .contains(" ORDER BY n.rowid DESC LIMIT ")
+    );
+    let role_filter = SearchNodesFilter {
+        role: Some(NodeRole::User),
+        ..Default::default()
+    };
+    let scoped_filtered = crate::search::build_scan_query(&terms, Some("t1"), &role_filter, 10);
+    assert!(
+        scoped_filtered
+            .sql
+            .contains(" ORDER BY n.rowid DESC LIMIT ")
+    );
+    let unscoped_filtered = crate::search::build_scan_query(&terms, None, &role_filter, 10);
+    assert!(
+        unscoped_filtered
+            .sql
+            .contains(" ORDER BY n.created_at_ms DESC LIMIT ")
+    );
+}
