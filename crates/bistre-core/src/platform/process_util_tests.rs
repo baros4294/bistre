@@ -225,18 +225,28 @@ async fn spawned_children_join_the_kill_on_close_job() -> Result<(), Box<dyn std
 }
 
 #[cfg(unix)]
+fn spawn_unix_sh(
+    script: &str,
+    io: Option<ContainedStdioConfig>,
+) -> std::io::Result<(ContainedChild, ChildContainment)> {
+    let mut cmd = no_window_command("/bin/sh");
+    cmd.args(["-c", script]);
+    match io {
+        Some(cfg) => spawn_contained_with_stdio(&mut cmd, cfg),
+        None => spawn_contained(&mut cmd),
+    }
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn unix_try_wait_reap_disarms_child_containment_drop()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut cmd = no_window_command("/bin/sh");
-    cmd.args(["-c", "exit 0"]);
-    let (mut child, containment) = spawn_contained(&mut cmd)?;
+    let (mut child, containment) = spawn_unix_sh("exit 0", None)?;
     assert!(containment.is_armed());
     #[cfg(target_os = "linux")]
-    assert!(
-        containment.has_pidfd(),
-        "Linux containment guard should attach a pidfd when supported"
-    );
+    assert!(!ChildContainment::default().has_pidfd());
+    #[cfg(target_os = "linux")]
+    assert!(containment.has_pidfd());
 
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut reaped_status = None;
@@ -247,16 +257,59 @@ async fn unix_try_wait_reap_disarms_child_containment_drop()
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let status = reaped_status.ok_or("child did not exit before deadline")?;
-    assert!(status.success());
-    assert!(
-        !containment.is_armed(),
-        "try_wait() reaping the child must disarm ChildContainment"
-    );
-    assert!(
-        !containment.kill_tree(),
-        "disarmed ChildContainment must never invoke kill(-pgid, SIGKILL)"
-    );
+    assert!(reaped_status.ok_or("child did not exit")?.success());
+    assert!(!containment.is_armed());
+    assert!(!containment.kill_tree());
     drop(containment);
+    Ok(())
+}
+
+#[tokio::test]
+async fn capture_pipe_enforces_byte_cap_and_drains_remaining_stream()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tokio::io::AsyncReadExt as _;
+
+    let tail = vec![b'z'; 16 * 1024];
+    let mut reader = (&b"abcdef"[..]).chain(tail.as_slice());
+    assert_eq!(
+        capture_pipe(Some(&mut reader), None, 10).await?,
+        b"abcdefzzzz"
+    );
+    assert_eq!(reader.read(&mut [0_u8; 1]).await?, 0);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn contained_child_reports_real_pid_and_supports_start_kill_and_kill()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tokio::io::AsyncReadExt as _;
+
+    let (mut child, _guard) = spawn_unix_sh("echo $$", Some(ContainedStdioConfig::PIPED_OUTPUT))?;
+    let observed_pid = child.id().ok_or("spawned child missing pid")?;
+    let mut text = String::new();
+    child
+        .stdout
+        .take()
+        .ok_or("missing piped stdout")?
+        .read_to_string(&mut text)
+        .await?;
+    let reported_pid: u32 = text.trim().parse()?;
+    assert_eq!(observed_pid, reported_pid);
+    assert!(reported_pid > 1);
+    assert!(child.wait().await?.success());
+
+    let (mut child_a, _guard_a) = spawn_unix_sh("sleep 30", None)?;
+    child_a.start_kill()?;
+    assert!(
+        !tokio::time::timeout(Duration::from_secs(5), child_a.wait())
+            .await??
+            .success()
+    );
+
+    let (mut child_b, guard_b) = spawn_unix_sh("sleep 30", None)?;
+    child_b.kill().await?;
+    assert!(!guard_b.is_armed());
+    assert!(child_b.try_wait()?.is_some());
     Ok(())
 }

@@ -192,38 +192,29 @@ pub fn spawn_detached_with_env(
         }
         cmd
     };
+    let spawn_detached_cmd = |mut cmd: Command| -> std::io::Result<()> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Audited detached spawn; containment would kill it with the window."
+        )]
+        cmd.spawn().map(drop)
+    };
     #[cfg(windows)]
     {
         // Breaking away is refused inside a job that does not allow it; then start it plainly.
         let mut cmd = build();
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        let first = cmd.spawn();
-        if first.is_ok() {
-            return first.map(drop);
+        if spawn_detached_cmd(cmd).is_ok() {
+            return Ok(());
         }
         let mut cmd = build();
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        let child = cmd.spawn();
-        child.map(drop)
+        spawn_detached_cmd(cmd)
     }
     #[cfg(not(windows))]
     {
         // tokio reaps the exited child in the background, so it never lingers as a zombie.
-        let mut cmd = build();
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        let child = cmd.spawn();
-        child.map(drop)
+        spawn_detached_cmd(build())
     }
 }
 
@@ -313,6 +304,7 @@ pub const MAX_CAPTURE_BYTES: u64 = 8 * 1024 * 1024;
 async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
     pipe: Option<R>,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    cap: usize,
 ) -> std::io::Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;
 
@@ -320,7 +312,6 @@ async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
         return Ok(Vec::new());
     };
     let (mut buf, mut chunk) = (Vec::new(), vec![0_u8; 8 * 1024]);
-    let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
     while buf.len() < cap {
         let end = pipe.read(&mut chunk).await?.min(cap - buf.len());
         let Some(slice) = chunk.get(..end).filter(|s| !s.is_empty()) else {
@@ -356,11 +347,12 @@ pub async fn run_bounded_with_progress(
         spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "process_spawn"))?;
     let (pid, out, err) = (child.id(), child.stdout.take(), child.stderr.take());
+    let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
     let io_fut = async {
         tokio::join!(
             child.wait(),
-            capture_pipe(out, progress.clone()),
-            capture_pipe(err, progress)
+            capture_pipe(out, progress.clone(), cap),
+            capture_pipe(err, progress, cap)
         )
     };
     if let Ok((status, stdout, stderr)) = tokio::time::timeout(timeout, io_fut).await {
@@ -371,6 +363,9 @@ pub async fn run_bounded_with_progress(
         });
     }
     if let Some(pid) = pid.filter(|_| !containment.kill_tree()) {
+        #[cfg(unix)]
+        kill_process_tree(pid);
+        #[cfg(not(unix))]
         kill_process_tree(pid).await;
     }
     if child.kill().await.is_err() {
@@ -383,26 +378,28 @@ pub async fn run_bounded_with_progress(
 }
 
 /// Best-effort kill of `pid` and all of its descendants (no `unsafe`, no extra crates).
-pub async fn kill_process_tree(pid: u32) {
-    #[cfg(unix)]
+#[cfg(unix)]
+fn kill_process_tree(pid: u32) {
     if !bistre_crypto::containment::kill_process_group(pid) {
         tracing::debug!(pid, "process group already exited before kill_process_tree");
     }
-    #[cfg(not(unix))]
+}
+
+/// Best-effort kill of `pid` and all of its descendants (no `unsafe`, no extra crates).
+#[cfg(not(unix))]
+async fn kill_process_tree(pid: u32) {
+    let mut killer = resolve_trusted_system_exe("taskkill")
+        .map_or_else(|| no_window_command("taskkill.exe"), no_window_command);
+    killer.args(["/PID", &pid.to_string(), "/T", "/F"]);
+    let Ok((mut child, _guard)) = spawn_contained(&mut killer) else {
+        tracing::warn!("process tree killer could not be spawned");
+        return;
+    };
+    if tokio::time::timeout(Duration::from_secs(5), child.wait())
+        .await
+        .is_err()
     {
-        let mut killer = resolve_trusted_system_exe("taskkill")
-            .map_or_else(|| no_window_command("taskkill.exe"), no_window_command);
-        killer.args(["/PID", &pid.to_string(), "/T", "/F"]);
-        let Ok((mut child, _guard)) = spawn_contained(&mut killer) else {
-            tracing::warn!("process tree killer could not be spawned");
-            return;
-        };
-        if tokio::time::timeout(Duration::from_secs(5), child.wait())
-            .await
-            .is_err()
-        {
-            tracing::warn!("process tree killer timed out");
-        }
+        tracing::warn!("process tree killer timed out");
     }
 }
 
