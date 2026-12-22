@@ -144,9 +144,9 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             children: [
               // Keep the close button pinned to the top-end corner at every width.
               Row(
-                spacing: BistreSpacing.s8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+                  const SizedBox(width: BistreSpacing.s8),
                   InkText(
                     l10n.joinMeta(headingParts),
                     role: InkTextRole.titleMedium,
@@ -154,7 +154,15 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     overflow: TextOverflow.ellipsis,
                     isHeader: true,
                   ).exp,
-                  if (inlineActions) ...[?closeEmptyButton, newTabButton],
+                  if (inlineActions) ...[
+                    const SizedBox(width: BistreSpacing.s8),
+                    if (closeEmptyButton != null) ...[
+                      closeEmptyButton,
+                      const SizedBox(width: BistreSpacing.s4),
+                    ],
+                    newTabButton,
+                    const SizedBox(width: BistreSpacing.s4),
+                  ],
                   bistreCloseButton(
                     l10n.t(L10nKey.shellTabsCloseOverview),
                     widget.onClose,

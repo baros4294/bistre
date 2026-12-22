@@ -116,8 +116,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
         '${l10n.t(subagentStatusKey(run.status))} · '
         '${formatSubagentElapsed(run, widget.controller.now())} · '
         '${formatMicrosUsd(run.costMicros, showSubCent: true, isolateLtr: l10n.textDirection == TextDirection.rtl)}';
-    void inspect() =>
-        SubagentOverlayCoordinator.openDrawer(context, widget.controller, run);
+    void inspect() => SubagentOverlayCoordinator.openDrawer(context, run);
 
     return BistreSpacing.xy(12, 8).pad(
       Column(

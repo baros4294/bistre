@@ -13,6 +13,7 @@ import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_inspector_section.dart';
 import 'subagent_live_drawer.dart';
+import 'subagent_live_drawer_parts.dart' show subagentSurfaceBox;
 import 'subagent_models.dart';
 
 export 'subagent_models.dart';
@@ -23,16 +24,10 @@ typedef SubagentRowActions = ({
   VoidCallback? onReviewConflict,
 });
 
-SubagentRowActions _runActions(
-  BuildContext context,
-  FolioController ctrl,
-  EngineAgentRun run,
-) => (
-  onInspect: () => SubagentOverlayCoordinator.openDrawer(context, ctrl, run),
+SubagentRowActions _runActions(BuildContext ctx, EngineAgentRun run) => (
+  onInspect: () => SubagentOverlayCoordinator.openDrawer(ctx, run),
   onReviewConflict: run.isConflictPreserved
-      ? () => unawaited(
-          SubagentOverlayCoordinator.openConflictSheet(context, ctrl, run),
-        )
+      ? () => unawaited(SubagentOverlayCoordinator.openConflictSheet(ctx, run))
       : null,
 );
 
@@ -52,13 +47,12 @@ class SubagentActionsScope extends StatelessWidget {
       .dependOnInheritedWidgetOfExactType<_SubagentActionsInherited>()
       ?.controller;
 
-  static SubagentRowActions? actionsFor(
-    BuildContext context,
-    ToolActivityEntry entry,
-  ) {
-    final ctrl = maybeOf(context);
-    final run = ctrl == null ? null : resolveSubagentRunForTool(ctrl, entry);
-    return run == null ? null : _runActions(context, ctrl!, run);
+  static SubagentRowActions? actionsFor(BuildContext ctx, ToolActivityEntry e) {
+    final ctrl = maybeOf(ctx);
+    return switch (ctrl == null ? null : resolveSubagentRunForTool(ctrl, e)) {
+      final run? => _runActions(ctx, run),
+      null => null,
+    };
   }
 
   @override
@@ -141,14 +135,15 @@ List<Widget> buildSubagentInspectButtons(
     compact: true,
     onPressed: onInspect,
   );
-  if (onReviewConflict == null) return [inspect];
-  final conflict = EngravedButton(
-    label: l10n.t(L10nKey.subagentConflictOpen),
-    compact: true,
-    primary: true,
-    onPressed: onReviewConflict,
-  );
-  return conflictFirst ? [conflict, inspect] : [inspect, conflict];
+  final conflict = onReviewConflict == null
+      ? null
+      : EngravedButton(
+          label: l10n.t(L10nKey.subagentConflictOpen),
+          compact: true,
+          primary: true,
+          onPressed: onReviewConflict,
+        );
+  return conflictFirst ? [?conflict, inspect] : [inspect, ?conflict];
 }
 
 /// Shared Inspect + optional Review conflict buttons bound directly to [run].
@@ -158,7 +153,7 @@ List<Widget> buildSubagentRunButtons(
   EngineAgentRun run, {
   bool conflictFirst = true,
 }) {
-  final a = _runActions(context, ctrl, run);
+  final a = _runActions(context, run);
   return buildSubagentInspectButtons(
     BistreLocalizations.of(context),
     a.onInspect,
@@ -178,11 +173,11 @@ List<Widget> buildStudioSubagentSections(
   final tid = ctrl.activeThread?.id;
   final active = [
     for (final r in subagents)
-      if (tid != null && r.threadId == tid) r,
+      if (r.threadId == tid) r,
   ];
   final other = [
     for (final r in subagents)
-      if (tid == null || r.threadId != tid) r,
+      if (r.threadId != tid) r,
   ];
   return [
     if (active.isNotEmpty)
@@ -243,62 +238,61 @@ Widget buildSubagentApprovalCard(
     Semantics(
       liveRegion: true,
       container: true,
-      child: bistrePanel(
-        theme.bgElevated,
+      child: subagentSurfaceBox(
+        theme,
+        color: theme.bgElevated,
         radius: BistreRadius.tiny,
-        border: theme.statusWarn,
-        child: BistreSpacing.xy(8, 8).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
-              Row(
-                spacing: 6,
-                children: [
-                  BistreUiIcon.shield.glyph(13, theme.statusWarn),
-                  InkText.caption(
-                    l10n.t(L10nKey.subagentApprovalBanner, {
-                      'name': profile,
-                      'tool': bidiIsolateLtr(ap.toolName),
-                    }),
-                    color: theme.inkPrimary,
-                  ).exp,
-                ],
-              ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final (k, dec, pri, dst) in const [
-                    (L10nKey.toolApproveOnce, 'approve_once', true, false),
-                    (L10nKey.toolDeny, 'deny', false, false),
-                    (L10nKey.toolStop, 'stop', false, true),
-                  ])
-                    EngravedButton(
-                      label: l10n.t(k),
-                      compact: true,
-                      primary: pri,
-                      destructive: dst,
-                      onPressed: () => unawaited(
-                        ctrl.respondToolApproval(
-                          ap.id,
-                          dec,
-                          threadId: ap.threadId,
-                          runId: ap.runId,
-                          scoped: true,
-                        ),
+        borderColor: theme.statusWarn,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Row(
+              spacing: 6,
+              children: [
+                BistreUiIcon.shield.glyph(13, theme.statusWarn),
+                InkText.caption(
+                  l10n.t(L10nKey.subagentApprovalBanner, {
+                    'name': profile,
+                    'tool': bidiIsolateLtr(ap.toolName),
+                  }),
+                  color: theme.inkPrimary,
+                ).exp,
+              ],
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (k, dec, pri, dst) in const [
+                  (L10nKey.toolApproveOnce, 'approve_once', true, false),
+                  (L10nKey.toolDeny, 'deny', false, false),
+                  (L10nKey.toolStop, 'stop', false, true),
+                ])
+                  EngravedButton(
+                    label: l10n.t(k),
+                    compact: true,
+                    primary: pri,
+                    destructive: dst,
+                    onPressed: () => unawaited(
+                      ctrl.respondToolApproval(
+                        ap.id,
+                        dec,
+                        threadId: ap.threadId,
+                        runId: ap.runId,
+                        scoped: true,
                       ),
                     ),
-                  if (onInspect != null)
-                    EngravedButton(
-                      label: l10n.t(L10nKey.subagentActionInspect),
-                      compact: true,
-                      onPressed: onInspect,
-                    ),
-                ],
-              ),
-            ],
-          ),
+                  ),
+                if (onInspect != null)
+                  EngravedButton(
+                    label: l10n.t(L10nKey.subagentActionInspect),
+                    compact: true,
+                    onPressed: onInspect,
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     ),
@@ -327,17 +321,13 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
   ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
   _conflictState;
 
-  void _closeDrawer() {
-    if (_drawerCtrl.isShowing) _drawerCtrl.hide();
-    if (mounted && _drawerRun != null) setState(() => _drawerRun = null);
+  void _close(OverlayPortalController c, VoidCallback clear) {
+    if (c.isShowing) c.hide();
+    if (mounted) setState(clear);
   }
 
-  void _closeConflict() {
-    if (_conflictCtrl.isShowing) _conflictCtrl.hide();
-    if (mounted && _conflictState != null) {
-      setState(() => _conflictState = null);
-    }
-  }
+  void _closeDrawer() => _close(_drawerCtrl, () => _drawerRun = null);
+  void _closeConflict() => _close(_conflictCtrl, () => _conflictState = null);
 
   void openDrawer(EngineAgentRun run) {
     setState(() => _drawerRun = run);
@@ -449,19 +439,13 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
 /// Shared overlay launcher for `SubagentLiveDrawer` and `SubagentConflictSheet`.
 abstract final class SubagentOverlayCoordinator {
-  static void openDrawer(
-    BuildContext context,
-    FolioController ctrl,
-    EngineAgentRun run,
-  ) => context.findAncestorStateOfType<_SubagentOverlayHostState>()?.openDrawer(
-    run,
-  );
+  static void openDrawer(BuildContext ctx, EngineAgentRun r) =>
+      ctx.findAncestorStateOfType<_SubagentOverlayHostState>()?.openDrawer(r);
 
   static Future<void> openConflictSheet(
-    BuildContext context,
-    FolioController ctrl,
-    EngineAgentRun run,
-  ) async => context
+    BuildContext ctx,
+    EngineAgentRun r,
+  ) async => ctx
       .findAncestorStateOfType<_SubagentOverlayHostState>()
-      ?.openConflictSheet(run);
+      ?.openConflictSheet(r);
 }

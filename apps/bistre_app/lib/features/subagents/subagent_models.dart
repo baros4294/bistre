@@ -169,7 +169,7 @@ class SubagentConflictDetails {
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
 List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
   if (subagents.isEmpty) return const [];
-  final sorted = List<EngineAgentRun>.of(subagents)
+  final sorted = List.of(subagents)
     ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
   final byId = {for (final r in sorted) r.id: r};
   final children = <String, List<EngineAgentRun>>{};
@@ -283,20 +283,11 @@ String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
 }
 
 /// Extracts unique changed file paths from a unified diff string.
-List<String> parseChangedFilesFromDiff(String diff) {
-  final out = <String>[];
-  final seen = <String>{};
-  for (final line in diff.split('\n')) {
-    String? path;
-    if (line.startsWith('+++ b/')) {
-      path = line.substring(6).trim();
-    } else if (line.startsWith('diff --git ')) {
-      final parts = line.split(' ');
-      if (parts.length >= 4 && parts[3].startsWith('b/')) {
-        path = parts[3].substring(2).trim();
-      }
-    }
-    if (path != null && path.isNotEmpty && seen.add(path)) out.add(path);
-  }
-  return out;
-}
+List<String> parseChangedFilesFromDiff(String diff) => {
+  for (final l in diff.split('\n'))
+    if (l.startsWith('+++ b/'))
+      l.substring(6).trim()
+    else if (l.startsWith('diff --git '))
+      if (l.split(' ') case [_, _, _, final b, ...] when b.startsWith('b/'))
+        b.substring(2).trim(),
+}.where((p) => p.isNotEmpty).toList();

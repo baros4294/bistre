@@ -46,9 +46,9 @@ class PaletteModalFrame extends StatelessWidget {
 
   Widget _buildSearchHeader() => BistreSpacing.steb(16, 12, 10, 12).pad(
     Row(
-      spacing: BistreSpacing.s12,
       children: [
         const BistreIcon.accent(BistreUiIcon.search),
+        const SizedBox(width: BistreSpacing.s12),
         QuillInput(
           controller: queryController,
           focusNode: queryFocus,
@@ -235,12 +235,12 @@ class GlobalSearchHitCard extends StatelessWidget {
           spacing: 4,
           children: [
             Row(
-              spacing: 8,
               children: [
                 BistreUiIcon.chat.glyph(
                   13,
                   isSelected ? theme.accentBrass : theme.inkSecondary,
                 ),
+                const SizedBox(width: 6),
                 InkText(
                   title,
                   role: isSelected
@@ -249,9 +249,12 @@ class GlobalSearchHitCard extends StatelessWidget {
                   color: theme.inkPrimary,
                   singleLine: true,
                 ).exp,
+                const SizedBox(width: 8),
                 InkText.caption(roleLabel, color: theme.accentBrass),
-                if (timestamp.isNotEmpty)
+                if (timestamp.isNotEmpty) ...[
+                  const SizedBox(width: 8),
                   InkText.caption(timestamp, color: theme.inkMuted),
+                ],
               ],
             ),
             InkText.compact(

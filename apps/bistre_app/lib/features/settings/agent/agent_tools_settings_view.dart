@@ -496,7 +496,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 10,
                 children: [
                   Row(
                     spacing: 8,
@@ -510,16 +509,22 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         Wrap(spacing: 6, runSpacing: 6, children: secondary),
                     ],
                   ),
-                  for (final srv in servers)
-                    McpServerRow(
-                      controller: ctrl,
-                      server: srv,
-                      report: _mcpOutcomes[srv.id]?.report,
-                      failure: _mcpOutcomes[srv.id]?.failure,
-                      onDiscover: _discoveringIdBusy
-                          ? null
-                          : () => unawaited(_discoverServer(srv)),
-                    ),
+                  const SizedBox(height: 12),
+                  if (servers.isNotEmpty) ...[
+                    for (final srv in servers) ...[
+                      McpServerRow(
+                        controller: ctrl,
+                        server: srv,
+                        report: _mcpOutcomes[srv.id]?.report,
+                        failure: _mcpOutcomes[srv.id]?.failure,
+                        onDiscover: _discoveringIdBusy
+                            ? null
+                            : () => unawaited(_discoverServer(srv)),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    const SizedBox(height: 6),
+                  ],
                   BistreSegmentedControl<String>(
                     semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
                     selected: _mcpTransport,
@@ -532,9 +537,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ('stdio', L10nKey.settingsAgentTransportStdio),
                     ]),
                   ).align(AlignmentDirectional.centerStart),
-                  if (narrow) BistreActionBar(secondary: secondary),
+                  if (narrow) ...[
+                    const SizedBox(height: 8),
+                    BistreActionBar(secondary: secondary),
+                  ],
+                  const SizedBox(height: 12),
                   if (narrow) ...[
                     nameF,
+                    const SizedBox(height: 8),
                     targetF,
                   ] else
                     Row(
@@ -545,6 +555,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         Expanded(flex: 3, child: targetF),
                       ],
                     ),
+                  const SizedBox(height: 10),
                   EngravedButton(
                     label: tr(L10nKey.settingsAgentMcpAdd),
                     primary: true,
@@ -553,11 +564,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ).align(AlignmentDirectional.centerEnd),
                   DisclosureReveal(
                     open: _registryOpen,
-                    childBuilder: (_) => BistreSettingAnchor(
-                      anchorKey: 'agent.mcp.registry',
-                      borderRadius: BistreRadius.control,
-                      child: McpRegistryBrowser(controller: ctrl),
-                    ),
+                    childBuilder: (_) =>
+                        const EdgeInsetsDirectional.only(top: 12).pad(
+                          BistreSettingAnchor(
+                            anchorKey: 'agent.mcp.registry',
+                            borderRadius: BistreRadius.control,
+                            child: McpRegistryBrowser(controller: ctrl),
+                          ),
+                        ),
                   ),
                 ],
               );

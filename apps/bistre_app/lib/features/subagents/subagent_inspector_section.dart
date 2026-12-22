@@ -9,6 +9,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'subagent_live_drawer_parts.dart' show subagentSurfaceBox;
 import 'subagent_overlay_coordinator.dart';
 
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
@@ -46,6 +47,11 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     final ceilingMicros =
         widget.controller.settings.walletDailyCeilingMicros ?? 0;
 
+    List<Widget> subtree(BuildContext ctx, SubagentTreeNode n) => [
+      _buildRow(ctx, theme, l10n, n, ceilingMicros),
+      for (final c in n.children) ...subtree(ctx, c),
+    ];
+
     return SubagentOverlayHost(
       controller: widget.controller,
       child: Builder(
@@ -65,25 +71,12 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                 color: theme.inkMuted,
               )
             else
-              for (final node in tree)
-                ..._buildSubtree(ctx, theme, l10n, node, ceilingMicros),
+              for (final node in tree) ...subtree(ctx, node),
           ],
         ),
       ),
     );
   }
-
-  List<Widget> _buildSubtree(
-    BuildContext ctx,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    SubagentTreeNode node,
-    int ceilingMicros,
-  ) => [
-    _buildRow(ctx, theme, l10n, node, ceilingMicros),
-    for (final child in node.children)
-      ..._buildSubtree(ctx, theme, l10n, child, ceilingMicros),
-  ];
 
   Widget _buildRow(
     BuildContext ctx,
@@ -102,60 +95,57 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
       s: (node.depth * 12.0).clamp(0.0, 36.0),
       b: 2,
     ).pad(
-      bistrePanel(
-        theme.bgSurface,
-        radius: BistreRadius.control,
-        border: theme.borderHairline,
-        child: BistreSpacing.xy(10, 10).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 4,
-            children: [
-              Row(
-                spacing: 8,
+      subagentSurfaceBox(
+        theme,
+        padding: BistreSpacing.xy(10, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                subagentStatusDot(statusColor),
+                InkText.label(profile, singleLine: true).exp,
+                InkText.caption(
+                  l10n.t(L10nKey.subagentDepthBadge, {
+                    'depth': run.spawnDepth > 0
+                        ? run.spawnDepth
+                        : node.depth + 1,
+                  }),
+                  color: theme.inkMuted,
+                ),
+              ],
+            ),
+            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
+            for (final ap in approvals)
+              buildSubagentApprovalCard(ctx, widget.controller, profile, ap),
+            BistreSpacing.only(t: 4).pad(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
                 children: [
-                  subagentStatusDot(statusColor),
-                  InkText.label(profile, singleLine: true).exp,
-                  InkText.caption(
-                    l10n.t(L10nKey.subagentDepthBadge, {
-                      'depth': run.spawnDepth > 0
-                          ? run.spawnDepth
-                          : node.depth + 1,
-                    }),
-                    color: theme.inkMuted,
+                  ...buildSubagentRunButtons(
+                    ctx,
+                    widget.controller,
+                    run,
+                    conflictFirst: false,
+                  ),
+                  buildSubagentControlButton(
+                    l10n,
+                    run,
+                    busy: busy,
+                    onPressed: () => unawaited(
+                      runSubagentControl(
+                        run,
+                        run.isActive ? 'stop' : 'continue',
+                      ),
+                    ),
                   ),
                 ],
               ),
-              _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
-              for (final ap in approvals)
-                buildSubagentApprovalCard(ctx, widget.controller, profile, ap),
-              BistreSpacing.only(t: 4).pad(
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ...buildSubagentRunButtons(
-                      ctx,
-                      widget.controller,
-                      run,
-                      conflictFirst: false,
-                    ),
-                    buildSubagentControlButton(
-                      l10n,
-                      run,
-                      busy: busy,
-                      onPressed: () => unawaited(
-                        runSubagentControl(
-                          run,
-                          run.isActive ? 'stop' : 'continue',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

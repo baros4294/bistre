@@ -232,11 +232,18 @@ class _SideAnswerCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final answer = ctrl.sideAnswer;
-    final avail =
-        MediaQuery.sizeOf(context).height -
-        MediaQuery.viewInsetsOf(context).bottom -
-        MediaQuery.paddingOf(context).vertical;
-    final viewportCap = math.min(420.0, math.max(0.0, avail) * 0.38);
+    final avail = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).vertical,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(1.0);
+    final viewportCap = math.min(
+      scale > 1.0 ? 480.0 : 420.0,
+      avail * math.min(0.62, 0.38 + math.max(0.0, scale - 1.0) * 0.24),
+    );
     final compact = viewportCap < 96.0;
     final answerView = answer == null
         ? InkText.compact(
@@ -258,7 +265,7 @@ class _SideAnswerCard extends StatelessWidget {
               child: answerView,
             ).constrain(
               maxHeight: math.min(
-                MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
+                scaler.scale(kSideAnswerMaxHeight),
                 viewportCap,
               ),
             ),
