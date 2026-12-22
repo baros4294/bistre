@@ -14,28 +14,27 @@ use serde_json::Value;
 /// Loads the active branch's stage-handoff ledgers for `thread_id`, respecting any context pin.
 #[must_use]
 pub(crate) fn load_thread_ledgers(storage: &StorageHandle, thread_id: &str) -> StageHandoffLedgers {
-    let loaded = (|| -> bistre_protocol::BistreResult<StageHandoffLedgers> {
-        let Some(head_id) = storage
-            .get_thread(thread_id)?
-            .and_then(|t| t.active_head_node_id)
-        else {
-            return Ok(StageHandoffLedgers::default());
-        };
-        let branch = storage.list_branch(thread_id, &head_id)?;
-        let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-        Ok(collect_branch_ledgers(super::from_pin(
-            &branch,
-            pin.as_deref(),
-        )))
-    })();
-    loaded.unwrap_or_else(|err| {
-        tracing::warn!(
-            key = err.key.as_key(),
-            thread_id,
-            "failed to load stage handoff ledgers"
-        );
-        StageHandoffLedgers::default()
-    })
+    storage
+        .get_thread(thread_id)
+        .and_then(|thread| {
+            let Some(head_id) = thread.and_then(|t| t.active_head_node_id) else {
+                return Ok(StageHandoffLedgers::default());
+            };
+            let branch = storage.list_branch(thread_id, &head_id)?;
+            let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+            Ok(collect_branch_ledgers(super::from_pin(
+                &branch,
+                pin.as_deref(),
+            )))
+        })
+        .unwrap_or_else(|err| {
+            tracing::warn!(
+                key = err.key.as_key(),
+                thread_id,
+                "failed to load stage handoff ledgers"
+            );
+            StageHandoffLedgers::default()
+        })
 }
 
 /// Prepares subagent tasks and effective handoff ledgers (omitting ledgers for `blind_verifier`).
