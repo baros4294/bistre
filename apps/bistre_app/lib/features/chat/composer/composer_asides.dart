@@ -267,18 +267,20 @@ class _SideAnswerCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final ctrl = controller, answer = ctrl.sideAnswer;
+    final availH = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).vertical,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(1.0);
     final viewportCap = math.min(
-      420.0,
-      math.max(
-            0.0,
-            MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom -
-                MediaQuery.paddingOf(context).vertical,
-          ) *
-          0.38,
+      scale > 1.0 ? 480.0 : 420.0,
+      availH * math.min(0.62, 0.38 + math.max(0.0, scale - 1.0) * 0.24),
     );
     final maxBodyHeight = math.min(
-      MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
+      scaler.scale(kSideAnswerMaxHeight),
       viewportCap,
     );
     final answerView = answer == null
