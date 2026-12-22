@@ -150,10 +150,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         if (trimmed.isNotEmpty) {
           final existing = _textController.text;
           final next = existing.isEmpty ? trimmed : '$existing\n$trimmed';
-          _textController.value = TextEditingValue(
-            text: next,
-            selection: TextSelection.collapsed(offset: next.length),
-          );
+          _textController.setTextCollapsed(next);
           attached = true;
         }
       }
@@ -173,10 +170,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     if (clean.isEmpty) return;
     final prefix = '> ${clean.replaceAll('\n', '\n> ')}\n\n';
     final next = '$prefix${_textController.text}';
-    _textController.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
+    _textController.setTextCollapsed(next);
     _composerFocus.requestFocus();
   }
 
