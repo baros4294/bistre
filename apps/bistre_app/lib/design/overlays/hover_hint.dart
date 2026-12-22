@@ -402,6 +402,7 @@ class _HoverHintState extends State<HoverHint> {
             onExit: (_) => _setSurfaceHover(false),
             child: FolioFadeSlide(
               beginOffset: Offset.zero,
+              beginScale: 0.96,
               child: FolioSurface(
                 key: _surfaceKey,
                 tone: FolioTone.elevated,
