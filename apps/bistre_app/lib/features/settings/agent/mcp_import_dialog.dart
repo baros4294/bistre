@@ -112,6 +112,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
           minLines: 6,
           maxLines: 12,
           submitOnEnter: false,
+          textDirection: TextDirection.ltr,
           onChanged: _clearError,
           onSubmitted: () => unawaited(_importPasted()),
         ),

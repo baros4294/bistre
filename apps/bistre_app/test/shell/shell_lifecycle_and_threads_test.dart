@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
@@ -19,6 +18,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
 import '../support/test_helpers.dart';
+import 'event_stream_reconnect_cases.dart';
 
 Finder _txt(String s) => find.text(s);
 const _tap = tapVisible, _do = pumpAct;
@@ -354,42 +354,7 @@ void main() {
     },
   );
 
-  testWidgets(
-    'exhausted event resubscribes set diag.daemon.disconnected and reconnect restores',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'Resilience');
-      final controllers = <StreamController<BistreEvent>>[];
-      gw.onSync('subscribeEvents', (_) {
-        final ctrl = StreamController<BistreEvent>.broadcast();
-        controllers.add(ctrl);
-        return ctrl.stream;
-      });
-      await withShell(t, gw: gw, (s) async {
-        final ctrl = s.controller;
-        await ctrl.selectThread(thread.id);
-        await t.pump();
-        for (var i = 0; i < SessionStore.kMaxEventResubscribes; i++) {
-          await controllers.last.close();
-          await t.pump(Duration(milliseconds: (250 << i) + 50));
-        }
-        await controllers.last.close();
-        await t.pump();
-        expect(ctrl.session.eventStreamDisconnected, isTrue);
-        expect(ctrl.lastDiagnosticKey, 'diag.daemon.disconnected');
-        expect(ctrl.lastDiagnosticKey, isNot('diag.runtime.not_initialized'));
-        ctrl.session.liveRuns[thread.id] = 'stale-node';
-        final subsBefore = controllers.length;
-        await ctrl.reconnectEventStream();
-        await t.pump();
-        expect(gw.callsTo('reconnectEventStream'), hasLength(1));
-        expect(controllers.length, greaterThan(subsBefore));
-        expect(ctrl.session.eventStreamDisconnected, isFalse);
-        expect(ctrl.lastDiagnosticKey, isNull);
-        expect(ctrl.isThreadStreaming(thread.id), isFalse);
-      });
-    },
-  );
+  registerEventStreamReconnectTests();
 
   testWidgets(
     'ToastNotifier pauses, resumes, extends 10x, warns before expiry, and fires onExpire on replace/dismiss',

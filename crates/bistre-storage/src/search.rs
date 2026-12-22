@@ -73,8 +73,9 @@ impl StorageHandle {
             return Ok(Vec::new());
         };
         let conn = self.open_reader()?;
+        let scan = || search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
         if self.fts_stale.load(Ordering::Acquire) {
-            return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
+            return scan();
         }
 
         let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
@@ -84,20 +85,42 @@ impl StorageHandle {
             match run_fts_query(&conn, false, &sq, ctx, capped_limit, &needle) {
                 Ok(words) if !words.is_empty() => return Ok(words),
                 Ok(_) => {}
-                Err(e) if e.key == DiagnosticKey::StorageSearchIndexCorrupt => {
-                    return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
-                }
-                Err(e) => return Err(e),
+                Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
             }
         }
-        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle)
-            .or_else(|e| {
-                if e.key == DiagnosticKey::StorageSearchIndexCorrupt {
-                    search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit)
-                } else {
-                    Err(e)
-                }
-            })
+        self.or_scan_on_fts_corrupt(
+            search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle),
+            scan,
+        )
+    }
+
+    /// Marks the FTS indexes stale in memory and persists `search.fts_stale = '1'` once so
+    /// `rebuild_stale_search_index` repairs all indexes on the next open.
+    pub(crate) fn mark_fts_stale(&self) {
+        if self.fts_stale.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Err(err) = self.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned()) {
+            tracing::error!(
+                key = err.key.as_key(),
+                "search index corrupt: failed to persist search.fts_stale flag"
+            );
+        }
+    }
+
+    /// Persists staleness and falls back to `scan` when an FTS read returns `StorageSearchIndexCorrupt`.
+    pub(crate) fn or_scan_on_fts_corrupt<T>(
+        &self,
+        res: BistreResult<T>,
+        scan: impl FnOnce() -> BistreResult<T>,
+    ) -> BistreResult<T> {
+        match res {
+            Err(e) if e.key == DiagnosticKey::StorageSearchIndexCorrupt => {
+                self.mark_fts_stale();
+                scan()
+            }
+            other => other,
+        }
     }
 }
 

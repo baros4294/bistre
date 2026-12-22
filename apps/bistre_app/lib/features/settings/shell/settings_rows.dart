@@ -162,6 +162,7 @@ class SettingsLabeledInput extends StatelessWidget {
     this.onChanged,
     this.errorText,
     this.hasError = false,
+    this.textDirection,
   });
 
   final String label, placeholder;
@@ -174,6 +175,7 @@ class SettingsLabeledInput extends StatelessWidget {
   final VoidCallback onSubmitted;
   final String? errorText;
   final bool hasError;
+  final TextDirection? textDirection;
 
   @override
   Widget build(BuildContext context) {
@@ -193,6 +195,7 @@ class SettingsLabeledInput extends StatelessWidget {
           obscureText: obscureText,
           errorText: errorText,
           hasError: hasError || (errorText != null && errorText!.isNotEmpty),
+          textDirection: textDirection,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
         ),
@@ -352,6 +355,7 @@ class SettingsInputRow extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.anchorKey,
+    this.textDirection,
   });
 
   final String label, placeholder;
@@ -363,6 +367,7 @@ class SettingsInputRow extends StatelessWidget {
   final bool obscureText;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
+  final TextDirection? textDirection;
 
   @override
   Widget build(BuildContext context) {
@@ -376,6 +381,7 @@ class SettingsInputRow extends StatelessWidget {
       minLines: minLines,
       obscureText: obscureText,
       submitOnEnter: false,
+      textDirection: textDirection,
       onChanged: onChanged,
       onSubmitted: onSubmitted ?? () {},
     );

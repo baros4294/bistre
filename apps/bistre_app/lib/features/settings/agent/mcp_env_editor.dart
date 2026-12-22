@@ -217,6 +217,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                   ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
                   : null,
               maxLines: 1,
+              textDirection: TextDirection.ltr,
               onChanged: (_) => _clearError(val: false),
               onSubmitted: _fields.focus[1].requestFocus,
             ).exp,
@@ -231,6 +232,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                   : null,
               maxLines: 1,
               obscureText: true,
+              textDirection: TextDirection.ltr,
               onChanged: (_) => _clearError(key: false),
               onSubmitted: () => unawaited(_addVariable()),
             ).exp,

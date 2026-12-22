@@ -16,7 +16,7 @@ async fn prompt_library_validation_crud_and_json_roundtrip() -> TestResult {
     let initial = engine
         .list_prompt_templates(Some(PromptScope::User), false)
         .await?;
-    assert!(initial.len() >= 6);
+    assert_eq!(initial, []);
 
     let Res::Saved { prompt: saved } = engine
         .prompt_library_command(Cmd::Save {

@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show visibleForTesting;
+
 export 'vertical_fuzzy_picker.dart' show VerticalFuzzyPicker;
 
 /// Fast case + Latin/Vietnamese/Arabic diacritic folding for interactive search.
@@ -158,15 +160,17 @@ final class FuzzySearchIndex<T> {
 
   final List<_IndexedEntry<T>> _entries;
 
+  @visibleForTesting
+  int debugLastScoredEntries = 0;
+
   List<T> search(String query, {int? limit, bool Function(T item)? where}) {
+    debugLastScoredEntries = 0;
     final qNorm = normalizeFuzzyText(query.trim());
     if (qNorm.isEmpty) {
-      final out = where == null
-          ? [for (final e in _entries) e.value]
-          : [
-              for (final e in _entries)
-                if (where(e.value)) e.value,
-            ];
+      final out = [
+        for (final e in _entries)
+          if (where == null || where(e.value)) e.value,
+      ];
       return limit == null || out.length <= limit ? out : out.sublist(0, limit);
     }
     final qMask = _asciiMask(qNorm);
@@ -179,6 +183,7 @@ final class FuzzySearchIndex<T> {
       final entry = _entries[i];
       if ((entry.charMask & qMask) != qMask) continue;
       if (where != null && !where(entry.value)) continue;
+      debugLastScoredEntries++;
       final s = _scoreEntry(qNorm, tokens, entry.fields);
       if (s != null) hits.add((s, entry.index, entry.value));
     }
