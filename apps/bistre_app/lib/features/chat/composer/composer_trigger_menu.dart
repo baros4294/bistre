@@ -10,15 +10,15 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 
-final RegExp _mentionTriggerPattern = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$');
+final RegExp _atMentionPattern = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$');
 
-/// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text].
+/// Extracts an active `/` slash command or `@` mention trigger and query from composer text.
 (String, String) parseComposerTrigger(String text) {
   final trimmedStart = text.trimLeft();
   if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
     return ('/', trimmedStart.substring(1));
   }
-  final match = _mentionTriggerPattern.firstMatch(text);
+  final match = _atMentionPattern.firstMatch(text);
   return match != null ? ('@', match.group(1) ?? '') : ('', '');
 }
 
