@@ -35,6 +35,7 @@ pub(crate) const SEARCH_ALL_SQL: &str = search_sql!("nodes_fts");
 pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str = search_sql!("nodes_fts_tri", thread);
 pub(crate) const SEARCH_TRI_ALL_SQL: &str = search_sql!("nodes_fts_tri");
 
+pub(crate) const NODE_HIT_SELECT: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ";
 const MAX_SEARCH_TERMS: usize = 16;
 
 pub fn prepare_query(query: &str, limit: u32, max: u32) -> Option<(String, Vec<String>, i64)> {
@@ -256,9 +257,7 @@ fn run_fts_query(
         .as_ref()
         .map_or("", |_| " CROSS JOIN threads tf ON tf.id = nf.thread_id");
     let mut q = SqlQuery::new(format!(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
-         COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
-         FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} \
+        "{NODE_HIT_SELECT}FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} \
          CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid{jt} WHERE {fts} MATCH ?1"
     ));
     q.bind.push(Value::Text(fts_query.to_owned()));
@@ -272,7 +271,11 @@ fn run_fts_query(
     q.query(conn, mapper)
 }
 
-fn append_like_terms<'a>(q: &mut SqlQuery, alias: &str, terms: impl IntoIterator<Item = &'a str>) {
+pub(crate) fn append_like_terms<'a>(
+    q: &mut SqlQuery,
+    alias: &str,
+    terms: impl IntoIterator<Item = &'a str>,
+) {
     let pre = format!(" AND {alias}.content LIKE ?");
     for term in terms {
         q.bind(&pre, Value::Text(escape_like_pattern(term)), " ESCAPE '\\'");
@@ -341,11 +344,9 @@ pub(crate) fn search_nodes_by_scan(
     filter: &SearchNodesFilter,
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut q = SqlQuery::new(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
-         COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
-         FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1",
-    );
+    let mut q = SqlQuery::new(format!(
+        "{NODE_HIT_SELECT}FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1"
+    ));
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_node_filters(&mut q, ("n", "t"), thread_id, filter);
     q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);
