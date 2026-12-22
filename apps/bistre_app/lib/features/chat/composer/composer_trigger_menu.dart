@@ -31,11 +31,14 @@ class ComposerTriggerItem {
     required this.description,
     required this.icon,
     this.badge,
+    this.labelDirection = TextDirection.ltr,
+    this.descriptionDirection,
   });
 
   final String token, label, description;
   final BistreUiIcon icon;
   final String? badge;
+  final TextDirection? labelDirection, descriptionDirection;
 
   String get semanticLabel =>
       description.isEmpty ? label : '$label $description';
@@ -169,6 +172,9 @@ Widget _triggerRow(
   builder: (_, _, _) => bistrePanel(
     selected ? theme.hoverTint : null,
     radius: BistreRadius.control,
+    border: selected
+        ? theme.accentBrass
+        : theme.accentBrass.withValues(alpha: 0),
     child: BistreSpacing.xy(10, 7).pad(
       Row(
         children: [
@@ -185,9 +191,14 @@ Widget _triggerRow(
                 item.label,
                 color: selected ? theme.accentBrass : theme.inkPrimary,
                 singleLine: true,
+                textDirection: item.labelDirection,
               ),
               if (item.description.isNotEmpty)
-                InkText.caption(item.description, singleLine: true),
+                InkText.caption(
+                  item.description,
+                  singleLine: true,
+                  textDirection: item.descriptionDirection,
+                ),
             ],
           ).exp,
           if (item.badge != null && item.badge!.isNotEmpty) ...[

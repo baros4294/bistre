@@ -219,7 +219,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         connDiags.contains(diag)) {
       return l10n.t(L10nKey.providerSetupErrorUnreachable, {
         'provider': localName,
-        'host': localHost,
+        'host': l10n.isolateLtr(localHost),
       });
     }
     return l10n.t(L10nKey.byKey[diag] ?? L10nKey.providerSetupErrorSave);

@@ -486,12 +486,12 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           controller: _feedUrlCtrl,
           focusNode: _feedUrlFocus,
           placeholder: tr(L10nKey.placeholderOwnerRepo),
+          technical: true,
           errorText: _feedUrlInvalid
               ? tr(L10nKey.settingsOtaInvalidFeedUrl)
               : null,
-          onChanged: (_) {
-            if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
-          },
+          onChanged: (_) =>
+              _feedUrlInvalid ? setState(() => _feedUrlInvalid = false) : null,
           onSubmitted: () => unawaited(_saveFeedAndCheck()),
           bottomExtra: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
             setState(() {

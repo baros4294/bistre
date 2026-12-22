@@ -160,6 +160,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                     : null,
                 actionLabel: l10n.t(L10nKey.threadSave),
                 submitOnEnter: true,
+                technical: true,
                 onChanged: (_) {
                   if (_urlInvalid) setState(() => _urlInvalid = false);
                 },

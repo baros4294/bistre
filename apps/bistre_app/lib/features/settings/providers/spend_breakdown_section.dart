@@ -359,7 +359,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               decoration: BoxDecoration(
                 color: r.costMicros > 0
                     ? theme.accentBrass
-                    : theme.borderHairline,
+                    : theme.borderControl,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(3),
                 ),
