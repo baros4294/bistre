@@ -551,33 +551,28 @@ where
     let result: BistreResult<StreamOutcome> = async {
         let mut effective_opts = options.clone();
         if provider.dialect == ProviderDialect::Anthropic {
+            let betas = &mut effective_opts.anthropic_beta_headers;
             if !uploaded.refs.is_empty()
-                && !effective_opts
-                    .anthropic_beta_headers
+                && !betas
                     .iter()
                     .any(|b| b == bistre_protocol::dialect::ANTHROPIC_BETA_FILES)
             {
-                effective_opts
-                    .anthropic_beta_headers
-                    .push(bistre_protocol::dialect::ANTHROPIC_BETA_FILES.to_owned());
+                betas.push(bistre_protocol::dialect::ANTHROPIC_BETA_FILES.to_owned());
             }
             if effective_opts.anthropic_server_compaction
                 && history.len() >= 8
                 && history
                     .iter()
                     .any(|n| n.role == bistre_protocol::NodeRole::Tool)
-                && !effective_opts
-                    .anthropic_beta_headers
+                && !betas
                     .iter()
                     .any(|b| b == bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT)
             {
-                effective_opts
-                    .anthropic_beta_headers
-                    .push(bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT.to_owned());
+                betas.push(bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT.to_owned());
             }
         }
         // The build reads attachment files from disk.
-        let mut wire = crate::off_worker::in_place(|| {
+        let wire = crate::off_worker::in_place(|| {
             build_stream_request_full(
                 provider.dialect,
                 base,
@@ -590,15 +585,8 @@ where
                 &uploaded.refs,
                 &effective_opts,
             )
-        });
-        if let Some(tok) = effective_opts.continuation_token {
-            wire = crate::long_decode::build_continuation_hop_request(
-                &wire,
-                tok,
-                effective_opts.previous_server_id,
-                store_server_state,
-            );
-        }
+        })
+        .with_continuation_token(&effective_opts, store_server_state);
         if let (Some(id), Some(body)) = (options.raw_request_id, &wire.body) {
             crate::raw_exchange::record_request_if_allowed(
                 id,

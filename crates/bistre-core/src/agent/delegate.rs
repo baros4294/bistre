@@ -11,26 +11,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams,
-    MoneyMicros, NodeRecord, NodeRole, ProviderProfile, RunStatus, ThreadMode, ToolRiskTier,
-    UnattendedPolicy,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
+    NodeRecord, NodeRole, ProviderProfile, RunStatus, ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::agent::subagent::journal::{
+    HelperFinishMeta, finish_helper_run_record, journal_subagent_tool_finish,
+    journal_subagent_tool_start, new_subagent_machine, step_subagent_stream_completed,
+    step_subagent_tool_batch,
+};
 use crate::agent_tools::ActiveToolCatalog;
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine::run_machine::{
-    AgentRunMachine, RunEvent, RunKind, RunMachineConfig, RunMachineState, StreamHopResult,
-    ToolBatchResult, llm_step_idempotency_key,
+    AgentRunMachine, RunEvent, llm_step_idempotency_key,
     transitions::{apply_run_metadata_update, transition_agent_run},
 };
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
 use crate::replay_policy::StoredToolResult;
-use crate::subagents::{cap_subagent_summary, format_helper_results};
+use crate::subagents::format_helper_results;
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -467,65 +470,6 @@ fn start_helper_run_record(
     }
 }
 
-#[derive(Clone, Copy)]
-struct HelperFinishMeta {
-    cancelled: bool,
-    conflict_preserved: bool,
-    cost_micros: MoneyMicros,
-}
-
-fn finish_helper_run_record(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    sub_run_id: Option<&str>,
-    res: &BistreResult<String>,
-    meta: HelperFinishMeta,
-) -> (BackgroundTaskStatus, String) {
-    let (bg_status, run_status, summary_text, err_key) = match res {
-        Ok(s) => (
-            BackgroundTaskStatus::Completed,
-            RunStatus::Completed,
-            cap_subagent_summary(s),
-            None,
-        ),
-        Err(err) if meta.cancelled => (
-            BackgroundTaskStatus::Killed,
-            RunStatus::Cancelled,
-            format!("Cancelled: {err}"),
-            Some(err.key.as_key().to_owned()),
-        ),
-        Err(err) => (
-            BackgroundTaskStatus::Failed,
-            RunStatus::Failed,
-            format!("Helper failed: {err}"),
-            Some(err.key.as_key().to_owned()),
-        ),
-    };
-    if let Some(id) = sub_run_id {
-        let patch = AgentRunUpdate {
-            status: (!meta.conflict_preserved).then_some(run_status),
-            partial_text_buffer: Some(summary_text.clone()),
-            cost_micros: Some(meta.cost_micros),
-            error_key: Some(err_key),
-            ..AgentRunUpdate::default()
-        };
-        let update_res = if meta.conflict_preserved {
-            apply_run_metadata_update(storage, id, patch)
-        } else {
-            transition_agent_run(storage, id, patch)
-        };
-        match update_res {
-            Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                run_id = id,
-                "failed to finalize child subagent run record"
-            ),
-        }
-    }
-    (bg_status, summary_text)
-}
-
 /// Runs every future concurrently and returns their outputs in input order.
 async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
     let mut set: Vec<std::pin::Pin<Box<F>>> = futures.map(Box::pin).collect();
@@ -686,25 +630,20 @@ impl Helper<'_> {
         }
         let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
         let child_stop = self.services.subagent_registry.register(&child_scope);
-        let mut machine = RunMachineState::new(RunMachineConfig {
-            run_id: child_scope.clone(),
-            thread_id: self.thread_id.to_owned(),
-            kind: RunKind::Subagent,
-            max_steps: MAX_HELPER_STEPS,
-            max_transport_retries: 0,
-            max_consecutive_tool_failures: 3,
-        });
+        let mut machine = new_subagent_machine(
+            child_scope.clone(),
+            self.thread_id.to_owned(),
+            MAX_HELPER_STEPS,
+        );
         let mut total_cost = MoneyMicros::ZERO;
         for step in 0..MAX_HELPER_STEPS {
             if self.ctx.cancel_flag.load(Ordering::SeqCst) || child_stop.load(Ordering::SeqCst) {
-                let (next_state, _) = AgentRunMachine::step(machine, RunEvent::CancelRequested);
-                drop(next_state);
+                drop(AgentRunMachine::step(machine, RunEvent::CancelRequested));
                 crate::agent::subagent::reconcile_stopped_transcript(&mut history, None);
                 self.services.subagent_registry.unregister(&child_scope);
                 return Err(cancelled());
             }
-            let (next_state, _) = AgentRunMachine::step(machine, RunEvent::StartStep);
-            machine = next_state;
+            machine = AgentRunMachine::step(machine, RunEvent::StartStep).0;
             if machine.phase.is_terminal() {
                 break;
             }
@@ -815,26 +754,19 @@ impl Helper<'_> {
                 |_| {},
             )
             .await?;
-            let step_cost = if let Some(r) = reservation {
-                let c = self.settle(r, &adv, &res, estimated_input, step)?;
-                total_cost = total_cost.saturating_add(c);
-                c
-            } else {
-                MoneyMicros::ZERO
+            let step_cost = match reservation {
+                Some(r) => self.settle(r, &adv, &res, estimated_input, step)?,
+                None => MoneyMicros::ZERO,
             };
-            let (next_state, _) = AgentRunMachine::step(
+            total_cost = total_cost.saturating_add(step_cost);
+            machine = step_subagent_stream_completed(
                 machine,
-                RunEvent::StreamCompleted(StreamHopResult {
-                    assistant_node_id: Some(format!("{child_scope}:asst:{step}")),
-                    pending_tool_calls: res.tool_calls.clone(),
-                    paused_turn: false,
-                    cancelled: res.cancelled || child_stop.load(Ordering::SeqCst),
-                    cost_delta: step_cost,
-                    incomplete_reason: None,
-                    continuation_plan: None,
-                }),
+                &child_scope,
+                step,
+                res.tool_calls.clone(),
+                res.cancelled || child_stop.load(Ordering::SeqCst),
+                step_cost,
             );
-            machine = next_state;
             if res.cancelled || child_stop.load(Ordering::SeqCst) {
                 self.services.subagent_registry.unregister(&child_scope);
                 return Err(cancelled());
@@ -859,17 +791,12 @@ impl Helper<'_> {
             let (any_ok, all_failed) = self
                 .append_tool_results(&mut history, calls, step.saturating_add(1))
                 .await;
-            let (after_tools, _) = AgentRunMachine::step(
+            machine = step_subagent_tool_batch(
                 machine,
-                RunEvent::ToolBatchCompleted(ToolBatchResult {
-                    any_succeeded: any_ok,
-                    all_failed,
-                    cancelled: self.ctx.cancel_flag.load(Ordering::SeqCst)
-                        || child_stop.load(Ordering::SeqCst),
-                    waiting_for_user: false,
-                }),
+                any_ok,
+                all_failed,
+                self.ctx.cancel_flag.load(Ordering::SeqCst) || child_stop.load(Ordering::SeqCst),
             );
-            machine = after_tools;
         }
         self.services.subagent_registry.unregister(&child_scope);
         Err(BistreError::with_detail(
@@ -887,28 +814,7 @@ impl Helper<'_> {
         let mut any_ok = false;
         let mut any_failed = false;
         for call in calls {
-            let now_ms = crate::engine_runs::utc_now_unix_ms();
-            if let Some(sub_id) = self.sub_run_id
-                && let Err(err) = crate::durability::begin_tool_pre_dispatch(
-                    self.storage,
-                    &crate::durability::ToolPreDispatchInput {
-                        run_id: sub_id,
-                        step_index,
-                        call_id: &call.call_id,
-                        tool_name: &call.name,
-                        risk_tier: ToolRiskTier::Tier0ReadOnly,
-                        arguments_json: &call.arguments_json,
-                        now_ms,
-                    },
-                )
-            {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    sub_run_id = sub_id,
-                    call_id = %call.call_id,
-                    "subagent tool pre-dispatch journaling failed"
-                );
-            }
+            journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
             let output = self.call_tool(&call.name, &call.arguments_json).await;
             let (raw_text, is_error) = match output {
                 Ok(out) => (out.output_text, !out.ok),
@@ -919,26 +825,7 @@ impl Helper<'_> {
             } else {
                 any_ok = true;
             }
-            if let Some(sub_id) = self.sub_run_id {
-                let final_state = if is_error {
-                    bistre_storage::ToolIntentState::Failed
-                } else {
-                    bistre_storage::ToolIntentState::Completed
-                };
-                if let Err(err) = self.storage.transition_tool_execution_intent(
-                    sub_id.to_owned(),
-                    call.call_id.clone(),
-                    final_state,
-                    crate::engine_runs::utc_now_unix_ms(),
-                ) {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        sub_run_id = sub_id,
-                        call_id = %call.call_id,
-                        "subagent tool intent completion update failed"
-                    );
-                }
-            }
+            journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
             // Spill oversized tool outputs inside subagents (`A-072`).
             let text = crate::tools::tool_spill::spill_off_worker(
                 &self.services.data_dir,

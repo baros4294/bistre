@@ -207,3 +207,23 @@ pub fn transition_agent_run_and_emit(
         }
     }
 }
+
+/// Persists step-advance metadata (`step_index`, cleared partial buffer, `cost_micros`)
+/// without altering `RunStatus`.
+pub(crate) fn record_step_advance_metadata(
+    storage: &StorageHandle,
+    run_id: &str,
+    step_index: u32,
+    cost_micros: bistre_protocol::MoneyMicros,
+) -> BistreResult<AgentRunRecord> {
+    apply_run_metadata_update(
+        storage,
+        run_id,
+        AgentRunUpdate {
+            step_index: Some(step_index),
+            partial_text_buffer: Some(String::new()),
+            cost_micros: Some(cost_micros),
+            ..AgentRunUpdate::default()
+        },
+    )
+}

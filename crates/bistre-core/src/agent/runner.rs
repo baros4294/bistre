@@ -386,11 +386,11 @@ fn reconcile_runs_filtered(
 pub(crate) fn resolve_indeterminate_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
-    run_id: String,
+    run_id: &str,
     confirm_completed: bool,
 ) -> BistreResult<AgentRunRecord> {
     let run = storage
-        .get_agent_run(&run_id)?
+        .get_agent_run(run_id)?
         .ok_or_else(|| bistre_protocol::BistreError::new(DiagnosticKey::StorageNotFound))?;
     if run.status != RunStatus::IndeterminateHalt {
         return Err(bistre_protocol::BistreError::with_detail(
@@ -421,8 +421,8 @@ pub(crate) fn resolve_indeterminate_run(
         ));
     }
 
-    let steps = storage.list_run_steps(&run_id)?;
-    let intents = storage.list_tool_execution_intents(&run_id)?;
+    let steps = storage.list_run_steps(run_id)?;
+    let intents = storage.list_tool_execution_intents(run_id)?;
     let now_ms = crate::turn_context::utc_now_unix_ms();
     let (next_step_status, reconciled_json, next_intent_state) = if confirm_completed {
         (
@@ -462,7 +462,7 @@ pub(crate) fn resolve_indeterminate_run(
 
     let updated = transition_agent_run(
         storage,
-        &run_id,
+        run_id,
         AgentRunUpdate {
             status: Some(RunStatus::Running),
             error_key: Some(None),

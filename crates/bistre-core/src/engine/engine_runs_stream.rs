@@ -224,15 +224,34 @@ impl DurableRun<'_> {
             ref last_event_id,
         } = step.continuation_dispatch
         {
-            self.resume_tier0_transport_stream(
-                step,
+            let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
+                client: &self.services.http,
+                dialect: self.provider.dialect,
+                base: self.provider.base_url.trim_end_matches('/'),
+                auth: step.prov_adv.auth_mode,
+                keys: self.keys,
+                effort: &step.step_gen_params.reasoning_effort,
+                allow_insecure_http: step.prov_adv.allow_insecure_http,
+                include_gemini_api_revision: true,
+                cancel_flag: self.cancel_flag,
+            };
+            crate::engine::run_machine::continuation::resume_tier0_transport_stream(
+                &bg_ctx,
                 server_id,
                 last_sequence_number,
                 last_event_id.as_deref(),
-                &edge_buf,
-                &need_thinking_sep,
-                &pending_delta,
-                &pending_thinking,
+                |chunk| {
+                    let emit_text = lock_or_recover(&edge_buf, "hop_edge_buf").push(chunk);
+                    if !emit_text.is_empty() {
+                        self.push_stream_chunk(ChunkKind::Text, &emit_text, &pending_delta);
+                    }
+                },
+                |chunk| {
+                    if !chunk.is_empty() && need_thinking_sep.swap(false, Ordering::SeqCst) {
+                        self.push_stream_chunk(ChunkKind::Thinking, "\n\n", &pending_thinking);
+                    }
+                    self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
+                },
             )
             .await
         } else {
@@ -282,59 +301,6 @@ impl DurableRun<'_> {
             .extend(lock_or_recover(&hop_reservations, "gemini_hop_reservations").drain(..));
         let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
         (outcome, elapsed_ms)
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Resumes a Tier 0 server-side SSE stream directly through background_resume."
-    )]
-    async fn resume_tier0_transport_stream(
-        &self,
-        step: &PreparedStep,
-        server_id: &str,
-        last_sequence_number: Option<u64>,
-        last_event_id: Option<&str>,
-        edge_buf: &Mutex<HopLeadingEdgeBuffer>,
-        need_thinking_sep: &AtomicBool,
-        pending_delta: &Mutex<String>,
-        pending_thinking: &Mutex<String>,
-    ) -> BistreResult<providers::StreamOutcome> {
-        let mut state = crate::wire_stream::StreamState::default();
-        state.out.provider_response_id = Some(server_id.to_owned());
-        state.out.last_sequence_number = last_sequence_number;
-        state.out.last_event_id = last_event_id.map(ToOwned::to_owned);
-        state.out.interrupted = true;
-        let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
-            client: &self.services.http,
-            dialect: self.provider.dialect,
-            base: self.provider.base_url.trim_end_matches('/'),
-            auth: step.prov_adv.auth_mode,
-            keys: self.keys,
-            effort: &step.step_gen_params.reasoning_effort,
-            allow_insecure_http: step.prov_adv.allow_insecure_http,
-            include_gemini_api_revision: true,
-            cancel_flag: self.cancel_flag,
-        };
-        let mut on_delta = |chunk: &str| {
-            let emit_text = lock_or_recover(edge_buf, "hop_edge_buf").push(chunk);
-            if !emit_text.is_empty() {
-                self.push_stream_chunk(ChunkKind::Text, &emit_text, pending_delta);
-            }
-        };
-        let mut on_thinking = |chunk: &str| {
-            if !chunk.is_empty() && need_thinking_sep.swap(false, Ordering::SeqCst) {
-                self.push_stream_chunk(ChunkKind::Thinking, "\n\n", pending_thinking);
-            }
-            self.push_stream_chunk(ChunkKind::Thinking, chunk, pending_thinking);
-        };
-        crate::engine::background_resume::try_resume_background_stream(
-            &bg_ctx,
-            &mut state,
-            &mut on_delta,
-            &mut on_thinking,
-        )
-        .await;
-        Ok(state.out)
     }
 
     pub(super) async fn handle_stream_err(

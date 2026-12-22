@@ -2,6 +2,7 @@
 //! and symmetric dual-actor resumable control (`4B-2`, `4A-1`).
 
 pub(crate) mod control;
+pub(crate) mod journal;
 pub(crate) mod profiles;
 pub(crate) mod scheduler;
 pub(crate) mod transcript;

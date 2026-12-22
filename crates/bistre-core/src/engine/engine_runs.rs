@@ -11,6 +11,10 @@ use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
 use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
+use crate::engine::run_machine::{
+    continuation::ContinuationDispatch, llm_step_idempotency_key,
+    transitions::record_step_advance_metadata,
+};
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall, TurnOriginMeta};
@@ -21,9 +25,8 @@ pub(crate) use crate::turn_context::{
 };
 use crate::wallet::SpendReservation;
 use crate::{
-    AgentRunUpdate, Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing,
-    MoneyMicros, Ordering, ProviderProfile, StorageHandle, Uuid, agent, broadcast, providers,
-    registry,
+    Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing, MoneyMicros, Ordering,
+    ProviderProfile, StorageHandle, Uuid, agent, broadcast, providers, registry,
 };
 
 pub(super) struct PreparedStep {
@@ -42,8 +45,7 @@ pub(super) struct PreparedStep {
     pub(super) reservation: Option<SpendReservation>,
     pub(super) extra_reservations: Vec<SpendReservation>,
     pub(super) active_continuation_plan: Option<ContinuationPlan>,
-    pub(super) continuation_dispatch:
-        crate::engine::run_machine::continuation::ContinuationDispatch,
+    pub(super) continuation_dispatch: ContinuationDispatch,
     pub(super) hop_is_continuation: bool,
 }
 
@@ -142,7 +144,7 @@ impl DurableRun<'_> {
                 StepPrep::RetryLoop => continue,
                 StepPrep::Stop => break,
             };
-            let request_id = crate::engine::run_machine::llm_step_idempotency_key(
+            let request_id = llm_step_idempotency_key(
                 self.run_id,
                 self.step_index,
                 self.auto_continue_count,
@@ -230,7 +232,7 @@ impl DurableRun<'_> {
 
     pub(super) fn record_llm_step_start(
         &self,
-        idempotency_key: &str,
+        key: &str,
     ) -> Option<bistre_protocol::RunStepRecord> {
         let input = serde_json::json!({ "model": self.model, "provider": self.provider.id });
         note_write(
@@ -241,7 +243,7 @@ impl DurableRun<'_> {
                 crate::RunStepKind::LlmCall,
                 self.model.to_owned(),
                 crate::ToolRiskTier::Tier0ReadOnly,
-                idempotency_key.to_owned(),
+                key.to_owned(),
                 "running".to_owned(),
                 input.to_string(),
                 "{}".to_owned(),
@@ -347,19 +349,13 @@ impl DurableRun<'_> {
             return false;
         }
         self.begin_next_step();
-        note_write(
-            "agent_run_update",
-            crate::engine::run_machine::transitions::apply_run_metadata_update(
-                self.storage,
-                self.run_id,
-                AgentRunUpdate {
-                    step_index: Some(self.step_index),
-                    partial_text_buffer: Some(String::new()),
-                    cost_micros: Some(self.total_cost),
-                    ..AgentRunUpdate::default()
-                },
-            ),
+        let res = record_step_advance_metadata(
+            self.storage,
+            self.run_id,
+            self.step_index,
+            self.total_cost,
         );
+        note_write("agent_run_update", res);
         true
     }
 

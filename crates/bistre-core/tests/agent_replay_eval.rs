@@ -107,8 +107,9 @@ async fn eval_multi_step_tool_loop_deterministic_and_idempotent() -> EvalResult 
         .filter(|n| n.role == NodeRole::Tool)
         .collect();
     assert_eq!(tool_nodes.len(), 1);
+    let first_tool = tool_nodes.first().ok_or("missing tool node")?;
     for forbidden in &fx.expected.forbidden_tool_substrings {
-        assert!(!tool_nodes[0].content.contains(forbidden));
+        assert!(!first_tool.content.contains(forbidden));
     }
 
     let norm_a = serde_json::to_string(&report_a)?.replace(&run_id_a, "<RUN>");
@@ -182,23 +183,22 @@ async fn eval_continuation_tiers_single_pass_and_first_class() -> EvalResult {
         let (_dir, storage, thread_id, root_node_id) = setup_storage_and_thread(&case.name)?;
         let run = create_eval_run(&storage, &thread_id, None, Some(root_node_id.clone()), 4)?;
         let mut hop1 = StreamOutcome::default();
-        hop1.full_text = case.hop1_text.clone();
+        hop1.full_text.clone_from(&case.hop1_text);
+        hop1.provider_response_id.clone_from(&case.hop1_response_id);
+        hop1.last_sequence_number = case.hop1_seq;
+        hop1.continuation_token
+            .clone_from(&case.hop1_continuation_token);
+        hop1.background_in_progress = case.background_long_decode;
+        hop1.store_enabled = case.store_enabled;
         if case.background_long_decode {
             hop1.interrupted = true;
-            hop1.finish = None;
         } else if case.hop1_continuation_token.is_some() {
             hop1.finish = Some(FinishKind::Continuation);
         } else {
             hop1.finish = Some(FinishKind::Length);
         }
-        hop1.provider_response_id = case.hop1_response_id.clone();
-        hop1.last_sequence_number = case.hop1_seq;
-        hop1.continuation_token = case.hop1_continuation_token.clone();
-        hop1.background_in_progress = case.background_long_decode;
-        hop1.store_enabled = case.store_enabled;
-
         let mut hop2 = StreamOutcome::default();
-        hop2.full_text = case.hop2_text.clone();
+        hop2.full_text.clone_from(&case.hop2_text);
         hop2.finish = Some(FinishKind::Stop);
         let driver = make_driver(
             &storage,
@@ -234,13 +234,18 @@ async fn eval_continuation_tiers_single_pass_and_first_class() -> EvalResult {
         assert_eq!(report.continuation_plan_calls, case.expected_plan_calls);
         assert_eq!(report.continuation_tiers, vec![case.expected_tier.clone()]);
     }
+    Ok(())
+}
 
+#[test]
+fn eval_continuation_dispatch_first_class_variants() -> EvalResult {
+    let fx: ContinuationFixture = load_fixture("v1_continuation_tiers.json")?;
     let mut history = Vec::new();
     let acc = StreamOutcome::default();
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::OpenAi,
-        provider_id: fx.provider_id.clone(),
-        model_id: fx.model.clone(),
+        provider_id: fx.provider_id,
+        model_id: fx.model,
         system_hash: "sys".to_owned(),
         tools_hash: "tools".to_owned(),
     };

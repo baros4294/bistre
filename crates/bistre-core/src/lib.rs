@@ -706,26 +706,7 @@ impl InProcessEngine {
         (done_tx, cancel_flag, wake, power_lease)
     }
 
-    fn spawn_prepared_stream(
-        &self,
-        turn: engine::engine_queries::PreparedTurn,
-        parent_user_node_id: String,
-        origin: agent::RunApprovalPolicy,
-        continuation_seed: Option<continuation::ContinuationSeed>,
-    ) -> BistreResult<String> {
-        let durable_run = self.storage.create_agent_run(CreateAgentRunParams {
-            thread_id: turn.thread.id.clone(),
-            parent_run_id: None,
-            root_node_id: Some(parent_user_node_id.clone()),
-            mode: turn.thread.mode,
-            max_steps: engine_runs::UNLIMITED_RUN_STEPS,
-            unattended_policy: origin.policy,
-            worktree_path: origin.sandbox.map(|p| p.display().to_string()),
-        })?;
-        self.spawn_durable_run_worker(turn, durable_run, parent_user_node_id, continuation_seed)
-    }
-
-    fn spawn_durable_run_worker(
+    pub(crate) fn spawn_durable_run_worker(
         &self,
         turn: engine::engine_queries::PreparedTurn,
         durable_run: AgentRunRecord,
@@ -808,101 +789,6 @@ impl InProcessEngine {
         });
 
         Ok(pending_id)
-    }
-
-    pub(crate) fn resume_auto_resumed_run(&self, run_id: &str, thread_id: &str) {
-        if lock_or_recover(&self.cancellations, "cancellations").contains_key(thread_id) {
-            return;
-        }
-        if tokio::runtime::Handle::try_current().is_err() {
-            self.fail_unspawnable_auto_resume(
-                run_id,
-                thread_id,
-                &BistreError::new(DiagnosticKey::RunInterrupted),
-            );
-            return;
-        }
-        let prepared =
-            (|| -> BistreResult<(engine::engine_queries::PreparedTurn, AgentRunRecord, String)> {
-                let durable_run = self
-                    .storage
-                    .get_agent_run(run_id)?
-                    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-                let turn = self.prepare_thread_turn(thread_id)?;
-                let parent_node_id = match durable_run.root_node_id.clone() {
-                    Some(id) => id,
-                    None => self
-                        .storage
-                        .list_nodes(thread_id)?
-                        .last()
-                        .map(|n| n.id.clone())
-                        .ok_or_else(|| {
-                            BistreError::with_detail(
-                                DiagnosticKey::StorageNotFound,
-                                "missing_root_node_for_auto_resume",
-                            )
-                        })?,
-                };
-                Ok((turn, durable_run, parent_node_id))
-            })();
-        match prepared {
-            Ok((turn, durable_run, parent_node_id)) => {
-                if let Err(err) =
-                    self.spawn_durable_run_worker(turn, durable_run, parent_node_id, None)
-                {
-                    self.fail_unspawnable_auto_resume(run_id, thread_id, &err);
-                }
-            }
-            Err(err) => {
-                let storage = Arc::clone(&self.storage);
-                let events_tx = self.events_tx.clone();
-                let rid = run_id.to_owned();
-                let tid = thread_id.to_owned();
-                let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
-                while tasks.try_join_next().is_some() {}
-                tasks.spawn(async move {
-                    if let Err(tx_err) = run_machine::transitions::transition_agent_run_and_emit(
-                        &storage,
-                        &events_tx,
-                        Some(tid),
-                        &rid,
-                        AgentRunUpdate {
-                            status: Some(bistre_protocol::RunStatus::Failed),
-                            error_key: Some(Some(err.key.as_key().to_owned())),
-                            ..AgentRunUpdate::default()
-                        },
-                        true,
-                    ) {
-                        tracing::warn!(
-                            run_id = %rid,
-                            key = tx_err.key.as_key(),
-                            "failed to transition unspawnable auto-resumed run to Failed"
-                        );
-                    }
-                });
-            }
-        }
-    }
-
-    fn fail_unspawnable_auto_resume(&self, run_id: &str, thread_id: &str, err: &BistreError) {
-        if let Err(tx_err) = run_machine::transitions::transition_agent_run_and_emit(
-            &self.storage,
-            &self.events_tx,
-            Some(thread_id.to_owned()),
-            run_id,
-            AgentRunUpdate {
-                status: Some(bistre_protocol::RunStatus::Failed),
-                error_key: Some(Some(err.key.as_key().to_owned())),
-                ..AgentRunUpdate::default()
-            },
-            true,
-        ) {
-            tracing::warn!(
-                run_id,
-                key = tx_err.key.as_key(),
-                "failed to transition unspawnable auto-resumed run to Failed"
-            );
-        }
     }
 
     pub(crate) fn stage_verified_update(

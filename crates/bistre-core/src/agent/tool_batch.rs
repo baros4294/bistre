@@ -12,6 +12,7 @@ use crate::agent_tools::{
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
 };
+use crate::engine::run_machine::transitions::transition_agent_run;
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, emit_logged, note_write};
 use crate::replay_policy::StoredToolCall;
@@ -323,16 +324,13 @@ pub(crate) async fn execute_tool_batch(
                         request: request.clone(),
                     },
                 );
+                let patch = AgentRunUpdate {
+                    status: Some(RunStatus::WaitingApproval),
+                    ..AgentRunUpdate::default()
+                };
                 note_write(
                     "agent_run_waiting_approval",
-                    crate::engine::run_machine::transitions::transition_agent_run(
-                        storage,
-                        run_id,
-                        AgentRunUpdate {
-                            status: Some(RunStatus::WaitingApproval),
-                            ..AgentRunUpdate::default()
-                        },
-                    ),
+                    transition_agent_run(storage, run_id, patch),
                 );
                 emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
                 let (response, cancelled_while_waiting) = {
@@ -347,16 +345,13 @@ pub(crate) async fn execute_tool_batch(
                 };
                 cancelled |= cancelled_while_waiting;
                 lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
+                let patch = AgentRunUpdate {
+                    status: Some(RunStatus::Running),
+                    ..AgentRunUpdate::default()
+                };
                 note_write(
                     "agent_run_resume_running",
-                    crate::engine::run_machine::transitions::transition_agent_run(
-                        storage,
-                        run_id,
-                        AgentRunUpdate {
-                            status: Some(RunStatus::Running),
-                            ..AgentRunUpdate::default()
-                        },
-                    ),
+                    transition_agent_run(storage, run_id, patch),
                 );
                 emit(
                     events_tx,

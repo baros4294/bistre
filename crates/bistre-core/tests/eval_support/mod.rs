@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bistre_core::run_machine::driver::{KernelContinuationConfig, KernelDriver};
 use bistre_core::run_machine::ports::{
@@ -15,7 +15,7 @@ use bistre_protocol::{
 };
 use bistre_storage::{CreateAgentRunParams, StorageHandle};
 use serde::Deserialize;
-use tokio::sync::broadcast;
+use tokio::sync::{Mutex, broadcast};
 
 pub(crate) type EvalResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -162,12 +162,13 @@ impl LlmTransport for QueueLlm {
         request: &'a LlmStepRequest,
     ) -> bistre_core::BoxFuture<'a, BistreResult<StreamOutcome>> {
         Box::pin(async move {
-            if let Ok(mut seen) = self.seen_continuations.lock() {
-                seen.push(request.continuation.clone());
-            }
+            self.seen_continuations
+                .lock()
+                .await
+                .push(request.continuation.clone());
             self.turns
                 .lock()
-                .map_err(|_| BistreError::new(DiagnosticKey::InvalidInput))?
+                .await
                 .pop_front()
                 .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "no_turn"))?
         })
@@ -233,7 +234,7 @@ pub(crate) fn build_turns(turns: &[ScriptedLlmTurn]) -> Vec<BistreResult<StreamO
                 tool_calls,
             } => {
                 let mut out = StreamOutcome::default();
-                out.full_text = text.clone();
+                out.full_text.clone_from(text);
                 out.finish = Some(match finish_kind.as_str() {
                     "tool_use" => FinishKind::ToolUse,
                     "length" => FinishKind::Length,

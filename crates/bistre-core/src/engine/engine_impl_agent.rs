@@ -19,7 +19,7 @@ impl InProcessEngine {
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
-        self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, run_id, confirm_completed);
+        self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, &run_id, confirm_completed);
         self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => self.storage.replay_live_events_after(after_cursor, limit);
         self.latest_event_cursor() -> u64 => self.storage.latest_event_cursor();
         self.refresh_prices() -> () => { self.pricing.force_refresh(&self.web); Ok(()) };
@@ -263,5 +263,129 @@ impl InProcessEngine {
         self.storage
             .shutdown_with_clean(runs_clean && bg_clean && stdio_clean && tail_bg_clean)?;
         Ok(())
+    }
+
+    pub(crate) fn spawn_prepared_stream(
+        &self,
+        turn: crate::engine::engine_queries::PreparedTurn,
+        parent_user_node_id: String,
+        origin: agent::RunApprovalPolicy,
+        continuation_seed: Option<crate::continuation::ContinuationSeed>,
+    ) -> BistreResult<String> {
+        let durable_run = self.storage.create_agent_run(crate::CreateAgentRunParams {
+            thread_id: turn.thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(parent_user_node_id.clone()),
+            mode: turn.thread.mode,
+            max_steps: crate::engine_runs::UNLIMITED_RUN_STEPS,
+            unattended_policy: origin.policy,
+            worktree_path: origin.sandbox.map(|p| p.display().to_string()),
+        })?;
+        self.spawn_durable_run_worker(turn, durable_run, parent_user_node_id, continuation_seed)
+    }
+
+    pub(crate) fn resume_auto_resumed_run(&self, run_id: &str, thread_id: &str) {
+        if lock_or_recover(&self.cancellations, "cancellations").contains_key(thread_id) {
+            return;
+        }
+        if tokio::runtime::Handle::try_current().is_err() {
+            self.fail_unspawnable_auto_resume(
+                run_id,
+                thread_id,
+                &crate::BistreError::new(crate::DiagnosticKey::RunInterrupted),
+            );
+            return;
+        }
+        let prepared = (|| -> BistreResult<(
+            crate::engine::engine_queries::PreparedTurn,
+            AgentRunRecord,
+            String,
+        )> {
+            let durable_run = self
+                .storage
+                .get_agent_run(run_id)?
+                .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::StorageNotFound))?;
+            let turn = self.prepare_thread_turn(thread_id)?;
+            let parent_node_id = match durable_run.root_node_id.clone() {
+                Some(id) => id,
+                None => self
+                    .storage
+                    .list_nodes(thread_id)?
+                    .last()
+                    .map(|n| n.id.clone())
+                    .ok_or_else(|| {
+                        crate::BistreError::with_detail(
+                            crate::DiagnosticKey::StorageNotFound,
+                            "missing_root_node_for_auto_resume",
+                        )
+                    })?,
+            };
+            Ok((turn, durable_run, parent_node_id))
+        })();
+        match prepared {
+            Ok((turn, durable_run, parent_node_id)) => {
+                if let Err(err) =
+                    self.spawn_durable_run_worker(turn, durable_run, parent_node_id, None)
+                {
+                    self.fail_unspawnable_auto_resume(run_id, thread_id, &err);
+                }
+            }
+            Err(err) => {
+                let storage = std::sync::Arc::clone(&self.storage);
+                let events_tx = self.events_tx.clone();
+                let rid = run_id.to_owned();
+                let tid = thread_id.to_owned();
+                let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
+                while tasks.try_join_next().is_some() {}
+                tasks.spawn(async move {
+                    if let Err(tx_err) =
+                        crate::run_machine::transitions::transition_agent_run_and_emit(
+                            &storage,
+                            &events_tx,
+                            Some(tid),
+                            &rid,
+                            crate::AgentRunUpdate {
+                                status: Some(bistre_protocol::RunStatus::Failed),
+                                error_key: Some(Some(err.key.as_key().to_owned())),
+                                ..crate::AgentRunUpdate::default()
+                            },
+                            true,
+                        )
+                    {
+                        tracing::warn!(
+                            run_id = %rid,
+                            key = tx_err.key.as_key(),
+                            "failed to transition unspawnable auto-resumed run to Failed"
+                        );
+                    }
+                });
+            }
+        }
+    }
+
+    fn fail_unspawnable_auto_resume(
+        &self,
+        run_id: &str,
+        thread_id: &str,
+        err: &crate::BistreError,
+    ) {
+        if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_and_emit(
+            &self.storage,
+            &self.events_tx,
+            Some(thread_id.to_owned()),
+            run_id,
+            crate::AgentRunUpdate {
+                status: Some(bistre_protocol::RunStatus::Failed),
+                error_key: Some(Some(err.key.as_key().to_owned())),
+                ..crate::AgentRunUpdate::default()
+            },
+            true,
+        ) {
+            tracing::warn!(
+                run_id,
+                key = tx_err.key.as_key(),
+                "failed to transition unspawnable auto-resumed run to Failed"
+            );
+        }
     }
 }

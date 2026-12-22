@@ -3,6 +3,7 @@
 
 mod history_projection;
 
+use crate::engine::run_machine::transitions::{apply_run_metadata_update, transition_agent_run};
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
 use crate::{
@@ -694,18 +695,15 @@ impl RunTurn<'_> {
             node_id: stream_node_id.clone(),
         };
         emit_logged(storage, events_tx, Some(thread_id.to_owned()), next_start);
+        let patch = AgentRunUpdate {
+            step_index: Some(*step_index),
+            partial_text_buffer: Some(String::new()),
+            cost_micros: Some(total_cost),
+            ..AgentRunUpdate::default()
+        };
         note_write(
             "agent_run_update",
-            crate::engine::run_machine::transitions::apply_run_metadata_update(
-                storage,
-                run_id,
-                AgentRunUpdate {
-                    step_index: Some(*step_index),
-                    partial_text_buffer: Some(String::new()),
-                    cost_micros: Some(total_cost),
-                    ..AgentRunUpdate::default()
-                },
-            ),
+            apply_run_metadata_update(storage, run_id, patch),
         );
         Steering::Continue {
             parent_id,
@@ -738,7 +736,7 @@ pub(crate) fn finish_run(
             error_key.as_deref().unwrap_or("none")
         ),
     );
-    let final_update = crate::engine::run_machine::transitions::transition_agent_run(
+    let final_update = transition_agent_run(
         storage,
         run_id,
         AgentRunUpdate {

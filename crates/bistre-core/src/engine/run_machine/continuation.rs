@@ -1,7 +1,9 @@
 //! Unified single-pass continuation planning and first-class transport/token execution
 //! for [`super::AgentRunMachine`].
 
-use bistre_protocol::NodeRecord;
+use bistre_protocol::{NodeRecord, ProviderDialect};
+
+use crate::continuation::IncompleteReason;
 
 use crate::engine::continuation_plan::{
     ContinuationInputs, ContinuationPlan, ContinuationTier, plan_continuation,
@@ -142,4 +144,136 @@ pub fn materialize_continuation_dispatch(
             ContinuationDispatch::Tier1DUnsignedCarryover
         }
     }
+}
+
+impl crate::providers::WireRequest {
+    /// Applies a Gemini continuation token hop transform to an already-built `WireRequest`.
+    pub(crate) fn with_continuation_token(
+        self,
+        opts: &crate::providers::StreamRequestOptions<'_>,
+        store_server_state: bool,
+    ) -> Self {
+        match opts.continuation_token {
+            Some(tok) => crate::long_decode::build_continuation_hop_request(
+                &self,
+                tok,
+                opts.previous_server_id,
+                store_server_state,
+            ),
+            None => self,
+        }
+    }
+}
+
+/// Resumes a Tier 0 server-side SSE stream directly through `background_resume`.
+pub(crate) async fn resume_tier0_transport_stream<F, G>(
+    bg_ctx: &crate::engine::background_resume::BackgroundResumeCtx<'_>,
+    server_id: &str,
+    last_sequence_number: Option<u64>,
+    last_event_id: Option<&str>,
+    mut on_delta: F,
+    mut on_thinking: G,
+) -> bistre_protocol::BistreResult<StreamOutcome>
+where
+    F: FnMut(&str) + Send,
+    G: FnMut(&str) + Send,
+{
+    let mut state = crate::wire_stream::StreamState::default();
+    state.out.provider_response_id = Some(server_id.to_owned());
+    state.out.last_sequence_number = last_sequence_number;
+    state.out.last_event_id = last_event_id.map(ToOwned::to_owned);
+    state.out.interrupted = true;
+    crate::engine::background_resume::try_resume_background_stream(
+        bg_ctx,
+        &mut state,
+        &mut on_delta,
+        &mut on_thinking,
+    )
+    .await;
+    Ok(state.out)
+}
+
+/// Parameters for resolving an accumulated continuation hop in `DurableRun`.
+pub(crate) struct AccumulatedContinuationCtx<'a> {
+    pub(crate) thread_id: &'a str,
+    pub(crate) provider_id: &'a str,
+    pub(crate) base_url: &'a str,
+    pub(crate) dialect: ProviderDialect,
+    pub(crate) model: &'a str,
+    pub(crate) store_enabled: bool,
+    pub(crate) background_long_decode: bool,
+    pub(crate) allow_server_chain: bool,
+    pub(crate) auto_continue_count: u32,
+    pub(crate) max_auto_continuations: u32,
+    pub(crate) short_retry_count: u32,
+    pub(crate) remaining_context_tokens: Option<u64>,
+    pub(crate) incomplete_reason: Option<IncompleteReason>,
+    pub(crate) system_hash: &'a str,
+    pub(crate) tools_hash: &'a str,
+    pub(crate) now_ms: i64,
+}
+
+/// Resolves the continuation plan and materialized dispatch for an accumulated partial stream.
+pub(crate) fn resolve_accumulated_continuation(
+    ctx: &AccumulatedContinuationCtx<'_>,
+    pending_plan: Option<ContinuationPlan>,
+    acc: &StreamOutcome,
+    history: &mut Vec<NodeRecord>,
+) -> (
+    ContinuationPlan,
+    ContinuationDispatch,
+    bool,
+    Option<ChainPlan>,
+    u64,
+) {
+    let fallback_origin = TurnOriginMeta {
+        dialect: ctx.dialect,
+        provider_id: ctx.provider_id.to_owned(),
+        model_id: ctx.model.to_owned(),
+        system_hash: ctx.system_hash.to_owned(),
+        tools_hash: ctx.tools_hash.to_owned(),
+    };
+    let plan = pending_plan.unwrap_or_else(|| {
+        plan_hop_continuation(&ContinuationInputs {
+            dialect: ctx.dialect,
+            is_openrouter: bistre_protocol::dialect::is_openrouter_base(ctx.base_url),
+            store_enabled: ctx.store_enabled,
+            background_long_decode: ctx.background_long_decode,
+            acc,
+            reason: ctx
+                .incomplete_reason
+                .unwrap_or(IncompleteReason::StreamInterrupted),
+            auto_continue_count: ctx.auto_continue_count.saturating_sub(1),
+            max_auto_continuations: ctx.max_auto_continuations,
+            short_retry_count: ctx.short_retry_count,
+            remaining_context_tokens: ctx.remaining_context_tokens,
+            can_use_server_chain: ctx.allow_server_chain
+                && acc.origin.as_ref().is_none_or(|o| *o == fallback_origin),
+            server_id: acc.provider_response_id.as_deref(),
+        })
+    });
+    if plan.tier == ContinuationTier::Tier1DCleanRetry {
+        return (plan, ContinuationDispatch::Tier1DCleanRetry, false, None, 0);
+    }
+    let len_before = history.len();
+    let dispatch = materialize_continuation_dispatch(
+        history,
+        ctx.thread_id,
+        acc,
+        &plan,
+        &fallback_origin,
+        ctx.now_ms,
+    );
+    let delta_tokens = history.get(len_before..).map_or(0, |added| {
+        crate::compaction::estimate_history_tokens_for_model(added, Some(ctx.model))
+    });
+    let hop_is_continuation = dispatch.is_continuation_hop();
+    let tier_chain = dispatch.clone().into_chain_plan();
+    (
+        plan,
+        dispatch,
+        hop_is_continuation,
+        tier_chain,
+        delta_tokens,
+    )
 }
