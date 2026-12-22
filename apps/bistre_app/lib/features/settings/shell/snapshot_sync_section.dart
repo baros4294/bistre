@@ -176,6 +176,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       focusNode: _node(field),
       placeholder: placeholder,
       obscureText: obscure,
+      technical: true,
       onChanged: (_) {
         if (!_dirty) setState(() => _dirty = true);
       },

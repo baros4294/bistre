@@ -743,13 +743,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               controller: _ctrl(_ProviderField.baseUrl),
               focusNode: _node(_ProviderField.baseUrl),
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
+              technical: true,
               trailing: buildProviderBaseUrlResetButton(l10n, () {
                 final def =
                     ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
-                setState(() {
-                  _ctrl(_ProviderField.baseUrl).text = def;
-                  _syncedBaseUrl = def;
-                });
+                _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = def;
+                setState(() {});
                 unawaited(
                   ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
                 );

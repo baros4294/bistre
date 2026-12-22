@@ -85,6 +85,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             submitOnEnter: true,
             actionEnabled: !busy,
             responsive: true,
+            technical: true,
             onSubmit: () => unawaited(_installLink()),
             extraActions: [
               EngravedButton(
@@ -156,7 +157,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   }
 }
 
-/// Shared enable/disable switch for both app-level and workspace skills.
+/// Shared enable/disable switch for an installed or workspace skill row.
 Widget buildSkillEnableSwitch(
   FolioController ctrl,
   BistreLocalizationController l10n,

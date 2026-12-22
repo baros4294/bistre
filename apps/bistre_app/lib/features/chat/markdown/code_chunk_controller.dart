@@ -232,19 +232,14 @@ final class CodeChunkController {
     return (chunkStart - scanStart, totalLines, changed);
   }
 
-  void _recordCompleteSample(
-    int offset,
-    String Function(int start, int end) slice,
-    int base,
-  ) {
-    if (offset > 0) {
-      final sample = math.min(32, offset);
-      _completeHead = slice(base, base + sample);
-      _completeTail = slice(base + offset - sample, base + offset);
-    } else {
-      _completeHead = '';
-      _completeTail = '';
+  void _updateAnchors(int count, int base, String Function(int, int) slice) {
+    if (count <= 0) {
+      _completeHead = _completeTail = '';
+      return;
     }
+    final sample = math.min(32, count);
+    _completeHead = slice(base, base + sample);
+    _completeTail = slice(base + count - sample, base + count);
   }
 
   void syncFromString(
@@ -292,7 +287,7 @@ final class CodeChunkController {
     if (completedChanged || appended) completedVersion++;
     final start = offset + consumed;
     _completeOffset = start;
-    _recordCompleteSample(start, buf.substring, base);
+    _updateAnchors(start, base, buf.substring);
     final tail = start < len ? buf.substring(base + start, end) : '';
     _updateTail(
       tail,
@@ -345,7 +340,7 @@ final class CodeChunkController {
     );
     if (appended) completedVersion++;
     _completeOffset += localStart;
-    _recordCompleteSample(_completeOffset, rope.sliceRange, base);
+    _updateAnchors(_completeOffset, base, rope.sliceRange);
     final tail = localStart < fresh.length
         ? (localStart == 0 ? fresh : fresh.substring(localStart))
         : '';
