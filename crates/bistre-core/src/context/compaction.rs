@@ -431,10 +431,9 @@ pub(crate) fn create_reversible_compaction(
         kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
         split_group = g_idx;
     }
-    let split_idx = (split_group > 0)
-        .then(|| groups.get(split_group).map(|&(s, _)| s))
-        .flatten()
-        .filter(|&i| i > 0);
+    let split_idx = groups
+        .get(split_group)
+        .and_then(|&(s, _)| (split_group > 0 && s > 0).then_some(s));
     let Some((to_compact, [first_kept, ..])) = split_idx.and_then(|i| regular.split_at_checked(i))
     else {
         return Err(BistreError::with_detail(

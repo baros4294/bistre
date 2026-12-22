@@ -21,6 +21,7 @@ export 'ink_primitive_painters.dart'
 export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input_helpers.dart'
     show
+        BistreTextEditingControllerExt,
         QuillInlineError,
         QuillSelectionGestureDetectorBuilder,
         isImeComposing,

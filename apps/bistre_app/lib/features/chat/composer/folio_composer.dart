@@ -71,13 +71,6 @@ class _FolioComposerState extends State<FolioComposer> {
   String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
-  void _setComposerText(String text) {
-    _textController.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
   /// an inserted skill), updates the saved draft. A restored draft is not saved back.
   void _onComposerTextChanged() {
@@ -129,7 +122,9 @@ class _FolioComposerState extends State<FolioComposer> {
     final ctrl = widget.controller;
     _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(_textController.text.replaceFirst(_mentionTailRe, ''));
+      _textController.setTextCollapsed(
+        _textController.text.replaceFirst(_mentionTailRe, ''),
+      );
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -145,7 +140,9 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(_textController.text.replaceFirst(_mentionTailRe, token));
+    _textController.setTextCollapsed(
+      _textController.text.replaceFirst(_mentionTailRe, token),
+    );
     widget.focusNode.requestFocus();
   }
 
@@ -186,7 +183,9 @@ class _FolioComposerState extends State<FolioComposer> {
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
     final restored = widget.controller.restoredDraft;
     _lastDraftText = restored;
-    if (_textController.text != restored) _setComposerText(restored);
+    if (_textController.text != restored) {
+      _textController.setTextCollapsed(restored);
+    }
   }
 
   /// Adds a drafted reply after the text already typed (a blank line between), never
@@ -197,7 +196,9 @@ class _FolioComposerState extends State<FolioComposer> {
     if (isImeComposing(_textController.value)) return;
     _syncedInsertEpoch = insert.epoch;
     final typed = _textController.text.trimRight();
-    _setComposerText(typed.isEmpty ? insert.text : '$typed\n\n${insert.text}');
+    _textController.setTextCollapsed(
+      typed.isEmpty ? insert.text : '$typed\n\n${insert.text}',
+    );
   }
 
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
@@ -214,7 +215,9 @@ class _FolioComposerState extends State<FolioComposer> {
     if (current == sent) {
       _textController.value = TextEditingValue.empty;
     } else if (current.startsWith(sent)) {
-      _setComposerText(current.substring(sent.length).trimLeft());
+      _textController.setTextCollapsed(
+        current.substring(sent.length).trimLeft(),
+      );
     }
   }
 
@@ -226,7 +229,7 @@ class _FolioComposerState extends State<FolioComposer> {
     }
     final cur = _textController.text;
     final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
-    _setComposerText(next);
+    _textController.setTextCollapsed(next);
     _handleTextChanged(next);
   }
 
@@ -330,7 +333,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -612,13 +615,11 @@ class _FolioComposerState extends State<FolioComposer> {
                                       final limit =
                                           breakdown.limitTokens ??
                                           ctrl.activeContextLimitOrFetch;
-                                      final gaugeFraction =
-                                          (limit == null || limit <= 0)
-                                          ? 0.0
-                                          : breakdown.totalSent / limit;
                                       final showGaugeInline =
-                                          gaugeFraction >= 0.75 ||
-                                          (limit != null &&
+                                          limit != null &&
+                                          ((limit > 0 &&
+                                                  breakdown.totalSent / limit >=
+                                                      0.75) ||
                                               breakdown.totalSent > limit);
                                       return Row(
                                         crossAxisAlignment:
@@ -750,7 +751,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               controller: ctrl,
                                             ),
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              liveButton(),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
