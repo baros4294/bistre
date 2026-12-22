@@ -12,7 +12,8 @@ use bistre_protocol::{
 use tempfile::tempdir;
 
 use crate::durability::{
-    FtsSecureDeleteStatus, open_readonly_connection, open_writer_connection, verify_fts5_integrity,
+    FtsSecureDeleteStatus, enable_fts5_secure_delete, open_readonly_connection,
+    open_writer_connection, verify_fts5_integrity,
 };
 use crate::maintenance::forensic_scrub::{
     KV_FORENSIC_SCRUB_PENDING_KEY, WriterTimerEvent, mark_forensic_scrub_pending, next_writer_wait,
@@ -638,5 +639,62 @@ fn post_boot_cleans_orphan_logs_on_fresh_db_and_skips_fts_check_when_already_sta
     let (tx, rx) = mpsc::sync_channel(4);
     run_post_boot_fts_verification(&ro_conn, &tx, &stale_ctx, &signal);
     assert!(rx.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn enable_fts5_secure_delete_clears_per_table_flags_on_write_failure() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("secure_delete_readonly.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute_batch(
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 0);
+             INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 0);
+             INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 0);",
+        )?;
+    }
+
+    let ro_conn = open_readonly_connection(&db_path)?;
+    let status = enable_fts5_secure_delete(&ro_conn)?;
+    assert_eq!(
+        status,
+        FtsSecureDeleteStatus {
+            nodes_word: false,
+            nodes_cjk: false,
+            memory_entries: false,
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn verify_fts5_read_only_enforces_cjk_row_count_upper_bound() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("cjk_row_count_bound.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let conn = open_writer_connection(&db_path, false)?;
+    // Equal counts (0 == 0) must succeed for non-external-content CJK index.
+    verify_fts5_read_only(&conn)?;
+
+    // Extra CJK index rows beyond backing table count (1 > 0) must fail as drift.
+    conn.execute(
+        "INSERT INTO nodes_fts_cjk(rowid, content) VALUES (1, '東京')",
+        [],
+    )?;
+    let Err(err) = verify_fts5_read_only(&conn) else {
+        return Err(
+            "nodes_fts_cjk row count exceeding nodes must fail verify_fts5_read_only".into(),
+        );
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageSearchIndexCorrupt);
     Ok(())
 }
