@@ -293,6 +293,8 @@ class SubagentDirectComposer extends StatelessWidget {
   final void Function({bool interrupt}) onSubmit;
 
   Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
     onKeyEvent: onKeyEvent,
     child: subagentSurfaceBox(
       theme,
