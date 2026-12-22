@@ -513,7 +513,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         border: Border.all(
                           color: _focused
                               ? theme.accentBrass
-                              : theme.borderHairline,
+                              : theme.borderControl,
                           width: _focused ? 1.5 : 1,
                         ),
                         boxShadow: theme.floatingShadow,
@@ -610,10 +610,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                           ctrl.activeContextLimitOrFetch;
                                       final showGaugeInline =
                                           limit != null &&
-                                          ((limit > 0 &&
-                                                  breakdown.totalSent / limit >=
-                                                      0.75) ||
-                                              breakdown.totalSent > limit);
+                                          (limit > 0
+                                              ? breakdown.totalSent / limit >=
+                                                    0.75
+                                              : breakdown.totalSent > limit);
                                       final minRowH = 36 * iconScaleOf(context);
                                       return Row(
                                         crossAxisAlignment:
