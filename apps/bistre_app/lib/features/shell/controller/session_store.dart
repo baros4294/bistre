@@ -188,6 +188,7 @@ class SessionStore extends ChangeNotifier {
   bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
+  Timer? eventReconnectTimer;
 
   /// Monotonic IPC event watermark per daemon epoch (`A-039`).
   int? daemonEpoch;
@@ -501,6 +502,7 @@ class SessionStore extends ChangeNotifier {
     feedRevision.dispose();
     sidebarRunRevision.dispose();
     composerRevision.dispose();
+    eventReconnectTimer?.cancel();
     unawaited(eventSub?.cancel());
     super.dispose();
   }

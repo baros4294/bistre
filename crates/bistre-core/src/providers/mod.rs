@@ -20,3 +20,6 @@ mod wire_stream_blocks;
 pub(crate) mod wire_stream_gemini;
 
 pub(crate) use client::*;
+
+#[cfg(test)]
+mod proptests;

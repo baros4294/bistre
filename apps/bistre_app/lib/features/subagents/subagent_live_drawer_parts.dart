@@ -44,10 +44,7 @@ class SubagentDrawerHeader extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.subagentDrawerTitle),
-                  role: InkTextRole.labelStrong,
-                ),
+                child: InkText.label(l10n.t(L10nKey.subagentDrawerTitle)),
               ),
               if (run.isActive)
                 EngravedButton(
@@ -82,22 +79,16 @@ class SubagentDrawerHeader extends StatelessWidget {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              InkText(
+              InkText.caption(
                 l10n.t(subagentProfileKey(run)),
-                role: InkTextRole.captionMeta,
                 color: theme.inkSecondary,
               ),
-              InkText(
+              InkText.caption(
                 l10n.t(subagentStatusKey(run.status)),
-                role: InkTextRole.captionMeta,
                 color: statusColor,
               ),
               if (heldByKey != null)
-                InkText(
-                  l10n.t(heldByKey),
-                  role: InkTextRole.captionMeta,
-                  color: theme.accentBrass,
-                ),
+                InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
               if (run.isConflictPreserved && onOpenConflict != null)
                 EngravedButton(
                   label: l10n.t(L10nKey.subagentConflictOpen),
@@ -165,11 +156,9 @@ class SubagentStepRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: InkText(
+                      child: InkText.compact(
                         l10n.joinMeta(<String>[stepTitle, subtitle]),
-                        role: InkTextRole.bodyCompact,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     BistreIcon(
@@ -190,9 +179,8 @@ class SubagentStepRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (entries == null)
-                    InkText(
+                    InkText.caption(
                       l10n.t(L10nKey.subagentDrawerExpandStep),
-                      role: InkTextRole.captionMeta,
                       color: theme.inkMuted,
                     )
                   else
@@ -237,11 +225,7 @@ class _SubagentEntrySlice extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (actorBadge != null) ...[
-              InkText(
-                actorBadge,
-                role: InkTextRole.captionMeta,
-                color: theme.accentBrass,
-              ),
+              InkText.caption(actorBadge, color: theme.accentBrass),
               const SizedBox(height: 3),
             ],
             InkText(
@@ -253,9 +237,8 @@ class _SubagentEntrySlice extends StatelessWidget {
             ),
             if (entry.truncated) ...[
               const SizedBox(height: 4),
-              InkText(
+              InkText.caption(
                 l10n.t(L10nKey.subagentDrawerTruncated),
-                role: InkTextRole.captionMeta,
                 color: theme.inkMuted,
               ),
             ],

@@ -14,5 +14,6 @@
         <item quantity="other">جارٍ العمل على %d رد…</item>
     </plurals>
     <string name="agent_notif_ready_background">جاهز في الخلفية</string>
+    <string name="agent_notif_paused_resume">توقف التشغيل مؤقتًا في الخلفية. انقر للاستئناف.</string>
     <string name="agent_notif_stop">إيقاف</string>
 </resources>

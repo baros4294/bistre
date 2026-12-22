@@ -281,3 +281,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "framing_proptest.rs"]
+mod framing_proptest;

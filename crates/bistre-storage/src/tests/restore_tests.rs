@@ -178,3 +178,208 @@ fn restore_validates_missing_directory_non_bistre_and_size_bounds()
     );
     Ok(())
 }
+
+#[test]
+fn restore_cancels_post_boot_and_clears_forensic_scrub_deadline()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let backup_path = dir.path().join("backup.sqlite3");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Saved", ThreadMode::Act, None, None)?;
+        storage.backup_database(&backup_path)?;
+        storage.shutdown()?;
+    }
+
+    let log_dir = dir.path().join("task_logs");
+    std::fs::create_dir_all(&log_dir)?;
+    let orphan = log_dir.join("orphan_restore_cancel.log");
+    bistre_protocol::atomic_write_bytes(&orphan, b"stale")?;
+
+    let storage = StorageHandle::open(&db_path)?;
+    *lock_or_recover(&storage.forensic_scrub_deadline, "forensic_scrub_deadline") =
+        Some(Instant::now() + std::time::Duration::from_secs(60));
+
+    let report = storage.restore_database(&backup_path)?;
+    assert_eq!(report.thread_count, 1);
+    assert!(
+        lock_or_recover(&storage.forensic_scrub_deadline, "forensic_scrub_deadline").is_none(),
+        "restore_database must clear pending forensic_scrub_deadline"
+    );
+
+    std::thread::park_timeout(
+        post_boot::POST_BOOT_SETTLE_DELAY + std::time::Duration::from_millis(120),
+    );
+    assert!(
+        std::fs::symlink_metadata(&orphan).is_ok(),
+        "restore_database must cancel and join post-boot maintenance before it prunes logs"
+    );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn verify_integrity_now_blocks_while_read_pool_is_quiesced()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let backup_path = dir.path().join("backup.sqlite3");
+    let storage = StorageHandle::open(&db_path)?;
+    storage.create_thread(None, "Initial", ThreadMode::Act, None, None)?;
+    storage.backup_database(&backup_path)?;
+
+    let quiesce = storage.quiesce_read_pool();
+    let (done_tx, done_rx) = mpsc::sync_channel(1);
+    let storage_bg = Arc::clone(&storage);
+    let verifier = std::thread::spawn(move || {
+        let res = storage_bg.verify_integrity_now();
+        if done_tx.send(res).is_err() {
+            tracing::debug!("verifier receiver dropped");
+        }
+    });
+
+    assert!(
+        matches!(
+            done_rx.recv_timeout(std::time::Duration::from_millis(60)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ),
+        "verify_integrity_now must wait for ReadPool::quiesce before opening db_path"
+    );
+    drop(quiesce);
+
+    let verify_res = done_rx.recv_timeout(std::time::Duration::from_secs(5))?;
+    assert!(verify_res.is_ok());
+    assert!(verifier.join().is_ok());
+    assert!(storage.bootstrap_integrity_verified());
+
+    // Concurrent restore and explicit integrity check both complete cleanly.
+    let storage_concurrent = Arc::clone(&storage);
+    let concurrent_verifier = std::thread::spawn(move || storage_concurrent.verify_integrity_now());
+    let report = storage.restore_database(&backup_path)?;
+    assert_eq!(report.thread_count, 1);
+    let concurrent_res = concurrent_verifier
+        .join()
+        .map_err(|_| "concurrent verifier panicked")?;
+    assert!(concurrent_res.is_ok());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn swap_rename_failure_rolls_back_and_keeps_writer_operational()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let backup_path = dir.path().join("backup.sqlite3");
+    let storage = StorageHandle::open(&db_path)?;
+    storage.create_thread(None, "Backup State", ThreadMode::Act, None, None)?;
+    storage.backup_database(&backup_path)?;
+    storage.create_thread(None, "Original Live State", ThreadMode::Act, None, None)?;
+
+    let staged = restore::stage_and_validate_backup(&backup_path, &db_path)?;
+    let quiesce = storage.read_pool.quiesce();
+    storage.read_pool.drain_idle();
+    let target_path = db_path.clone();
+    let swap_res = storage.write_conn_slot(move |writer_conn| {
+        restore::swap_live_database_with_rename(writer_conn, &target_path, staged, |_, _, _| {
+            Err(std::io::Error::other("injected rename failure"))
+        })
+    });
+    drop(quiesce);
+
+    let Err(err) = swap_res else {
+        return Err("injected rename failure must return Err".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageIoError);
+    assert_eq!(err.detail_code.as_deref(), Some("restore_swap_rename"));
+
+    // Writer remains operational and original threads are intact after rollback.
+    storage.create_thread(None, "After Rollback", ThreadMode::Act, None, None)?;
+    let titles: Vec<String> = storage
+        .list_threads(None)?
+        .into_iter()
+        .map(|t| t.title)
+        .collect();
+    assert!(titles.iter().any(|t| t == "Original Live State"));
+    assert!(titles.iter().any(|t| t == "After Rollback"));
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn swap_and_rollback_failure_poisons_writer_and_fails_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("poison_shutdown.sqlite");
+    let backup_path = dir.path().join("backup.sqlite3");
+    let storage = StorageHandle::open(&db_path)?;
+    storage.create_thread(None, "Before Poison", ThreadMode::Act, None, None)?;
+    storage.backup_database(&backup_path)?;
+
+    let staged = restore::stage_and_validate_backup(&backup_path, &db_path)?;
+    let quiesce = storage.read_pool.quiesce();
+    storage.read_pool.drain_idle();
+    let target_path = db_path.clone();
+    let swap_res = storage.write_conn_slot(move |writer_conn| {
+        restore::swap_live_database_with_rename(
+            writer_conn,
+            &target_path,
+            staged,
+            |_, _, safety_path| {
+                std::fs::remove_file(safety_path)?;
+                Err(std::io::Error::other("injected rename failure"))
+            },
+        )
+    });
+    drop(quiesce);
+
+    let Err(err) = swap_res else {
+        return Err("double swap+rollback failure must return Err".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageIoError);
+    assert_eq!(err.detail_code.as_deref(), Some("restore_rollback_copy"));
+
+    // Subsequent synchronous writes, queued writes, and restores fail closed.
+    let Err(write_err) = storage.set_kv_meta("after.poison".to_owned(), "1".to_owned()) else {
+        return Err("write on poisoned handle must fail closed".into());
+    };
+    assert_eq!(write_err.key, DiagnosticKey::StorageIoError);
+    let Err(queued_err) = storage.try_write_queued("poison_check", |_| Ok(())) else {
+        return Err("try_write_queued on poisoned handle must fail closed".into());
+    };
+    assert_eq!(queued_err.key, DiagnosticKey::StorageIoError);
+    let Err(restore_err) = storage.restore_database(&backup_path) else {
+        return Err("restore on poisoned handle must fail closed".into());
+    };
+    assert_eq!(restore_err.key, DiagnosticKey::StorageIoError);
+
+    // shutdown() exits cleanly without panicking when poisoned.
+    let Err(shutdown_err) = storage.shutdown() else {
+        return Err("shutdown on poisoned handle must report StorageIoError".into());
+    };
+    assert_eq!(shutdown_err.key, DiagnosticKey::StorageIoError);
+
+    // Drop without shutdown() also exits cleanly when poisoned.
+    let db_drop = dir.path().join("poison_drop.sqlite");
+    let drop_storage = StorageHandle::open(&db_drop)?;
+    let staged_drop = restore::stage_and_validate_backup(&backup_path, &db_drop)?;
+    let quiesce_drop = drop_storage.read_pool.quiesce();
+    drop_storage.read_pool.drain_idle();
+    let drop_target = db_drop.clone();
+    let drop_swap_res = drop_storage.write_conn_slot(move |writer_conn| {
+        restore::swap_live_database_with_rename(
+            writer_conn,
+            &drop_target,
+            staged_drop,
+            |_, _, safety_path| {
+                std::fs::remove_file(safety_path)?;
+                Err(std::io::Error::other("injected rename failure"))
+            },
+        )
+    });
+    drop(quiesce_drop);
+    assert!(drop_swap_res.is_err());
+    drop(drop_storage);
+    Ok(())
+}

@@ -188,6 +188,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
                 maxLines: showKey ? 3 : 1,
                 obscureText: !showKey,
                 submitOnEnter: false,
+                textDirection: TextDirection.ltr,
                 onSubmitted: () {},
                 trailing: BistreIconButton(
                   icon: showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,

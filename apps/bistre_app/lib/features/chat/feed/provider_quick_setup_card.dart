@@ -271,6 +271,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
           obscureText: revealed == false,
           maxLines: 1,
+          textDirection: TextDirection.ltr,
           onChanged: (_) => _clearFieldError(i),
           onSubmitted: () => unawaited(_submit()),
           trailing: onToggle == null
