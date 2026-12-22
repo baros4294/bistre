@@ -1,3 +1,4 @@
+#[path = "agent/agent_memory_scope_tests.rs"]
 mod agent_memory_scope_tests;
 mod attachment_send_tests;
 mod continuation_tiers_tests;
@@ -18,3 +19,4 @@ pub(crate) mod test_support;
 mod wallet_and_resilience_tests;
 pub(crate) mod wallet_flow_tests;
 mod wire_integrity_tests;
+mod wire_quirks_replay_tests;
