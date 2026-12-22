@@ -25,7 +25,7 @@ use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
 use crate::replay_policy::StoredToolResult;
-use crate::subagents::{cap_subagent_summary, format_helper_results};
+use crate::subagents::{cap_subagent_summary, format_helper_results, join_in_order};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -37,9 +37,12 @@ const HELPER_TOOLS: [&str; 4] = ["fs_list", "glob", "grep", "read"];
 const MAX_TASK_CHARS: usize = 4_000;
 
 const HELPER_PROMPT: &str = "You are a read-only helper working for another agent. Investigate \
-the task below in the workspace using only the tools you have. You cannot change files. When \
-you are done, reply with a short, factual summary of what you found, naming the files and \
-lines that matter. Do not ask questions; nobody will answer them.";
+the task below in the workspace using only the tools you have. You cannot change files. Respect \
+any `[Active Stage Handoff]` block: preserve Solved & Locked items and do not repeat Dismissed / \
+Working-as-Intended dead ends. When you are done, reply with a short, factual summary naming the \
+files and lines that matter (and optional concise `## Solved & Locked` / `## Dismissed / \
+Working-as-Intended` bullets for new verified constraints or ruled-out paths). Do not ask \
+questions; nobody will answer them.";
 
 /// What a helper borrows from the run that started it.
 pub(crate) struct HelperContext<'a> {
@@ -53,24 +56,8 @@ pub(crate) struct HelperContext<'a> {
 pub(crate) fn schema() -> Value {
     json!({
         "name": "agent_delegate",
-        "description": format!(
-            "Start up to {MAX_HELPERS} read-only helper agents in parallel. Each looks into the workspace for one task and returns a short summary. Use it to research several places at once."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "tasks": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "One self-contained instruction per helper."
-                },
-                "background": {
-                    "type": "boolean",
-                    "description": "When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."
-                }
-            },
-            "required": ["tasks"]
-        }
+        "description": format!("Start up to {MAX_HELPERS} read-only helper agents in parallel. Each looks into the workspace for one task and returns a short summary. Use it to research several places at once."),
+        "parameters": serde_json::from_str::<Value>(r#"{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"string"},"description":"One self-contained instruction per helper."},"background":{"type":"boolean","description":"When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."},"solved_locked":{"type":"array","items":{"type":"string"},"description":"Optional verified facts, locked decisions, or constraints for helpers to preserve."},"dismissed":{"type":"array","items":{"type":"string"},"description":"Optional ruled-out approaches or working-as-intended items helpers should not repeat."}},"required":["tasks"]}"#).unwrap_or(Value::Null)
     })
 }
 
@@ -144,14 +131,13 @@ pub(crate) async fn run_helpers(
         parent_depth,
         &profile,
     )?;
-    let tasks: Vec<String> = if profile.blind_verifier {
-        tasks
-            .into_iter()
-            .map(|t| crate::agent::subagent::profiles::sanitize_blind_verifier_prompt(&t, &[]))
-            .collect()
-    } else {
-        tasks
-    };
+    let (tasks, handoff_ledgers) = crate::compaction::prepare_subagent_handoff(
+        storage,
+        thread_id,
+        args,
+        profile.blind_verifier,
+        tasks,
+    );
     let host_resources = crate::agent::subagent::scheduler::HostResources::probe_live();
     let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let _build_env = services.subagent_scheduler.build_env(host_resources);
@@ -178,7 +164,16 @@ pub(crate) async fn run_helpers(
 
     if background {
         return Ok(launch_background_helpers(
-            storage, services, events_tx, &tools, ctx, thread_id, run_id, tasks, started,
+            storage,
+            services,
+            events_tx,
+            &tools,
+            ctx,
+            thread_id,
+            run_id,
+            tasks,
+            &handoff_ledgers,
+            started,
         ));
     }
 
@@ -203,6 +198,7 @@ pub(crate) async fn run_helpers(
         };
         services.workspace_env.record(run_id, "git", status);
     }
+    let handoff_ref = &handoff_ledgers;
     let runs = tasks
         .iter()
         .zip(sub_run_ids.iter())
@@ -233,6 +229,7 @@ pub(crate) async fn run_helpers(
                     events_tx,
                     ctx,
                     tools: &child_tools,
+                    handoff_ledgers: handoff_ref,
                     thread_id,
                     run_id,
                     sub_run_id: sub_rid.as_deref(),
@@ -329,6 +326,7 @@ fn launch_background_helpers(
     thread_id: &str,
     run_id: &str,
     tasks: Vec<String>,
+    handoff_ledgers: &crate::compaction::StageHandoffLedgers,
     started: Instant,
 ) -> ToolExecutionOutput {
     let mut lines = Vec::with_capacity(tasks.len());
@@ -341,6 +339,7 @@ fn launch_background_helpers(
         let services_c = services.clone();
         let events_c = events_tx.clone();
         let tools_c = tools.clone();
+        let ledgers_c = handoff_ledgers.clone();
         let provider_c = ctx.provider.clone();
         let keys_c = ctx.keys.clone();
         let model_c = ctx.model.to_owned();
@@ -363,6 +362,7 @@ fn launch_background_helpers(
                 events_tx: &events_c,
                 ctx: &h_ctx,
                 tools: &tools_c,
+                handoff_ledgers: &ledgers_c,
                 thread_id: &tid_c,
                 run_id: &parent_rid,
                 sub_run_id: sub_rid.as_deref(),
@@ -502,30 +502,6 @@ fn finish_helper_run_record(
     (bg_status, summary_text)
 }
 
-/// Runs every future concurrently and returns their outputs in input order.
-async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
-    let mut set: Vec<std::pin::Pin<Box<F>>> = futures.map(Box::pin).collect();
-    let mut done: Vec<Option<F::Output>> = (0..set.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut pending = false;
-        for (slot, fut) in done.iter_mut().zip(set.iter_mut()) {
-            if slot.is_none() {
-                match fut.as_mut().poll(cx) {
-                    std::task::Poll::Ready(out) => *slot = Some(out),
-                    std::task::Poll::Pending => pending = true,
-                }
-            }
-        }
-        if pending {
-            std::task::Poll::Pending
-        } else {
-            std::task::Poll::Ready(())
-        }
-    })
-    .await;
-    done.into_iter().flatten().collect()
-}
-
 fn cancelled() -> BistreError {
     BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
 }
@@ -536,6 +512,7 @@ struct Helper<'a> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     ctx: &'a HelperContext<'a>,
     tools: &'a ActiveToolCatalog,
+    handoff_ledgers: &'a crate::compaction::StageHandoffLedgers,
     thread_id: &'a str,
     run_id: &'a str,
     sub_run_id: Option<&'a str>,
@@ -655,7 +632,9 @@ impl Helper<'_> {
         let is_local = crate::net::is_loopback_url(&provider.base_url);
         let tools_wire = self.tools.wire_tools_for_dialect(provider.dialect);
         let tools_canonical = self.tools.canonical_json();
-        let mut history = vec![self.node(NodeRole::User, task.to_owned(), None)];
+        let initial_prompt =
+            crate::compaction::format_subagent_task_prompt(task, self.handoff_ledgers);
+        let mut history = vec![self.node(NodeRole::User, initial_prompt, None)];
         if let Some(first) = history.first() {
             self.persist_transcript_node(first, 0);
         }
@@ -691,8 +670,10 @@ impl Helper<'_> {
             // Bounded in-worker compaction (`A-072`): condense oldest middle turns if history grows large.
             if history.len() > 24 {
                 let keep_tail = history.split_off(history.len().saturating_sub(10));
-                let refs: Vec<&NodeRecord> = history.iter().collect();
-                let summary = crate::compaction::synthesize_local_summary(&refs);
+                let summary = crate::compaction::compact_subagent_history_summary(
+                    &history,
+                    self.handoff_ledgers,
+                );
                 history = vec![self.node(NodeRole::User, summary, None)];
                 history.extend(keep_tail);
             }
