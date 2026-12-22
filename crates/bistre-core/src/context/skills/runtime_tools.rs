@@ -294,6 +294,17 @@ pub(crate) fn dispatch_skill_load_with_home(
     Err(last_err)
 }
 
+fn canonical_skill_bases(canon_root: &Path, subdirs: &[&str]) -> Vec<PathBuf> {
+    subdirs
+        .iter()
+        .filter(|rel| !crate::skills::has_reparse_component(canon_root, Path::new(rel)))
+        .filter_map(|rel| match std::fs::canonicalize(canon_root.join(rel)) {
+            Ok(path) => Some(normalize_windows_verbatim(path)),
+            Err(_) => None,
+        })
+        .collect()
+}
+
 /// Resolves an opaque skill slug (`ws<N>:<slug>`, `app:<slug>`, or opt-in `user:<slug>`) to
 /// `(skills_base, skill_dir_name)`, strictly confined to discovered skill roots across all
 /// supported skill folders.
@@ -323,14 +334,9 @@ pub(crate) fn resolve_skill_for_slug(
         && let Some(root) = workspace_roots.get(idx)
         && let Ok(canon_ws) = std::fs::canonicalize(root).map(normalize_windows_verbatim)
     {
-        let bases = crate::skills::WORKSPACE_SKILL_DIRS
-            .iter()
-            .filter(|rel| !crate::skills::has_reparse_component(&canon_ws, Path::new(rel)))
-            .map(|rel| canon_ws.join(rel))
-            .collect();
         (
             format!("ws{idx}"),
-            bases,
+            canonical_skill_bases(&canon_ws, crate::skills::WORKSPACE_SKILL_DIRS),
             crate::skills::discover_workspace_skills(root),
         )
     } else if prefix == "user"
@@ -338,14 +344,9 @@ pub(crate) fn resolve_skill_for_slug(
         && let Some(home) = home_dir
         && let Ok(canon_home) = std::fs::canonicalize(home).map(normalize_windows_verbatim)
     {
-        let bases = crate::skills::USER_GLOBAL_SKILL_DIRS
-            .iter()
-            .filter(|rel| !crate::skills::has_reparse_component(&canon_home, Path::new(rel)))
-            .map(|rel| canon_home.join(rel))
-            .collect();
         (
             "user".to_owned(),
-            bases,
+            canonical_skill_bases(&canon_home, crate::skills::USER_GLOBAL_SKILL_DIRS),
             crate::skills::discover_user_global_skills(home),
         )
     } else {

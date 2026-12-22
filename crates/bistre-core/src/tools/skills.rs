@@ -213,7 +213,7 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
         found.push(SkillIndexEntry {
             name,
             description,
-            path: dir.join(&rel).display().to_string(),
+            path: canon_dir.join(&rel).display().to_string(),
         });
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));

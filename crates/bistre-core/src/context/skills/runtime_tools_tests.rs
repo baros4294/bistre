@@ -64,6 +64,31 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
 }
 
 #[test]
+fn skill_resource_reads_app_skill_with_non_canonical_data_dir() -> TestResult {
+    let tmp = tempdir()?;
+    let real_data = tmp.path().join("data");
+    std::fs::create_dir_all(tmp.path().join("alias"))?;
+    let non_canon_data = tmp.path().join("alias").join("..").join("data");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("noncanon.sqlite"))?;
+    write_skill_fixture(
+        &real_data.join("skills").join("code-review"),
+        "Code Review",
+        "refs/checklist.md",
+        "non-canon-ok",
+    )?;
+
+    let out = dispatch_skill_resource(
+        &storage,
+        &non_canon_data,
+        &[],
+        &json!({"slug": "app:code-review", "rel_path": "refs/checklist.md"}),
+    )?;
+    assert!(out.ok);
+    assert_eq!(out.output_text, "non-canon-ok");
+    Ok(())
+}
+
+#[test]
 fn skill_resource_rejects_traversal_absolute_and_windows_slugs() -> TestResult {
     let tmp = tempdir()?;
     let data_dir = tmp.path().join("data");
