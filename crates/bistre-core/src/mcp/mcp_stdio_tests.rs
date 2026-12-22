@@ -56,6 +56,7 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
     // A `2025-03-26` server answers `initialize` with its own version, not the client's.
     let march_2025 = args.iter().any(|a| a == "v2025-03-26");
     let hang_ping = args.iter().any(|a| a == "hang_ping");
+    let ignore_eof = args.iter().any(|a| a == "ignore_eof");
     let mut task_polls = 0_u32;
     let mut held_id: Option<Value> = None;
     let note = |text: &str| -> std::io::Result<()> {
@@ -165,6 +166,16 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
             _ => {}
         }
         out.flush()?;
+    }
+    if ignore_eof {
+        note("eof_ignored")?;
+        for _ in 0..400 {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "The mock server is its own synchronous child process; nothing async runs on this thread."
+            )]
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     note("eof")
 }
@@ -537,7 +548,7 @@ async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
     let inflight =
         tokio::spawn(async move { call_stdio_mcp_tool(&srv_bg, "slow", &json!({}), None).await });
     tokio::time::sleep(Duration::from_millis(120)).await;
-    crate::mcp_stdio::close_all_stdio_sessions();
+    assert!(crate::mcp_stdio::close_all_stdio_sessions().await);
     let res = tokio::time::timeout(Duration::from_secs(5), inflight).await??;
     assert_eq!(
         res.err().and_then(|e| e.detail_code).as_deref(),
@@ -595,5 +606,24 @@ async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
     assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_timeout"));
     let after = pid_of(&server).await?;
     assert_ne!(before, after);
+    Ok(())
+}
+
+#[tokio::test]
+async fn close_all_stdio_sessions_within_timeout_aborts_and_kills_unresponsive_server() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("ignore_eof.txt");
+    let mut server = mock_server("hang-eof", Some(&notes))?;
+    server.args.push("ignore_eof".to_owned());
+    let _pid = pid_of(&server).await?;
+
+    let clean = crate::mcp_stdio::close_all_stdio_sessions_within(Duration::from_millis(150)).await;
+    assert!(!clean);
+    match std::fs::read_to_string(&notes) {
+        Ok(content) => assert!(!content.contains("eof\n")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
     Ok(())
 }

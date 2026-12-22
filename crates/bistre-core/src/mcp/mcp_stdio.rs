@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
 pub(crate) use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
+pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{
     MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig,
@@ -147,31 +148,66 @@ fn session_slot(server_id: &str) -> BistreResult<Arc<SessionSlot>> {
     Ok(slot)
 }
 
-fn close_slot(slot: &SessionSlot) {
+fn close_slot(slot: &SessionSlot) -> Option<tokio::task::JoinHandle<bool>> {
     slot.closed.store(true, Ordering::SeqCst);
-    let active = lock_or_recover(&slot.live, "mcp_stdio_live").take();
-    if let Some(session) = active {
-        session.transport.shutdown(true);
-    }
+    lock_or_recover(&slot.live, "mcp_stdio_live")
+        .take()?
+        .transport
+        .shutdown(true)
 }
 
 /// Closes the live session of `server_id`, if any (never skipping busy sessions, `D2-6`).
 pub(crate) fn close_stdio_session(server_id: &str) {
-    let slot = lock_or_recover(&SESSIONS, "mcp_stdio_sessions").remove(server_id);
-    if let Some(slot) = slot {
-        close_slot(&slot);
+    if let Some(slot) = lock_or_recover(&SESSIONS, "mcp_stdio_sessions").remove(server_id) {
+        drop(close_slot(&slot));
     }
 }
 
-/// Closes every live stdio session cleanly without skipping busy sessions (`D2-6`).
-pub(crate) fn close_all_stdio_sessions() {
-    let slots: Vec<(String, Arc<SessionSlot>)> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
+/// Initiates graceful shutdown for every live stdio session without holding `SESSIONS` across
+/// `.await` and returns the shutdown task handles.
+pub(crate) fn start_close_all_stdio_sessions() -> Vec<tokio::task::JoinHandle<bool>> {
+    let slots: Vec<_> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
         .drain()
         .collect();
+    let mut handles = Vec::new();
     for (id, slot) in slots {
         reset_stdio_restart_budget(&id);
-        close_slot(&slot);
+        handles.extend(close_slot(&slot));
     }
+    handles
+}
+
+/// Closes every live stdio session concurrently and awaits exit up to [`STDIO_SHUTDOWN_GRACE`].
+#[cfg(test)]
+pub(crate) async fn close_all_stdio_sessions() -> bool {
+    close_all_stdio_sessions_within(STDIO_SHUTDOWN_GRACE).await
+}
+
+/// Closes every live stdio session concurrently and awaits exit up to `timeout`, aborting and
+/// awaiting remaining tasks on timeout so `KillOnDrop` kills their process trees before return.
+pub(crate) async fn close_all_stdio_sessions_within(timeout: Duration) -> bool {
+    let mut iter = start_close_all_stdio_sessions().into_iter();
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut all_clean = true;
+    while let Some(mut handle) = iter.next() {
+        match tokio::time::timeout_at(deadline, &mut handle).await {
+            Ok(Ok(clean)) => all_clean &= clean,
+            Ok(Err(err)) => {
+                tracing::debug!(%err, "mcp stdio shutdown task failed");
+                all_clean = false;
+            }
+            Err(_) => {
+                for pending in std::iter::once(handle).chain(iter) {
+                    pending.abort();
+                    if let Err(err) = pending.await {
+                        tracing::debug!(%err, "mcp stdio shutdown aborted");
+                    }
+                }
+                return false;
+            }
+        }
+    }
+    all_clean
 }
 
 async fn try_reuse_live_session(
@@ -202,9 +238,8 @@ async fn get_or_spawn_session(
     if let Some(reused) = try_reuse_live_session(&slot, &fingerprint).await {
         return Ok(reused);
     }
-    let replaced = lock_or_recover(&slot.live, "mcp_stdio_live").take();
-    if let Some(old) = replaced {
-        old.transport.shutdown(false);
+    if let Some(old) = lock_or_recover(&slot.live, "mcp_stdio_live").take() {
+        drop(old.transport.shutdown(false));
     }
     let transport = StdioTransport::spawn(server, resolved_env)?;
     let negotiated = handshake(&transport).await?;
@@ -217,7 +252,7 @@ async fn get_or_spawn_session(
         negotiated,
     });
     if slot.closed.load(Ordering::SeqCst) {
-        session.transport.shutdown(false);
+        drop(session.transport.shutdown(false));
         return Err(stdio_err("mcp_stdio_closed"));
     }
     *lock_or_recover(&slot.live, "mcp_stdio_live") = Some(Arc::clone(&session));
@@ -230,7 +265,7 @@ fn drop_broken_session(slot: &SessionSlot, session: &Arc<StdioSession>) {
         *live = None;
     }
     drop(live);
-    session.transport.shutdown(false);
+    drop(session.transport.shutdown(false));
 }
 
 async fn session_rpc(

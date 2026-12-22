@@ -5961,7 +5961,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_env_key_placeholder": {
-      "message": "VARIABLE_NAME",
+      "message": "اسم_المتغير",
       "context": "Placeholder for an MCP stdio environment variable name",
       "tone": "concise_action",
       "max_chars": 32,
@@ -7415,7 +7415,7 @@
       "placeholders": {}
     },
     "settings.budget.breakdown_daily_bar_semantics": {
-      "message": "{day}، {cost}، {requests, plural, one{طلب واحد} other{{requests} طلبات}}",
+      "message": "{day}، {cost}، {requests, plural, zero{لا طلبات} one{طلب واحد} two{طلبان} few{{requests} طلبات} many{{requests} طلبًا} other{{requests} طلب}}",
       "context": "Screen-reader label for one day bar in the Wallet Shield daily spend strip",
       "tone": "diagnostic",
       "max_chars": 80,
@@ -11593,7 +11593,7 @@
       "placeholders": {}
     },
     "subagent.approval.banner": {
-      "message": "يطلب الوكيل الفرعي {name} موافقة على {tool}",
+      "message": "يطلب المساعد {name} موافقة على {tool}",
       "context": "Live announcement when a subagent awaits approval for a tool call",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -11609,7 +11609,7 @@
       }
     },
     "subagent.composer.placeholder_running": {
-      "message": "وجّه هذا الوكيل الفرعي...",
+      "message": "وجّه هذا المساعد...",
       "context": "Input placeholder when steering a running subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11731,14 +11731,14 @@
       }
     },
     "subagent.drawer.close": {
-      "message": "إغلاق درج الوكيل الفرعي",
+      "message": "إغلاق درج المساعد",
       "context": "Accessible label for button closing the live subagent drawer",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "subagent.drawer.empty_steps": {
-      "message": "بانتظار خطوات الوكيل الفرعي...",
+      "message": "بانتظار خطوات المساعد...",
       "context": "Empty state inside the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -11764,7 +11764,7 @@
       }
     },
     "subagent.drawer.title": {
-      "message": "سجل الوكيل الفرعي",
+      "message": "سجل المساعد",
       "context": "Header title of the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -11778,7 +11778,7 @@
       "placeholders": {}
     },
     "subagent.empty": {
-      "message": "لم يعمل أي وكيل فرعي في هذه المحادثة بعد.",
+      "message": "لم يعمل أي مساعد في هذه المحادثة بعد.",
       "context": "Empty state in Subagent Inspector when no child runs exist",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -11869,7 +11869,7 @@
       "placeholders": {}
     },
     "subagent.title": {
-      "message": "الوكلاء الفرعيون",
+      "message": "المساعدون",
       "context": "Header title for the Subagent Inspector section",
       "tone": "concise_action",
       "max_chars": 24,

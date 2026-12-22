@@ -11593,7 +11593,7 @@
       "placeholders": {}
     },
     "subagent.approval.banner": {
-      "message": "Subagent {name} requests approval for {tool}",
+      "message": "Helper {name} requests approval for {tool}",
       "context": "Live announcement when a subagent awaits approval for a tool call",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -11609,7 +11609,7 @@
       }
     },
     "subagent.composer.placeholder_running": {
-      "message": "Guide this subagent...",
+      "message": "Guide this helper...",
       "context": "Input placeholder when steering a running subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11731,14 +11731,14 @@
       }
     },
     "subagent.drawer.close": {
-      "message": "Close subagent drawer",
+      "message": "Close helper drawer",
       "context": "Accessible label for button closing the live subagent drawer",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "subagent.drawer.empty_steps": {
-      "message": "Waiting for subagent steps...",
+      "message": "Waiting for helper steps...",
       "context": "Empty state inside the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -11764,7 +11764,7 @@
       }
     },
     "subagent.drawer.title": {
-      "message": "Subagent transcript",
+      "message": "Helper transcript",
       "context": "Header title of the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -11778,7 +11778,7 @@
       "placeholders": {}
     },
     "subagent.empty": {
-      "message": "No subagents have run in this chat yet.",
+      "message": "No helpers have run in this chat yet.",
       "context": "Empty state in Subagent Inspector when no child runs exist",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -11869,7 +11869,7 @@
       "placeholders": {}
     },
     "subagent.title": {
-      "message": "Subagents",
+      "message": "Helpers",
       "context": "Header title for the Subagent Inspector section",
       "tone": "concise_action",
       "max_chars": 24,

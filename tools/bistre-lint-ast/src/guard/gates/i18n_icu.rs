@@ -42,9 +42,22 @@ const PLAIN_WORD_GLOSSARY: &[(&str, &str)] = &[
     ("glob", "Find files"),
     ("grep", "Search files"),
     ("prefill", "Starting reply text"),
+    ("subagent", "Helper"),
+    ("subagents", "Helpers"),
+    ("fork", "Branch"),
+    ("mount", "Choose folder"),
+    ("backoff", "Trying again"),
+    ("cache read", "Reused"),
+    ("cache write", "Saved for reuse"),
+    ("utility requests", "Background requests"),
+    ("compact", "Shorten the conversation"),
 ];
 
 lazy_re!(RE_ICU_VAR, r"\{([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:,|\})");
+lazy_re!(
+    RE_ICU_PLURAL_HEAD,
+    r"\{([a-zA-Z_][a-zA-Z0-9_]*)\s*,\s*plural\s*,"
+);
 
 pub(crate) fn validate_icu_placeholders(
     ctx: &EntryRef<'_>,
@@ -69,6 +82,7 @@ pub(crate) fn validate_icu_placeholders(
     if !validate_icu_braces(ctx, message, findings) {
         return;
     }
+    validate_arabic_plurals(ctx, message, findings);
     validate_placeholder_types(ctx, master_entry, placeholders, findings);
     let referenced: BTreeSet<String> = RE_ICU_VAR.as_ref().map_or_else(BTreeSet::new, |re| {
         re.captures_iter(message)
@@ -220,9 +234,6 @@ pub(crate) fn validate_plain_words(ctx: &EntryRef<'_>, message: &str, findings: 
             ));
         }
     }
-    if ctx.locale != "en" {
-        return;
-    }
     let lower = visible.to_lowercase();
     for &(term, plain) in PLAIN_WORD_GLOSSARY {
         if contains_word_exact(&lower, term) {
@@ -259,4 +270,104 @@ fn contains_word_exact(haystack: &str, needle: &str) -> bool {
         start = pos + 1;
     }
     false
+}
+
+fn is_arabic_locale(locale: &str) -> bool {
+    let bytes = locale.as_bytes();
+    bytes.len() >= 2
+        && bytes[..2].eq_ignore_ascii_case(b"ar")
+        && (bytes.len() == 2 || matches!(bytes[2], b'-' | b'_'))
+}
+
+fn extract_plural_selectors(body: &str) -> BTreeSet<&str> {
+    let bytes = body.as_bytes();
+    let mut selectors = BTreeSet::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'}' {
+            break;
+        }
+        let sel_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'{'
+            && bytes[i] != b'}'
+        {
+            i += 1;
+        }
+        let sel = &body[sel_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'{' {
+            selectors.insert(sel);
+            i += 1;
+            let mut depth: usize = 1;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i] == b'{' {
+                    depth += 1;
+                } else if bytes[i] == b'}' {
+                    depth -= 1;
+                }
+                i += 1;
+            }
+        } else if sel.starts_with("offset:") {
+            continue;
+        } else {
+            break;
+        }
+    }
+    selectors
+}
+
+/// Verifies every Arabic (`ar`) ICU plural expression covers all six CLDR categories
+/// (`zero`/`=0`, `one`/`=1`, `two`/`=2`, `few`, `many`, and `other`).
+pub(crate) fn validate_arabic_plurals(
+    ctx: &EntryRef<'_>,
+    message: &str,
+    findings: &mut Vec<Finding>,
+) {
+    if !is_arabic_locale(ctx.locale) {
+        return;
+    }
+    let Some(re) = RE_ICU_PLURAL_HEAD.as_ref() else {
+        return;
+    };
+    const REQUIRED: &[(&str, &[&str])] = &[
+        ("zero", &["zero", "=0"]),
+        ("one", &["one", "=1"]),
+        ("two", &["two", "=2"]),
+        ("few", &["few"]),
+        ("many", &["many"]),
+        ("other", &["other"]),
+    ];
+    for cap in re.captures_iter(message) {
+        let Some(full) = cap.get(0) else {
+            continue;
+        };
+        let var = cap.get(1).map_or("", |m| m.as_str());
+        let selectors = extract_plural_selectors(&message[full.end()..]);
+        let missing: Vec<&str> = REQUIRED
+            .iter()
+            .filter(|(_, alts)| !alts.iter().any(|alt| selectors.contains(*alt)))
+            .map(|(name, _)| *name)
+            .collect();
+        if !missing.is_empty() {
+            findings.push(Finding::error(
+                ctx.rel,
+                1,
+                "i18n",
+                format!(
+                    "[{}][{}] Arabic plural for \"{{{var}}}\" missing CLDR categories: {}",
+                    ctx.locale,
+                    ctx.key,
+                    missing.join(", ")
+                ),
+                "Provide all six Arabic CLDR plural branches (zero/=0, one/=1, two/=2, few, many, other).",
+            ));
+        }
+    }
 }
