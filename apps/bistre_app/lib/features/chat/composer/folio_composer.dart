@@ -238,8 +238,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final raw = _textController.text;
     final text = raw.trim();
     if (text.isEmpty) return;
-    final ok = await widget.controller.steerActiveRunNow(text);
-    if (ok && mounted) {
+    if (await widget.controller.steerActiveRunNow(text) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(raw, armStaleGuard: flushed);
     }
@@ -304,8 +303,7 @@ class _FolioComposerState extends State<FolioComposer> {
       isMounted: () => mounted,
     ))
       return;
-    final ok = await widget.controller.submitPassage(text);
-    if (ok && mounted) {
+    if (await widget.controller.submitPassage(text) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(text, armStaleGuard: flushed);
     }
@@ -663,12 +661,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                             width: BistreSpacing.s4,
                                           ),
                                           ListenableBuilder(
-                                            listenable: Listenable.merge(
-                                              <Listenable>[
-                                                _textController,
-                                                ctrl.voiceControlsState,
-                                              ],
-                                            ),
+                                            listenable: Listenable.merge([
+                                              _textController,
+                                              ctrl.voiceControlsState,
+                                            ]),
                                             builder: (context, _) {
                                               final hasText =
                                                   _textController.text

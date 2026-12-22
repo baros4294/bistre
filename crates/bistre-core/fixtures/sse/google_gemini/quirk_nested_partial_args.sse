@@ -1,0 +1,4 @@
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"gem_fc_1","name":"search_files","partialArgs":[{"jsonPath":"$.filter.path","stringValue":"src/"},{"jsonPath":"$.filter.recursive","boolValue":true}],"willContinue":true}}]}}]}
+
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"partialArgs":[{"jsonPath":"$.filter.path","stringValue":"lib.rs"},{"jsonPath":"$.limit","numberValue":25},{"jsonPath":"$.note","nullValue":"NULL_VALUE"}],"willContinue":false}}]},"finishReason":"STOP"}]}
+
