@@ -5,6 +5,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -57,7 +58,8 @@ class ComposerCircleAction extends StatelessWidget {
           hoverScale: 1.012,
           showDefaultFocusRing: false,
           builder: (_, hovered, focused) {
-            final bg = primary && enabled
+            final isPrimaryEnabled = primary && enabled;
+            final bg = isPrimaryEnabled
                 ? theme.accentWax
                 : danger && enabled
                 ? theme.statusErr.withValues(alpha: hovered ? 0.22 : 0.14)
@@ -70,14 +72,21 @@ class ComposerCircleAction extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: bg,
                   shape: BoxShape.circle,
-                  border: focused
+                  border: focused && !isPrimaryEnabled
                       ? Border.all(color: theme.accentBrass, width: 2)
                       : danger && enabled
                       ? Border.all(
                           color: theme.statusErr.withValues(alpha: 0.45),
                         )
                       : null,
-                  boxShadow: primary && enabled ? theme.cardShadow : null,
+                  boxShadow: !isPrimaryEnabled
+                      ? null
+                      : focused
+                      ? dualFocusRingShadows(
+                          theme,
+                          baseShadows: theme.cardShadow,
+                        )
+                      : theme.cardShadow,
                 ),
                 child: BistreIcon(icon, size: iconSize, color: fg).centered,
               ),
@@ -147,12 +156,10 @@ class ComposerGhostChip extends StatelessWidget {
               borderRadius: BistreRadius.control,
               border: focused
                   ? Border.all(color: theme.accentBrass, width: 2)
+                  : active
+                  ? Border.all(color: theme.accentBrass)
                   : tonal
-                  ? Border.all(
-                      color: active
-                          ? theme.accentBrass.withValues(alpha: 0.45)
-                          : theme.borderHairline,
-                    )
+                  ? Border.all(color: theme.borderControl)
                   : null,
             ),
             child:

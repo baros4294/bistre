@@ -355,9 +355,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           child: Container(
             height: 4.0 + frac * 36.0,
             decoration: BoxDecoration(
-              color: r.costMicros > 0
-                  ? theme.accentBrass
-                  : theme.borderHairline,
+              color: r.costMicros > 0 ? theme.accentBrass : theme.borderControl,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(3),
               ),

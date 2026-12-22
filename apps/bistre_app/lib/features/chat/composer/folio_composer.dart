@@ -511,7 +511,7 @@ class _FolioComposerState extends State<FolioComposer> {
                       radius: BistreRadius.sheet,
                       border: _focused
                           ? theme.accentBrass
-                          : theme.borderHairline,
+                          : theme.borderControl,
                       borderWidth: _focused ? 1.5 : 1,
                       boxShadow: theme.floatingShadow,
                       child: Column(
@@ -606,10 +606,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                           ctrl.activeContextLimitOrFetch;
                                       final showGaugeInline =
                                           limit != null &&
-                                          ((limit > 0 &&
-                                                  breakdown.totalSent / limit >=
-                                                      0.75) ||
-                                              breakdown.totalSent > limit);
+                                          (limit > 0
+                                              ? breakdown.totalSent / limit >=
+                                                    0.75
+                                              : breakdown.totalSent > limit);
                                       final minRowH = 36 * iconScaleOf(context);
                                       return Row(
                                         crossAxisAlignment:

@@ -235,7 +235,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                     ? theme.hoverTint
                     : theme.bgCanvas.withValues(alpha: 0.6),
                 radius: BorderRadius.circular(BistreRadius.r6),
-                border: focused ? theme.accentBrass : theme.borderHairline,
+                border: focused ? theme.accentBrass : theme.borderControl,
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

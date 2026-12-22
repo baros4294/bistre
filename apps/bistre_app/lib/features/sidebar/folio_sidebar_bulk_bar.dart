@@ -79,7 +79,7 @@ class SidebarSelectionCheckbox extends StatelessWidget {
         child: bistrePanel(
           checked ? theme.accentBrass : theme.bgCanvas,
           radius: BistreRadius.tiny,
-          border: checked ? theme.accentBrass : theme.borderHairline,
+          border: checked ? theme.accentBrass : theme.borderControl,
           borderWidth: 1.2,
           child: checked
               ? BistreUiIcon.check.glyph(11, theme.bgElevated).centered

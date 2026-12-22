@@ -198,22 +198,13 @@ Widget _treeNodeRow(
           ? theme.bgSurface.withValues(alpha: 0.72)
           : null,
       radius: BistreRadius.card,
-      border: focused
-          ? theme.accentBrass
-          : onActivePath
-          ? theme.accentBrass.withValues(alpha: 0.55)
-          : theme.borderHairline.withValues(alpha: 0.6),
+      border: focused || onActivePath ? theme.accentBrass : theme.borderControl,
       borderWidth: focused ? 1.5 : 1,
       padding: BistreSpacing.xy(10, 8),
       child: Row(
         spacing: 9,
         children: [
-          bistreDot(
-            onActivePath
-                ? theme.accentBrass
-                : theme.inkMuted.withValues(alpha: 0.45),
-            7,
-          ),
+          bistreDot(onActivePath ? theme.accentBrass : theme.inkMuted, 7),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 2,
