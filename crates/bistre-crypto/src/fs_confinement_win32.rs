@@ -90,7 +90,7 @@ pub(super) fn open_confined(
                 return Err(denied("reparse_point_rejected"));
             }
             if private {
-                crate::pipe_identity::restrict_handle_owner_only(file.as_handle(), false)
+                bistre_protocol::win32_acl::restrict_handle_owner_only(file.as_handle(), false)
                     .map_err(|_| denied("acl_apply"))?;
             }
             Ok(file)

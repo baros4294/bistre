@@ -10,7 +10,6 @@
 //!   refused before any request (and its steering text) is written. On Unix,
 //!   [`current_uid`] lets the client compare the socket peer's uid.
 
-#[cfg(windows)]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 #[cfg(windows)]
@@ -268,45 +267,28 @@ pub fn pipe_server_is_current_user(
     Ok(server_il == client_il && server_il >= min_il)
 }
 
-/// Applies an owner-only protected DACL to an already-open Windows handle (`R2-E2`).
-#[cfg(windows)]
-pub(crate) fn restrict_handle_owner_only(
-    handle: std::os::windows::io::BorrowedHandle<'_>,
-    is_dir: bool,
-) -> BistreResult<()> {
-    bistre_protocol::win32_acl::restrict_handle_owner_only(handle, is_dir)
-        .map_err(|_| denied("acl_apply"))
-}
-
-/// Applies an owner-only protected DACL (rejecting symlinks/reparse points) on Windows (`A-049`, `R2-E2`).
-#[cfg(windows)]
+/// Enforces owner-only permissions (`0o700`/`0o600` on Unix, protected DACL on Windows),
+/// rejecting symlinks and NTFS reparse points (`A-049`, `R2-E2`).
 pub fn restrict_path_owner_only(path: &std::path::Path) -> BistreResult<()> {
-    bistre_protocol::win32_acl::restrict_path_owner_only(path).map_err(|_| denied("acl_apply"))
-}
-
-/// Enforces `0o700` (directories) or `0o600` (files) on Unix, rejecting symlinks (`A-049`, `R2-E2`).
-#[cfg(unix)]
-pub fn restrict_path_owner_only(path: &std::path::Path) -> bistre_protocol::BistreResult<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let meta = std::fs::symlink_metadata(path).map_err(|_| {
-        bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InternalError,
-            "acl_stat",
-        )
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InternalError,
-            "acl_symlink_rejected",
-        ));
+    #[cfg(windows)]
+    {
+        bistre_protocol::win32_acl::restrict_path_owner_only(path).map_err(|_| denied("acl_apply"))
     }
-    let mode = if meta.is_dir() { 0o700 } else { 0o600 };
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|_| {
-        bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InternalError,
-            "acl_apply",
-        )
-    })
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_stat"))?;
+        if meta.file_type().is_symlink() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "acl_symlink_rejected",
+            ));
+        }
+        let mode = if meta.is_dir() { 0o700 } else { 0o600 };
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_apply"))
+    }
 }
 
 /// The calling process's real user id (Unix), for comparing a socket peer's credentials.

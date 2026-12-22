@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
-    rename_with_sharing_retry_sync, restrict_file_permissions, unique_sibling_tmp,
+    rename_with_sharing_retry_sync as rename_retry, restrict_file_permissions, unique_sibling_tmp,
 };
 use rusqlite::{Connection, OpenFlags, backup::Backup};
 
@@ -74,8 +74,7 @@ pub(crate) fn vacuum_into_atomic(
         .open(&tmp)
         .and_then(|f| f.sync_all())
         .map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
-    rename_with_sharing_retry_sync(&tmp, dest)
-        .map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
+    rename_retry(&tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
     tmp_guard.disarm();
     Ok(())
 }
@@ -122,8 +121,10 @@ fn map_backup_sqlite_err(
 fn remove_file_if_exists(path: &Path, context: &str) -> bool {
     match std::fs::remove_file(path) {
         Ok(()) => true,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
         Err(err) => {
+            if let std::io::ErrorKind::NotFound = err.kind() {
+                return false;
+            }
             tracing::debug!(error = %err, context, "file removal skipped");
             false
         }

@@ -373,9 +373,21 @@ mod tests {
             .skip(1)
             .filter_map(|part| part.strip_suffix(')'))
             .collect();
-        assert_eq!(aces.len(), 2, "expected exactly 2 ACEs, got: {sddl}");
+        if expect_oici {
+            // NTFS may store `(A;OICI;GA;;;SID)` as a single `(A;OICI;FA;;;SID)` ACE or split it
+            // into `(A;;FA;;;SID)` + `(A;OICIIO;GA;;;SID)`, yielding 2 or 4 ACEs for 2 trustees.
+            assert!(
+                aces.len() == 2 || aces.len() == 4,
+                "expected 2 or 4 directory ACEs, got {}: {sddl}",
+                aces.len()
+            );
+        } else {
+            assert_eq!(aces.len(), 2, "expected exactly 2 file ACEs, got: {sddl}");
+        }
         let mut saw_user = false;
         let mut saw_system = false;
+        let mut saw_user_oici = false;
+        let mut saw_system_oici = false;
         for ace in aces {
             let fields: Vec<&str> = ace.split(';').collect();
             assert_eq!(fields.len(), 6, "unexpected ACE format: {ace}");
@@ -384,13 +396,8 @@ mod tests {
                 Some("A"),
                 "expected allow ACE: {ace}"
             );
-            if expect_oici {
-                let flags = fields.get(1).copied().unwrap_or("");
-                assert!(
-                    flags.contains("OI") && flags.contains("CI"),
-                    "expected OICI inheritance flags on directory ACE: {ace}"
-                );
-            }
+            let flags = fields.get(1).copied().unwrap_or("");
+            let has_oici = flags.contains("OI") && flags.contains("CI");
             let trustee = fields.get(5).copied();
             assert!(
                 trustee == Some(user_sid) || trustee == Some("SY"),
@@ -398,12 +405,24 @@ mod tests {
             );
             if trustee == Some(user_sid) {
                 saw_user = true;
+                saw_user_oici |= has_oici;
             } else {
                 saw_system = true;
+                saw_system_oici |= has_oici;
             }
         }
         assert!(saw_user, "missing current user SID {user_sid} in {sddl}");
         assert!(saw_system, "missing SYSTEM (SY) ACE in {sddl}");
+        if expect_oici {
+            assert!(
+                saw_user_oici,
+                "missing OICI inheritance flags for user SID {user_sid} in {sddl}"
+            );
+            assert!(
+                saw_system_oici,
+                "missing OICI inheritance flags for SYSTEM (SY) in {sddl}"
+            );
+        }
     }
 
     #[test]
