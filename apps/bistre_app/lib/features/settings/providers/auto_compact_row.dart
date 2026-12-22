@@ -146,15 +146,13 @@ class HistoryLimitRow extends StatelessWidget {
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
       selected: ctrl.historyMessageLimit,
       onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
-      options: <BistreDropdownOption<int>>[
+      options: [
         for (final limit in kHistoryLimits)
-          BistreDropdownOption<int>(
+          BistreDropdownOption(
             value: limit,
             label: limit == 0
                 ? l10n.t(L10nKey.settingsHistoryLimitAll)
-                : l10n.t(L10nKey.settingsHistoryLimitCount, <String, Object?>{
-                    'count': limit,
-                  }),
+                : l10n.t(L10nKey.settingsHistoryLimitCount, {'count': limit}),
           ),
       ],
     );

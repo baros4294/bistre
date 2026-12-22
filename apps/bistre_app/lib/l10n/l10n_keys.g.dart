@@ -727,6 +727,7 @@ enum L10nKey {
   searchFilterAllProjects('search.filter_all_projects'),
   searchFilterAllRoles('search.filter_all_roles'),
   searchFilterAnyTime('search.filter_any_time'),
+  searchFilterClear('search.filter_clear'),
   searchFilterLast30Days('search.filter_last_30_days'),
   searchFilterLast7Days('search.filter_last_7_days'),
   searchFilterLast90Days('search.filter_last_90_days'),

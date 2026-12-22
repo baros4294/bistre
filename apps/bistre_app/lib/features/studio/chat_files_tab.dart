@@ -23,6 +23,11 @@ const String kAbsentFileDigest = 'absent';
 /// Which files the Files tab shows.
 enum ChatFileFilter { all, sent, made, edited }
 
+typedef _ChatFilesData = ({
+  List<EngineChatFile> files,
+  List<EngineCheckpoint> checkpoints,
+});
+
 /// Studio > Files: every file of the open chat (the ones you sent, the ones replies and
 /// tools made, and the workspace files the agent edited), newest first, filtered by kind.
 /// A sent or made file opens its preview and can be found in the chat; an edited file
@@ -65,12 +70,13 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   Widget _buildItems(
     BuildContext context,
     FolioController ctrl,
-    ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
+    _ChatFilesData data,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
+    spacing: BistreSpacing.s8,
     children: [
-      for (final f in data.files) ...[
+      for (final f in data.files)
         _chatFileRow(
           BistreTheme.of(context),
           BistreLocalizations.of(context),
@@ -83,12 +89,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             }
           },
         ),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-      for (final cp in data.checkpoints) ...[
-        _buildCheckpointCard(context, cp),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
+      for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
     ],
   );
   @override
@@ -127,21 +128,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ? L10nKey.studioFilesEmpty
           : L10nKey.studioFilesNoneOfKind,
     );
-    final AsyncPanelState<
-      ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
-    >
-    panelState;
-    if (isLoading && !hasAnyRaw) {
-      panelState = const AsyncPanelState.loading();
-    } else if (isLoading && hasAnyRaw) {
-      panelState = AsyncPanelState.refreshing(payload);
-    } else if (error != null && !hasAnyRaw) {
-      panelState = AsyncPanelState.error(error);
-    } else if (shown.isEmpty && checkpoints.isEmpty) {
-      panelState = const AsyncPanelState.empty();
-    } else {
-      panelState = AsyncPanelState.ready(payload);
-    }
+    final AsyncPanelState<_ChatFilesData> panelState = isLoading
+        ? (hasAnyRaw
+              ? AsyncPanelState.refreshing(payload)
+              : const AsyncPanelState.loading())
+        : error != null && !hasAnyRaw
+        ? AsyncPanelState.error(error)
+        : shown.isEmpty && checkpoints.isEmpty
+        ? const AsyncPanelState.empty()
+        : AsyncPanelState.ready(payload);
 
     Widget emptyCard() => FolioSurface(
       tone: FolioTone.elevated,
@@ -168,9 +163,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ],
         ).align(AlignmentDirectional.centerStart),
         const SizedBox(height: BistreSpacing.s12),
-        FolioAsyncPanel<
-          ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
-        >(
+        FolioAsyncPanel<_ChatFilesData>(
           state: panelState,
           skeletonStyle: FolioSkeletonStyle.cards,
           reduceMotionOverride: ctrl.reduceMotionOverride,

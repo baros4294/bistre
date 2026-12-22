@@ -326,13 +326,13 @@ Widget buildInspectorProjectDropdown(
   EngineThread thread,
 ) {
   final selectedId = ctrl.projectOf(thread)?.id ?? '';
-  final options = <BistreDropdownOption<String>>[
-    BistreDropdownOption<String>(
+  final options = [
+    BistreDropdownOption(
       value: '',
       label: l10n.t(L10nKey.chatInspectorNoProject),
     ),
     for (final p in ctrl.projects)
-      BistreDropdownOption<String>(
+      BistreDropdownOption(
         value: p.id,
         label: p.name,
         leading: BistreUiIcon.folder.glyph(

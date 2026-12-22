@@ -66,21 +66,12 @@ String normalizeTrustPreset(String raw) => switch (raw) {
 /// Canonical localized dropdown options for tool-access trust presets.
 List<BistreDropdownOption<String>> trustPresetOptions(
   BistreLocalizationController l10n,
-) => <BistreDropdownOption<String>>[
-  BistreDropdownOption(
-    value: 'off',
-    label: l10n.t(L10nKey.settingsTrustOffLabel),
-  ),
-  BistreDropdownOption(
-    value: 'strict',
-    label: l10n.t(L10nKey.settingsTrustParchment),
-  ),
-  BistreDropdownOption(
-    value: 'guided_craft',
-    label: l10n.t(L10nKey.settingsTrustGuided),
-  ),
-  BistreDropdownOption(
-    value: 'unchained_sandbox',
-    label: l10n.t(L10nKey.settingsTrustUnchained),
-  ),
+) => [
+  for (final (value, key) in const [
+    ('off', L10nKey.settingsTrustOffLabel),
+    ('strict', L10nKey.settingsTrustParchment),
+    ('guided_craft', L10nKey.settingsTrustGuided),
+    ('unchained_sandbox', L10nKey.settingsTrustUnchained),
+  ])
+    BistreDropdownOption(value: value, label: l10n.t(key)),
 ];

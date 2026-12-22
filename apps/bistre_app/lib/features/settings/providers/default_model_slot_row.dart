@@ -15,6 +15,21 @@ import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'model_picker_field.dart';
 
+/// Builds provider dropdown options with each provider's [LabIcon], optionally
+/// prefixed by a [noneLabel] entry mapped to `''`.
+List<BistreDropdownOption<String>> providerDropdownOptions(
+  List<EngineProvider> providers, {
+  String? noneLabel,
+}) => [
+  if (noneLabel != null) BistreDropdownOption(value: '', label: noneLabel),
+  for (final p in providers)
+    BistreDropdownOption(
+      value: p.id,
+      label: p.name,
+      leading: LabIcon(iconSlug: p.iconSlug, size: 14),
+    ),
+];
+
 /// Reusable provider + model selector row for one Default Models slot (title, summary,
 /// translation, read aloud, or speech-to-text).
 class DefaultModelSlotRow extends StatelessWidget {
@@ -48,16 +63,7 @@ class DefaultModelSlotRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    final options = <BistreDropdownOption<String>>[
-      if (noneLabel case final none?)
-        BistreDropdownOption(value: '', label: none),
-      for (final p in providers)
-        BistreDropdownOption(
-          value: p.id,
-          label: p.name,
-          leading: LabIcon(iconSlug: p.iconSlug, size: 14),
-        ),
-    ];
+    final options = providerDropdownOptions(providers, noneLabel: noneLabel);
     final effectiveSelected = options.any((o) => o.value == selectedProviderId)
         ? selectedProviderId
         : (options.isNotEmpty ? options.first.value : '');

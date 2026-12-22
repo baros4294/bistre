@@ -236,14 +236,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                         unawaited(_warmProviderModels(id));
                         _patch(dm.copyWith(globalProviderId: id));
                       },
-                      options: [
-                        for (final p in providers)
-                          BistreDropdownOption(
-                            value: p.id,
-                            label: p.name,
-                            leading: LabIcon(iconSlug: p.iconSlug, size: 14),
-                          ),
-                      ],
+                      options: providerDropdownOptions(providers),
                     ),
             ),
             BistreSettingRow(

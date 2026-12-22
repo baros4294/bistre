@@ -72,57 +72,51 @@ class PaletteModalFrame extends StatelessWidget {
       onDismiss: onDismiss,
       reduceMotionOverride: reduceMotionOverride,
       alignment: AlignmentDirectional.topCenter,
-      child:
-          BistreSpacing.steb(
-            BistreSpacing.s16,
-            topPadding,
-            BistreSpacing.s16,
-            BistreSpacing.s16,
-          ).pad(
-            Focus(
-              onKeyEvent: onKeyEvent,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BistreRadius.surface,
-                  boxShadow: theme.floatingShadow,
-                ),
-                child: ClipRRect(
-                  borderRadius: BistreRadius.surface,
-                  child: FolioSurface(
-                    tone: FolioTone.elevated,
-                    padding: EdgeInsetsDirectional.zero,
-                    borderRadius: 14,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildSearchHeader(),
-                        const FolioDivider(),
-                        ...children,
-                        if (!isTouchPlatform) ...[
-                          const FolioDivider(),
-                          ColoredBox(
-                            color: theme.bgSurface,
-                            child: BistreSpacing.xy(14, 7).pad(
-                              Row(
-                                children: [
-                                  buildPaletteKeycaps(theme, '↑+↓'),
-                                  const SizedBox(width: 10),
-                                  buildPaletteKeycaps(theme, 'Enter'),
-                                  const Spacer(),
-                                  buildPaletteKeycaps(theme, 'Esc'),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
+      child: BistreSpacing.steb(16, topPadding, 16, 16).pad(
+        Focus(
+          onKeyEvent: onKeyEvent,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BistreRadius.surface,
+              boxShadow: theme.floatingShadow,
             ),
-          ),
+            child: ClipRRect(
+              borderRadius: BistreRadius.surface,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                padding: EdgeInsetsDirectional.zero,
+                borderRadius: 14,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSearchHeader(),
+                    const FolioDivider(),
+                    ...children,
+                    if (!isTouchPlatform) ...[
+                      const FolioDivider(),
+                      ColoredBox(
+                        color: theme.bgSurface,
+                        child: BistreSpacing.xy(14, 7).pad(
+                          Row(
+                            children: [
+                              buildPaletteKeycaps(theme, '↑+↓'),
+                              const SizedBox(width: 10),
+                              buildPaletteKeycaps(theme, 'Enter'),
+                              const Spacer(),
+                              buildPaletteKeycaps(theme, 'Esc'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
+        ),
+      ),
     );
   }
 }
@@ -215,14 +209,14 @@ class GlobalSearchHitCard extends StatelessWidget {
                   .firstOrNull
                   ?.title ??
               l10n.t(L10nKey.shellThreadDefaultTitle);
-    String timestamp = '';
-    if (hit.createdAtMs > 0) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(hit.createdAtMs);
-      final m = dt.month.toString().padLeft(2, '0');
-      final d = dt.day.toString().padLeft(2, '0');
-      timestamp =
-          '${dt.year}-$m-$d · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
-    }
+    String pad2(int n) => n.toString().padLeft(2, '0');
+    final dt = hit.createdAtMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(hit.createdAtMs)
+        : null;
+    final timestamp = dt == null
+        ? ''
+        : '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} · '
+              '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
     return BistreSpacing.only(b: 4).pad(
       buildPaletteTile(
         theme: theme,
@@ -233,14 +227,15 @@ class GlobalSearchHitCard extends StatelessWidget {
         padding: BistreSpacing.xy(10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
           children: [
             Row(
+              spacing: 8,
               children: [
                 BistreUiIcon.chat.glyph(
                   13,
                   isSelected ? theme.accentBrass : theme.inkSecondary,
                 ),
-                const SizedBox(width: 6),
                 InkText(
                   title,
                   role: isSelected
@@ -249,15 +244,11 @@ class GlobalSearchHitCard extends StatelessWidget {
                   color: theme.inkPrimary,
                   singleLine: true,
                 ).exp,
-                const SizedBox(width: 8),
                 InkText.caption(roleLabel, color: theme.accentBrass),
-                if (timestamp.isNotEmpty) ...[
-                  const SizedBox(width: 8),
+                if (timestamp.isNotEmpty)
                   InkText.caption(timestamp, color: theme.inkMuted),
-                ],
               ],
             ),
-            const SizedBox(height: 4),
             InkText.compact(
               hit.snippet,
               color: theme.inkSecondary,

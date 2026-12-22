@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'global_search_async_panel_cases.dart';
 
 Finder _inlineFindEditable(ShellHarness s) => find.descendant(
   of: find.byWidgetPredicate(
@@ -22,7 +23,7 @@ Finder _inlineFindEditable(ShellHarness s) => find.descendant(
   matching: find.byType(EditableText),
 );
 
-Finder _globalSearchEditable(ShellHarness s) => find.descendant(
+Finder globalSearchEditable(ShellHarness s) => find.descendant(
   of: find.byWidgetPredicate(
     (w) =>
         w is QuillInput &&
@@ -46,7 +47,7 @@ bool _hasSpanBackground(WidgetTester t, Color target) {
   return false;
 }
 
-RecordingStubGateway _seedFilteredSearchGateway() {
+RecordingStubGateway seedFilteredSearchGateway() {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final oldMs = nowMs - const Duration(days: 45).inMilliseconds;
   final gw = RecordingStubGateway(seedConnectedOpenAi: true)
@@ -102,7 +103,24 @@ RecordingStubGateway _seedFilteredSearchGateway() {
   return gw;
 }
 
+Future<void> pickGlobalSearchDropdownOption(
+  WidgetTester t,
+  String dropdownKey,
+  String optionLabel,
+) async {
+  await t.tap(find.byKey(ValueKey<String>(dropdownKey)));
+  await pumpFrames(t, 4);
+  await t.tap(
+    find.descendant(
+      of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+      matching: find.text(optionLabel),
+    ),
+  );
+  await pumpFrames(t, 4);
+}
+
 void registerInlineFindAndGlobalSearchTests() {
+  registerGlobalSearchAsyncPanelTests();
   group('inline find and filtered global search', () {
     testWidgets(
       'Ctrl+F opens InlineFindBar keeping feed visible; Ctrl+Shift+F opens GlobalSearchModal',
@@ -283,13 +301,13 @@ void registerInlineFindAndGlobalSearchTests() {
     testWidgets(
       'GlobalSearchModal filters by project, role, and date, shows metadata, and seeds inline find',
       (t) async {
-        await withShell(t, gw: _seedFilteredSearchGateway(), (s) async {
+        await withShell(t, gw: seedFilteredSearchGateway(), (s) async {
           final c = s.controller;
           expect(c.activeThread?.id, 't-beta');
 
           c.openGlobalSearch();
           await pumpFrames(t, 4);
-          await t.enterText(_globalSearchEditable(s), 'deploy');
+          await t.enterText(globalSearchEditable(s), 'deploy');
           await t.pump(const Duration(milliseconds: 200));
           await pumpFrames(t, 4);
 
@@ -297,20 +315,25 @@ void registerInlineFindAndGlobalSearchTests() {
           expect(find.text('Release Checklist'), findsWidgets);
           expect(find.text('Infra Migration'), findsWidgets);
 
-          await t.tap(find.widgetWithText(InkChip, 'Alpha'));
-          await pumpFrames(t, 4);
+          await pickGlobalSearchDropdownOption(
+            t,
+            'global_search_project_filter',
+            'Alpha',
+          );
           expect(find.byType(GlobalSearchHitCard), findsNWidgets(2));
 
-          await t.tap(
-            find.widgetWithText(InkChip, s.t(L10nKey.shellRoleAssistant)),
+          await pickGlobalSearchDropdownOption(
+            t,
+            'global_search_role_filter',
+            s.t(L10nKey.shellRoleAssistant),
           );
-          await pumpFrames(t, 4);
           expect(find.byType(GlobalSearchHitCard), findsOneWidget);
 
-          await t.tap(
-            find.widgetWithText(InkChip, s.t(L10nKey.searchFilterLast7Days)),
+          await pickGlobalSearchDropdownOption(
+            t,
+            'global_search_date_filter',
+            s.t(L10nKey.searchFilterLast7Days),
           );
-          await pumpFrames(t, 4);
           expect(find.byType(GlobalSearchHitCard), findsOneWidget);
 
           await t.sendKeyEvent(LogicalKeyboardKey.enter);

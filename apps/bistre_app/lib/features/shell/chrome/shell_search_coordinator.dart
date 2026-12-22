@@ -3,7 +3,6 @@ import 'dart:async';
 import '../../../bridge/bistre_engine.dart';
 import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller_base.dart';
-import '../controller/folio_controller_models.dart';
 import '../controller/thread_store.dart';
 
 /// One navigable match inside the active conversation for `Ctrl+F` inline find.
@@ -214,16 +213,13 @@ mixin FolioSearchMixin on FolioControllerBase {
   }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
-    return guardOr(
-      const <EngineSearchHit>[],
-      () => gateway.searchNodes(
-        trimmed,
-        limit: limit,
-        workspaceId: workspaceId,
-        role: role,
-        createdAfterMs: createdAfterMs,
-        createdBeforeMs: createdBeforeMs,
-      ),
+    return gateway.searchNodes(
+      trimmed,
+      limit: limit,
+      workspaceId: workspaceId,
+      role: role,
+      createdAfterMs: createdAfterMs,
+      createdBeforeMs: createdBeforeMs,
     );
   }
 }

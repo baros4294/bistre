@@ -101,20 +101,25 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       ),
       AsyncPanelRefreshing<T>(:final data) => (
         loadingText,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FolioProgressBar(
-              progress: null,
-              reduceMotionOverride: reduceMotionOverride,
-              semanticsLabel: loadingText,
-            ),
-            FadeTransition(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final body = FadeTransition(
               opacity: const AlwaysStoppedAnimation<double>(0.65),
               child: builder(context, data),
-            ),
-          ],
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FolioProgressBar(
+                  progress: null,
+                  reduceMotionOverride: reduceMotionOverride,
+                  semanticsLabel: loadingText,
+                ),
+                constraints.hasBoundedHeight ? body.flexible : body,
+              ],
+            );
+          },
         ),
       ),
       AsyncPanelReady<T>(:final data) => ('', builder(context, data)),
