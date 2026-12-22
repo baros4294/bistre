@@ -88,7 +88,21 @@ fn local_secret_vault_persists_reopens_and_rejects_wrong_key() -> TestResult {
     drop(vault_with_secret);
 
     let wrong_open = LocalSecretVault::open(dir.path(), Some(wrong_key))?;
-    assert!(wrong_open.get("provider:sealed")?.is_none());
+    assert_eq!(wrong_open.state(), bistre_crypto::VaultState::KeyMismatch);
+    assert!(!wrong_open.contains("provider:sealed")?);
+    assert!(wrong_open.get("provider:sealed").is_err());
+    // Providing the right key at runtime unlocks the preserved vault without restart.
+    assert_eq!(
+        wrong_open.unlock(VaultKey::from_slice(&key_bytes)?)?,
+        bistre_crypto::VaultState::Unlocked
+    );
+    assert_eq!(
+        wrong_open
+            .get("provider:sealed")?
+            .as_deref()
+            .map(Vec::as_slice),
+        Some(b"top-secret".as_slice())
+    );
     Ok(())
 }
 

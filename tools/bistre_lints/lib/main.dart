@@ -16,6 +16,7 @@ import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
+import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 
 /// Required top-level plugin entrypoint discovered by Dart Analysis Server.
 final plugin = BistreLintsPlugin();
@@ -42,5 +43,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidComplexFunctionsRule());
     registry.registerLintRule(ForbidRecordMatcherRule());
     registry.registerLintRule(ForbidPerfSlopWidgetsRule());
+    registry.registerLintRule(RequireTechnicalInputLtrRule());
   }
 }
