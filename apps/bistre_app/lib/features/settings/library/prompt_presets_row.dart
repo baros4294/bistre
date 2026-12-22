@@ -27,8 +27,8 @@ class PromptPresetsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final presets = controller.promptPresets;
+    final l = BistreLocalizations.of(context),
+        presets = controller.promptPresets;
     return Wrap(
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s8,
@@ -37,7 +37,7 @@ class PromptPresetsRow extends StatelessWidget {
         ListenableBuilder(
           listenable: prompt,
           builder: (context, _) => EngravedButton(
-            label: l10n.t(L10nKey.settingsPresetsSave),
+            label: l.t(L10nKey.settingsPresetsSave),
             compact: true,
             icon: BistreUiIcon.plus,
             iconSize: 12,
@@ -55,7 +55,7 @@ class PromptPresetsRow extends StatelessWidget {
               EngravedButton(
                 label: p.name,
                 compact: true,
-                semanticsLabel: l10n.t(L10nKey.settingsPresetsUse, {
+                semanticsLabel: l.t(L10nKey.settingsPresetsUse, {
                   'name': p.name,
                 }),
                 onPressed: () => prompt.value = TextEditingValue(
@@ -68,10 +68,10 @@ class PromptPresetsRow extends StatelessWidget {
                 icon: BistreUiIcon.close,
                 iconSize: 11,
                 dimension: 34,
-                semanticsLabel: l10n.t(L10nKey.settingsPresetsRemove, {
+                semanticsLabel: l.t(L10nKey.settingsPresetsRemove, {
                   'name': p.name,
                 }),
-                confirmLabel: l10n.t(L10nKey.settingsPresetsRemoveConfirm),
+                confirmLabel: l.t(L10nKey.settingsPresetsRemoveConfirm),
                 onConfirmed: () => unawaited(controller.deletePromptPreset(p)),
               ),
             ],

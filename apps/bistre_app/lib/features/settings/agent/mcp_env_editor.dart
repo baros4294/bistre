@@ -21,17 +21,14 @@ Future<void> updateMcpServerConfig(
   EngineMcpServerConfig updated, {
   bool quiet = false,
 }) => ctrl.guardVoid(() async {
-  final wire = ctrl.catalog.mcpServers
-      .map((s) => s.id == updated.id ? updated : s)
-      .toList(growable: false);
-  final sanitized = updated.withoutPlaintextEnv();
+  List<EngineMcpServerConfig> replace(EngineMcpServerConfig item) => [
+    for (final s in ctrl.catalog.mcpServers) s.id == updated.id ? item : s,
+  ];
   await ctrl.gateway.setKvMeta(
     'agent.mcp_servers',
-    jsonEncode(wire.map((s) => s.toJson()).toList(growable: false)),
+    jsonEncode([for (final s in replace(updated)) s.toJson()]),
   );
-  ctrl.catalog.mcpServers = ctrl.catalog.mcpServers
-      .map((s) => s.id == updated.id ? sanitized : s)
-      .toList(growable: false);
+  ctrl.catalog.mcpServers = replace(updated.withoutPlaintextEnv());
   if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
   ctrl.notify();
 });
@@ -79,13 +76,10 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     super.dispose();
   }
 
-  List<String> get _configuredKeys {
-    final keys = <String>{
-      ...widget.server.envSecretKeys,
-      ...widget.server.env.keys,
-    }.toList()..sort();
-    return keys;
-  }
+  List<String> get _configuredKeys => <String>{
+    ...widget.server.envSecretKeys,
+    ...widget.server.env.keys,
+  }.toList()..sort();
 
   void _clearError({bool key = true, bool val = true}) {
     if (!(key && _keyInvalid) && !(val && _valInvalid)) return;
@@ -96,8 +90,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   }
 
   Future<void> _addVariable() async {
-    final key = _fields.ctrls[0].text.trim();
-    final value = _fields.ctrls[1].text;
+    final key = _fields.ctrls[0].text.trim(), value = _fields.ctrls[1].text;
     if (key.isEmpty || value.isEmpty) {
       setState(() {
         _keyInvalid = key.isEmpty;
@@ -106,25 +99,25 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
       return;
     }
     _clearError();
-    final next = widget.server.copyWith(
-      env: <String, String>{...widget.server.env, key: value},
+    await updateMcpServerConfig(
+      widget.controller,
+      widget.server.copyWith(env: {...widget.server.env, key: value}),
     );
-    await updateMcpServerConfig(widget.controller, next);
     if (!mounted) return;
     _clearFields();
     _fields.focus[0].requestFocus();
   }
 
-  Future<void> _removeVariable(String key) async {
-    final nextKeys = widget.server.envSecretKeys
-        .where((k) => k != key)
-        .toList(growable: false);
-    final next = widget.server.copyWith(
-      env: <String, String>{key: ''},
-      envSecretKeys: nextKeys,
-    );
-    await updateMcpServerConfig(widget.controller, next);
-  }
+  Future<void> _removeVariable(String key) => updateMcpServerConfig(
+    widget.controller,
+    widget.server.copyWith(
+      env: {key: ''},
+      envSecretKeys: [
+        for (final k in widget.server.envSecretKeys)
+          if (k != key) k,
+      ],
+    ),
+  );
 
   Widget _buildCollapsed(
     BistreThemeData theme,
@@ -193,9 +186,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final keys = _configuredKeys;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        keys = _configuredKeys;
     if (!_editing) return _buildCollapsed(theme, l10n, keys);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -213,6 +206,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         const SizedBox(height: 6),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
           children: [
             QuillInput(
               controller: _fields.ctrls[0],
@@ -227,7 +221,6 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
               onChanged: (_) => _clearError(val: false),
               onSubmitted: _fields.focus[1].requestFocus,
             ).exp,
-            const SizedBox(width: 8),
             QuillInput(
               controller: _fields.ctrls[1],
               focusNode: _fields.focus[1],

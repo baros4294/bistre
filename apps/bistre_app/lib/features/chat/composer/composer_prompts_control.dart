@@ -60,8 +60,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   }
 
   Future<void> _exportJson() async {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.composerPromptsExport),
       defaultName: 'bistre-prompts.json',
@@ -80,8 +79,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   }
 
   Future<void> _importJson() async {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     final chosen = await BistreDesktopHost.pickLocalFile(
       title: l10n.t(L10nKey.composerPromptsImport),
       filterLabel: l10n.t(L10nKey.composerPromptsJsonFilter),
@@ -96,6 +94,11 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       ctrl.noteNonFatal('prompt_import_file', e);
       ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
     }
+  }
+
+  void _openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
+    _popover.hide();
+    widget.onOpenEditor(editing: editing, initialBody: initialBody);
   }
 
   Widget _compactBtn(String key, String label, VoidCallback? onPressed) =>
@@ -168,6 +171,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          spacing: BistreSpacing.s8,
           children: [
             QuillInput(
               key: const Key('composer_prompts_search_input'),
@@ -179,14 +183,10 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               onChanged: (_) => setState(() {}),
               onSubmitted: () {},
             ).exp,
-            const SizedBox(width: BistreSpacing.s8),
             _compactBtn(
               'composer_prompts_new_btn',
               l10n.t(L10nKey.composerPromptsNew),
-              () {
-                _popover.hide();
-                widget.onOpenEditor();
-              },
+              _openEditor,
             ),
           ],
         ),
@@ -209,30 +209,33 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     List<String> tags,
     String? activeTag,
     bool hasHidden,
-  ) => Wrap(
-    spacing: BistreSpacing.s4,
-    runSpacing: BistreSpacing.s4,
-    children: [
-      InkChip(
-        label: l10n.t(L10nKey.composerPromptsAllTags),
-        selected: activeTag == null,
-        onSelected: () => setState(() => _selectedTag = null),
-      ),
-      for (final tag in tags)
-        InkChip(
-          label: tag,
-          selected: activeTag == tag,
-          onSelected: () =>
-              setState(() => _selectedTag = activeTag == tag ? null : tag),
+  ) {
+    Widget chip(String l, bool sel, VoidCallback onSel) =>
+        InkChip(label: l, selected: sel, onSelected: onSel);
+    return Wrap(
+      spacing: BistreSpacing.s4,
+      runSpacing: BistreSpacing.s4,
+      children: [
+        chip(
+          l10n.t(L10nKey.composerPromptsAllTags),
+          activeTag == null,
+          () => setState(() => _selectedTag = null),
         ),
-      if (hasHidden)
-        InkChip(
-          label: l10n.t(L10nKey.composerPromptsShowHidden),
-          selected: _showHidden,
-          onSelected: () => setState(() => _showHidden = !_showHidden),
-        ),
-    ],
-  );
+        for (final tag in tags)
+          chip(
+            tag,
+            activeTag == tag,
+            () => setState(() => _selectedTag = activeTag == tag ? null : tag),
+          ),
+        if (hasHidden)
+          chip(
+            l10n.t(L10nKey.composerPromptsShowHidden),
+            _showHidden,
+            () => setState(() => _showHidden = !_showHidden),
+          ),
+      ],
+    );
+  }
 
   Widget _buildFooter(BistreLocalizationController l10n, String draft) => Wrap(
     spacing: BistreSpacing.s8,
@@ -243,12 +246,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       _compactBtn(
         'composer_prompts_save_draft_btn',
         l10n.t(L10nKey.composerPromptsSaveDraft),
-        draft.isEmpty
-            ? null
-            : () {
-                _popover.hide();
-                widget.onOpenEditor(initialBody: draft);
-              },
+        draft.isEmpty ? null : () => _openEditor(initialBody: draft),
       ),
       _compactBtn(
         'composer_prompts_import_btn',
@@ -276,17 +274,15 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       return BistreSpacing.symV(BistreSpacing.s24)
           .pad(InkText.caption(l10n.t(emptyKey)).centered);
     }
-    return ScrollEdgeFade(
+    return ScrollEdgeFade.singleChild(
       fadeColor: BistreTheme.of(context).bgElevated,
-      child: SingleChildScrollView(
-        padding: BistreSpacing.symV(4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final prompt in filtered) _buildRow(context, l10n, prompt),
-          ],
-        ),
+      padding: BistreSpacing.symV(4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final prompt in filtered) _buildRow(context, l10n, prompt),
+        ],
       ),
     );
   }
@@ -369,43 +365,43 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
 
   List<Widget> _rowActions(
     BistreLocalizationController l10n,
-    EnginePromptTemplate prompt,
-  ) => [
-    _rowAction(
-      l10n,
-      BistreUiIcon.copy,
-      L10nKey.composerPromptsDuplicate,
-      () => unawaited(widget.controller.duplicatePromptTemplate(prompt)),
-    ),
-    if (!prompt.isBuiltin)
-      _rowAction(l10n, BistreUiIcon.edit, L10nKey.composerPromptsEdit, () {
-        _popover.hide();
-        widget.onOpenEditor(editing: prompt);
-      }),
-    if (prompt.isBuiltin)
+    EnginePromptTemplate p,
+  ) {
+    final c = widget.controller;
+    return [
       _rowAction(
         l10n,
-        prompt.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-        prompt.isHidden
-            ? L10nKey.composerPromptsUnhide
-            : L10nKey.composerPromptsHide,
-        () => unawaited(
-          widget.controller.setPromptTemplateHidden(
-            prompt.id,
-            isHidden: !prompt.isHidden,
-          ),
-        ),
-      )
-    else
-      BistreTwoPressConfirmButton.icon(
-        key: ValueKey('prompt_delete_${prompt.id}'),
-        icon: BistreUiIcon.trash,
-        iconSize: 12,
-        dimension: 26,
-        semanticsLabel: l10n.t(L10nKey.threadDelete),
-        confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
-        onConfirmed: () =>
-            unawaited(widget.controller.deletePromptTemplate(prompt.id)),
+        BistreUiIcon.copy,
+        L10nKey.composerPromptsDuplicate,
+        () => unawaited(c.duplicatePromptTemplate(p)),
       ),
-  ];
+      if (!p.isBuiltin)
+        _rowAction(
+          l10n,
+          BistreUiIcon.edit,
+          L10nKey.composerPromptsEdit,
+          () => _openEditor(editing: p),
+        ),
+      if (p.isBuiltin)
+        _rowAction(
+          l10n,
+          p.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+          p.isHidden
+              ? L10nKey.composerPromptsUnhide
+              : L10nKey.composerPromptsHide,
+          () =>
+              unawaited(c.setPromptTemplateHidden(p.id, isHidden: !p.isHidden)),
+        )
+      else
+        BistreTwoPressConfirmButton.icon(
+          key: ValueKey('prompt_delete_${p.id}'),
+          icon: BistreUiIcon.trash,
+          iconSize: 12,
+          dimension: 26,
+          semanticsLabel: l10n.t(L10nKey.threadDelete),
+          confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
+          onConfirmed: () => unawaited(c.deletePromptTemplate(p.id)),
+        ),
+    ];
+  }
 }
