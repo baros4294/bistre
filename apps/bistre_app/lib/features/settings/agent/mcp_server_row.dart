@@ -235,6 +235,7 @@ class _McpServerRowState extends State<McpServerRow> {
             'count': tools.length,
           }),
           compact: true,
+          expanded: _toolsExpanded,
           leading:
               (_toolsExpanded
                       ? BistreUiIcon.chevronDown

@@ -21,6 +21,7 @@ export 'ink_primitive_painters.dart'
 export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input_helpers.dart'
     show
+        BistreTextEditingControllerExt,
         QuillInlineError,
         QuillSelectionGestureDetectorBuilder,
         isImeComposing,
@@ -223,6 +224,8 @@ class EngravedButton extends StatefulWidget {
     this.compact = false,
     this.semanticsLabel,
     this.expanded,
+    this.selected,
+    this.inMutuallyExclusiveGroup,
     this.focusNode,
   });
 
@@ -234,7 +237,7 @@ class EngravedButton extends StatefulWidget {
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
-  final bool? expanded;
+  final bool? expanded, selected, inMutuallyExclusiveGroup;
   final FocusNode? focusNode;
 
   @override
@@ -266,6 +269,8 @@ class _EngravedButtonState extends State<EngravedButton> {
           onTap: widget.onPressed,
           semanticsLabel: widget.semanticsLabel ?? widget.label,
           expanded: widget.expanded,
+          selected: widget.selected,
+          inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
           pressScale: 0.96,
           hoverScale: 1.012,
           builder: (context, hovered, focused) {
@@ -786,32 +791,30 @@ class FolioOverlay extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: controller,
-      overlayChildBuilder: (ctx) => Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape &&
-              !isPrimaryFocusImeComposing()) {
-            if (HoverHint.dismissActive()) return KeyEventResult.handled;
-            controller.hide();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: switch (controller) {
-          final FolioOverlayController c => FolioOverlayFade(
-            controller: c,
-            child: overlayBuilder(ctx),
-          ),
-          _ => overlayBuilder(ctx),
-        },
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: controller,
+    overlayChildBuilder: (ctx) => Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape &&
+            !isPrimaryFocusImeComposing()) {
+          if (HoverHint.dismissActive()) return KeyEventResult.handled;
+          controller.hide();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: switch (controller) {
+        final FolioOverlayController c => FolioOverlayFade(
+          controller: c,
+          child: overlayBuilder(ctx),
+        ),
+        _ => overlayBuilder(ctx),
+      },
+    ),
+    child: child,
+  );
 }
 
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled

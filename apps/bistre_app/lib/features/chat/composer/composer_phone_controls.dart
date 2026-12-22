@@ -358,12 +358,19 @@ Widget buildComposerSendActions(
   required bool dictating,
   bool canDictate = true,
   required VoidCallback onSend,
+  required VoidCallback onSteerNow,
   required VoidCallback onStop,
   required VoidCallback onDictate,
 }) => Row(
   mainAxisSize: MainAxisSize.min,
   spacing: 6,
   children: [
+    if (streaming && hasText)
+      EngravedButton(
+        label: l10n.t(L10nKey.composerSteerNowAction),
+        compact: true,
+        onPressed: onSteerNow,
+      ),
     if (streaming)
       ComposerCircleAction(
         key: const ValueKey('composer_stop_phone'),

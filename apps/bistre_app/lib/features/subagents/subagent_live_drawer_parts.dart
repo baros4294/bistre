@@ -103,6 +103,14 @@ class SubagentStepRow extends StatelessWidget {
     final subtitle = row.toolName != null && row.toolName!.isNotEmpty
         ? bidiIsolateLtr(row.toolName!)
         : row.eventType;
+    final statusLabel = l10n.t(
+      subagentStepStatusKey(row.errorFlag, row.status),
+    );
+    final statusColor = subagentStepStatusColor(
+      theme,
+      row.errorFlag,
+      row.status,
+    );
     return BistreSpacing.only(b: 8).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,22 +119,22 @@ class SubagentStepRow extends StatelessWidget {
             pressScale: kRowPressScale,
             hoverScale: 1,
             child: PressableArea(
-              label: '$stepTitle $subtitle',
+              label: l10n.joinMeta(<String>[stepTitle, subtitle, statusLabel]),
               expanded: open,
               onPressed: onToggle,
               child: Row(
                 spacing: 8,
                 children: [
-                  subagentStatusDot(
-                    row.errorFlag
-                        ? theme.statusErr
-                        : subagentStatusColor(theme, row.status),
-                    7,
-                  ),
+                  subagentStatusDot(statusColor, 7),
                   InkText.compact(
-                    l10n.joinMeta([stepTitle, subtitle]),
+                    l10n.joinMeta(<String>[stepTitle, subtitle]),
                     singleLine: true,
                   ).exp,
+                  InkText.caption(
+                    statusLabel,
+                    color: statusColor,
+                    singleLine: true,
+                  ),
                   (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
                       .glyph(12, theme.inkMuted),
                 ],
@@ -135,27 +143,34 @@ class SubagentStepRow extends StatelessWidget {
           ),
           DisclosureReveal(
             open: open,
-            child: BistreSpacing.only(s: 15, t: 4).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 6,
-                children: [
-                  if (entries == null)
-                    InkText.caption(
-                      l10n.t(L10nKey.subagentDrawerExpandStep),
-                      color: theme.inkMuted,
-                    )
-                  else
-                    for (final entry in entries!)
-                      _buildEntrySlice(theme, l10n, entry),
-                ],
-              ),
-            ),
+            child: _buildDisclosureBody(theme, l10n),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildDisclosureBody(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 15, top: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (entries == null)
+          InkText.caption(
+            l10n.t(L10nKey.subagentDrawerExpandStep),
+            color: theme.inkMuted,
+          )
+        else
+          for (final entry in entries!) ...[
+            _buildEntrySlice(theme, l10n, entry),
+            const SizedBox(height: 6),
+          ],
+      ],
+    ),
+  );
 }
 
 Widget _buildEntrySlice(
@@ -206,7 +221,6 @@ class SubagentDirectComposer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.sendingControl,
-    required this.onKeyEvent,
     required this.onSubmit,
   });
 
@@ -214,94 +228,58 @@ class SubagentDirectComposer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool sendingControl;
-  final KeyEventResult Function(FocusNode, KeyEvent) onKeyEvent;
   final void Function({bool interrupt}) onSubmit;
 
-  Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: onKeyEvent,
-    child: bistrePanel(
-      theme.bgSurface,
-      radius: BistreRadius.control,
-      border: theme.borderControl,
-      child: BistreSpacing.xy(10, 8).pad(
-        Stack(
-          children: [
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (_, val, _) => val.text.isEmpty
-                  ? IgnorePointer(
-                      child: InkText.compact(
-                        placeholder,
-                        color: theme.inkMuted,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            EditableText(
-              controller: controller,
-              focusNode: focusNode,
-              style: BistreTypography.bodyCompact(
-                theme.inkPrimary,
-                config: theme.typography,
-              ),
-              cursorColor: theme.accentBrass,
-              backgroundCursorColor: theme.bgSurface,
-              maxLines: 3,
-              minLines: 1,
-            ),
-          ],
+  Widget _buildActionRow(BistreLocalizationController l10n) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    alignment: WrapAlignment.end,
+    children: [
+      if (run.isActive) ...[
+        EngravedButton(
+          label: l10n.t(L10nKey.subagentActionSteer),
+          compact: true,
+          onPressed: sendingControl ? null : onSubmit,
         ),
-      ),
-    ),
+        EngravedButton(
+          label: l10n.t(L10nKey.subagentActionInterruptContinue),
+          compact: true,
+          primary: true,
+          onPressed: sendingControl ? null : () => onSubmit(interrupt: true),
+        ),
+      ] else
+        EngravedButton(
+          label: l10n.t(L10nKey.subagentActionRedirect),
+          compact: true,
+          primary: true,
+          onPressed: sendingControl ? null : onSubmit,
+        ),
+    ],
   );
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final placeholder = l10n.t(
       run.isActive
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    EngravedButton actionBtn(
-      L10nKey key,
-      VoidCallback onTap, {
-      bool primary = false,
-    }) => EngravedButton(
-      label: l10n.t(key),
-      compact: true,
-      primary: primary,
-      onPressed: sendingControl ? null : onTap,
-    );
     return BistreSpacing.xy(12, 12).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          _buildInputBox(theme, placeholder),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.end,
-            children: [
-              if (run.isActive) ...[
-                actionBtn(L10nKey.subagentActionSteer, onSubmit),
-                actionBtn(
-                  L10nKey.subagentActionInterruptContinue,
-                  () => onSubmit(interrupt: true),
-                  primary: true,
-                ),
-              ] else
-                actionBtn(
-                  L10nKey.subagentActionRedirect,
-                  onSubmit,
-                  primary: true,
-                ),
-            ],
+          QuillInput(
+            controller: controller,
+            focusNode: focusNode,
+            placeholder: placeholder,
+            semanticsLabel: placeholder,
+            onSubmitted: onSubmit,
+            maxLines: 3,
+            compact: true,
           ),
+          _buildActionRow(l10n),
         ],
       ),
     );

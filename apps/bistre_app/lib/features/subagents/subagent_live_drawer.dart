@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -230,18 +229,6 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
   }
 
-  KeyEventResult _handleInputKey(FocusNode _, KeyEvent event) {
-    final c = _inputCtrl.value.composing;
-    if (event is KeyDownEvent &&
-        !(c.isValid && !c.isCollapsed) &&
-        event.logicalKey == LogicalKeyboardKey.enter &&
-        !HardwareKeyboard.instance.isShiftPressed) {
-      _submitComposer();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -283,7 +270,6 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
                   controller: _inputCtrl,
                   focusNode: _inputFocus,
                   sendingControl: _sendingControl,
-                  onKeyEvent: _handleInputKey,
                   onSubmit: _submitComposer,
                 ),
               ],

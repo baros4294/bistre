@@ -291,6 +291,7 @@ class _StudioBackgroundTasksSectionState
                   : L10nKey.studioBgTasksSeeAll,
             ),
             compact: true,
+            expanded: _showAll,
             onPressed: () => setState(() => _showAll = !_showAll),
           ).align(AlignmentDirectional.centerStart),
       ],

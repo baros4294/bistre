@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use uuid::Uuid;
 
-use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
-
-/// Upper bound for one `git worktree` call before the whole tree is killed.
-const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+use crate::agent::subagent::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd};
+#[cfg(test)]
+use crate::agent::subagent::worktree_overlay::overlay_dirty_tree;
+use crate::process_util::{resolve_trusted_system_exe, run_bounded};
 
 /// Isolated workspace handle created for a background subagent run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,13 +50,11 @@ pub(crate) async fn prepare_worktree_sandbox(
     let sandbox_id = Uuid::now_v7().to_string();
     let target_dir = scratch_parent.join(format!("wt-{sandbox_id}"));
     if is_git_repo && let Some(git_exe) = resolve_trusted_system_exe("git") {
-        let mut cmd = no_window_command(git_exe);
-        cmd.arg("-C")
-            .arg(source_root)
-            .args(["worktree", "add", "--detach"])
+        let mut cmd = git_cmd(&git_exe, source_root);
+        cmd.args(["worktree", "add", "--detach"])
             .arg(&target_dir)
             .arg("HEAD");
-        if let Ok(out) = run_bounded(cmd, GIT_TIMEOUT).await
+        if let Ok(out) = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await
             && out.status.success()
             && std::fs::symlink_metadata(&target_dir).is_ok_and(|m| m.is_dir())
         {
@@ -71,7 +69,7 @@ pub(crate) async fn prepare_worktree_sandbox(
 
     // Deterministic non-git / Android copy-sandbox fallback (skipping heavy VCS/build caches).
     let (src, dst) = (source_root.to_path_buf(), target_dir.clone());
-    crate::off_worker::blocking(move || copy_dir_filtered(&src, &dst, 0)).await?;
+    crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &src, &mut 0, 0)).await?;
     Ok(SubagentSandbox {
         sandbox_id,
         source_root: source_root.display().to_string(),
@@ -86,14 +84,11 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     if sandbox.used_git_worktree
         && let Some(git_exe) = resolve_trusted_system_exe("git")
     {
-        let mut cmd = no_window_command(git_exe);
-        cmd.arg("-C")
-            .arg(&sandbox.source_root)
-            .args(["worktree", "remove", "--force"])
-            .arg(&target);
+        let mut cmd = git_cmd(&git_exe, Path::new(&sandbox.source_root));
+        cmd.args(["worktree", "remove", "--force"]).arg(&target);
         // A failed `worktree remove` is recovered below by deleting the directory, and git
         // prunes the stale registration on its next `worktree prune`.
-        if let Ok(out) = run_bounded(cmd, GIT_TIMEOUT).await
+        if let Ok(out) = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await
             && !out.status.success()
         {
             tracing::debug!(code = ?out.status.code(), "git worktree remove failed; removing directory");
@@ -110,66 +105,7 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     .await
 }
 
-pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
-    if depth > 8 {
-        return Ok(());
-    }
-    bistre_protocol::ensure_private_dir(dst)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_mkdir"))?;
-    let entries = std::fs::read_dir(src)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_readdir"))?;
-
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if matches!(
-            name_str.as_ref(),
-            ".git" | "target" | "build" | "node_modules" | ".dart_tool" | ".bistre-dev"
-        ) {
-            continue;
-        }
-        let from = entry.path();
-        if let Ok(meta) = std::fs::symlink_metadata(&from)
-            && !meta.is_symlink()
-        {
-            let to = dst.join(&name);
-            if meta.is_dir() {
-                copy_dir_filtered(&from, &to, depth.saturating_add(1))?;
-            } else if meta.is_file() && !crate::tools::is_forbidden_secret_path(&name_str) {
-                // Never copy secret files into scratch sandboxes.
-                std::fs::copy(&from, &to).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_copy")
-                })?;
-            }
-        }
-    }
-    Ok(())
-}
-
 pub(crate) use bistre_protocol::stage_handoff::{cap_subagent_summary, format_helper_results};
-
-/// Runs every future concurrently and returns their outputs in input order.
-pub(crate) async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
-    let mut set: Vec<std::pin::Pin<Box<F>>> = futures.map(Box::pin).collect();
-    let mut done: Vec<Option<F::Output>> = (0..set.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut pending = false;
-        for (slot, fut) in done.iter_mut().zip(set.iter_mut()) {
-            if slot.is_none() {
-                match fut.as_mut().poll(cx) {
-                    std::task::Poll::Ready(out) => *slot = Some(out),
-                    std::task::Poll::Pending => pending = true,
-                }
-            }
-        }
-        if !pending {
-            return std::task::Poll::Ready(());
-        }
-        std::task::Poll::Pending
-    })
-    .await;
-    done.into_iter().flatten().collect()
-}
 
 #[cfg(test)]
 mod tests {

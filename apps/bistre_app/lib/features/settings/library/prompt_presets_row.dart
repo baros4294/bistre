@@ -46,10 +46,7 @@ Widget buildPromptPresetsRow(
               semanticsLabel: l10n.t(L10nKey.settingsPresetsUse, {
                 'name': p.name,
               }),
-              onPressed: () => prompt.value = TextEditingValue(
-                text: p.text,
-                selection: TextSelection.collapsed(offset: p.text.length),
-              ),
+              onPressed: () => prompt.setTextCollapsed(p.text),
             ),
             bistreCloseButton(
               l10n.t(L10nKey.settingsPresetsRemove, <String, Object?>{

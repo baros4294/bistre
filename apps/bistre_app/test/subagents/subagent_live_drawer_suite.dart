@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'chat_inline_helper_strip_suite.dart' as strip_suite;
 
 EngineAgentRun _drawerSubRun({
   required String id,
@@ -298,4 +299,5 @@ void registerSubagentLiveDrawerTests() {
       expect(find.textContaining('tool_239'), findsNothing);
     },
   );
+  strip_suite.main();
 }

@@ -106,6 +106,7 @@ class MobileSettingsCard extends StatelessWidget {
           ),
           if (visibleMatches.isNotEmpty)
             BistreLiveStatus(
+              excludeSemantics: false,
               announcement: matches.map((m) => m.label).join(', '),
               debounce: BistreLiveStatus.defaultDebounce,
               child: BistreSpacing.steb(14, 0, 14, 12).pad(
@@ -129,6 +130,7 @@ class MobileSettingsCard extends StatelessWidget {
                         ),
                         onToggleExpanded!,
                         muted: true,
+                        expanded: expanded,
                       ),
                   ],
                 ),
@@ -145,11 +147,13 @@ Widget _mobileMatchChip(
   String label,
   VoidCallback onPressed, {
   bool muted = false,
+  bool? expanded,
 }) => PressFeedback(
   pressScale: kRowPressScale,
   hoverScale: 1,
   child: PressableArea(
     label: label,
+    expanded: expanded,
     borderRadius: BistreRadius.chip,
     onPressed: onPressed,
     child: bistrePanel(

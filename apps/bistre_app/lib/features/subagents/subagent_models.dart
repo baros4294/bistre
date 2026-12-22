@@ -242,6 +242,30 @@ Color subagentStatusColor(BistreThemeData theme, String status) =>
       _ => theme.statusErr,
     };
 
+/// Maps a transcript step row's error flag and status to a localized label.
+L10nKey subagentStepStatusKey(bool errorFlag, String status) {
+  if (errorFlag) return L10nKey.subagentStatusFailed;
+  return switch (status.toLowerCase()) {
+    'ok' => L10nKey.subagentStatusCompleted,
+    'tool_use' => L10nKey.subagentStatusRunning,
+    _ => subagentStatusKey(status),
+  };
+}
+
+/// Maps a transcript step row's error flag and status to a semantic color.
+Color subagentStepStatusColor(
+  BistreThemeData theme,
+  bool errorFlag,
+  String status,
+) {
+  if (errorFlag) return theme.statusErr;
+  return switch (status.toLowerCase()) {
+    'ok' => theme.statusOk,
+    'tool_use' => theme.accentBrass,
+    _ => subagentStatusColor(theme, status),
+  };
+}
+
 L10nKey? subagentHeldByKey(String? heldBy) =>
     switch (heldBy?.trim().toLowerCase()) {
       'user' || 'you' => L10nKey.subagentHeldByUser,
