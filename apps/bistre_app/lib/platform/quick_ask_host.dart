@@ -109,13 +109,12 @@ class BistreQuickAskHost {
     void Function(String threadId) cb,
   ) => _attach(_openThreadFromQuickAskListeners, cb);
 
-  static bool get _canInvoke =>
-      debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
+  static bool get _isDesktop => Platform.isWindows || Platform.isLinux;
 
   static Future<bool> _invokeBool(
     String method, [
     Map<String, Object?>? args,
-  ]) => !_canInvoke
+  ]) => debugInvokeOverride == null && !_isDesktop
       ? Future<bool>.value(false)
       : _invoke<bool>(method, args: args, fallback: false);
 
@@ -137,8 +136,7 @@ class BistreQuickAskHost {
 
   /// Captures a full-screen PNG screenshot on desktop hosts, briefly hiding the
   /// Quick Ask popup so it is excluded from the capture.
-  static Future<Uint8List?> captureQuickAskScreenshot() async =>
-      !Platform.isWindows && !Platform.isLinux
+  static Future<Uint8List?> captureQuickAskScreenshot() async => !_isDesktop
       ? null
       : decodeScreenshotPayload(
           await _invoke<Object?>('captureQuickAskScreenshot', fallback: null),
@@ -148,33 +146,31 @@ class BistreQuickAskHost {
   /// enforcing [kMaxPastedImageBytes].
   @visibleForTesting
   static Uint8List? decodeScreenshotPayload(Object? raw) {
-    if (raw is Uint8List) return _validateScreenshotBytes(raw);
-    if (raw is String &&
+    Uint8List? png;
+    if (raw is Uint8List) {
+      png = raw;
+    } else if (raw is String &&
         raw.isNotEmpty &&
         raw.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
       try {
-        return _validateScreenshotBytes(base64Decode(raw));
+        png = base64Decode(raw);
       } on FormatException catch (e) {
         debugPrint('[bistre] non-fatal quick_ask.screenshot_b64: ${e.message}');
       }
     }
-    return null;
+    return png != null && png.isNotEmpty && png.length <= kMaxPastedImageBytes
+        ? png
+        : null;
   }
 
-  static Uint8List? _validateScreenshotBytes(Uint8List? png) =>
-      png != null && png.isNotEmpty && png.length <= kMaxPastedImageBytes
-      ? png
-      : null;
-
-  static Future<QuickAskWindowBounds?> readQuickAskBounds() async =>
-      !Platform.isWindows && !Platform.isLinux
+  static Future<QuickAskWindowBounds?> readQuickAskBounds() async => !_isDesktop
       ? null
       : QuickAskWindowBounds.tryParseMap(
           await _invoke<Object?>('getQuickAskBounds', fallback: null),
         );
 
   static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) =>
-      !Platform.isWindows && !Platform.isLinux
+      !_isDesktop
       ? Future<void>.value()
       : _invokeBool('setQuickAskBounds', bounds.toHostMap());
 

@@ -10,7 +10,6 @@ import 'package:path_provider/path_provider.dart';
 import 'app/app_appearance.dart';
 import 'app/perf_probe.dart';
 import 'bridge/bistre_engine.dart';
-import 'design/motion/smooth_scroll.dart';
 import 'design/primitives/ink_primitives.dart';
 import 'design/theme/bistre_theme.dart';
 import 'features/chat/markdown/code_syntax_highlighter.dart';
@@ -322,15 +321,11 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   void _onMediaPlaybackFailed() =>
       widget.folioController.onMediaPlaybackFailed();
 
-  void _onFilesDropped(List<String> paths) {
-    for (final path in paths) {
-      widget.folioController.attachLocalFile(path);
-    }
-  }
+  void _onFilesDropped(List<String> paths) =>
+      paths.forEach(widget.folioController.attachLocalFile);
 
-  void _onWindowBoundsChanged(DesktopWindowBounds bounds) {
-    unawaited(widget.folioController.persistWindowBounds(bounds));
-  }
+  void _onWindowBoundsChanged(DesktopWindowBounds bounds) =>
+      unawaited(widget.folioController.persistWindowBounds(bounds));
 
   void _syncWindowTitle() {
     if (!_isDesktop) return;
@@ -338,9 +333,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangePlatformBrightness() {
-    _syncSystemBrightness();
-  }
+  void didChangePlatformBrightness() => _syncSystemBrightness();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -381,11 +374,8 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     return AppExitResponse.exit;
   }
 
-  void _syncSystemBrightness() {
-    final brightness =
-        WidgetsBinding.instance.platformDispatcher.platformBrightness;
-    widget.folioController.setSystemBrightness(brightness == Brightness.dark);
-  }
+  void _syncSystemBrightness() =>
+      syncAppSystemBrightness(widget.folioController);
 
   String? _lastWindowTitle;
   (AppAppearance, bool)? _themeKey;
@@ -447,14 +437,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     if (!_isDesktop || _lastSyncedDesktopTheme == theme) return;
     _lastSyncedDesktopTheme = theme;
-    unawaited(
-      BistreDesktopHost.syncWindowTheme(
-        isDark: theme.isDark,
-        captionColor: theme.bgCanvas,
-        textColor: theme.inkPrimary,
-        borderColor: theme.windowBorder,
-      ),
-    );
+    syncDesktopWindowTheme(theme);
   }
 
   @override
@@ -471,59 +454,21 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
         builder: (context, _) {
           final ctrl = widget.folioController;
           final look = ctrl.appearance.value;
-          final typography = look.typography;
-          final highContrast =
-              MediaQuery.maybeHighContrastOf(context) ??
-              WidgetsBinding
-                  .instance
-                  .platformDispatcher
-                  .accessibilityFeatures
-                  .highContrast;
-          final themeData = _themeFor(look, highContrast: highContrast);
+          final themeData = _themeFor(
+            look,
+            highContrast: resolveAppHighContrast(context),
+          );
           _scheduleDesktopThemeSync(themeData);
           _syncWindowTitle();
 
           return TickerMode(
             enabled: _appResumed,
-            child: BistreTheme(
-              data: themeData,
-              child: WidgetsApp(
-                title: widget.l10nController.t(L10nKey.appTitle),
-                color: themeData.accentWax,
-                textStyle: BistreTypography.bodyProse(
-                  themeData.inkPrimary,
-                  config: typography,
-                ),
-                debugShowCheckedModeBanner: false,
-                pageRouteBuilder:
-                    <T>(RouteSettings settings, WidgetBuilder builder) {
-                      return PageRouteBuilder<T>(
-                        settings: settings,
-                        transitionDuration: BistreMotion.instant,
-                        reverseTransitionDuration: BistreMotion.instant,
-                        pageBuilder: (ctx, _, _) => builder(ctx),
-                      );
-                    },
-                builder: (context, child) {
-                  final app = Directionality(
-                    textDirection: widget.l10nController.textDirection,
-                    child: ScrollConfiguration(
-                      behavior: const BistreScrollBehavior(),
-                      child: child ?? const SizedBox.shrink(),
-                    ),
-                  );
-                  // The in-app Reduce motion applies everywhere, like the OS setting.
-                  if (!look.reduceMotion) {
-                    return app;
-                  }
-                  final media = MediaQuery.of(context);
-                  return MediaQuery(
-                    data: media.copyWith(disableAnimations: true),
-                    child: app,
-                  );
-                },
-                home: FolioShellScreen(controller: ctrl),
-              ),
+            child: buildBistreAppShell(
+              l10n: widget.l10nController,
+              look: look,
+              theme: themeData,
+              title: widget.l10nController.t(L10nKey.appTitle),
+              home: FolioShellScreen(controller: ctrl),
             ),
           );
         },

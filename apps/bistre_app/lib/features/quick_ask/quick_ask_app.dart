@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../app/app_appearance.dart';
 import '../../design/motion/smooth_scroll.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -65,11 +66,8 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
     super.dispose();
   }
 
-  void _onFilesDropped(List<String> paths) {
-    for (final path in paths) {
-      widget.folioController.attachLocalFile(path);
-    }
-  }
+  void _onFilesDropped(List<String> paths) =>
+      paths.forEach(widget.folioController.attachLocalFile);
 
   void _onControllerChanged() {
     if (_boundsRestored ||
@@ -97,20 +95,15 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
     }
   }
 
-  void _onBoundsChanged(QuickAskWindowBounds bounds) {
-    unawaited(
-      widget.folioController.gateway.setKvMeta(
-        kQuickAskBoundsKvKey,
-        bounds.toJsonString(),
-      ),
-    );
-  }
+  void _onBoundsChanged(QuickAskWindowBounds bounds) => unawaited(
+    widget.folioController.gateway.setKvMeta(
+      kQuickAskBoundsKvKey,
+      bounds.toJsonString(),
+    ),
+  );
 
-  void _syncSystemBrightness() {
-    final brightness =
-        WidgetsBinding.instance.platformDispatcher.platformBrightness;
-    widget.folioController.setSystemBrightness(brightness == Brightness.dark);
-  }
+  void _syncSystemBrightness() =>
+      syncAppSystemBrightness(widget.folioController);
 
   @override
   void didChangePlatformBrightness() => _syncSystemBrightness();
@@ -123,14 +116,7 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
     }
     if (_lastSyncedTheme != theme) {
       _lastSyncedTheme = theme;
-      unawaited(
-        BistreDesktopHost.syncWindowTheme(
-          isDark: theme.isDark,
-          captionColor: theme.bgCanvas,
-          textColor: theme.inkPrimary,
-          borderColor: theme.windowBorder,
-        ),
-      );
+      syncDesktopWindowTheme(theme);
     }
   }
 
@@ -145,50 +131,92 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
         ]),
         builder: (context, _) {
           final look = widget.folioController.appearance.value;
-          final highContrast =
-              MediaQuery.maybeHighContrastOf(context) ??
-              WidgetsBinding
-                  .instance
-                  .platformDispatcher
-                  .accessibilityFeatures
-                  .highContrast;
-          final themeData = look.resolveTheme(highContrast: highContrast);
+          final themeData = look.resolveTheme(
+            highContrast: resolveAppHighContrast(context),
+          );
           final title = widget.l10nController.t(L10nKey.quickAskTitle);
           _syncDesktopChrome(themeData, title);
-
-          return BistreTheme(
-            data: themeData,
-            child: WidgetsApp(
-              title: title,
-              color: themeData.accentWax,
-              textStyle: BistreTypography.bodyProse(
-                themeData.inkPrimary,
-                config: look.typography,
-              ),
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder:
-                  <T>(RouteSettings settings, WidgetBuilder builder) =>
-                      PageRouteBuilder<T>(
-                        settings: settings,
-                        transitionDuration: BistreMotion.instant,
-                        reverseTransitionDuration: BistreMotion.instant,
-                        pageBuilder: (ctx, _, _) => builder(ctx),
-                      ),
-              builder: (context, child) => Directionality(
-                textDirection: widget.l10nController.textDirection,
-                child: ScrollConfiguration(
-                  behavior: const BistreScrollBehavior(),
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
-              home: QuickAskScreen(controller: widget.folioController),
-            ),
+          return buildBistreAppShell(
+            l10n: widget.l10nController,
+            look: look,
+            theme: themeData,
+            title: title,
+            home: QuickAskScreen(controller: widget.folioController),
           );
         },
       ),
     );
   }
 }
+
+/// Syncs OS platform brightness into [ctrl].
+void syncAppSystemBrightness(FolioController ctrl) => ctrl.setSystemBrightness(
+  WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+      Brightness.dark,
+);
+
+/// Syncs desktop native titlebar/border colors with [theme].
+void syncDesktopWindowTheme(BistreThemeData theme) => unawaited(
+  BistreDesktopHost.syncWindowTheme(
+    isDark: theme.isDark,
+    captionColor: theme.bgCanvas,
+    textColor: theme.inkPrimary,
+    borderColor: theme.windowBorder,
+  ),
+);
+
+/// Resolves OS high-contrast accessibility state from [context] or platform dispatcher.
+bool resolveAppHighContrast(BuildContext context) =>
+    MediaQuery.maybeHighContrastOf(context) ??
+    WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .highContrast;
+
+/// Shared `BistreTheme` + `WidgetsApp` root shell used by both the main app
+/// and the floating Quick Ask window.
+Widget buildBistreAppShell({
+  required BistreLocalizationController l10n,
+  required AppAppearance look,
+  required BistreThemeData theme,
+  required String title,
+  required Widget home,
+}) => BistreTheme(
+  data: theme,
+  child: WidgetsApp(
+    title: title,
+    color: theme.accentWax,
+    textStyle: BistreTypography.bodyProse(
+      theme.inkPrimary,
+      config: look.typography,
+    ),
+    debugShowCheckedModeBanner: false,
+    pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
+        PageRouteBuilder<T>(
+          settings: settings,
+          transitionDuration: BistreMotion.instant,
+          reverseTransitionDuration: BistreMotion.instant,
+          pageBuilder: (ctx, _, _) => builder(ctx),
+        ),
+    builder: (ctx, child) {
+      final app = Directionality(
+        textDirection: l10n.textDirection,
+        child: ScrollConfiguration(
+          behavior: const BistreScrollBehavior(),
+          child: child ?? const SizedBox.shrink(),
+        ),
+      );
+      return !look.reduceMotion
+          ? app
+          : MediaQuery(
+              data: MediaQuery.of(ctx).copyWith(disableAnimations: true),
+              child: app,
+            );
+    },
+    home: home,
+  ),
+);
 
 /// Live-region status notice for global Quick Entry shortcut conflicts or
 /// unsupported Linux desktop sessions in Settings > Shortcuts.

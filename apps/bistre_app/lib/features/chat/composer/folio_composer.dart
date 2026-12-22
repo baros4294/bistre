@@ -138,10 +138,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
-    setState(() {
-      _triggerPrefix = _triggerQuery = '';
-      _triggerSelectedIndex = 0;
-    });
+    _clearTriggerMenu();
     if (token == '@mount') {
       _setComposerText(
         _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
@@ -221,6 +218,7 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
   /// stays, and the field is never edited during IME composition unless [armStaleGuard] flushes.
   void _clearSentText(String sent, {bool armStaleGuard = false}) {
+    _clearTriggerMenu();
     final value = _textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
       _sentWhileComposing = sent;
@@ -253,8 +251,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final raw = _textController.text;
     final text = raw.trim();
     if (text.isEmpty) return;
-    final ok = await widget.controller.steerActiveRunNow(text);
-    if (ok && mounted) {
+    if (await widget.controller.steerActiveRunNow(text) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(raw, armStaleGuard: flushed);
     }
@@ -282,8 +279,17 @@ class _FolioComposerState extends State<FolioComposer> {
     ctrl: ctrl,
   );
 
+  void _clearTriggerMenu() {
+    if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
+    setState(() {
+      _triggerPrefix = _triggerQuery = '';
+      _triggerSelectedIndex = 0;
+    });
+  }
+
   Future<void> _submit({bool fromSendButton = false}) async {
     final flushed = fromSendButton && flushImeComposition(_textController);
+    final l10n = BistreLocalizations.of(context);
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
@@ -292,10 +298,7 @@ class _FolioComposerState extends State<FolioComposer> {
           _imeGuard.recentlyEndedComposing()) {
         return;
       }
-      final items = _buildTriggerItems(
-        BistreLocalizations.of(context),
-        widget.controller,
-      );
+      final items = _buildTriggerItems(l10n, widget.controller);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -308,6 +311,7 @@ class _FolioComposerState extends State<FolioComposer> {
       text: text,
       ctrl: widget.controller,
       textController: _textController,
+      l10n: l10n,
       clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
     ))
@@ -428,10 +432,7 @@ class _FolioComposerState extends State<FolioComposer> {
         if (items.isEmpty) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.escape:
-            setState(() {
-              _triggerPrefix = '';
-              _triggerQuery = '';
-            });
+            _clearTriggerMenu();
             return KeyEventResult.handled;
           case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
             final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1;
