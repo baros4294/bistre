@@ -46,10 +46,8 @@ pub(crate) fn get_thread_and_assistant(
     let thread = storage
         .get_thread(thread_id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    Ok((
-        thread.clone(),
-        find_assistant(storage, &thread.assistant_id)?,
-    ))
+    let assistant = find_assistant(storage, &thread.assistant_id)?;
+    Ok((thread, assistant))
 }
 /// power policy hydration, finished OTA cleanup, startup drain of `pending_remote_deletions`,
 /// and conditional pricing sync).
@@ -65,22 +63,22 @@ pub(crate) fn run_boot_housekeeping(
     if let Err(err) = media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()) {
         tracing::warn!(key = err.key.as_key(), "cut-off video jobs not booked");
     }
-    let settings = match storage.load_settings() {
-        Ok(settings) => Some(settings),
+    let pricing_auto_refresh = match storage.load_settings() {
+        Ok(settings) => {
+            power.update_policy(PowerLeasePolicy {
+                keep_awake_while_running: settings.keep_awake_while_running,
+                windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
+            });
+            settings.pricing_auto_refresh
+        }
         Err(err) => {
             tracing::warn!(
                 key = err.key.as_key(),
                 "settings unreadable at engine start"
             );
-            None
+            false
         }
     };
-    if let Some(settings) = &settings {
-        power.update_policy(PowerLeasePolicy {
-            keep_awake_while_running: settings.keep_awake_while_running,
-            windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
-        });
-    }
     if let Err(err) = ota_install::clear_finished_updates(dir, CORE_VERSION) {
         tracing::warn!(
             key = err.key.as_key(),
@@ -103,7 +101,7 @@ pub(crate) fn run_boot_housekeeping(
     let has_provider = storage
         .list_providers()
         .is_ok_and(|list| list.iter().any(|p| p.has_api_key));
-    if has_provider && settings.as_ref().is_some_and(|s| s.pricing_auto_refresh) {
+    if has_provider && pricing_auto_refresh {
         pricing.ensure_fresh(web);
     }
     Ok(pricing)
