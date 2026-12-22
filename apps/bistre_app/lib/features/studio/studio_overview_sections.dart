@@ -318,6 +318,7 @@ class _StudioBackgroundTasksSectionState
           EngravedButton(
             label: l10n.t(toggleKey),
             compact: true,
+            expanded: _showAll,
             onPressed: () => setState(() => _showAll = !_showAll),
           ).align(AlignmentDirectional.centerStart),
         ],
