@@ -34,12 +34,11 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     'anthropic',
     'openrouter',
   ];
-  static const _kLocalPresetSlugs = ['ollama', 'lmstudio', 'vllm', 'server'];
 
   final _ctrls = List.generate(4, (_) => TextEditingController());
   final _focus = List.generate(4, (_) => FocusNode());
   late String _selectedId;
-  String _selectedPresetSlug = 'ollama';
+  String _selectedPresetSlug = '';
   bool _showKey = false, _showCustomKey = false;
   bool _saving = false, _verificationFailed = false;
   (int, String)? _fieldError;
@@ -70,13 +69,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         : all.where((p) => p.requiresApiKey).toList(growable: false);
   }
 
-  List<EngineProviderPreset> _localPresets() {
-    final bySlug = {
-      for (final p in widget.controller.gateway.providerPresets())
-        if (!p.requiresApiKey) p.iconSlug: p,
-    };
-    return [for (final slug in _kLocalPresetSlugs) ?bySlug[slug]];
-  }
+  List<EngineProviderPreset> _localPresets() => [
+    for (final p in widget.controller.gateway.providerPresets())
+      if (!p.requiresApiKey) p,
+  ];
 
   EngineProviderPreset? _resolveLocalPreset(List<EngineProviderPreset> list) =>
       list.where((p) => p.iconSlug == _selectedPresetSlug).firstOrNull ??
