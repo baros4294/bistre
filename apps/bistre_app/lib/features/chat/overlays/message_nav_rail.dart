@@ -125,6 +125,22 @@ class _MessageNavRailState extends State<MessageNavRail> {
         _mapOverlay.isShowing;
 
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    Widget railBtn(
+      BistreUiIcon icon,
+      L10nKey key,
+      VoidCallback onPressed, {
+      double size = 13,
+      bool active = false,
+      bool? expanded,
+    }) => BistreIconButton(
+      icon: icon,
+      size: size,
+      dimension: 28,
+      active: active,
+      expanded: expanded,
+      semanticsLabel: l10n.t(key),
+      onPressed: onPressed,
+    );
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
@@ -157,40 +173,35 @@ class _MessageNavRailState extends State<MessageNavRail> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _railBtn(
+                        railBtn(
                           BistreUiIcon.chevronUp,
-                          l10n,
                           L10nKey.chatNavTop,
                           widget.onJumpTop,
                         ),
-                        _railBtn(
+                        railBtn(
                           BistreUiIcon.chevronStart,
-                          l10n,
                           L10nKey.chatNavPrev,
                           widget.onJumpPrev,
                           size: 12,
                         ),
                         ValueListenableBuilder<bool>(
                           valueListenable: _mapOverlay.openListenable,
-                          builder: (_, mapOpen, _) => _railBtn(
+                          builder: (_, mapOpen, _) => railBtn(
                             BistreUiIcon.branchTree,
-                            l10n,
                             L10nKey.chatNavMap,
                             _toggleMap,
                             active: mapOpen,
                             expanded: mapOpen,
                           ),
                         ),
-                        _railBtn(
+                        railBtn(
                           BistreUiIcon.chevronEnd,
-                          l10n,
                           L10nKey.chatNavNext,
                           widget.onJumpNext,
                           size: 12,
                         ),
-                        _railBtn(
+                        railBtn(
                           BistreUiIcon.chevronDown,
-                          l10n,
                           L10nKey.chatJumpToLatest,
                           widget.onJumpLatest,
                         ),
@@ -214,24 +225,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
       if (mounted) _filterFocus.requestFocus();
     });
   }
-
-  Widget _railBtn(
-    BistreUiIcon icon,
-    BistreLocalizationController l10n,
-    L10nKey key,
-    VoidCallback onPressed, {
-    double size = 13,
-    bool active = false,
-    bool? expanded,
-  }) => BistreIconButton(
-    icon: icon,
-    size: size,
-    dimension: 28,
-    active: active,
-    expanded: expanded,
-    semanticsLabel: l10n.t(key),
-    onPressed: onPressed,
-  );
 
   void _jumpAndHide(int nodeIdx) {
     _hideMap();
@@ -296,6 +289,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
         14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
+    final filterPlaceholder = l10n.t(L10nKey.chatNavFilterPlaceholder);
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -355,12 +349,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             QuillInput(
                               controller: _filterCtrl,
                               focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
-                              ),
-                              semanticsLabel: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
-                              ),
+                              placeholder: filterPlaceholder,
+                              semanticsLabel: filterPlaceholder,
                               maxLines: 1,
                               compact: true,
                               submitOnEnter: false,

@@ -76,13 +76,25 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   bool _groupedTools = false;
   GroupedVisibleFeed? _cachedGroupedFeed;
 
+  void _syncFeedSnapshot(List<EngineNode> nodes, int streamLen) {
+    _lastNodeCount = nodes.length;
+    _lastHeadId = nodes.firstOrNull?.id;
+    _lastTailId = nodes.lastOrNull?.id;
+    _lastStreamLen = streamLen;
+  }
+
+  void _postFrameWithScroll(void Function(ScrollPosition pos) fn) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) {
+        fn(_scrollController.position);
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
-    _lastNodeCount = widget.controller.visibleBranchNodes.length;
-    _lastHeadId = widget.controller.visibleBranchNodes.firstOrNull?.id;
-    _lastTailId = widget.controller.visibleBranchNodes.lastOrNull?.id;
-    _lastStreamLen = _liveSize();
+    _syncFeedSnapshot(widget.controller.visibleBranchNodes, _liveSize());
     _lastThreadId = widget.controller.activeThread?.id;
     widget.controller.stores.feedUpdates.addListener(_onControllerUpdated);
     widget.controller.liveTurn.addListener(_onLiveTurnGrew);
@@ -172,13 +184,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     });
   }
 
-  void _anchorAtBottom([int attempts = 3]) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_autoFollow || !_scrollController.hasClients) return;
-      _jumpProgrammatically(_scrollController.position.maxScrollExtent);
-      if (attempts > 1) _anchorAtBottom(attempts - 1);
-    });
-  }
+  void _anchorAtBottom([int attempts = 3]) => _postFrameWithScroll((pos) {
+    if (!_autoFollow) return;
+    _jumpProgrammatically(pos.maxScrollExtent);
+    if (attempts > 1) _anchorAtBottom(attempts - 1);
+  });
 
   int _liveSize() {
     final ctrl = widget.controller;
@@ -231,10 +241,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
-      _lastNodeCount = visibleCount;
-      _lastHeadId = headId;
-      _lastTailId = tailId;
-      _lastStreamLen = streamLen;
+      _syncFeedSnapshot(visibleNodes, streamLen);
       _autoFollow = true;
       _completionNotice.value = false;
       _resetNavRailScrollCooldown();
@@ -250,19 +257,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
-    _lastNodeCount = visibleCount;
-    _lastHeadId = headId;
-    _lastTailId = tailId;
-    _lastStreamLen = streamLen;
+    _syncFeedSnapshot(visibleNodes, streamLen);
     if (prepended) {
       // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
       _autoFollow = false;
       if (_scrollController.hasClients) {
         final prev = _scrollController.position;
         final (prevMax, prevPixels) = (prev.maxScrollExtent, prev.pixels);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_scrollController.hasClients) return;
-          final pos = _scrollController.position;
+        _postFrameWithScroll((pos) {
           final delta = pos.maxScrollExtent - prevMax;
           if (delta > 0) {
             _jumpProgrammatically(
@@ -485,22 +487,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   /// Jumps near the message by its share of `grouped.entries`, then scrolls it into view
   /// once built (avoids overshooting when tool/thinking nodes fold into one card; `A-093`).
-  void _revealIndex(int entryIndex, int attempts) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final target = _revealKey.currentContext;
-      if (target != null) {
-        unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
-        return;
-      }
-      final total = _resolveGroupedFeed(widget.controller).entries.length;
-      final frac = total <= 1
-          ? 0.0
-          : (entryIndex / (total - 1)).clamp(0.0, 1.0);
-      _jumpProgrammatically(frac * _scrollController.position.maxScrollExtent);
-      if (attempts > 1) _revealIndex(entryIndex, attempts - 1);
-    });
-  }
+  void _revealIndex(int entryIndex, int attempts) => _postFrameWithScroll((
+    pos,
+  ) {
+    final target = _revealKey.currentContext;
+    if (target != null) {
+      unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
+      return;
+    }
+    final total = _resolveGroupedFeed(widget.controller).entries.length;
+    final frac = total <= 1 ? 0.0 : (entryIndex / (total - 1)).clamp(0.0, 1.0);
+    _jumpProgrammatically(frac * pos.maxScrollExtent);
+    if (attempts > 1) _revealIndex(entryIndex, attempts - 1);
+  });
 
   void _onNavJump(VoidCallback action) {
     _bumpNavRailScrollCooldown();
@@ -530,6 +529,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final ctrl = widget.controller;
     final visibleNodes = ctrl.visibleBranchNodes;
     final viewportWidth = MediaQuery.sizeOf(context).width;
+    final whileScrolling = ctrl.messageNavVisibility == 'while_scrolling';
     return RepaintBoundary(
       child: ListenableBuilder(
         listenable: ctrl.search,
@@ -583,10 +583,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         nodes: visibleNodes,
                         visible:
                             ctrl.messageNavVisibility == 'always' ||
-                            (ctrl.messageNavVisibility == 'while_scrolling' &&
-                                railScrollActive),
-                        revealOnFocus:
-                            ctrl.messageNavVisibility == 'while_scrolling',
+                            (whileScrolling && railScrollActive),
+                        revealOnFocus: whileScrolling,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         onHoverChanged: (v) => _setNavRailHeld(hovering: v),
                         onFocusChanged: (v) => _setNavRailHeld(focused: v),
@@ -671,6 +669,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     }
 
     final activeProv = ctrl.activeProvider;
+    final assistantName =
+        ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
@@ -701,9 +701,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 child: RepaintBoundary(
                   child: StreamingPassageCard(
                     controller: ctrl,
-                    assistantName:
-                        ctrl.activeAssistant?.name ??
-                        l10n.t(L10nKey.shellRoleAssistant),
+                    assistantName: assistantName,
                     provider: activeProv,
                     modelId: ctrl.activeModelId,
                     committedSteps: grouped.trailingLiveSteps,
@@ -775,32 +773,23 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 ),
               );
             }
-            if (node.role == 'compaction_summary') {
-              return ReadingColumn(
-                key: revealKey,
-                child: CompactionSummaryCard(node: node, ctrl: ctrl),
-              );
-            }
-
-            if (node.role == 'user') {
-              if (node.usageMeta?.goalCheck ?? false) {
-                return ReadingColumn(
-                  key: revealKey,
-                  child: const GoalCheckNote(),
-                );
-              }
-              if (node.usageMeta?.bgTaskWakeup ?? false) {
-                return ReadingColumn(
-                  key: revealKey,
-                  child: const BackgroundTaskWakeupNote(),
-                );
-              }
+            final special = node.role == 'compaction_summary'
+                ? CompactionSummaryCard(node: node, ctrl: ctrl)
+                : node.role == 'user' && (node.usageMeta?.goalCheck ?? false)
+                ? const GoalCheckNote()
+                : node.role == 'user' && (node.usageMeta?.bgTaskWakeup ?? false)
+                ? const BackgroundTaskWakeupNote()
+                : null;
+            if (special != null) {
+              return ReadingColumn(key: revealKey, child: special);
             }
             final idle = !ctrl.isStreaming;
             final isAst = node.role == 'assistant';
             final hasBody = node.content.trim().isNotEmpty;
+            VoidCallback? runIf(bool cond, Future<void> Function() fn) =>
+                cond ? () => unawaited(fn()) : null;
             VoidCallback? whenIdle(Future<void> Function() fn) =>
-                idle ? () => unawaited(fn()) : null;
+                runIf(idle, fn);
             final branchInfo = ctrl.branchInfoFor(node);
             final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
@@ -829,9 +818,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           attachmentPath: ctrl.sentAttachmentPath,
                           userName: ctrl.settings.userDisplayName.trim(),
                           userAvatarPath: ctrl.profileAvatarPath,
-                          assistantName:
-                              ctrl.activeAssistant?.name ??
-                              l10n.t(L10nKey.shellRoleAssistant),
+                          assistantName: assistantName,
                           activeProvider: activeProv,
                           layoutMode: ctrl.layoutMode,
                           showTokenMetrics: ctrl.showTokenMetrics,
@@ -844,19 +831,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                               // No hover on touch: the newest turns show their actions.
                               isTouchPlatform && index + 2 >= itemCount,
                           onCopy: () => unawaited(ctrl.copyText(node.content)),
-                          onCopyPlain: hasBody
-                              ? () => unawaited(
-                                  ctrl.copyText(
-                                    markdownToPlainText(node.content),
-                                  ),
-                                )
-                              : null,
+                          onCopyPlain: runIf(
+                            hasBody,
+                            () => ctrl.copyText(
+                              markdownToPlainText(node.content),
+                            ),
+                          ),
                           onBranchNewChat: whenIdle(
                             () => ctrl.branchIntoNewChat(node.id),
                           ),
-                          onSaveAsSkill: isAst && hasBody
-                              ? () => unawaited(ctrl.saveReplyAsSkill(node))
-                              : null,
+                          onSaveAsSkill: runIf(
+                            isAst && hasBody,
+                            () => ctrl.saveReplyAsSkill(node),
+                          ),
                           onCopyCode: ctrl.copyCode,
                           onSaveCode: (c, l) => ctrl.saveCodeBlock(
                             c,
@@ -873,22 +860,22 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                               unawaited(ctrl.togglePinNode(node.id)),
                           onInspectTurnDetails: () =>
                               ctrl.openTurnDetails(node),
-                          onTranslate: hasBody
-                              ? whenIdle(() => ctrl.translateMessage(node))
-                              : null,
+                          onTranslate: runIf(
+                            hasBody && idle,
+                            () => ctrl.translateMessage(node),
+                          ),
                           sources: nodeSources,
                           onOpenLink: ctrl.openLink,
                           turnGroup: turnGroup,
                           onRewindCheckpoint: rewindCheckpoint,
                           isSpeaking: ctrl.speakingNodeId == node.id,
-                          onSpeak: isAst
-                              ? () => unawaited(
-                                  ctrl.speakAssistantMessage(
-                                    node.id,
-                                    node.content,
-                                  ),
-                                )
-                              : null,
+                          onSpeak: runIf(
+                            isAst,
+                            () => ctrl.speakAssistantMessage(
+                              node.id,
+                              node.content,
+                            ),
+                          ),
                           onEditResend: node.role == 'user' && idle
                               ? (e) => ctrl.editUserMessageAndResend(node.id, e)
                               : null,
@@ -904,9 +891,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                                 ? ctrl.regenerateFromAssistantNode(node)
                                 : ctrl.regenerateFromUserNode(node),
                           ),
-                          onContinue: isAst && node.isIncomplete
-                              ? whenIdle(() => ctrl.continueTurn(node))
-                              : null,
+                          onContinue: runIf(
+                            isAst && node.isIncomplete && idle,
+                            () => ctrl.continueTurn(node),
+                          ),
                           onDelete: whenIdle(
                             () => ctrl.deleteMessageNode(node.id),
                           ),
@@ -940,13 +928,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   ) {
     ctrl.selectSiblingBranch(parentKey, delta);
     // Smooth programmatic glide when switching sibling branch (DESIGN §6).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          _scrollController.hasClients &&
-          _scrollController.position.pixels >
-              _scrollController.position.maxScrollExtent) {
-        _jumpToLatest();
-      }
+    _postFrameWithScroll((pos) {
+      if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
     });
   }
 }

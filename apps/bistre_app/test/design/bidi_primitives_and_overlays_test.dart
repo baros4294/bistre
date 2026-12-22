@@ -1,25 +1,42 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/overlay_focus_trap.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/quill_input_helpers.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/design_fixtures.dart';
 import '../support/shell_fixtures.dart' show isNavRailVisible;
+import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+
+Widget _focusBtn(FocusNode node, String label, VoidCallback onTap) =>
+    BistreInteractive(
+      focusNode: node,
+      semanticsLabel: label,
+      onTap: onTap,
+      builder: (_, _, _) => InkText(label),
+    );
 
 Widget _navRailFocusHarness({
   required FocusNode beforeFocus,
   required FocusNode afterFocus,
-  required ValueChanged<bool> onFocusChanged,
+  bool revealOnFocus = false,
+  ValueChanged<bool>? onFocusChanged,
 }) => Shortcuts(
   shortcuts: const <ShortcutActivator, Intent>{
     SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
@@ -28,31 +45,26 @@ Widget _navRailFocusHarness({
     actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
     child: Column(
       children: [
-        BistreInteractive(
-          focusNode: beforeFocus,
-          semanticsLabel: 'Before Rail',
-          onTap: () {},
-          builder: (_, _, _) => const InkText('Before'),
-        ),
+        _focusBtn(beforeFocus, 'Before Rail', () {}),
         MessageNavRail(
           nodes: const <EngineNode>[
             EngineNode(
               id: 'n-0',
               threadId: 't-1',
               role: 'user',
-              content: 'First prompt',
+              content: 'First',
               createdAtMs: 1,
             ),
             EngineNode(
               id: 'n-1',
               threadId: 't-1',
               role: 'assistant',
-              content: 'Second reply',
+              content: 'Second',
               createdAtMs: 2,
             ),
           ],
           visible: false,
-          revealOnFocus: true,
+          revealOnFocus: revealOnFocus,
           reduceMotionOverride: true,
           onFocusChanged: onFocusChanged,
           onJumpTop: () {},
@@ -61,12 +73,7 @@ Widget _navRailFocusHarness({
           onJumpLatest: () {},
           onJumpToIndex: (_) {},
         ),
-        BistreInteractive(
-          focusNode: afterFocus,
-          semanticsLabel: 'After Rail',
-          onTap: () {},
-          builder: (_, _, _) => const InkText('After'),
-        ),
+        _focusBtn(afterFocus, 'After Rail', () {}),
       ],
     ),
   ),
@@ -337,6 +344,299 @@ void main() {
   );
 
   testWidgets(
+    'ChatTabStrip opens ContextMenuRegion via keyboard, executes Close other tabs, and moves focus to adjacent tab on close',
+    (tester) async {
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.createNewFolio(title: 'Tab Beta');
+        await ctrl.createNewFolio(title: 'Tab Gamma');
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 3);
+
+        // Focus middle tab ("Tab Beta") and close it via Close tab -> focus moves to adjacent live tab.
+        final tabStrip = find.byType(ChatTabStrip);
+        final betaDetector = find
+            .ancestor(
+              of: find.descendant(
+                of: tabStrip,
+                matching: find.text('Tab Beta'),
+              ),
+              matching: find.byType(FocusableActionDetector),
+            )
+            .first;
+        final betaNode = tester
+            .widget<FocusableActionDetector>(betaDetector)
+            .focusNode!;
+        betaNode.requestFocus();
+        await tester.pump();
+        expect(betaNode.hasFocus, isTrue);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(find.text(shell.t(L10nKey.shellCloseTab)), findsOneWidget);
+        expect(
+          find.text(shell.t(L10nKey.shellTabsCloseOthers)),
+          findsOneWidget,
+        );
+
+        // First entry is "Close tab": pressing Enter closes Tab Beta and moves focus to Tab Gamma.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 2);
+
+        final gammaDetector = find
+            .ancestor(
+              of: find.descendant(
+                of: tabStrip,
+                matching: find.text('Tab Gamma'),
+              ),
+              matching: find.byType(FocusableActionDetector),
+            )
+            .first;
+        final gammaNode = tester
+            .widget<FocusableActionDetector>(gammaDetector)
+            .focusNode!;
+        expect(gammaNode.hasFocus, isTrue);
+
+        // Open menu on focused Tab Gamma via ContextMenu key and trigger "Close other tabs".
+        await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 1);
+        expect(ctrl.openTabs.single.title, 'Tab Gamma');
+        expect(ctrl.activeThread?.title, 'Tab Gamma');
+        expect(find.byType(ChatTabStrip), findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'BistreSlider paints unclipped keyboard-only dual-color focus ring in LTR and RTL',
+    (tester) async {
+      for (final preset in BistreThemePreset.presets) {
+        final t = preset.theme;
+        expect(
+          contrastOf(dualFocusHaloColor(t), t.accentBrass),
+          greaterThanOrEqualTo(3.0),
+        );
+        for (final bg in [t.bgCanvas, t.bgSurface, t.bgElevated]) {
+          expect(contrastOf(t.borderControl, bg), greaterThanOrEqualTo(3.0));
+        }
+      }
+      final theme = BistreThemeData.resolve(isDark: true);
+      final sliderPaint = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is BistreSliderPainter,
+      );
+      BistreSliderPainter painterOf() =>
+          tester.widget<CustomPaint>(sliderPaint).painter!
+              as BistreSliderPainter;
+      for (final (locale, val) in const [
+        ('en', 0.0),
+        ('en', 100.0),
+        ('ar', 0.0),
+        ('ar', 100.0),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpThemed(
+          tester,
+          Shortcuts(
+            shortcuts: const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+            },
+            child: Actions(
+              actions: <Type, Action<Intent>>{
+                NextFocusIntent: NextFocusAction(),
+              },
+              child: FocusScope(
+                autofocus: true,
+                child: SizedBox(
+                  width: 220,
+                  child: BistreSlider(
+                    value: val,
+                    min: 0,
+                    max: 100,
+                    semanticsLabel: 'Limit',
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+          theme: theme,
+          locale: locale,
+          settle: true,
+        );
+        expect(painterOf().focusHaloColor, isNull);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        final p = painterOf();
+        expect(p.focusHaloColor, dualFocusHaloColor(theme));
+        expect(p.fillColor, theme.accentBrass);
+        final outerR =
+            8.0 * p.thumbScale + kDualFocusInnerWidth + kDualFocusOuterWidth;
+        final cx = p.thumbCenterXForWidth(220);
+        expect(cx - outerR, greaterThanOrEqualTo(0.0));
+        expect(cx + outerR, lessThanOrEqualTo(220.0));
+        expect(15.0 - outerR, greaterThanOrEqualTo(0.0));
+        expect(15.0 + outerR, lessThanOrEqualTo(30.0));
+      }
+
+      await pumpThemed(
+        tester,
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 200, child: FolioProgressBar(progress: 0.4)),
+            TaskCheckbox(checked: false),
+          ],
+        ),
+        theme: theme,
+        withOverlay: false,
+        settle: true,
+      );
+      Color borderOf(Type t) {
+        final f = find.descendant(
+          of: find.byType(t),
+          matching: find.byType(DecoratedBox),
+        );
+        final dec = tester.widget<DecoratedBox>(f.first).decoration;
+        return ((dec as BoxDecoration).border! as Border).top.color;
+      }
+
+      expect(borderOf(FolioProgressBar), theme.borderControl);
+      expect(borderOf(TaskCheckbox), theme.borderControl);
+    },
+  );
+
+  testWidgets(
+    'ContextMenuRegion opens via Shift+F10 and ContextMenu key, traps Tab/Shift+Tab, restores focus on Escape and action, and respects intentional focus transfer',
+    (tester) async {
+      final triggerFocus = FocusNode(debugLabel: 'ctx_trigger');
+      final bgFocus = FocusNode(debugLabel: 'ctx_bg');
+      final targetFocus = FocusNode(debugLabel: 'ctx_target');
+      addTearDown(() {
+        triggerFocus.dispose();
+        bgFocus.dispose();
+        targetFocus.dispose();
+      });
+
+      var copyCount = 0;
+      await pumpThemed(
+        tester,
+        Column(
+          children: [
+            _focusBtn(bgFocus, 'Outside Button', () {}),
+            _focusBtn(targetFocus, 'Move Target', () {}),
+            ContextMenuRegion(
+              entries: <ContextMenuEntry>[
+                ContextMenuEntry(
+                  label: 'Copy',
+                  icon: BistreUiIcon.copy,
+                  onSelected: () => copyCount++,
+                ),
+                ContextMenuEntry(
+                  label: 'Focus Target',
+                  icon: BistreUiIcon.edit,
+                  onSelected: targetFocus.requestFocus,
+                ),
+              ],
+              child: _focusBtn(triggerFocus, 'Target Region', () {}),
+            ),
+          ],
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      // Open via Shift+F10, trap Tab/Shift+Tab, dismiss via Escape.
+      triggerFocus.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Focus Target'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(bgFocus.hasFocus, isFalse);
+      expect(triggerFocus.hasFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsNothing);
+      expect(triggerFocus.hasFocus, isTrue);
+
+      // Open via ContextMenu key, select action without focus change -> restores to trigger.
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(copyCount, 1);
+      expect(triggerFocus.hasFocus, isTrue);
+
+      // Open again and select action that intentionally moves focus -> keeps new focus.
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(targetFocus.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'hidden MessageNavRail excludes offscreen controls from Tab traversal',
+    (tester) async {
+      final beforeFocus = FocusNode(debugLabel: 'before_rail');
+      final afterFocus = FocusNode(debugLabel: 'after_rail');
+      addTearDown(() {
+        beforeFocus.dispose();
+        afterFocus.dispose();
+      });
+
+      await pumpThemed(
+        tester,
+        _navRailFocusHarness(beforeFocus: beforeFocus, afterFocus: afterFocus),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      final railExcludeFocus = tester.widget<ExcludeFocus>(
+        find
+            .descendant(
+              of: find.byType(MessageNavRail),
+              matching: find.byType(ExcludeFocus),
+            )
+            .first,
+      );
+      expect(railExcludeFocus.excluding, isTrue);
+
+      beforeFocus.requestFocus();
+      await tester.pump();
+      expect(beforeFocus.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(afterFocus.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
     'MessageNavRail with revealOnFocus opens on Tab, keeps rail visible across Map Escape, and hides on blur',
     (tester) async {
       final beforeFocus = FocusNode(debugLabel: 'before_rail');
@@ -352,6 +652,7 @@ void main() {
         _navRailFocusHarness(
           beforeFocus: beforeFocus,
           afterFocus: afterFocus,
+          revealOnFocus: true,
           onFocusChanged: focusEvents.add,
         ),
         size: const Size(800, 600),
