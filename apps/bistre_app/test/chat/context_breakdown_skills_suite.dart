@@ -11,7 +11,7 @@ import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
-import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
+import 'package:bistre_app/features/chat/timeline/tool_args_cache.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/agent/app_skills_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -238,8 +238,10 @@ void main() {
     expect(await CrashRecorder.peekCrashReport('memory'), isNull);
     await CrashRecorder.acknowledgeCrashReport('memory');
 
-    final first = decodeToolArgsMap('{"path":"lib/main.dart","line":42}');
-    final second = decodeToolArgsMap('{"path":"lib/main.dart","line":42}');
+    final first = decodeToolArgsMapCached('{"path":"lib/main.dart","line":42}');
+    final second = decodeToolArgsMapCached(
+      '{"path":"lib/main.dart","line":42}',
+    );
     expect(identical(first, second), isTrue);
     expect(first['path'], 'lib/main.dart');
   });
