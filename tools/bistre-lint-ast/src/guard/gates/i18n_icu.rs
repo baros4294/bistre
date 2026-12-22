@@ -277,7 +277,7 @@ fn is_arabic_locale(locale: &str) -> bool {
     bytes
         .get(..2)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ar"))
-        && bytes.get(2).is_none_or(|&b| matches!(b, b'-' | b'_'))
+        && matches!(bytes.get(2), None | Some(b'-' | b'_'))
 }
 
 fn extract_plural_selectors(body: &str) -> BTreeSet<&str> {
@@ -288,7 +288,7 @@ fn extract_plural_selectors(body: &str) -> BTreeSet<&str> {
         while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
         }
-        if bytes.get(i).is_none_or(|&b| b == b'}') {
+        if matches!(bytes.get(i), None | Some(b'}')) {
             break;
         }
         let sel_start = i;
@@ -309,13 +309,11 @@ fn extract_plural_selectors(body: &str) -> BTreeSet<&str> {
             i += 1;
             let mut depth: usize = 1;
             while depth > 0 {
-                let Some(&b) = bytes.get(i) else {
-                    break;
-                };
-                if b == b'{' {
-                    depth += 1;
-                } else if b == b'}' {
-                    depth -= 1;
+                match bytes.get(i) {
+                    Some(b'{') => depth += 1,
+                    Some(b'}') => depth -= 1,
+                    Some(_) => {}
+                    None => break,
                 }
                 i += 1;
             }
