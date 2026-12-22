@@ -62,6 +62,7 @@ impl StorageHandle {
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.write_commits.fetch_add(1, Ordering::Release);
         self.event_ring.clear();
         Ok(restore::build_restore_result(&swapped))
     }

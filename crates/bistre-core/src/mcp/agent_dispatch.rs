@@ -8,6 +8,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::context_breakdown::{McpServerUsage, McpToolUsage};
 use crate::engine_runs::StreamServices;
 use crate::mcp::{McpCallRequest, McpServerConfig};
 use crate::tools::ToolExecutionOutput;
@@ -49,7 +50,7 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
     let mut names: Vec<&str> = deferred.keys().map(String::as_str).collect();
     names.sort_unstable();
     let listed = names.join(", ");
-    let out = vec![
+    vec![
         crate::context::mcp_defer::mcp_search_schema(),
         json!({
             "name": "mcp_schema",
@@ -80,8 +81,7 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
                 }
             }
         }),
-    ];
-    out
+    ]
 }
 
 fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
@@ -292,76 +292,139 @@ pub(crate) fn resolve_mcp_call_target<'a>(
 
 /// Accumulator for bounded per-server MCP tool usage rows in context breakdowns.
 pub(crate) struct McpUsageSink<'a> {
-    pub(crate) servers: &'a mut Vec<crate::context_breakdown::McpServerUsage>,
-    pub(crate) truncated: &'a mut bool,
-    pub(crate) listed: usize,
-    pub(crate) max_servers: usize,
-    pub(crate) max_tools: usize,
+    servers: &'a mut Vec<McpServerUsage>,
+    server_index: HashMap<String, usize>,
+    truncated: &'a mut bool,
+    listed: usize,
+    max_servers: usize,
+    max_tools: usize,
 }
 
-impl McpUsageSink<'_> {
+impl<'a> McpUsageSink<'a> {
+    pub(crate) fn new(
+        servers: &'a mut Vec<McpServerUsage>,
+        truncated: &'a mut bool,
+        (max_servers, max_tools): (usize, usize),
+    ) -> Self {
+        Self {
+            servers,
+            server_index: HashMap::new(),
+            truncated,
+            listed: 0,
+            max_servers,
+            max_tools,
+        }
+    }
+
     /// Inserts one MCP tool row into `servers` (respecting `max_servers` / `max_tools`).
     pub(crate) fn push(
         &mut self,
         srv: &McpServerConfig,
-        tool: crate::context_breakdown::McpToolUsage,
+        name: String,
+        tokens: u64,
+        deferred: bool,
+        disabled: bool,
     ) -> bool {
         if self.listed >= self.max_tools {
             *self.truncated = true;
             return false;
         }
-        let server = if let Some(s) = self.servers.iter_mut().find(|s| s.server_id == srv.id) {
-            s
+        let idx = if let Some(&idx) = self.server_index.get(&srv.id) {
+            idx
         } else {
             if self.servers.len() >= self.max_servers {
                 *self.truncated = true;
                 return false;
             }
-            self.servers.push(crate::context_breakdown::McpServerUsage {
+            let idx = self.servers.len();
+            self.servers.push(McpServerUsage {
                 server_id: srv.id.clone(),
                 label: srv.name.clone(),
                 tools: Vec::new(),
             });
-            let Some(last) = self.servers.last_mut() else {
-                return false;
-            };
-            last
+            self.server_index.insert(srv.id.clone(), idx);
+            idx
         };
-        server.tools.push(tool);
+        let Some(entry) = self.servers.get_mut(idx) else {
+            return false;
+        };
+        entry.tools.push(McpToolUsage {
+            name,
+            tokens,
+            deferred,
+            disabled,
+        });
         self.listed += 1;
         true
     }
 }
 
-/// Appends cached MCP tools whose effective permission is `Off` with zero tokens so the
-/// composer context panel can display and re-enable them without adding prompt tokens.
-pub(crate) fn append_disabled_mcp_tools(
+/// Partitioned MCP catalog state built in a single SQLite pass (`D2-2`).
+pub(crate) struct McpCatalogParts {
+    pub(crate) dispatch: HashMap<String, (McpServerConfig, String)>,
+    pub(crate) deferred: HashMap<String, Value>,
+    pub(crate) disabled: Vec<(McpServerConfig, String)>,
+}
+
+/// Loads enabled MCP servers and cached tools in a single SQLite pass, appending direct schemas
+/// (plus deferred meta schemas past `MAX_DIRECT_MCP_TOOLS`) to `schemas` and returning dispatch,
+/// deferred, and disabled tool metadata.
+pub(crate) fn collect_mcp_catalog_entries(
     storage: &bistre_storage::StorageHandle,
-    catalog: &ActiveToolCatalog,
-    sink: &mut McpUsageSink<'_>,
-) {
-    if catalog.trust_preset == bistre_protocol::TrustPreset::Off {
-        return;
-    }
+    permissions: &HashMap<String, ToolPermission>,
+    schemas: &mut Vec<Value>,
+) -> McpCatalogParts {
+    let mut enabled = Vec::new();
+    let mut disabled = Vec::new();
     for srv in crate::agent_tools::load_enabled_mcp_servers(storage) {
         let mut tools = crate::agent_tools::load_cached_mcp_tools(storage, &srv.id);
         tools.sort_by(|a, b| a.name.cmp(&b.name));
         for def in tools {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
-            if catalog.mcp_dispatch.contains_key(&exposed) {
-                continue;
+            if resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed)
+                == Some(ToolPermission::Off)
+            {
+                disabled.push((srv.clone(), def.name));
+            } else {
+                enabled.push((exposed, srv.clone(), def));
             }
-            if !sink.push(
-                &srv,
-                crate::context_breakdown::McpToolUsage {
-                    name: def.name,
-                    tokens: 0,
-                    deferred: false,
-                    disabled: true,
-                },
-            ) {
-                return;
-            }
+        }
+    }
+    enabled.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut dispatch = HashMap::new();
+    let mut deferred = HashMap::new();
+    let defer_excess = enabled.len() > crate::agent_tools::MAX_DIRECT_MCP_TOOLS;
+    for (idx, (exposed, srv, def)) in enabled.into_iter().enumerate() {
+        dispatch.insert(exposed.clone(), (srv, def.name.clone()));
+        let parameters = crate::mcp::sanitize::sanitize_mcp_input_schema(Some(def.input_schema));
+        let schema = json!({
+            "name": exposed,
+            "description": def.description,
+            "parameters": parameters,
+        });
+        if defer_excess && idx >= crate::agent_tools::MAX_DIRECT_MCP_TOOLS {
+            deferred.insert(exposed, schema);
+        } else {
+            schemas.push(schema);
+        }
+    }
+    schemas.extend(deferred_mcp_meta_schemas(&deferred));
+    McpCatalogParts {
+        dispatch,
+        deferred,
+        disabled,
+    }
+}
+
+/// Appends cached MCP tools whose effective permission is `Off` with zero tokens so the
+/// composer context panel can display and re-enable them without adding prompt tokens.
+pub(crate) fn append_disabled_mcp_tools(catalog: &ActiveToolCatalog, sink: &mut McpUsageSink<'_>) {
+    if catalog.trust_preset == bistre_protocol::TrustPreset::Off {
+        return;
+    }
+    for (srv, name) in &catalog.disabled_mcp_tools {
+        if !sink.push(srv, name.clone(), 0, false, true) {
+            return;
         }
     }
 }

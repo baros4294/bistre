@@ -214,6 +214,8 @@ pub struct InProcessEngine {
     workspace_env: agent::subagent::WorkspaceEnvRegistry,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
     tray_config_changed: Arc<Notify>,
+    /// Bounded TTL cache for draft-invariant composer context breakdowns.
+    breakdown_cache: context_breakdown::InvariantBreakdownCache,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -337,6 +339,7 @@ impl InProcessEngine {
             subagent_scheduler: agent::subagent::AdaptiveScheduler::new(data_dir.as_ref()),
             workspace_env: agent::subagent::WorkspaceEnvRegistry::default(),
             tray_config_changed: Arc::new(Notify::new()),
+            breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
         }))
     }
 
@@ -392,25 +395,6 @@ impl InProcessEngine {
 
     pub(crate) fn vault_key(provider_id: &str) -> String {
         format!("provider_api_key:{provider_id}")
-    }
-
-    fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
-        let raw = match self.vault.get(&mcp::bearer_vault_key(server_id)) {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    server_id,
-                    "mcp bearer lookup failed"
-                );
-                return None;
-            }
-        };
-        let bytes = raw?;
-        let Ok(s) = String::from_utf8(bytes.to_vec()) else {
-            return None;
-        };
-        (!s.trim().is_empty()).then_some(s)
     }
 
     /// Loads every stored key for a provider (one vault entry, newline separated).

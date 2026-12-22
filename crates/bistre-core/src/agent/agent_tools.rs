@@ -17,6 +17,7 @@ pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
+use crate::context_breakdown::schema_name;
 use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::StoredToolCall;
@@ -58,6 +59,8 @@ pub struct ActiveToolCatalog {
     pub mcp_dispatch: HashMap<String, (McpServerConfig, String)>,
     /// Deferred MCP schemas (exposed on demand via `mcp_schema` when > 6 MCP tools exist).
     pub deferred_mcp_schemas: HashMap<String, Value>,
+    /// Cached MCP tools whose effective permission is `Off` (captured in the same SQLite pass).
+    pub disabled_mcp_tools: Vec<(McpServerConfig, String)>,
     /// Resolved primary workspace root path if a workspace is bound.
     pub workspace_root: Option<PathBuf>,
     /// All bound workspace roots (primary first, followed by secondary folders).
@@ -81,6 +84,7 @@ impl Default for ActiveToolCatalog {
             canonical_schemas: Vec::new(),
             mcp_dispatch: HashMap::new(),
             deferred_mcp_schemas: HashMap::new(),
+            disabled_mcp_tools: Vec::new(),
             workspace_root: None,
             workspace_roots: Vec::new(),
             permissions: HashMap::new(),
@@ -258,28 +262,8 @@ pub(crate) fn load_cached_mcp_tools(
     }
 }
 
+#[cfg(test)]
 pub(crate) use crate::mcp::agent_dispatch::resolve_mcp_tool_permission;
-
-/// Enabled MCP server tools under deterministic collision-free wire names (`<= 64` chars),
-/// minus the ones whose effective three-tier permission is `Off`, sorted by name (`D2-2`).
-fn enabled_mcp_entries(
-    storage: &StorageHandle,
-    permissions: &HashMap<String, ToolPermission>,
-) -> Vec<(String, McpServerConfig, McpDiscoveredTool)> {
-    let mut mcp_entries: Vec<(String, McpServerConfig, McpDiscoveredTool)> = Vec::new();
-    for srv in load_enabled_mcp_servers(storage) {
-        for def in load_cached_mcp_tools(storage, &srv.id) {
-            let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
-            if resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed)
-                != Some(ToolPermission::Off)
-            {
-                mcp_entries.push((exposed, srv.clone(), def));
-            }
-        }
-    }
-    mcp_entries.sort_by(|a, b| a.0.cmp(&b.0));
-    mcp_entries
-}
 
 /// Adds the tools a turn offers from its own chat: `history_search`/`history_open` after a
 /// summary, `goal_complete` while the chat has an open goal.
@@ -383,9 +367,9 @@ pub(crate) fn resolve_active_tool_catalog(
     };
     let assistant_overrides =
         apply_assistant_overrides(storage, thread_id, &mut permissions, &mut policy_unreadable);
-    let effective_trust_preset = assistant_overrides
-        .as_ref()
-        .and_then(|ov| ov.trust_preset)
+    let ov = assistant_overrides.as_ref();
+    let effective_trust_preset = ov
+        .and_then(|o| o.trust_preset)
         .unwrap_or(settings.trust_preset);
     if effective_trust_preset == TrustPreset::Off {
         return Ok(ActiveToolCatalog {
@@ -399,78 +383,44 @@ pub(crate) fn resolve_active_tool_catalog(
     let workspace_roots = crate::projects::workspace_roots_for_with_override(
         storage,
         thread_id,
-        assistant_overrides
-            .as_ref()
-            .and_then(|ov| ov.workspace_root.as_deref()),
+        ov.and_then(|o| o.workspace_root.as_deref()),
     )?;
     let workspace_root = workspace_roots.first().cloned();
-    let has_workspace = workspace_root.is_some();
-    let web_search_endpoint = match assistant_overrides
-        .as_ref()
-        .and_then(|ov| ov.web_search_endpoint.as_deref())
-    {
-        Some(raw) => {
-            let clean = raw.trim();
-            (!clean.is_empty()).then(|| clean.to_owned())
-        }
+    let web_search_endpoint = match ov.and_then(|o| o.web_search_endpoint.as_deref()) {
+        Some(raw) => (!raw.trim().is_empty()).then(|| raw.trim().to_owned()),
         None => crate::agent_context::resolve_web_search_endpoint(storage)?,
     };
-    let web_search_on = web_search_endpoint.is_some();
 
     let mut schemas = crate::utility_tools::collect_builtin_schemas(
         storage,
         thread_mode,
-        has_workspace,
-        web_search_on,
+        workspace_root.is_some(),
+        web_search_endpoint.is_some(),
         policy_unreadable,
         &permissions,
     );
 
-    let mcp_entries = enabled_mcp_entries(storage, &permissions);
-
-    let mut mcp_dispatch = HashMap::new();
-    let mut deferred_mcp_schemas = HashMap::new();
-    let defer_excess = mcp_entries.len() > MAX_DIRECT_MCP_TOOLS;
-    for (idx, (exposed, srv, def)) in mcp_entries.into_iter().enumerate() {
-        mcp_dispatch.insert(exposed.clone(), (srv, def.name.clone()));
-        let parameters = crate::mcp::sanitize::sanitize_mcp_input_schema(Some(def.input_schema));
-        let schema = json!({
-            "name": exposed,
-            "description": def.description,
-            "parameters": parameters,
-        });
-        if defer_excess && idx >= MAX_DIRECT_MCP_TOOLS {
-            deferred_mcp_schemas.insert(exposed, schema);
-        } else {
-            schemas.push(schema);
-        }
-    }
-
-    schemas.extend(crate::mcp::agent_dispatch::deferred_mcp_meta_schemas(
-        &deferred_mcp_schemas,
-    ));
+    let mcp = crate::mcp::agent_dispatch::collect_mcp_catalog_entries(
+        storage,
+        &permissions,
+        &mut schemas,
+    );
 
     if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
         schemas.push(crate::tool_spill::blob_grep_schema());
     }
-    if schemas
-        .iter()
-        .any(|s| s.get("name").and_then(Value::as_str) == Some("agent_delegate"))
+    if schemas.iter().any(|s| schema_name(s) == "agent_delegate")
         && permissions.get("subagent_control") != Some(&ToolPermission::Off)
     {
         schemas.push(crate::agent::subagent::control::subagent_control_schema());
     }
-
-    schemas.sort_by(|a, b| {
-        let an = a.get("name").and_then(Value::as_str).unwrap_or("");
-        let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
-        an.cmp(bn)
-    });
+    schemas.sort_by(|a, b| schema_name(a).cmp(schema_name(b)));
 
     Ok(ActiveToolCatalog {
         canonical_schemas: schemas,
-        mcp_dispatch,
-        deferred_mcp_schemas,
+        mcp_dispatch: mcp.dispatch,
+        deferred_mcp_schemas: mcp.deferred,
+        disabled_mcp_tools: mcp.disabled,
         workspace_root,
         workspace_roots,
         permissions,
@@ -673,16 +623,8 @@ pub(super) async fn dispatch_single_tool(
             .await
         }
         "blob_grep" => {
-            let blob_id = args
-                .get("blob_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
-                .to_owned();
-            let pattern = args
-                .get("pattern")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
-                .to_owned();
+            let blob_id = crate::agent_context::req_str(args, "blob_id")?.to_owned();
+            let pattern = crate::agent_context::req_str(args, "pattern")?.to_owned();
             let max_matches = crate::agent_context::opt_usize(args, "max_matches");
             let data_dir = services.data_dir.clone();
             let tid = thread_id.to_owned();

@@ -58,6 +58,10 @@ impl InProcessEngine {
         self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
         self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
+        self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || Ok(v.contains(&mcp::bearer_vault_key(&server_id))? || v.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await };
+        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
+        self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
         self.shutdown() -> () => self.shutdown_inner().await;
     }
 
@@ -121,19 +125,50 @@ impl InProcessEngine {
         leaf_node_id: String,
         draft: String,
     ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
-        let dir = self.data_dir.clone();
         let prices = self.pricing.snapshot();
+        let key = (
+            thread_id.clone(),
+            leaf_node_id.clone(),
+            self.storage.non_draft_revision(),
+        );
+        if let Some(cached) = self.breakdown_cache.get(&key, &prices) {
+            return Box::pin(async move { Ok(cached.with_draft(&draft)) });
+        }
+        let dir = self.data_dir.clone();
+        let cache = self.breakdown_cache.clone();
         Box::pin(off_worker(&self.storage, move |s| {
             let rates_for = |model: &str| prices.lookup(&crate::registry::CatalogScope::ANY, model);
-            crate::context_breakdown::branch_context_breakdown(
-                s,
-                Some(&dir),
-                &thread_id,
-                &leaf_node_id,
-                &draft,
-                &rates_for,
-            )
+            let invariant =
+                std::sync::Arc::new(crate::context_breakdown::build_invariant_breakdown(
+                    s,
+                    Some(&dir),
+                    &thread_id,
+                    &leaf_node_id,
+                    &rates_for,
+                )?);
+            let breakdown = invariant.with_draft(&draft);
+            cache.insert(key, prices, invariant);
+            Ok(breakdown)
         }))
+    }
+
+    pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
+        let raw = match self.vault.get(&mcp::bearer_vault_key(server_id)) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    server_id,
+                    "mcp bearer lookup failed"
+                );
+                return None;
+            }
+        };
+        let bytes = raw?;
+        let Ok(s) = String::from_utf8(bytes.to_vec()) else {
+            return None;
+        };
+        (!s.trim().is_empty()).then_some(s)
     }
 
     pub fn discover_mcp_server(
@@ -158,53 +193,6 @@ impl InProcessEngine {
             );
             Ok(report)
         })
-    }
-
-    /// Saves `token` as the server's Bearer token in the vault; a blank token removes bearer and
-    /// OAuth tokens. Immediately bumps the auth epoch and closes active HTTP/SSE sessions (`A-134`).
-    pub fn set_mcp_token(
-        &self,
-        server_id: String,
-        token: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        let storage = std::sync::Arc::clone(&self.storage);
-        let vault = std::sync::Arc::clone(&self.vault);
-        let transport = self.mcp_http.clone();
-        Box::pin(crate::off_worker::blocking(move || {
-            mcp::mcp_engine::rotate_mcp_token(&storage, &vault, &transport, &server_id, &token)
-        }))
-    }
-
-    /// Whether the server has a Bearer or OAuth 2.1 token saved in the vault.
-    pub fn has_mcp_token(&self, server_id: String) -> BoxFuture<'_, BistreResult<bool>> {
-        let vault = std::sync::Arc::clone(&self.vault);
-        Box::pin(crate::off_worker::blocking(move || {
-            Ok(vault.contains(&mcp::bearer_vault_key(&server_id))?
-                || vault.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)
-        }))
-    }
-
-    /// Stores or deletes one stdio MCP environment secret in `LocalSecretVault`, updating
-    /// `env_secret_keys` on the server profile without persisting plaintext secrets in SQLite (`A-001`).
-    pub fn set_mcp_env_var(
-        &self,
-        server_id: String,
-        key: String,
-        value: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        let storage = std::sync::Arc::clone(&self.storage);
-        let vault = std::sync::Arc::clone(&self.vault);
-        Box::pin(crate::off_worker::blocking(move || {
-            mcp::mcp_engine::set_mcp_env_var(&storage, &vault, &server_id, &key, &value)
-        }))
-    }
-
-    /// Lists the vault-backed stdio environment variable key names (never values) for `server_id`.
-    pub fn list_mcp_env_keys(&self, server_id: String) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        let storage = std::sync::Arc::clone(&self.storage);
-        Box::pin(crate::off_worker::blocking(move || {
-            Ok(mcp::mcp_engine::list_mcp_env_keys(&storage, &server_id))
-        }))
     }
 
     pub fn set_kv_meta(&self, key: String, value: String) -> BoxFuture<'_, BistreResult<()>> {
