@@ -33,29 +33,12 @@ class BistreFontManager {
   static const int maxFontFileBytes = 16 * 1024 * 1024;
 
   static const List<String> _styledBaseHints = [
-    'bold',
-    'italic',
-    'oblique',
-    'light',
-    'black',
-    'thin',
-    'semil',
-    'semib',
+    'bold', 'italic', 'oblique', 'light', 'black', 'thin', 'semil', 'semib', //
   ];
 
   static const List<String> _monoHints = [
-    'mono',
-    'code',
-    'consola',
-    'courier',
-    'cascadia',
-    'hack',
-    'fira',
-    'iosevka',
-    'inconsolata',
-    'menlo',
-    'ubuntu mono',
-    'lucida console',
+    'mono', 'code', 'consola', 'courier', 'cascadia', 'hack', 'fira', //
+    'iosevka', 'inconsolata', 'menlo', 'ubuntu mono', 'lucida console',
   ];
 
   /// Reads up to [maxBytes] from [file] asynchronously without allocating past the cap.
@@ -114,21 +97,18 @@ class BistreFontManager {
     if (debugSystemFontsOverride != null) return debugSystemFontsOverride!;
     if (_cachedSystemFonts != null) return _cachedSystemFonts!;
 
-    final dirs = <Directory>[];
-    if (Platform.isWindows) {
-      final winDir = Platform.environment['WINDIR'] ?? r'C:\Windows';
-      dirs.add(Directory('$winDir\\Fonts'));
-      final localAppData = Platform.environment['LOCALAPPDATA'];
-      if (localAppData != null && localAppData.isNotEmpty) {
-        dirs.add(Directory('$localAppData\\Microsoft\\Windows\\Fonts'));
-      }
-    } else if (Platform.isLinux) {
-      dirs.add(Directory('/usr/share/fonts'));
-      final home = Platform.environment['HOME'];
-      if (home != null && home.isNotEmpty) {
-        dirs.add(Directory('$home/.local/share/fonts'));
-      }
-    }
+    final env = Platform.environment;
+    final dirs = <Directory>[
+      if (Platform.isWindows) ...[
+        Directory('${env['WINDIR'] ?? r'C:\Windows'}\\Fonts'),
+        if ((env['LOCALAPPDATA'] ?? '').isNotEmpty)
+          Directory('${env['LOCALAPPDATA']}\\Microsoft\\Windows\\Fonts'),
+      ] else if (Platform.isLinux) ...[
+        Directory('/usr/share/fonts'),
+        if ((env['HOME'] ?? '').isNotEmpty)
+          Directory('${env['HOME']}/.local/share/fonts'),
+      ],
+    ];
 
     final seen = <String, LocalFontEntry>{};
     for (final dir in dirs) {
@@ -202,53 +182,37 @@ class BistreFontManager {
       if (dirBytes.length < dirLen) return null;
       final dir = ByteData.sublistView(dirBytes);
 
-      int? nameOffset;
-      int? nameLength;
-      int? headOffset;
-      int? headLength;
-      int? os2Offset;
-      int? os2Length;
+      int? nameOffset, nameLength, headOffset, headLength, os2Offset, os2Length;
       for (var i = 0; i < numTables; i++) {
         final base = i * 16;
         final tag = dir.getUint32(base);
+        final off = dir.getUint32(base + 8), len = dir.getUint32(base + 12);
         if (tag == 0x6E616D65) {
-          // 'name'
-          nameOffset = dir.getUint32(base + 8);
-          nameLength = dir.getUint32(base + 12);
+          (nameOffset, nameLength) = (off, len);
         } else if (tag == 0x68656164) {
-          // 'head'
-          headOffset = dir.getUint32(base + 8);
-          headLength = dir.getUint32(base + 12);
+          (headOffset, headLength) = (off, len);
         } else if (tag == 0x4F532F32) {
-          // 'OS/2'
-          os2Offset = dir.getUint32(base + 8);
-          os2Length = dir.getUint32(base + 12);
+          (os2Offset, os2Length) = (off, len);
         }
       }
-      var isStyled = false;
-      if (headOffset != null &&
-          headLength != null &&
-          headLength >= 46 &&
-          headOffset + 46 <= fileLen) {
-        await raf.setPosition(headOffset + 44);
-        final macBytes = await raf.read(2);
-        if (macBytes.length == 2) {
-          final macStyle = ByteData.sublistView(macBytes).getUint16(0);
-          if ((macStyle & 0x03) != 0) isStyled = true;
+      Future<int?> readU16(int? base, int? len, int delta) async {
+        if (base == null ||
+            len == null ||
+            len < delta + 2 ||
+            base + delta + 2 > fileLen) {
+          return null;
         }
+        await raf!.setPosition(base + delta);
+        final b = await raf!.read(2);
+        return b.length == 2 ? ByteData.sublistView(b).getUint16(0) : null;
       }
-      if (!isStyled &&
-          os2Offset != null &&
-          os2Length != null &&
-          os2Length >= 64 &&
-          os2Offset + 64 <= fileLen) {
-        await raf.setPosition(os2Offset + 62);
-        final selBytes = await raf.read(2);
-        if (selBytes.length == 2) {
-          final fsSel = ByteData.sublistView(selBytes).getUint16(0);
-          // Bit 0: ITALIC, Bit 5: BOLD, Bit 9: OBLIQUE.
-          if ((fsSel & 0x0221) != 0) isStyled = true;
-        }
+
+      var isStyled =
+          ((await readU16(headOffset, headLength, 44)) ?? 0) & 0x03 != 0;
+      if (!isStyled) {
+        // Bit 0: ITALIC, Bit 5: BOLD, Bit 9: OBLIQUE.
+        isStyled =
+            ((await readU16(os2Offset, os2Length, 62)) ?? 0) & 0x0221 != 0;
       }
       if (nameOffset == null || nameLength == null || nameLength < 6) {
         return (familyName: null, isStyled: isStyled);

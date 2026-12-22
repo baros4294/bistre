@@ -359,6 +359,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
           label: name,
           description: ctrl.workspaceRootPath.trim(),
           icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
+          descriptionDirection: TextDirection.ltr,
         ),
     ],
   ];
