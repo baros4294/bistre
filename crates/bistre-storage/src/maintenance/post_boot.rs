@@ -49,7 +49,7 @@ pub(crate) struct StartupCheckOutcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PostBootSignal {
+pub(crate) enum PostBootSignal {
     Waiting,
     RunNow,
     Cancelled,
@@ -335,7 +335,7 @@ fn run_post_boot_pass(
     let has_task_logs = db_path.parent().is_some_and(|dir| {
         std::fs::symlink_metadata(dir.join("task_logs")).is_ok_and(|m| m.is_dir())
     });
-    if !has_task_logs && !checks.deferred_integrity && !checks.fts_check {
+    if !has_task_logs && !checks.fts_check {
         return;
     }
     if is_cancelled(signal) {
@@ -369,7 +369,7 @@ fn run_post_boot_pass(
     }
 }
 
-fn run_post_boot_fts_verification(
+pub(crate) fn run_post_boot_fts_verification(
     ro_conn: &Connection,
     writer_tx: &mpsc::SyncSender<WriterMessage>,
     fts_repair: &FtsRepairContext,

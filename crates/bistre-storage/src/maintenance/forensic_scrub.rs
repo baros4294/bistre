@@ -137,7 +137,7 @@ pub(crate) struct WriterLoopFlags {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WriterTimerEvent {
+pub(crate) enum WriterTimerEvent {
     ForensicScrub,
     FtsRepair,
 }
@@ -171,7 +171,7 @@ pub(crate) fn spawn_writer_thread(
     Ok((writer_tx, handle))
 }
 
-fn run_online_fts_repair(
+pub(crate) fn run_online_fts_repair(
     conn: &mut Connection,
     fts_repair: &FtsRepairContext,
     scrub_deadline: &Mutex<Option<Instant>>,
@@ -358,7 +358,7 @@ pub(crate) fn next_scrub_wait(scrub_deadline: &Mutex<Option<Instant>>) -> Option
     next_writer_wait(scrub_deadline, &empty).map(|(wait, _)| wait)
 }
 
-fn next_writer_wait(
+pub(crate) fn next_writer_wait(
     scrub_deadline: &Mutex<Option<Instant>>,
     repair_deadline: &Mutex<Option<Instant>>,
 ) -> Option<(Duration, WriterTimerEvent)> {

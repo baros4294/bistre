@@ -3,20 +3,27 @@
 //! forensic scrub hardening, and restore `secure-delete` ordering.
 
 use std::sync::atomic::Ordering;
+use std::sync::{Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{AppSettings, DiagnosticKey, MemoryEntryRecord, NodeRole, ThreadMode};
+use bistre_protocol::{
+    AppSettings, DiagnosticKey, MemoryEntryRecord, NodeRole, ThreadMode, lock_or_recover,
+};
 use tempfile::tempdir;
 
-use crate::durability::{FtsSecureDeleteStatus, open_writer_connection, verify_fts5_integrity};
+use crate::durability::{
+    FtsSecureDeleteStatus, open_readonly_connection, open_writer_connection, verify_fts5_integrity,
+};
 use crate::maintenance::forensic_scrub::{
-    KV_FORENSIC_SCRUB_PENDING_KEY, mark_forensic_scrub_pending,
-    run_pending_forensic_scrub_with_quiesce,
+    KV_FORENSIC_SCRUB_PENDING_KEY, WriterTimerEvent, mark_forensic_scrub_pending, next_writer_wait,
+    run_online_fts_repair, run_pending_forensic_scrub_with_quiesce, scrub_fts5_for_forensic_delete,
 };
 use crate::maintenance::fts_repair::{
     FTS_REPAIR_INITIAL_BACKOFF, FTS_REPAIR_MAX_BACKOFF, FTS5_MANIFEST, FtsRepairContext,
-    MAX_FTS_REPAIR_RETRIES, compute_repair_backoff,
+    MAX_FTS_REPAIR_RETRIES, compute_repair_backoff, verify_fts5_integrity_commands,
+    verify_fts5_read_only,
 };
+use crate::maintenance::post_boot::{PostBootSignal, run_post_boot_fts_verification};
 use crate::{SettingsBundleTxInput, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -461,5 +468,165 @@ fn manifest_and_repair_backoff_invariants_are_bounded() -> TestResult {
         prev = delay;
     }
     assert_eq!(compute_repair_backoff(MAX_FTS_REPAIR_RETRIES + 1), None);
+    Ok(())
+}
+
+#[test]
+fn secure_delete_status_and_repair_context_timers_are_exact() -> TestResult {
+    let cases = [
+        (false, false, 0_u8),
+        (true, false, 1_u8),
+        (false, true, 2_u8),
+        (true, true, 3_u8),
+    ];
+    for (nodes_word, memory_entries, bits) in cases {
+        let status = FtsSecureDeleteStatus {
+            nodes_word,
+            memory_entries,
+        };
+        assert_eq!(status.to_bits(), bits);
+        assert_eq!(FtsSecureDeleteStatus::from_bits(bits), status);
+        assert_eq!(status.is_hardened("nodes_fts"), nodes_word);
+        assert_eq!(status.is_hardened("memory_entries_fts"), memory_entries);
+        assert!(!status.is_hardened("nodes_fts_tri"));
+    }
+
+    let ctx = FtsRepairContext::new(false, FtsSecureDeleteStatus::from_bits(3));
+    let before_arm = Instant::now();
+    assert!(ctx.arm_repair(Duration::from_secs(10)));
+    assert!(!ctx.arm_repair(Duration::from_secs(10)));
+    let armed_at = lock_or_recover(&ctx.repair_deadline, "fts_repair_deadline")
+        .ok_or("deadline must be armed")?;
+    assert!(armed_at > before_arm);
+
+    let before_retry = Instant::now();
+    ctx.schedule_retry(Duration::from_secs(10));
+    let retry_at = lock_or_recover(&ctx.repair_deadline, "fts_repair_deadline")
+        .ok_or("retry deadline must be set")?;
+    assert!(retry_at > before_retry);
+
+    ctx.clear_deadline();
+    assert!(lock_or_recover(&ctx.repair_deadline, "fts_repair_deadline").is_none());
+
+    let now = Instant::now();
+    let sooner = now + Duration::from_secs(1);
+    let later = now + Duration::from_secs(5);
+    assert_eq!(
+        next_writer_wait(&Mutex::new(Some(later)), &Mutex::new(Some(sooner))).map(|(_, e)| e),
+        Some(WriterTimerEvent::FtsRepair)
+    );
+    assert_eq!(
+        next_writer_wait(&Mutex::new(Some(sooner)), &Mutex::new(Some(later))).map(|(_, e)| e),
+        Some(WriterTimerEvent::ForensicScrub)
+    );
+    assert_eq!(
+        next_writer_wait(&Mutex::new(Some(sooner)), &Mutex::new(Some(sooner))).map(|(_, e)| e),
+        Some(WriterTimerEvent::FtsRepair)
+    );
+    Ok(())
+}
+
+#[test]
+fn forensic_scrub_skips_missing_vtab_and_preserves_non_corrupt_errors() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("scrub_edges.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    // 1. Read-only connection returns a non-corrupt error and must not mark FTS stale.
+    let ro_conn = open_readonly_connection(&db_path)?;
+    let repair_ctx = FtsRepairContext::new(false, FtsSecureDeleteStatus::from_bits(3));
+    let Err(ro_err) = scrub_fts5_for_forensic_delete(
+        &ro_conn,
+        repair_ctx.secure_delete_status(),
+        Some(&repair_ctx),
+    ) else {
+        return Err("readonly forensic scrub must return an error".into());
+    };
+    assert_ne!(ro_err.key, DiagnosticKey::StorageSearchIndexCorrupt);
+    assert!(!repair_ctx.fts_stale.load(Ordering::Acquire));
+    drop(ro_conn);
+
+    // 2. Dropped trigram table is skipped cleanly instead of failing.
+    let mut conn = open_writer_connection(&db_path, false)?;
+    conn.execute_batch("DROP TABLE nodes_fts_tri;")?;
+    assert!(scrub_fts5_for_forensic_delete(
+        &conn,
+        FtsSecureDeleteStatus::from_bits(3),
+        None
+    )?);
+
+    // 3. Online repair re-arms pending forensic scrub with a future deadline.
+    mark_forensic_scrub_pending(&conn)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('search.fts_stale', '1')",
+        [],
+    )?;
+    repair_ctx.fts_stale.store(true, Ordering::Release);
+    let scrub_deadline = Mutex::new(None);
+    let mut attempts = 1_u32;
+    let before_repair = Instant::now();
+    run_online_fts_repair(&mut conn, &repair_ctx, &scrub_deadline, &mut attempts);
+    assert!(!repair_ctx.fts_stale.load(Ordering::Acquire));
+    assert_eq!(attempts, 0);
+    let armed_scrub = lock_or_recover(&scrub_deadline, "forensic_scrub_deadline")
+        .ok_or("online repair must arm pending forensic scrub deadline")?;
+    assert!(armed_scrub > before_repair);
+    Ok(())
+}
+
+#[test]
+fn verify_fts5_integrity_commands_detects_corrupt_data_and_skips_readonly() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("integrity_cmd.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "Cmd", ThreadMode::Act, None, None)?;
+        storage.append_node(
+            thread.id,
+            None,
+            NodeRole::User,
+            "integrity_command_probe".to_owned(),
+            None,
+        )?;
+        storage.shutdown()?;
+    }
+
+    let ro_conn = open_readonly_connection(&db_path)?;
+    verify_fts5_integrity_commands(&ro_conn)?;
+    drop(ro_conn);
+
+    let conn = open_writer_connection(&db_path, false)?;
+    conn.execute("DELETE FROM nodes_fts_data", [])?;
+    verify_fts5_read_only(&conn)?;
+    let Err(err) = verify_fts5_integrity_commands(&conn) else {
+        return Err("corrupt nodes_fts_data must fail verify_fts5_integrity_commands".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageSearchIndexCorrupt);
+    Ok(())
+}
+
+#[test]
+fn post_boot_cleans_orphan_logs_on_fresh_db_and_skips_fts_check_when_already_stale() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("fresh_logs.sqlite");
+    let logs_dir = dir.path().join("task_logs");
+    std::fs::create_dir_all(&logs_dir)?;
+    let orphan_log = logs_dir.join("orphan_task.log");
+    drop(std::fs::File::create(&orphan_log)?);
+
+    let storage = StorageHandle::open(&db_path)?;
+    storage.flush_post_boot_maintenance();
+    assert!(std::fs::symlink_metadata(&orphan_log).is_err());
+    storage.shutdown()?;
+
+    let ro_conn = open_readonly_connection(&db_path)?;
+    let stale_ctx = FtsRepairContext::new(true, FtsSecureDeleteStatus::from_bits(3));
+    let signal = (Mutex::new(PostBootSignal::RunNow), Condvar::new());
+    let (tx, rx) = mpsc::sync_channel(4);
+    run_post_boot_fts_verification(&ro_conn, &tx, &stale_ctx, &signal);
+    assert!(rx.try_recv().is_err());
     Ok(())
 }

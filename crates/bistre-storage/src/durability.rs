@@ -286,7 +286,7 @@ impl FtsSecureDeleteStatus {
     }
 
     pub(crate) const fn to_bits(self) -> u8 {
-        (self.nodes_word as u8) | ((self.memory_entries as u8) << 1)
+        (self.nodes_word as u8) + ((self.memory_entries as u8) << 1)
     }
 
     pub(crate) const fn from_bits(bits: u8) -> Self {
