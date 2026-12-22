@@ -297,11 +297,11 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("secret.bin");
-        std::fs::write(&file, b"test")?;
+        let _created = std::fs::File::create(&file)?;
         restrict_path_owner_only(dir.path())?;
         restrict_path_owner_only(&file)?;
-        assert!(dir.path().is_dir());
-        assert!(file.is_file());
+        assert!(std::fs::symlink_metadata(dir.path())?.is_dir());
+        assert!(std::fs::symlink_metadata(&file)?.is_file());
         Ok(())
     }
 }

@@ -11,7 +11,7 @@
 //!   [`current_uid`] lets the client compare the socket peer's uid.
 
 #[cfg(windows)]
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 
 #[cfg(any(windows, test))]
 fn denied(detail: &'static str) -> bistre_protocol::BistreError {
@@ -354,7 +354,15 @@ pub fn pipe_server_is_current_user(
     Ok(server_il == client_il && server_il >= min_il)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 handle-based owner-only DACL hardening (SetSecurityInfo, CreateFileW, GetFileInformationByHandle) (R2-E2)."
+)]
+#[path = "pipe_identity_win32.rs"]
+mod win32;
+
+#[cfg(all(not(windows), test))]
 #[path = "pipe_identity_win32.rs"]
 mod win32;
 
