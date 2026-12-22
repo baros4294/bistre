@@ -165,44 +165,35 @@ class ChatHeaderActions extends StatelessWidget {
           },
   );
 
-  List<
-    ({
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback onPressed,
-      bool active,
-      String? sc,
-    })
-  >
-  _headerTools() => [
+  List<(BistreUiIcon, L10nKey, VoidCallback, bool, String?)> _headerTools() => [
     (
-      icon: BistreUiIcon.search,
-      key: L10nKey.shellHeaderSearchMessages,
-      onPressed: onToggleSearch,
-      active: controller.searchPanelOpen,
-      sc: 'search',
+      BistreUiIcon.search,
+      L10nKey.shellHeaderSearchMessages,
+      onToggleSearch,
+      controller.searchPanelOpen,
+      'search',
     ),
     (
-      icon: BistreUiIcon.sliders,
-      key: L10nKey.chatInspectorTitle,
-      onPressed: controller.toggleInspector,
-      active: controller.inspectorOpen,
-      sc: null,
+      BistreUiIcon.sliders,
+      L10nKey.chatInspectorTitle,
+      controller.toggleInspector,
+      controller.inspectorOpen,
+      null,
     ),
     if (canDockInspector)
       (
-        icon: BistreUiIcon.bookOpen,
-        key: L10nKey.paletteSplitView,
-        onPressed: controller.toggleSplitView,
-        active: controller.splitViewOpen,
-        sc: null,
+        BistreUiIcon.bookOpen,
+        L10nKey.paletteSplitView,
+        controller.toggleSplitView,
+        controller.splitViewOpen,
+        null,
       ),
     (
-      icon: BistreUiIcon.server,
-      key: L10nKey.studioTitle,
-      onPressed: controller.toggleStudioPane,
-      active: controller.studioPaneOpen,
-      sc: null,
+      BistreUiIcon.server,
+      L10nKey.studioTitle,
+      controller.toggleStudioPane,
+      controller.studioPaneOpen,
+      null,
     ),
   ];
 
@@ -210,24 +201,22 @@ class ChatHeaderActions extends StatelessWidget {
     BistreLocalizationController l10n,
     bool showKeys,
     void Function({bool immediate}) close,
-  ) {
-    final tools = _headerTools();
-    return [
-      for (var i = 0; i < tools.length; i++)
-        _row(
-          l10n,
-          showKeys,
-          close,
-          tools[i].icon,
-          tools[i].key,
-          tools[i].onPressed,
-          sc: tools[i].sc,
-          active: tools[i].active,
-          auto: i == 0,
-        ),
-      _menuDivider,
-    ];
-  }
+  ) => [
+    for (final (i, (icon, key, onPressed, active, sc))
+        in _headerTools().indexed)
+      _row(
+        l10n,
+        showKeys,
+        close,
+        icon,
+        key,
+        onPressed,
+        sc: sc,
+        active: active,
+        auto: i == 0,
+      ),
+    _menuDivider,
+  ];
 
   Widget _buildMenuList(
     BuildContext hostContext,
@@ -336,8 +325,8 @@ class ChatHeaderActions extends StatelessWidget {
           'new_chat',
         ),
       if (isWide)
-        for (final t in _headerTools())
-          _btn(l10n, t.icon, t.key, t.onPressed, t.active, t.sc),
+        for (final (icon, key, fn, active, sc) in _headerTools())
+          _btn(l10n, icon, key, fn, active, sc),
       _buildOverflowTrigger(context, l10n),
       if (isWide && !sidebarOpen)
         _btn(

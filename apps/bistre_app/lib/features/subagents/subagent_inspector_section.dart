@@ -74,9 +74,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _openConflictSheet(EngineAgentRun run) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = resolveSubRunId(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
@@ -142,9 +140,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = resolveSubRunId(run);
     if (!_busyIds.add(subRunId)) return;
     if (mounted) setState(() {});
     try {
@@ -161,9 +157,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
-    final subId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subId = resolveSubRunId(run);
     final rows =
         widget.controller.session.toolActivitiesByThread[run.threadId] ??
         const <ToolActivityEntry>[];
@@ -187,18 +181,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.subagentTitle),
-          role: InkTextRole.labelStrong,
-          color: theme.inkSecondary,
-        ),
+        InkText.label(l10n.t(L10nKey.subagentTitle), color: theme.inkSecondary),
         const SizedBox(height: 8),
         if (tree.isEmpty)
-          InkText(
-            l10n.t(L10nKey.subagentEmpty),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-          )
+          InkText.compact(l10n.t(L10nKey.subagentEmpty), color: theme.inkMuted)
         else
           for (final node in tree)
             ..._buildSubtree(theme, l10n, node, ceilingMicros),

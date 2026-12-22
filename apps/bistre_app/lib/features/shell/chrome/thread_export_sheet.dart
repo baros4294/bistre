@@ -120,6 +120,18 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     children: [InkText.caption(title, isHeader: true), ...children],
   );
 
+  void _submit() {
+    final l10n = BistreLocalizations.of(context);
+    widget.onClose();
+    _format.run(
+      l10n,
+      widget.controller,
+      branchScope: _branchScope,
+      includeThinking: _includeThinking,
+      includeTools: _includeTools,
+    );
+  }
+
   Widget _buildFooter(BistreLocalizationController l10n) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,25 +158,13 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     ],
   );
 
-  void _submit() {
-    final l10n = BistreLocalizations.of(context);
-    widget.onClose();
-    _format.run(
-      l10n,
-      widget.controller,
-      branchScope: _branchScope,
-      includeThinking: _includeThinking,
-      includeTools: _includeTools,
-    );
-  }
-
   Widget _buildFormatSection(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool stacked,
   ) {
     final tiles = [
-      for (final (fmt, titleKey, sub) in [
+      for (final (fmt, key, sub) in [
         (ChatExportFormat.markdown, L10nKey.chatExportFormatMarkdown, '.md'),
         (
           ChatExportFormat.html,
@@ -173,7 +173,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
         ),
         (ChatExportFormat.json, L10nKey.chatExportFormatJson, '.json'),
       ])
-        _tile(theme, fmt, l10n.t(titleKey), sub),
+        _tile(theme, fmt, l10n.t(key), sub),
     ];
     return _section(l10n.t(L10nKey.chatExportFormat), [
       stacked
@@ -191,8 +191,8 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final stacked =
         isPhoneWidth(context) || textScaleOf(context) >= kHeaderStackTextScale;
     return BistreModalDialog(

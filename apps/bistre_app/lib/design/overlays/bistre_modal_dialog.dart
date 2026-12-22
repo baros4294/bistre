@@ -58,6 +58,7 @@ class BistreModalDialog extends StatelessWidget {
       child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
         GestureDetector(
           behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
           onTap: () {},
           child:
               FolioSurface(

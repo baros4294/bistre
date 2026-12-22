@@ -80,6 +80,7 @@ class PinnedRepliesModal extends StatelessWidget {
       borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s4,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -108,7 +109,6 @@ class PinnedRepliesModal extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s4),
           OwnDirection(
             text: node.content.trim(),
             child: InkText.compact(
@@ -186,6 +186,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
         fadeColor: theme.bgElevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s8,
           children: [
             // The plain summary first: model, tokens, time, cost.
             if (widget.node.usageMeta case final usage?) ...[
@@ -197,26 +198,22 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                         'provider': l10n.isolate(usage.providerName),
                       }),
               ),
-              const SizedBox(height: BistreSpacing.s8),
               UsageBreakdownRows(usage: usage),
-              const SizedBox(height: BistreSpacing.s16),
+              const SizedBox(height: BistreSpacing.s8),
             ],
             if (sources.isNotEmpty) ...[
               InkText.label(
                 l10n.t(L10nKey.chatTurnSources, {'count': sources.length}),
                 color: theme.accentBrass,
               ),
-              const SizedBox(height: BistreSpacing.s8),
-              for (final source in sources) ...[
+              for (final source in sources)
                 GroundingSourceRow(
                   source: source,
                   onOpenLink: () => widget.controller.openLink(source.url),
                   onCopyLink: () =>
                       unawaited(widget.controller.copyText(source.url)),
                 ),
-                const SizedBox(height: BistreSpacing.s4),
-              ],
-              const SizedBox(height: BistreSpacing.s12),
+              const SizedBox(height: BistreSpacing.s4),
             ],
             _foldableCodeBlock(
               l10n,
@@ -265,13 +262,14 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final exchange = widget.exchange;
-    return (const EdgeInsetsDirectional.only(top: BistreSpacing.s12)).pad(
+    return BistreSpacing.only(t: BistreSpacing.s12).pad(
       widget.loading
           ? const SizedBox.shrink()
           : exchange == null
           ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 _foldableCodeBlock(
                   l10n,
@@ -281,7 +279,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                   () => setState(() => _requestOpen = !_requestOpen),
                   onCopy: widget.onCopy,
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 _foldableCodeBlock(
                   l10n,
                   L10nKey.chatTurnRawResponse,
@@ -291,9 +288,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                   onCopy: widget.onCopy,
                 ),
                 if (exchange.truncated)
-                  BistreSpacing.only(
-                    t: BistreSpacing.s4,
-                  ).pad(InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated))),
+                  InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated)),
               ],
             ),
     );
@@ -340,14 +335,6 @@ Widget _foldableCodeBlock(
     ),
   ],
 );
-
-/// Modal previewing a local image or text attachment cleanly with Escape and Android back support.
-/// One action in the file viewer's action row.
-typedef ViewerAction = ({
-  L10nKey label,
-  BistreUiIcon icon,
-  VoidCallback onPressed,
-});
 
 /// The file viewer: pictures zoom and can be copied, text and code show as selectable text, a
 /// sound file plays where the host can play it, and every file can be saved, shown in its
@@ -438,7 +425,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 720.0);
     final att = widget.attachment;
-    final actions = <ViewerAction>[
+    final actions = <Widget>[
       for (final (k, i, cb) in [
         (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
         (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
@@ -451,7 +438,13 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           widget.onOpenFolder,
         ),
       ])
-        if (cb != null) (label: k, icon: i, onPressed: cb),
+        if (cb != null)
+          EngravedButton(
+            label: l10n.t(k),
+            compact: true,
+            icon: i,
+            onPressed: cb,
+          ),
     ];
 
     return _overlayModalFrame(
@@ -477,15 +470,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           : Wrap(
               spacing: BistreSpacing.s8,
               runSpacing: BistreSpacing.s8,
-              children: [
-                for (final a in actions)
-                  EngravedButton(
-                    label: l10n.t(a.label),
-                    compact: true,
-                    icon: a.icon,
-                    onPressed: a.onPressed,
-                  ),
-              ],
+              children: actions,
             ),
     );
   }
@@ -530,10 +515,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           return const SizedBox(height: 48);
         }
         final data = snap.hasError ? null : snap.data;
-        if (data == null) {
-          return _note(theme, l10n.t(L10nKey.viewerNoPreview));
-        }
-        return _textPanel(theme, l10n, data.$1, cut: data.$2);
+        return data == null
+            ? _note(theme, l10n.t(L10nKey.viewerNoPreview))
+            : _textPanel(theme, l10n, data.$1, cut: data.$2);
       },
     );
   }
@@ -581,7 +565,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ],
       ).flexible,
       if (cut)
-        (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
+        BistreSpacing.only(t: BistreSpacing.s8).pad(
           InkText.caption(
             l10n.t(L10nKey.viewerTextCut, {
               'size': l10n.fileSize(kMaxViewerTextBytes),

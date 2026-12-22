@@ -158,8 +158,8 @@ class InspectorUsageSpendSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final hasUsage = totalInputTokens > 0 || totalOutputTokens > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -170,7 +170,29 @@ class InspectorUsageSpendSection extends StatelessWidget {
         ),
         if (hasUsage) ...[
           const SizedBox(height: 8),
-          _buildUsageReadout(theme, l10n),
+          FolioSurface(
+            tone: FolioTone.canvas,
+            padding: const EdgeInsetsDirectional.all(10),
+            borderRadius: 9,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                InkText.caption(
+                  l10n.t(L10nKey.chatTokensMeta, {
+                    'input': totalInputTokens,
+                    'output': totalOutputTokens,
+                  }),
+                  color: theme.inkSecondary,
+                ),
+                if (totalCostMicros > 0)
+                  InkText.label(
+                    formatLocalizedUsd(l10n, totalCostMicros),
+                    color: theme.accentBrass,
+                  ),
+              ],
+            ),
+          ),
         ],
         const SizedBox(height: 10),
         InkText.caption(
@@ -183,77 +205,44 @@ class InspectorUsageSpendSection extends StatelessWidget {
     );
   }
 
-  Widget _buildUsageReadout(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => FolioSurface(
-    tone: FolioTone.canvas,
-    padding: const EdgeInsetsDirectional.all(10),
-    borderRadius: 9,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 2,
+  Widget _buildLimitInput(BistreLocalizationController l10n) => LayoutBuilder(
+    builder: (context, constraints) => Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: limitInvalid
+          ? WrapCrossAlignment.start
+          : WrapCrossAlignment.center,
       children: [
-        InkText.caption(
-          l10n.t(L10nKey.chatTokensMeta, {
-            'input': totalInputTokens,
-            'output': totalOutputTokens,
-          }),
-          color: theme.inkSecondary,
+        SizedBox(
+          width: math.min(constraints.maxWidth, hasActiveLimit ? 112.0 : 164.0),
+          child: QuillInput(
+            controller: limitController,
+            focusNode: limitFocusNode,
+            placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+            semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
+            errorText: limitInvalid
+                ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+                : null,
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            onChanged: (_) => onLimitChanged(),
+            onSubmitted: onApplyLimit,
+          ),
         ),
-        if (totalCostMicros > 0)
-          InkText.label(
-            formatLocalizedUsd(l10n, totalCostMicros),
-            color: theme.accentBrass,
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+          compact: true,
+          onPressed: onApplyLimit,
+        ),
+        if (hasActiveLimit)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsProfileAvatarClear),
+            compact: true,
+            onPressed: onRemoveLimit,
           ),
       ],
     ),
-  );
-
-  Widget _buildLimitInput(BistreLocalizationController l10n) => LayoutBuilder(
-    builder: (context, constraints) {
-      final fieldWidth = math.min(
-        constraints.maxWidth,
-        hasActiveLimit ? 112.0 : 164.0,
-      );
-      return Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: limitInvalid
-            ? WrapCrossAlignment.start
-            : WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: fieldWidth,
-            child: QuillInput(
-              controller: limitController,
-              focusNode: limitFocusNode,
-              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-              semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
-              errorText: limitInvalid
-                  ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
-                  : null,
-              maxLines: 1,
-              compact: true,
-              submitOnEnter: false,
-              onChanged: (_) => onLimitChanged(),
-              onSubmitted: onApplyLimit,
-            ),
-          ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-            compact: true,
-            onPressed: onApplyLimit,
-          ),
-          if (hasActiveLimit)
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsProfileAvatarClear),
-              compact: true,
-              onPressed: onRemoveLimit,
-            ),
-        ],
-      );
-    },
   );
 }
 
@@ -266,38 +255,39 @@ class InspectorActionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final canMutate =
         !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
-    Widget act(
-      L10nKey k,
-      BistreUiIcon icon,
-      VoidCallback? fn, [
-      Color? color,
-    ]) => EngravedButton(
-      label: l10n.t(k),
-      compact: true,
-      leading: BistreIcon(icon, size: 13, color: color),
-      onPressed: fn,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        act(
-          L10nKey.chatCompactAction,
-          BistreUiIcon.document,
-          !controller.isStreaming && controller.visibleBranchNodes.length > 4
+        EngravedButton(
+          label: l10n.t(L10nKey.chatCompactAction),
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.document,
+            size: 13,
+            color: theme.inkSecondary,
+          ),
+          onPressed:
+              !controller.isStreaming &&
+                  controller.visibleBranchNodes.length > 4
               ? () => unawaited(controller.compactActiveThread())
               : null,
-          theme.inkSecondary,
         ),
-        act(
-          L10nKey.chatInspectorSummarizeNewChat,
-          BistreUiIcon.newChat,
-          canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
-          theme.inkSecondary,
+        EngravedButton(
+          label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.newChat,
+            size: 13,
+            color: theme.inkSecondary,
+          ),
+          onPressed: canMutate
+              ? () => unawaited(controller.summarizeIntoNewChat())
+              : null,
         ),
         // Clearing cannot be undone: the first press asks, the second clears.
         BistreTwoPressConfirmButton.labeled(
@@ -322,28 +312,27 @@ Widget buildInspectorProjectDropdown(
   EngineThread thread,
 ) {
   final selectedId = ctrl.projectOf(thread)?.id ?? '';
-  final options = <BistreDropdownOption<String>>[
-    BistreDropdownOption<String>(
-      value: '',
-      label: l10n.t(L10nKey.chatInspectorNoProject),
-    ),
-    for (final p in ctrl.projects)
-      BistreDropdownOption<String>(
-        value: p.id,
-        label: p.name,
-        leading: BistreUiIcon.folder.glyph(
-          13,
-          selectedId == p.id ? theme.accentBrass : theme.inkMuted,
-        ),
-      ),
-  ];
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
     children: [
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
-      const SizedBox(height: 6),
       BistreDropdown<String>(
-        options: options,
+        options: [
+          BistreDropdownOption<String>(
+            value: '',
+            label: l10n.t(L10nKey.chatInspectorNoProject),
+          ),
+          for (final p in ctrl.projects)
+            BistreDropdownOption<String>(
+              value: p.id,
+              label: p.name,
+              leading: BistreUiIcon.folder.glyph(
+                13,
+                selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+              ),
+            ),
+        ],
         selected: selectedId,
         semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
         alignStart: true,

@@ -246,6 +246,8 @@ class SubagentDirectComposer extends StatelessWidget {
   final void Function({bool interrupt}) onSubmit;
 
   Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
     onKeyEvent: onKeyEvent,
     child: bistrePanel(
       theme.bgSurface,
@@ -292,13 +294,6 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    Widget btn(L10nKey k, VoidCallback fn, {bool primary = false}) =>
-        EngravedButton(
-          label: l10n.t(k),
-          compact: true,
-          primary: primary,
-          onPressed: sendingControl ? null : fn,
-        );
     return const EdgeInsetsDirectional.all(12).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -309,22 +304,25 @@ class SubagentDirectComposer extends StatelessWidget {
             spacing: 8,
             runSpacing: 6,
             alignment: WrapAlignment.end,
-            children: run.isActive
-                ? [
-                    btn(L10nKey.subagentActionSteer, onSubmit),
-                    btn(
-                      L10nKey.subagentActionInterruptContinue,
-                      () => onSubmit(interrupt: true),
-                      primary: true,
-                    ),
-                  ]
-                : [
-                    btn(
-                      L10nKey.subagentActionRedirect,
-                      onSubmit,
-                      primary: true,
-                    ),
-                  ],
+            children: [
+              for (final (k, fn, primary)
+                  in run.isActive
+                      ? [
+                          (L10nKey.subagentActionSteer, onSubmit, false),
+                          (
+                            L10nKey.subagentActionInterruptContinue,
+                            () => onSubmit(interrupt: true),
+                            true,
+                          ),
+                        ]
+                      : [(L10nKey.subagentActionRedirect, onSubmit, true)])
+                EngravedButton(
+                  label: l10n.t(k),
+                  compact: true,
+                  primary: primary,
+                  onPressed: sendingControl ? null : fn,
+                ),
+            ],
           ),
         ],
       ),

@@ -71,6 +71,8 @@ class InlineFindBar extends StatelessWidget {
                 'total': total,
               });
         return Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
           onKeyEvent: (_, event) => _handleKeyEvent(event),
           child: Wrap(
             spacing: 6,

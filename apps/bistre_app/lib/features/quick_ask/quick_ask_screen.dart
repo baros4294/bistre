@@ -69,17 +69,14 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   }
 
   void _onShown() {
-    if (!mounted) return;
-    _composerFocus.requestFocus();
+    if (mounted) _composerFocus.requestFocus();
   }
 
   void _handleEscape() {
     if (AnchoredPopoverRegistry.dismissTop()) return;
     if (_modelPopoverCtrl.isShowing) {
       _modelPopoverCtrl.hide();
-      return;
-    }
-    if (!_pinned) {
+    } else if (!_pinned) {
       unawaited(BistreQuickAskHost.hideQuickAskWindow());
     }
   }
@@ -121,17 +118,16 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     setState(() => _attachingClipboard = true);
     try {
       final ctrl = widget.controller;
-      final readFiles =
-          widget.onReadClipboardAttachments ??
-          BistreDesktopHost.clipboardAttachments;
-      final media = await readFiles();
+      final media =
+          await (widget.onReadClipboardAttachments ??
+              BistreDesktopHost.clipboardAttachments)();
       var attached = false;
       for (final path in media.files) {
         final before = ctrl.attachments.length;
         ctrl.attachLocalFile(path);
         if (ctrl.attachments.length > before) attached = true;
       }
-      if (!attached && media.png != null && media.png!.isNotEmpty) {
+      if (!attached && (media.png?.isNotEmpty ?? false)) {
         attached = await ctrl.attachInsertedImage(
           mimeType: 'image/png',
           bytes: media.png,
@@ -153,9 +149,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           attached = true;
         }
       }
-      if (!attached && mounted) {
-        ctrl.showToast(L10nKey.quickAskClipboardEmpty);
-      }
+      if (!attached && mounted) ctrl.showToast(L10nKey.quickAskClipboardEmpty);
     } finally {
       if (mounted) {
         setState(() => _attachingClipboard = false);
@@ -178,27 +172,32 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
       },
-      child: Focus(
-        child: bistrePanel(
-          theme.bgCanvas,
-          child: ListenableBuilder(
-            listenable: ctrl,
-            builder: (context, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _buildHeader(theme, l10n, ctrl),
-                _buildBody(theme, l10n, ctrl).exp,
-                _buildToastBanner(theme, l10n, ctrl),
-                _buildComposer(theme, l10n, ctrl),
-              ],
+      child: Actions(
+        actions: const <Type, Action<Intent>>{},
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          child: bistrePanel(
+            theme.bgCanvas,
+            child: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _buildHeader(theme, l10n, ctrl),
+                  _buildBody(theme, l10n, ctrl).exp,
+                  _buildToastBanner(theme, l10n, ctrl),
+                  _buildComposer(theme, l10n, ctrl),
+                ],
+              ),
             ),
           ),
         ),
@@ -270,42 +269,42 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) {
-    final modelLabel = ctrl.activeProviderModelDisplay.isNotEmpty
-        ? ctrl.activeProviderModelDisplay
-        : l10n.t(L10nKey.quickAskTitle);
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        border: Border(bottom: BorderSide(color: theme.borderHairline)),
-      ),
-      child: Row(
-        children: [
-          _buildModelPill(theme, modelLabel).exp,
-          const SizedBox(width: 6),
-          _iconBtn(
-            BistreUiIcon.newChat,
-            l10n.t(L10nKey.sidebarNewFolio),
-            () => unawaited(_startNewChat()),
-          ),
-          _iconBtn(
-            _pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-            l10n.t(_pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
-            () => unawaited(_togglePin()),
-            active: _pinned,
-            selected: _pinned,
-          ),
-          _iconBtn(
-            BistreUiIcon.exportIcon,
-            l10n.t(L10nKey.quickAskOpenInMain),
-            () => unawaited(_openInMain()),
-          ),
-        ],
-      ),
-    );
-  }
+  ) => Container(
+    height: 44,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    decoration: BoxDecoration(
+      color: theme.bgSurface,
+      border: Border(bottom: BorderSide(color: theme.borderHairline)),
+    ),
+    child: Row(
+      children: [
+        _buildModelPill(
+          theme,
+          ctrl.activeProviderModelDisplay.isNotEmpty
+              ? ctrl.activeProviderModelDisplay
+              : l10n.t(L10nKey.quickAskTitle),
+        ).exp,
+        const SizedBox(width: 6),
+        _iconBtn(
+          BistreUiIcon.newChat,
+          l10n.t(L10nKey.sidebarNewFolio),
+          () => unawaited(_startNewChat()),
+        ),
+        _iconBtn(
+          _pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+          l10n.t(_pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
+          () => unawaited(_togglePin()),
+          active: _pinned,
+          selected: _pinned,
+        ),
+        _iconBtn(
+          BistreUiIcon.exportIcon,
+          l10n.t(L10nKey.quickAskOpenInMain),
+          () => unawaited(_openInMain()),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildBody(
     BistreThemeData theme,
