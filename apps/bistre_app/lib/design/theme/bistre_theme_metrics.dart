@@ -152,16 +152,6 @@ class BistreTypography {
     1.52,
     mono: true,
   );
-
-  static TextStyle kbdKey(Color color, {BistreTypographyConfig config = _d}) =>
-      _style(
-        color,
-        config,
-        (config.baseFontSizePx - 3.5).clamp(10.0, 16.0),
-        1.25,
-        weight: FontWeight.w600,
-        mono: true,
-      );
 }
 
 /// Frequency-aware motion policy honoring `MediaQuery.maybeReduceMotionOf` (ADR-0011).
