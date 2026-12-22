@@ -45,8 +45,25 @@ const REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL: &str = r"DELETE FROM tool_exec
 pub(crate) fn apply_v18_to_v19_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     apply_subagent_schema_v19(tx)?;
     ensure_tool_execution_intents_cascade(tx)?;
-    drop_retired_story_tables(tx)?;
-    apply_memory_fts_v19(tx)?;
+    for (kind, names) in [
+        ("INDEX", RETIRED_STORY_INDEXES.as_slice()),
+        ("TABLE", RETIRED_STORY_TABLES.as_slice()),
+    ] {
+        for name in names {
+            tx.execute_batch(&format!("DROP {kind} IF EXISTS {name};"))
+                .map_err(map_sqlite_err)?;
+        }
+    }
+    if let Some(entry) = crate::maintenance::fts_repair::FTS5_MANIFEST
+        .iter()
+        .find(|e| e.table == "memory_entries_fts")
+    {
+        tx.execute_batch(&format!(
+            "{}; {}; INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
+            entry.create_vtab_sql, entry.create_triggers_sql
+        ))
+        .map_err(map_sqlite_err)?;
+    }
     Ok(())
 }
 
@@ -83,33 +100,6 @@ fn ensure_tool_execution_intents_cascade(tx: &Transaction<'_>) -> BistreResult<(
         .is_some_and(|s| !s.to_ascii_uppercase().contains("ON DELETE CASCADE"))
     {
         tx.execute_batch(REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL)
-            .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn drop_retired_story_tables(tx: &Transaction<'_>) -> BistreResult<()> {
-    for index in RETIRED_STORY_INDEXES {
-        tx.execute_batch(&format!("DROP INDEX IF EXISTS {index};"))
-            .map_err(map_sqlite_err)?;
-    }
-    for table in RETIRED_STORY_TABLES {
-        tx.execute_batch(&format!("DROP TABLE IF EXISTS {table};"))
-            .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn apply_memory_fts_v19(tx: &Transaction<'_>) -> BistreResult<()> {
-    let spec = crate::maintenance::fts_repair::FTS5_MANIFEST
-        .iter()
-        .find(|entry| entry.table == "memory_entries_fts");
-    if let Some(entry) = spec {
-        tx.execute_batch(entry.create_vtab_sql)
-            .map_err(map_sqlite_err)?;
-        tx.execute_batch(entry.create_triggers_sql)
-            .map_err(map_sqlite_err)?;
-        tx.execute_batch("INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');")
             .map_err(map_sqlite_err)?;
     }
     Ok(())

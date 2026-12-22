@@ -46,8 +46,11 @@ impl StorageHandle {
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
     /// online Backup API through a quiesce-aware pooled reader (`R2-S4`).
     pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
-        let conn = self.open_reader()?;
-        vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
+        vacuum_into_atomic(
+            &*self.open_reader()?,
+            dest_path,
+            DiagnosticKey::ExportFailed,
+        )
     }
 
     /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and

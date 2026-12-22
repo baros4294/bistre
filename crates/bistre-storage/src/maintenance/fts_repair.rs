@@ -85,11 +85,11 @@ pub(crate) struct FtsRepairContext {
 
 impl FtsRepairContext {
     pub(crate) fn new(fts_stale: bool, status: FtsSecureDeleteStatus) -> Self {
-        let initial_deadline = fts_stale.then(|| Instant::now() + FTS_REPAIR_COALESCE_DELAY);
+        let initial = fts_stale.then(|| Instant::now() + FTS_REPAIR_COALESCE_DELAY);
         Self {
             fts_stale: Arc::new(AtomicBool::new(fts_stale)),
             fts_secure_delete: Arc::new(AtomicU8::new(status.to_bits())),
-            repair_deadline: Arc::new(Mutex::new(initial_deadline)),
+            repair_deadline: Arc::new(Mutex::new(initial)),
         }
     }
 
@@ -114,7 +114,6 @@ impl FtsRepairContext {
     }
 
     /// Marks `fts_stale = true` in memory and arms the coalesced repair deadline.
-    /// Returns `true` if a new deadline was armed (caller should wake the writer thread).
     pub(crate) fn mark_stale_and_arm(&self) -> bool {
         self.fts_stale.store(true, Ordering::Release);
         self.arm_repair(FTS_REPAIR_COALESCE_DELAY)
@@ -134,33 +133,23 @@ impl FtsRepairContext {
 /// Returns `None` once [`MAX_FTS_REPAIR_RETRIES`] is reached.
 #[must_use]
 pub(crate) fn compute_repair_backoff(attempt: u32) -> Option<Duration> {
-    if attempt == 0 || attempt > MAX_FTS_REPAIR_RETRIES {
-        return None;
-    }
-    let shift = attempt.saturating_sub(1).min(16);
-    let factor = 1_u32.checked_shl(shift).unwrap_or(u32::MAX);
-    Some(
+    (1..=MAX_FTS_REPAIR_RETRIES).contains(&attempt).then(|| {
+        let factor = 1_u32.checked_shl((attempt - 1).min(16)).unwrap_or(u32::MAX);
         FTS_REPAIR_INITIAL_BACKOFF
             .saturating_mul(factor)
-            .min(FTS_REPAIR_MAX_BACKOFF),
-    )
+            .min(FTS_REPAIR_MAX_BACKOFF)
+    })
 }
 
 fn fts_corrupt(detail: String) -> BistreError {
     BistreError::with_detail(DiagnosticKey::StorageSearchIndexCorrupt, detail)
 }
 
-fn trigger_exists(conn: &Connection, name: &str) -> BistreResult<bool> {
-    query_exists(
-        conn,
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",
-        name,
-    )
-}
-
-/// Read-only FTS5 manifest check: verifies virtual table existence, all nine sync triggers in
+/// Read-only FTS5 manifest check: verifies virtual table existence, all sync triggers in
 /// `sqlite_master`, and row-count parity against each backing table via `{table}_docsize`.
 pub(crate) fn verify_fts5_read_only(conn: &Connection) -> BistreResult<()> {
+    const TRIGGER_SQL: &str =
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)";
     for entry in &FTS5_MANIFEST {
         if !fts_table_exists(conn, entry.backing_table)? {
             continue;
@@ -169,18 +158,23 @@ pub(crate) fn verify_fts5_read_only(conn: &Connection) -> BistreResult<()> {
             return Err(fts_corrupt(format!("fts5_missing_table:{}", entry.table)));
         }
         for trigger in entry.trigger_names {
-            if !trigger_exists(conn, trigger)? {
+            if !query_exists(conn, TRIGGER_SQL, trigger)? {
                 return Err(fts_corrupt(format!("fts5_missing_trigger:{trigger}")));
             }
         }
-        let backing_sql = format!("SELECT COUNT(*) FROM {}", entry.backing_table);
-        let docsize_sql = format!("SELECT COUNT(*) FROM {}_docsize", entry.table);
-        let backing_count: i64 = conn
-            .query_row(&backing_sql, [], |r| r.get(0))
-            .map_err(map_sqlite_err)?;
-        let fts_count: i64 = conn
-            .query_row(&docsize_sql, [], |r| r.get(0))
-            .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
+        let backing_count: i64 = crate::query_one(
+            conn,
+            &format!("SELECT COUNT(*) FROM {}", entry.backing_table),
+            [],
+            |r| r.get(0),
+        )?;
+        let fts_count: i64 = crate::query_one(
+            conn,
+            &format!("SELECT COUNT(*) FROM {}_docsize", entry.table),
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
         let drifted = if entry.external_content {
             backing_count != fts_count
         } else {
@@ -210,12 +204,8 @@ pub(crate) fn verify_fts5_integrity_commands(conn: &Connection) -> BistreResult<
         );
         match conn.execute(&sql, []) {
             Ok(_) => {}
-            Err(SqlErr::SqliteFailure(ffi_err, _)) if ffi_err.code == ErrorCode::ReadOnly => {
-                return Ok(());
-            }
-            Err(_) => {
-                return Err(fts_corrupt(format!("fts5_integrity_check:{}", entry.table)));
-            }
+            Err(SqlErr::SqliteFailure(e, _)) if e.code == ErrorCode::ReadOnly => return Ok(()),
+            Err(_) => return Err(fts_corrupt(format!("fts5_integrity_check:{}", entry.table))),
         }
     }
     Ok(())
@@ -234,50 +224,38 @@ pub(crate) fn rebuild_fts5_manifest_tx(tx: &mut Transaction<'_>) -> BistreResult
         if !fts_table_exists(tx, entry.backing_table)? {
             continue;
         }
-        if !entry.external_content {
-            crate::schema_v22::rebuild_cjk_index_tx(tx)?;
-            tx.execute_batch(entry.create_triggers_sql)
-                .map_err(map_sqlite_err)?;
-            continue;
-        }
-        let rebuild_sql = format!("INSERT INTO {t}({t}) VALUES('rebuild');", t = entry.table);
-        let fast_ok = if fts_table_exists(tx, entry.table)? {
-            let mut sp = tx.savepoint().map_err(map_sqlite_err)?;
-            match sp.execute_batch(&rebuild_sql) {
-                Ok(()) => {
-                    sp.commit().map_err(map_sqlite_err)?;
-                    true
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        table = entry.table,
-                        error = %err,
-                        "FTS5 rebuild failed; falling back to DROP and CREATE VIRTUAL TABLE"
-                    );
-                    if let Err(rb_err) = sp.rollback() {
-                        tracing::debug!(
-                            table = entry.table,
-                            error = %rb_err,
-                            "FTS5 rebuild savepoint rollback failed"
-                        );
+        if entry.external_content {
+            let rebuild_sql = format!("INSERT INTO {t}({t}) VALUES('rebuild');", t = entry.table);
+            let fast_ok = if fts_table_exists(tx, entry.table)? {
+                let mut sp = tx.savepoint().map_err(map_sqlite_err)?;
+                match sp.execute_batch(&rebuild_sql) {
+                    Ok(()) => {
+                        sp.commit().map_err(map_sqlite_err)?;
+                        true
                     }
-                    false
+                    Err(err) => {
+                        tracing::warn!(table = entry.table, error = %err, "FTS5 rebuild failed; falling back to DROP+CREATE");
+                        if let Err(rb) = sp.rollback() {
+                            tracing::debug!(table = entry.table, error = %rb, "FTS5 rebuild savepoint rollback failed");
+                        }
+                        false
+                    }
                 }
+            } else {
+                false
+            };
+            if !fast_ok {
+                tx.execute_batch(&format!(
+                    "DROP TABLE IF EXISTS {}; {}; {}",
+                    entry.table, entry.create_vtab_sql, rebuild_sql
+                ))
+                .map_err(map_sqlite_err)?;
             }
         } else {
-            false
-        };
-        if !fast_ok {
-            tx.execute_batch(&format!("DROP TABLE IF EXISTS {};", entry.table))
-                .map_err(map_sqlite_err)?;
-            tx.execute_batch(entry.create_vtab_sql)
-                .map_err(map_sqlite_err)?;
-            tx.execute_batch(&rebuild_sql).map_err(map_sqlite_err)?;
+            crate::schema_v22::rebuild_cjk_index_tx(tx)?;
         }
         tx.execute_batch(entry.create_triggers_sql)
             .map_err(map_sqlite_err)?;
     }
-    tx.execute("DELETE FROM kv_meta WHERE key = 'search.fts_stale'", [])
-        .map_err(map_sqlite_err)?;
-    Ok(())
+    crate::boot_snapshot::delete_kv_meta_on(tx, "search.fts_stale")
 }

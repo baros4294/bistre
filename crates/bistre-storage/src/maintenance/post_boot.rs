@@ -150,9 +150,7 @@ pub(crate) fn record_full_integrity_verified_on(
 }
 
 fn verify_db_quick_check(conn: &Connection) -> BistreResult<()> {
-    let status: String = conn
-        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-        .map_err(map_sqlite_err)?;
+    let status: String = crate::query_one(conn, "PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if !status.eq_ignore_ascii_case("ok") {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageIoError,
@@ -203,13 +201,13 @@ pub(crate) fn evaluate_startup_integrity(
     let has_clean_marker = get_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY)?.as_deref() == Some("1");
     let last_check_ms =
         get_kv_meta_on(conn, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY)?.and_then(|raw| {
-            match raw.parse::<i64>() {
-                Ok(ts) => Some(ts),
-                Err(err) => {
+            raw.parse::<i64>().map_or_else(
+                |err| {
                     tracing::debug!(error = %err, "ignoring invalid last_full_integrity_check_ms");
                     None
-                }
-            }
+                },
+                Some,
+            )
         });
     if has_clean_marker && wal_clean_before_open {
         verify_clean_file_size(conn, db_path)?;
@@ -335,16 +333,13 @@ fn run_post_boot_pass(
     let has_task_logs = db_path.parent().is_some_and(|dir| {
         std::fs::symlink_metadata(dir.join("task_logs")).is_ok_and(|m| m.is_dir())
     });
-    if !has_task_logs && !checks.fts_check {
-        return;
-    }
-    if is_cancelled(signal) {
+    if !has_task_logs && !checks.fts_check || is_cancelled(signal) {
         return;
     }
     let Ok(ro_conn) = open_readonly_connection(db_path).inspect_err(|err| {
         tracing::warn!(
             key = err.key.as_key(),
-            "post-boot maintenance could not open read-only connection"
+            "post-boot could not open read-only conn"
         );
     }) else {
         return;
@@ -359,13 +354,17 @@ fn run_post_boot_pass(
         run_post_boot_fts_verification(&ro_conn, writer_tx, fts_repair, signal);
     }
     if !checks.deferred_integrity || is_cancelled(signal) {
-        drop(ro_conn);
         return;
     }
     let res = verify_db_integrity(&ro_conn, db_path);
     drop(ro_conn);
     if shared.finish_verify(res).is_ok() && !is_cancelled(signal) {
-        persist_last_full_check_async(writer_tx, now_unix_ms());
+        let now_ms = now_unix_ms();
+        run_post_boot_writer_task(
+            writer_tx,
+            "storage.last_full_integrity_check_ms",
+            move |c| record_full_integrity_verified_on(c, now_ms),
+        );
     }
 }
 
@@ -389,23 +388,20 @@ pub(crate) fn run_post_boot_fts_verification(
         {
             return Ok(());
         }
-        match reply_rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(res) => res,
-            Err(err) => {
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or_else(|err| {
                 tracing::debug!(error = %err, "timed out waiting for FTS5 integrity-check");
                 Ok(())
-            }
-        }
+            })
     });
     if let Err(err) = fts_res {
-        tracing::warn!(
-            key = err.key.as_key(),
-            detail = ?err.detail_code,
-            "post-boot FTS5 verification detected drift or corruption; scheduling background repair"
-        );
+        tracing::warn!(key = err.key.as_key(), detail = ?err.detail_code, "post-boot FTS5 check failed; scheduling repair");
         fts_repair.fts_stale.store(true, Ordering::Release);
         if !is_cancelled(signal) {
-            persist_fts_stale_async(writer_tx);
+            run_post_boot_writer_task(writer_tx, "search.fts_stale", |c| {
+                set_kv_meta_on(c, "search.fts_stale", "1")
+            });
             if fts_repair.arm_repair(FTS_REPAIR_COALESCE_DELAY)
                 && writer_tx.try_send(WriterMessage::Wake).is_err()
             {
@@ -415,49 +411,31 @@ pub(crate) fn run_post_boot_fts_verification(
     }
 }
 
-fn persist_fts_stale_async(writer_tx: &mpsc::SyncSender<WriterMessage>) {
+fn run_post_boot_writer_task(
+    writer_tx: &mpsc::SyncSender<WriterMessage>,
+    label: &'static str,
+    op: impl FnOnce(&Connection) -> BistreResult<()> + Send + 'static,
+) {
     let (reply_tx, reply_rx) = mpsc::sync_channel(1);
     let task: crate::WriteTask = Box::new(move |conn_slot| {
         let res = match conn_slot.as_ref() {
-            Some(conn) => set_kv_meta_on(conn, "search.fts_stale", "1").inspect_err(|err| {
+            Some(conn) => op(conn).inspect_err(|err| {
                 tracing::warn!(
                     key = err.key.as_key(),
-                    "could not persist search.fts_stale during post-boot check"
+                    label,
+                    "post-boot writer persist failed"
                 );
             }),
             None => Err(crate::writer_poisoned_error()),
         };
         if reply_tx.send(res).is_err() {
-            tracing::debug!("post-boot fts_stale caller stopped waiting");
+            tracing::debug!(label, "post-boot writer caller stopped waiting");
         }
     });
     if writer_tx.try_send(WriterMessage::Execute(task)).is_ok()
         && let Err(err) = reply_rx.recv_timeout(Duration::from_secs(2))
     {
-        tracing::debug!(error = %err, "timed out waiting for search.fts_stale write");
-    }
-}
-
-fn persist_last_full_check_async(writer_tx: &mpsc::SyncSender<WriterMessage>, now_ms: i64) {
-    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-    let task: crate::WriteTask = Box::new(move |conn_slot| {
-        let res = match conn_slot.as_ref() {
-            Some(conn) => record_full_integrity_verified_on(conn, now_ms).inspect_err(|err| {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "could not persist storage.last_full_integrity_check_ms"
-                );
-            }),
-            None => Err(crate::writer_poisoned_error()),
-        };
-        if reply_tx.send(res).is_err() {
-            tracing::debug!("post-boot timestamp caller stopped waiting");
-        }
-    });
-    if writer_tx.try_send(WriterMessage::Execute(task)).is_ok()
-        && let Err(err) = reply_rx.recv_timeout(Duration::from_secs(2))
-    {
-        tracing::debug!(error = %err, "timed out waiting for integrity timestamp write");
+        tracing::debug!(error = %err, label, "timed out waiting for post-boot writer task");
     }
 }
 
@@ -487,10 +465,7 @@ impl StorageHandle {
     }
 
     pub fn verify_integrity_now(&self) -> BistreResult<()> {
-        let res = {
-            let ro_conn = self.open_reader()?;
-            verify_db_integrity(&ro_conn, &self.db_path)
-        };
+        let res = verify_db_integrity(&*self.open_reader()?, &self.db_path);
         self.post_boot.shared.finish_verify(res)?;
         let now_ms = now_unix_ms();
         if let Err(err) = self.write(move |conn| record_full_integrity_verified_on(conn, now_ms)) {

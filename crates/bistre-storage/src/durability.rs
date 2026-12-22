@@ -212,13 +212,8 @@ pub(crate) fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 /// Enforces `0o600` permissions on the SQLite DB file and its `-wal`/`-shm` sidecars (`A-049`).
 pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
-    let paths = [
-        db_path.to_path_buf(),
-        append_os_suffix(db_path, "-wal"),
-        append_os_suffix(db_path, "-shm"),
-    ];
-    for path in paths {
-        if let Err(err) = restrict_file_permissions(&path)
+    for suffix in ["", "-wal", "-shm"] {
+        if let Err(err) = restrict_file_permissions(&append_os_suffix(db_path, suffix))
             && err.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(error = %err, "could not harden sqlite sidecar permissions");
@@ -382,11 +377,12 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
-    let fk_violations: i64 = conn
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
-            r.get(0)
-        })
-        .map_err(map_sqlite_err)?;
+    let fk_violations: i64 = crate::query_one(
+        conn,
+        "SELECT COUNT(*) FROM pragma_foreign_key_check",
+        [],
+        |r| r.get(0),
+    )?;
     if fk_violations != 0 {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageIoError,

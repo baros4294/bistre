@@ -62,20 +62,21 @@ pub(crate) fn scrub_fts5_for_forensic_delete(
         if fts_secure_delete.is_hardened(table) || !fts_table_exists(conn, table)? {
             continue;
         }
-        let opt_sql = format!("INSERT INTO {table}({table}) VALUES('optimize')");
-        let reb_sql = format!("INSERT INTO {table}({table}) VALUES('rebuild')");
-        if let Err(opt_raw) = conn.execute(&opt_sql, [])
-            && let Err(reb_raw) = conn.execute(&reb_sql, [])
-        {
-            let opt_err = map_sqlite_err(opt_raw);
-            let reb_err = map_sqlite_err(reb_raw);
-            let is_fts_corrupt = reb_err.key == DiagnosticKey::StorageSearchIndexCorrupt
-                || opt_err.key == DiagnosticKey::StorageSearchIndexCorrupt;
-            if is_fts_corrupt {
-                if let Err(mark_err) = set_kv_meta_on(conn, "search.fts_stale", "1") {
+        if let Err(opt_raw) = conn.execute(
+            &format!("INSERT INTO {table}({table}) VALUES('optimize')"),
+            [],
+        ) && let Err(reb_raw) = conn.execute(
+            &format!("INSERT INTO {table}({table}) VALUES('rebuild')"),
+            [],
+        ) {
+            let (opt_err, reb_err) = (map_sqlite_err(opt_raw), map_sqlite_err(reb_raw));
+            if reb_err.key == DiagnosticKey::StorageSearchIndexCorrupt
+                || opt_err.key == DiagnosticKey::StorageSearchIndexCorrupt
+            {
+                if let Err(err) = set_kv_meta_on(conn, "search.fts_stale", "1") {
                     tracing::error!(
-                        key = mark_err.key.as_key(),
-                        "forensic scrub corrupt FTS5: failed to persist search.fts_stale"
+                        key = err.key.as_key(),
+                        "forensic scrub: failed to persist search.fts_stale"
                     );
                 }
                 if let Some(repair) = fts_repair {
@@ -177,28 +178,26 @@ pub(crate) fn run_online_fts_repair(
     scrub_deadline: &Mutex<Option<Instant>>,
     repair_attempts: &mut u32,
 ) {
-    let still_stale = crate::search::rebuild_stale_search_index(conn);
-    if !still_stale {
+    if !crate::search::rebuild_stale_search_index(conn) {
         match enable_fts5_secure_delete(conn) {
             Ok(status) => fts_repair.set_secure_delete_status(status),
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                "failed to re-apply FTS5 secure-delete after online repair"
-            ),
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "FTS5 secure-delete re-apply failed");
+            }
         }
         fts_repair.fts_stale.store(false, Ordering::Release);
         *repair_attempts = 0;
         match is_forensic_scrub_pending(conn) {
             Ok(true) => {
-                let mut guard = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
-                if guard.is_none() {
-                    *guard = Some(Instant::now() + FORENSIC_SCRUB_COALESCE_DELAY);
+                let mut g = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
+                if g.is_none() {
+                    *g = Some(Instant::now() + FORENSIC_SCRUB_COALESCE_DELAY);
                 }
             }
             Ok(false) => {}
             Err(err) => tracing::warn!(
                 key = err.key.as_key(),
-                "could not check pending forensic scrub after online FTS5 repair"
+                "pending forensic scrub check failed"
             ),
         }
         return;
@@ -209,12 +208,12 @@ pub(crate) fn run_online_fts_repair(
         tracing::warn!(
             attempt = *repair_attempts,
             delay_ms = delay.as_millis(),
-            "online FTS5 repair failed; scheduling retry"
+            "online FTS5 repair retry scheduled"
         );
     } else {
         tracing::error!(
             attempts = *repair_attempts,
-            "online FTS5 repair exhausted retry limit for this session"
+            "online FTS5 repair exhausted retry limit"
         );
     }
 }
@@ -363,9 +362,9 @@ pub(crate) fn next_writer_wait(
     repair_deadline: &Mutex<Option<Instant>>,
 ) -> Option<(Duration, WriterTimerEvent)> {
     let now = Instant::now();
-    let scrub = *lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
-    let repair = *lock_or_recover(repair_deadline, "fts_repair_deadline");
-    let (chosen, event) = match (scrub, repair) {
+    let mut scrub = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
+    let mut repair = lock_or_recover(repair_deadline, "fts_repair_deadline");
+    let (chosen, event) = match (*scrub, *repair) {
         (Some(s), Some(r)) if r <= s => (r, WriterTimerEvent::FtsRepair),
         (Some(s), _) => (s, WriterTimerEvent::ForensicScrub),
         (None, Some(r)) => (r, WriterTimerEvent::FtsRepair),
@@ -373,12 +372,8 @@ pub(crate) fn next_writer_wait(
     };
     if now >= chosen {
         match event {
-            WriterTimerEvent::ForensicScrub => {
-                *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
-            }
-            WriterTimerEvent::FtsRepair => {
-                *lock_or_recover(repair_deadline, "fts_repair_deadline") = None;
-            }
+            WriterTimerEvent::ForensicScrub => *scrub = None,
+            WriterTimerEvent::FtsRepair => *repair = None,
         }
         Some((Duration::ZERO, event))
     } else {
