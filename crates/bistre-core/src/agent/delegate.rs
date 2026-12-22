@@ -29,11 +29,12 @@ use crate::agent::subagent::runtime::{
 };
 use crate::agent::subagent::scheduler::{BuildCommandEnv, HostResources};
 use crate::agent_tools::ActiveToolCatalog;
+use crate::attachment_upload::join_all_ordered;
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::compaction::{StageHandoffLedgers, prepare_subagent_handoff};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
-use crate::subagents::{cap_subagent_summary, format_helper_results, join_in_order};
+use crate::subagents::{cap_subagent_summary, format_helper_results};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -302,7 +303,7 @@ pub(crate) async fn run_helpers(
                 outcome.result
             }
         });
-    let results = join_in_order(runs).await;
+    let results = join_all_ordered(runs).await;
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
