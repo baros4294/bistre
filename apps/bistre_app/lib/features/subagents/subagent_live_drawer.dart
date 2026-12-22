@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -46,8 +46,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
 
   List<EngineSubagentTranscriptIndexRow> _indexRows = const [];
   final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
-  final _expandedSteps = <int>{};
-  final _loadingSteps = <int>{};
+  final _expandedSteps = <int>{}, _loadingSteps = <int>{};
   bool _loadingIndex = true, _sendingControl = false;
   bool _indexInFlight = false, _indexReloadPending = false;
   int _indexRequestSeq = 0;
@@ -75,23 +74,25 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   void initState() {
     super.initState();
     _lastRunSnapshot = _snapshotRun(_liveRun);
-    widget.controller.subagentTranscriptRevision.addListener(_onRevision);
-    widget.controller.session.addListener(_onSessionChanged);
+    final ctrl = widget.controller;
+    ctrl.subagentTranscriptRevision.addListener(_onTranscriptRevision);
+    ctrl.session.addListener(_onSessionChanged);
     unawaited(_loadIndex());
   }
 
   @override
   void dispose() {
     _reloadThrottleTimer?.cancel();
-    widget.controller.subagentTranscriptRevision.removeListener(_onRevision);
-    widget.controller.session.removeListener(_onSessionChanged);
+    final ctrl = widget.controller;
+    ctrl.subagentTranscriptRevision.removeListener(_onTranscriptRevision);
+    ctrl.session.removeListener(_onSessionChanged);
     _scroll.dispose();
     _inputCtrl.dispose();
     _inputFocus.dispose();
     super.dispose();
   }
 
-  void _onRevision() {
+  void _onTranscriptRevision() {
     if (!mounted) return;
     final id = widget.controller.subagentTranscriptRevision.value.subRunId;
     if (id != null && id != _subRunId) return;
@@ -149,12 +150,14 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   Future<void> _toggleStep(int step) async {
-    if (_expandedSteps.contains(step)) {
-      return setState(() => _expandedSteps.remove(step));
+    if (_expandedSteps.remove(step)) {
+      setState(() {});
+      return;
     }
+    final needFetch =
+        !_loadedSlices.containsKey(step) && _loadingSteps.add(step);
     setState(() => _expandedSteps.add(step));
-    if (_loadedSlices.containsKey(step) || _loadingSteps.contains(step)) return;
-    setState(() => _loadingSteps.add(step));
+    if (!needFetch) return;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
         subRunId: _subRunId,
@@ -228,58 +231,45 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     final l10n = BistreLocalizations.of(context);
     final run = _liveRun;
 
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          subagentOverlayScrim(
-            theme,
-            closeLabel: l10n.t(L10nKey.subagentDrawerClose),
-            onClose: widget.onClose,
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: BistreOverlayFocusTrap(
-              debugLabel: 'subagent_live_drawer',
-              registerInPopoverRegistry: true,
-              onDismiss: widget.onClose,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgElevated,
-                    border: BorderDirectional(
-                      start: BorderSide(color: theme.borderControl),
-                    ),
-                  ),
-                  child: SafeArea(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SubagentDrawerHeader(
-                          run: run,
-                          sendingControl: _sendingControl,
-                          onControl: _sendControl,
-                          onClose: widget.onClose,
-                          onOpenConflict: widget.onOpenConflict,
-                        ),
-                        const FolioDivider(),
-                        Expanded(child: _buildTranscriptBody(theme, l10n, run)),
-                        const FolioDivider(),
-                        SubagentDirectComposer(
-                          run: run,
-                          controller: _inputCtrl,
-                          focusNode: _inputFocus,
-                          sendingControl: _sendingControl,
-                          onSubmit: _submitComposer,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+    return FolioModalBackdrop(
+      debugLabel: 'subagent_live_drawer',
+      registerInPopoverRegistry: true,
+      alignment: AlignmentDirectional.centerEnd,
+      duration: BistreMotion.travelling,
+      slideBeginOffset: const Offset(1, 0),
+      onDismiss: widget.onClose,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.bgElevated,
+            border: BorderDirectional(
+              start: BorderSide(color: theme.borderControl),
             ),
           ),
-        ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SubagentDrawerHeader(
+                run: run,
+                sendingControl: _sendingControl,
+                onControl: _sendControl,
+                onClose: widget.onClose,
+                onOpenConflict: widget.onOpenConflict,
+              ),
+              const FolioDivider(),
+              _buildTranscriptBody(theme, l10n, run).exp,
+              const FolioDivider(),
+              SubagentDirectComposer(
+                run: run,
+                controller: _inputCtrl,
+                focusNode: _inputFocus,
+                sendingControl: _sendingControl,
+                onSubmit: _submitComposer,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -291,21 +281,13 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   ) {
     final leading = <Widget>[
       if (run.partialThinkingBuffer.isNotEmpty)
-        Padding(
-          padding: const EdgeInsetsDirectional.only(bottom: 8),
-          child: InkText.caption(
-            run.partialThinkingBuffer,
-            color: theme.inkMuted,
-          ),
+        BistreSpacing.only(b: 8).pad(
+          InkText.caption(run.partialThinkingBuffer, color: theme.inkMuted),
         ),
       if (run.partialTextBuffer.isNotEmpty)
-        Padding(
-          padding: const EdgeInsetsDirectional.only(bottom: 10),
-          child: InkText.compact(
-            run.partialTextBuffer,
-            color: theme.inkPrimary,
-          ),
-        ),
+        BistreSpacing.only(
+          b: 10,
+        ).pad(InkText.compact(run.partialTextBuffer, color: theme.inkPrimary)),
     ];
     final showEmpty = _indexRows.isEmpty && !_loadingIndex;
     final midCount = showEmpty ? 1 : _indexRows.length;
@@ -334,9 +316,8 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               onToggle: () => unawaited(_toggleStep(row.step)),
             );
           }
-          return Padding(
-            padding: const EdgeInsetsDirectional.only(top: 8),
-            child: InkText.caption(
+          return BistreSpacing.only(t: 8).pad(
+            InkText.caption(
               l10n.tRawKey(noteKey!.key),
               color: theme.inkSecondary,
             ),
