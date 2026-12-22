@@ -15,15 +15,7 @@ import '../../shell/controller/folio_controller.dart';
 Future<void> pushSettingsModal(
   BuildContext context,
   Widget Function(VoidCallback onClose) buildModal,
-) => Navigator.of(context).push<void>(
-  PageRouteBuilder<void>(
-    opaque: false,
-    transitionDuration: Duration.zero,
-    reverseTransitionDuration: Duration.zero,
-    pageBuilder: (routeCtx, _, _) =>
-        buildModal(() => Navigator.of(routeCtx).pop()),
-  ),
-);
+) => pushBistreModal(context, buildModal);
 
 /// Opens the guided Android Accessibility setup modal for Phone use.
 Future<void> showAndroidPhoneUseSetupModal(

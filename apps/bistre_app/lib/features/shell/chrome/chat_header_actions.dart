@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -11,6 +12,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
+import 'thread_export_sheet.dart';
 
 /// Single source of truth for thread export formats, icons, and l10n keys.
 enum ChatExportFormat {
@@ -50,11 +52,17 @@ enum ChatExportFormat {
     BistreLocalizationController l10n,
     FolioController ctrl, {
     bool palette = false,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
   }) => unawaited(
     ctrl.exportActiveThreadToFileOrClipboard(
       name,
       saveTitle: l10n.t(palette ? paletteKey : inspectorKey),
       filterLabel: l10n.t(filterKey),
+      branchScope: branchScope,
+      includeThinking: includeThinking,
+      includeTools: includeTools,
     ),
   );
 }
@@ -112,29 +120,117 @@ class ChatHeaderActions extends StatelessWidget {
       .pad(const FolioDivider());
 
   List<Widget> _buildExportMenuRows(
+    BuildContext hostContext,
     BistreLocalizationController l10n,
     FolioController ctrl,
     void Function({bool immediate}) close,
   ) => [
     _menuDivider,
-    BistreSpacing.steb(
-      10,
-      2,
-      10,
-      4,
-    ).pad(InkText.caption(l10n.t(L10nKey.chatInspectorExportSection))),
-    for (final fmt in ChatExportFormat.values)
-      ContextMenuRow(
-        icon: fmt.icon,
-        label: l10n.t(fmt.inspectorKey),
-        onSelected: () {
-          close();
-          fmt.run(l10n, ctrl);
-        },
-      ),
+    ContextMenuRow(
+      icon: BistreUiIcon.exportIcon,
+      label: l10n.t(L10nKey.chatInspectorExportSection),
+      onSelected: () {
+        close();
+        unawaited(
+          pushBistreModal(
+            hostContext,
+            (onClose) => ThreadExportSheet(controller: ctrl, onClose: onClose),
+          ),
+        );
+      },
+    ),
   ];
 
+  ContextMenuRow _row(
+    BistreLocalizationController l10n,
+    bool showKeys,
+    void Function({bool immediate}) close,
+    BistreUiIcon icon,
+    L10nKey key,
+    VoidCallback? fn, {
+    String? sc,
+    bool active = false,
+    bool auto = false,
+  }) => ContextMenuRow(
+    icon: icon,
+    label: l10n.t(key),
+    shortcut: showKeys && sc != null ? controller.shortcutFor(sc) : '',
+    active: active,
+    autofocus: auto,
+    onSelected: fn == null
+        ? null
+        : () {
+            close();
+            fn();
+          },
+  );
+
+  List<
+    ({
+      BistreUiIcon icon,
+      L10nKey key,
+      VoidCallback onPressed,
+      bool active,
+      String? sc,
+    })
+  >
+  _headerTools() => [
+    (
+      icon: BistreUiIcon.search,
+      key: L10nKey.shellHeaderSearchMessages,
+      onPressed: onToggleSearch,
+      active: controller.searchPanelOpen,
+      sc: 'search',
+    ),
+    (
+      icon: BistreUiIcon.sliders,
+      key: L10nKey.chatInspectorTitle,
+      onPressed: controller.toggleInspector,
+      active: controller.inspectorOpen,
+      sc: null,
+    ),
+    if (canDockInspector)
+      (
+        icon: BistreUiIcon.bookOpen,
+        key: L10nKey.paletteSplitView,
+        onPressed: controller.toggleSplitView,
+        active: controller.splitViewOpen,
+        sc: null,
+      ),
+    (
+      icon: BistreUiIcon.server,
+      key: L10nKey.studioTitle,
+      onPressed: controller.toggleStudioPane,
+      active: controller.studioPaneOpen,
+      sc: null,
+    ),
+  ];
+
+  List<Widget> _buildNarrowMenuRows(
+    BistreLocalizationController l10n,
+    bool showKeys,
+    void Function({bool immediate}) close,
+  ) {
+    final tools = _headerTools();
+    return [
+      for (var i = 0; i < tools.length; i++)
+        _row(
+          l10n,
+          showKeys,
+          close,
+          tools[i].icon,
+          tools[i].key,
+          tools[i].onPressed,
+          sc: tools[i].sc,
+          active: tools[i].active,
+          auto: i == 0,
+        ),
+      _menuDivider,
+    ];
+  }
+
   Widget _buildMenuList(
+    BuildContext hostContext,
     BuildContext context,
     void Function({bool immediate}) close,
   ) {
@@ -148,54 +244,28 @@ class ChatHeaderActions extends StatelessWidget {
         thread != null &&
         !ctrl.isStreaming &&
         !ctrl.isGeneratingTitle(thread.id);
-    ContextMenuRow row(
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback? action, {
-      String? sc,
-      bool active = false,
-      bool autofocus = false,
-    }) => ContextMenuRow(
-      icon: icon,
-      label: l10n.t(key),
-      shortcut: showKeys && sc != null ? ctrl.shortcutFor(sc) : '',
-      active: active,
-      autofocus: autofocus,
-      onSelected: action == null
-          ? null
-          : () {
-              close();
-              action();
-            },
-    );
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          row(
-            BistreUiIcon.search,
-            L10nKey.shellHeaderSearchMessages,
-            onToggleSearch,
-            sc: 'search',
-            active: ctrl.searchPanelOpen,
-            autofocus: true,
-          ),
-          row(
-            BistreUiIcon.sliders,
-            L10nKey.chatInspectorTitle,
-            ctrl.toggleInspector,
-            active: ctrl.inspectorOpen,
-          ),
-          row(
+          if (!isWide) ..._buildNarrowMenuRows(l10n, showKeys, close),
+          _row(
+            l10n,
+            showKeys,
+            close,
             BistreUiIcon.keyboard,
             L10nKey.shortcutPalette,
             ctrl.toggleCommandPalette,
             sc: 'palette',
+            auto: isWide,
           ),
           if (thread != null && (thread.isPinned || hasMsg)) ...[
             _menuDivider,
-            row(
+            _row(
+              l10n,
+              showKeys,
+              close,
               thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
               thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
               () => unawaited(ctrl.togglePinThread(thread.id)),
@@ -203,36 +273,38 @@ class ChatHeaderActions extends StatelessWidget {
             ),
           ],
           if (thread != null && hasMsg) ...[
-            row(
+            _row(
+              l10n,
+              showKeys,
+              close,
               BistreUiIcon.refresh,
               L10nKey.threadRegenerateTitle,
               canRegen
                   ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
                   : null,
             ),
-            ..._buildExportMenuRows(l10n, ctrl, close),
+            ..._buildExportMenuRows(hostContext, l10n, ctrl, close),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildOverflowTrigger(BistreLocalizationController l10n) {
+  Widget _buildOverflowTrigger(
+    BuildContext hostContext,
+    BistreLocalizationController l10n,
+  ) {
     final label = l10n.t(L10nKey.shellHeaderChatActions);
     return BistreOverflowMenuButton(
       key: const ValueKey<String>('chat_header_overflow'),
       semanticsLabel: label,
-      tooltip: formatHeaderTooltip(
-        l10n,
-        label,
-        controller.shortcutFor('palette'),
-      ),
+      tooltip: label,
       dimension: 34,
       preferredWidth: 268,
       reduceMotionOverride: controller.reduceMotionOverride,
       menuBuilder: (_, close) => ListenableBuilder(
         listenable: controller,
-        builder: (c, _) => _buildMenuList(c, close),
+        builder: (c, _) => _buildMenuList(hostContext, c, close),
       ),
     );
   }
@@ -263,39 +335,10 @@ class ChatHeaderActions extends StatelessWidget {
           null,
           'new_chat',
         ),
-      if (isWide) ...[
-        _btn(
-          l10n,
-          BistreUiIcon.search,
-          L10nKey.shellHeaderSearchMessages,
-          onToggleSearch,
-          ctrl.searchPanelOpen,
-          'search',
-        ),
-        _btn(
-          l10n,
-          BistreUiIcon.sliders,
-          L10nKey.chatInspectorTitle,
-          ctrl.toggleInspector,
-          ctrl.inspectorOpen,
-        ),
-        if (canDockInspector)
-          _btn(
-            l10n,
-            BistreUiIcon.bookOpen,
-            L10nKey.paletteSplitView,
-            ctrl.toggleSplitView,
-            ctrl.splitViewOpen,
-          ),
-        _btn(
-          l10n,
-          BistreUiIcon.server,
-          L10nKey.studioTitle,
-          ctrl.toggleStudioPane,
-          ctrl.studioPaneOpen,
-        ),
-      ],
-      _buildOverflowTrigger(l10n),
+      if (isWide)
+        for (final t in _headerTools())
+          _btn(l10n, t.icon, t.key, t.onPressed, t.active, t.sc),
+      _buildOverflowTrigger(context, l10n),
       if (isWide && !sidebarOpen)
         _btn(
           l10n,

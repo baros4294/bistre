@@ -85,6 +85,20 @@ pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> Bi
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
+fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
+    if method == "export_thread"
+        && let serde_json::Value::Array(ref mut arr) = params
+        && arr.len() == 2
+    {
+        arr.extend([
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+        ]);
+    }
+    params
+}
+
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
     serde_json::to_value(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
@@ -109,6 +123,7 @@ macro_rules! rpc_dispatch {
             method: &str,
             params: serde_json::Value,
         ) -> BistreResult<serde_json::Value> {
+            let params = normalize_legacy_rpc_params(method, params);
             match method {
                 $(stringify!($name) => {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;

@@ -164,7 +164,13 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn request_data_wipe() -> ();
             Work Mutating fn cancel_data_wipe() -> bool;
             Reply Idempotent fn data_wipe_pending() -> bool;
-            Work Idempotent fn export_thread(thread_id: String, format: String) -> String;
+            Work Idempotent fn export_thread(
+                thread_id: String,
+                format: String,
+                branch_scope: Option<String>,
+                include_thinking: Option<bool>,
+                include_tools: Option<bool>,
+            ) -> String;
             Work Mutating fn backup_database(dest_path: String) -> ();
             Reply Idempotent fn storage_stats() -> StorageStats;
             Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;

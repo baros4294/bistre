@@ -48,6 +48,7 @@ use durability::{
 };
 #[cfg(test)]
 use maintenance::restore;
+pub use maintenance::{ExportBranchScope, ThreadExportOptions};
 use maintenance::{backup, forensic_scrub, post_boot};
 use migrations::{schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21};
 use read_pool::{PooledReader, ReadPool};

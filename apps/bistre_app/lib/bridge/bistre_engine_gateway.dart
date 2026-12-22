@@ -254,6 +254,9 @@ abstract interface class EngineThreadGateway {
   Future<String> exportThread({
     required String threadId,
     required String format,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
   });
   Future<int> importThreadsJson(String rawJson);
   Future<int> exportChatsZip(String destPath);
@@ -462,14 +465,3 @@ abstract interface class BistreEngineGateway
         EngineCatalogGateway,
         EngineMediaGateway,
         EnginePrefsGateway {}
-
-String normalizeApprovalDecision(String raw) =>
-    switch (raw.trim().toLowerCase()) {
-      'approve_once' || 'once' || 'allow' => 'approve_once',
-      'approve_for_thread' ||
-      'thread' ||
-      'chat' ||
-      'allow_chat' => 'approve_for_thread',
-      'stop' => 'stop',
-      _ => 'deny',
-    };

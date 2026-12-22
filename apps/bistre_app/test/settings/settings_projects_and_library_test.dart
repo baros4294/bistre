@@ -558,10 +558,13 @@ void main() {
           t,
           _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
         );
-        expect(
-          _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
-          findsOneWidget,
-        );
+        for (final k in const [
+          L10nKey.chatInspectorExportMd,
+          L10nKey.chatInspectorExportHtml,
+          L10nKey.chatInspectorExportJson,
+        ]) {
+          expect(_in(drawer, find.text(s.t(k))), findsNothing);
+        }
         await c.selectThread(plain.id);
         await t.pumpAndSettle();
         expect(t.widget<EditableText>(limitField).controller.text, '2.50');

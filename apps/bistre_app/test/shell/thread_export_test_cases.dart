@@ -69,29 +69,160 @@ void registerThreadExportTests() {
         ),
       );
       for (final fmt in ChatExportFormat.values) {
-        expect(find.text(s.t(fmt.inspectorKey)), findsOneWidget);
+        expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
       }
-      await tapSettled(t, find.text(s.t(L10nKey.chatInspectorExportHtml)));
+      await tapSettled(t, find.text(s.t(L10nKey.chatInspectorExportSection)));
+      expect(
+        find.byKey(const ValueKey<String>('thread_export_sheet')),
+        findsOneWidget,
+      );
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey<String>('export_format_html')),
+      );
+      await tapSettled(t, find.text(s.t(L10nKey.chatExportScopeAll)));
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey<String>('export_include_thinking')),
+      );
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey<String>('export_include_tools')),
+      );
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey<String>('thread_export_confirm')),
+      );
+      final call = gw.callsTo('exportThread').last;
       expect(
         (
-          gw.callsTo('exportThread').last.named['format'],
+          call.named['format'],
+          call.named['branchScope'],
+          call.named['includeThinking'],
+          call.named['includeTools'],
           saves.last['defaultName'],
           saves.last['filterLabel'],
           saves.last['filterSpec'],
         ),
-        ('html', 'Export-Notes.html', s.t(L10nKey.fileFilterHtml), '*.html'),
+        (
+          'html',
+          'all_branches',
+          false,
+          false,
+          'Export-Notes.html',
+          s.t(L10nKey.fileFilterHtml),
+          '*.html',
+        ),
       );
       final written = await t.runAsync(() async {
         await s.controller.exportActiveThreadToFileOrClipboard(
           'html',
           saveTitle: s.t(L10nKey.chatInspectorExportHtml),
           filterLabel: s.t(L10nKey.fileFilterHtml),
+          branchScope: 'all_branches',
+          includeThinking: false,
+          includeTools: false,
         );
         return File('${dir.path}/Export-Notes.html').readAsString();
       });
       expect(written, contains('<!DOCTYPE html>'));
     });
   });
+
+  testWidgets(
+    'adaptive overflow menu omits wide header tools and shows them on narrow viewports',
+    (t) async {
+      RecordingStubGateway seeded() {
+        final gw = RecordingStubGateway();
+        final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+        gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+        return gw;
+      }
+
+      await withShell(t, gw: seeded(), (s) async {
+        await tapSettled(
+          t,
+          find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.bySemanticsLabel(
+              s.t(L10nKey.shellHeaderChatActions),
+            ),
+          ),
+        );
+        expect(find.text(s.t(L10nKey.shellHeaderSearchMessages)), findsNothing);
+        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsNothing);
+        expect(find.text(s.t(L10nKey.studioTitle)), findsNothing);
+        expect(find.text(s.t(L10nKey.paletteSplitView)), findsNothing);
+        expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
+        expect(
+          find.text(s.t(L10nKey.chatInspectorExportSection)),
+          findsOneWidget,
+        );
+      });
+
+      await withShell(t, gw: seeded(), layout: ShellLayout.phone, (s) async {
+        await tapSettled(
+          t,
+          find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.bySemanticsLabel(
+              s.t(L10nKey.shellHeaderChatActions),
+            ),
+          ),
+        );
+        expect(
+          find.text(s.t(L10nKey.shellHeaderSearchMessages)),
+          findsOneWidget,
+        );
+        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.studioTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.paletteSplitView)), findsNothing);
+        await tapSettled(t, find.text(s.t(L10nKey.studioTitle)));
+        expect(s.controller.studioPaneOpen, isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'ThreadExportSheet renders without overflow at 200% text scale in RTL',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+      gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+      await withShell(
+        t,
+        gw: gw,
+        layout: ShellLayout.phone,
+        locale: 'ar',
+        scale: 2.0,
+        (s) async {
+          await tapSettled(
+            t,
+            find.descendant(
+              of: find.byType(ChatHeaderActions),
+              matching: find.bySemanticsLabel(
+                s.t(L10nKey.shellHeaderChatActions),
+              ),
+            ),
+          );
+          await tapSettled(
+            t,
+            find.text(s.t(L10nKey.chatInspectorExportSection)),
+          );
+          expect(
+            find.byKey(const ValueKey<String>('thread_export_sheet')),
+            findsOneWidget,
+          );
+          expect(t.takeException(), isNull);
+          await tapSettled(t, find.text(s.t(L10nKey.threadCancel)));
+          expect(
+            find.byKey(const ValueKey<String>('thread_export_sheet')),
+            findsNothing,
+          );
+        },
+      );
+    },
+  );
 
   testWidgets('command palette filters and triggers markdown export', (
     t,

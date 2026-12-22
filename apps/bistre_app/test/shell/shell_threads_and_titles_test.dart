@@ -208,7 +208,7 @@ void main() {
         has(const ['Reply draft #1', '1 / 2']);
         await pumpAct(t, c.toggleInspector);
         await tapVisible(t, find.text('Conversation actions'));
-        expect(find.text('Export Markdown'), findsOne);
+        expect(find.text('Export Markdown'), findsNothing);
         await pumpAct(t, c.toggleInspector);
         const mods = [LogicalKeyboardKey.controlLeft];
         await sendKeyChord(t, mods, LogicalKeyboardKey.keyK);
@@ -464,12 +464,6 @@ void main() {
           searchLabel,
           c.shortcutFor('search'),
         );
-        final actionsTooltip = formatHeaderTooltip(
-          s.l10n,
-          actionsLabel,
-          c.shortcutFor('palette'),
-        );
-
         expect(_headerSem(searchLabel), findsOneWidget);
         expect(_headerSem(inspectorLabel), findsOneWidget);
         expect(_headerSem(splitLabel), findsOneWidget);
@@ -480,7 +474,7 @@ void main() {
           find.descendant(
             of: find.byType(ChatHeaderActions),
             matching: find.byWidgetPredicate(
-              (w) => w is HoverHint && w.message == actionsTooltip,
+              (w) => w is HoverHint && w.message == actionsLabel,
             ),
           ),
           findsOneWidget,

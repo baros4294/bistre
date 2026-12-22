@@ -244,19 +244,25 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           controller: subTabScroll,
           padding: settingsPagePadding(context, top: 22, bottom: 32),
           children: [
-            SettingsSubTabBar<AgentSubTab>(
-              keyPrefix: 'agent',
-              options: kAgentSubTabs,
-              selected: subTab,
-              onSelected: selectSubTab,
-              semanticsLabel: l10n.t(L10nKey.settingsTabAgent),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s16,
+              children: [
+                SettingsSubTabBar<AgentSubTab>(
+                  keyPrefix: 'agent',
+                  options: kAgentSubTabs,
+                  selected: subTab,
+                  onSelected: selectSubTab,
+                  semanticsLabel: l10n.t(L10nKey.settingsTabAgent),
+                ),
+                if (subTab == AgentSubTab.workspace)
+                  ..._buildWorkspaceTab(theme, l10n, ctrl),
+                if (subTab == AgentSubTab.mcp)
+                  ..._buildMcpTab(theme, l10n, ctrl),
+                if (subTab == AgentSubTab.memory)
+                  MemorySkillsSettingsView(controller: ctrl, embedded: true),
+              ],
             ),
-            const SizedBox(height: BistreSpacing.s16),
-            if (subTab == AgentSubTab.workspace)
-              ..._buildWorkspaceTab(theme, l10n, ctrl),
-            if (subTab == AgentSubTab.mcp) ..._buildMcpTab(theme, l10n, ctrl),
-            if (subTab == AgentSubTab.memory)
-              MemorySkillsSettingsView(controller: ctrl, embedded: true),
           ],
         ),
       ),
@@ -283,7 +289,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      const SizedBox(height: 16),
       BistreSettingsSection(
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
@@ -291,11 +296,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           const EdgeInsetsDirectional.all(16).pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
               children: [
-                if (ctrl.activeGitBranch.isNotEmpty) ...[
+                if (ctrl.activeGitBranch.isNotEmpty)
                   WaxSealBadge(label: ctrl.activeGitBranch),
-                  const SizedBox(height: 8),
-                ],
                 if (ctrl.workspaceFolders.isEmpty)
                   InkText.compact(
                     tr(L10nKey.settingsAgentNoFolders),
@@ -313,7 +317,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       onRemove: () =>
                           unawaited(ctrl.removeWorkspaceFolder(folder)),
                     ),
-                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -347,7 +350,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      const SizedBox(height: 16),
       LayoutBuilder(
         builder: (context, constraints) {
           final dir = Directionality.of(context);
@@ -415,16 +417,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           );
         },
       ),
-      const SizedBox(height: 16),
       ShellPrefixAllowlistCard(controller: ctrl),
-      const SizedBox(height: 16),
-      if (ctrl.workspaceHooks case final hooks?) ...[
+      if (ctrl.workspaceHooks case final hooks?)
         WorkspaceHooksCard(
           hooks: hooks,
           onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
         ),
-        const SizedBox(height: 16),
-      ],
       WebSearchSettingsCard(controller: ctrl),
     ];
   }
@@ -494,37 +492,37 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
                 children: [
                   Row(
+                    spacing: 8,
                     children: [
                       const BistreIcon.accent(BistreUiIcon.server),
-                      const SizedBox(width: 8),
                       SettingsPageHeader(
                         title: tr(L10nKey.settingsAgentMcpTitle),
                         role: InkTextRole.titleMedium,
                       ).exp,
-                      if (!narrow) ...[
-                        const SizedBox(width: 8),
+                      if (!narrow)
                         Wrap(spacing: 6, runSpacing: 6, children: secondary),
-                      ],
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  if (servers.isNotEmpty) ...[
-                    for (final srv in servers) ...[
-                      McpServerRow(
-                        controller: ctrl,
-                        server: srv,
-                        report: _mcpOutcomes[srv.id]?.report,
-                        failure: _mcpOutcomes[srv.id]?.failure,
-                        onDiscover: _discoveringIdBusy
-                            ? null
-                            : () => unawaited(_discoverServer(srv)),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 6),
-                  ],
+                  if (servers.isNotEmpty)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: [
+                        for (final srv in servers)
+                          McpServerRow(
+                            controller: ctrl,
+                            server: srv,
+                            report: _mcpOutcomes[srv.id]?.report,
+                            failure: _mcpOutcomes[srv.id]?.failure,
+                            onDiscover: _discoveringIdBusy
+                                ? null
+                                : () => unawaited(_discoverServer(srv)),
+                          ),
+                      ],
+                    ),
                   BistreSegmentedControl<String>(
                     semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
                     selected: _mcpTransport,
@@ -537,25 +535,19 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ('stdio', L10nKey.settingsAgentTransportStdio),
                     ]),
                   ).align(AlignmentDirectional.centerStart),
-                  if (narrow) ...[
-                    const SizedBox(height: 8),
-                    BistreActionBar(secondary: secondary),
-                  ],
-                  const SizedBox(height: 12),
+                  if (narrow) BistreActionBar(secondary: secondary),
                   if (narrow) ...[
                     nameF,
-                    const SizedBox(height: 8),
                     targetF,
                   ] else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
                       children: [
                         Expanded(flex: 2, child: nameF),
-                        const SizedBox(width: 8),
                         Expanded(flex: 3, child: targetF),
                       ],
                     ),
-                  const SizedBox(height: 10),
                   EngravedButton(
                     label: tr(L10nKey.settingsAgentMcpAdd),
                     primary: true,
@@ -565,7 +557,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   DisclosureReveal(
                     open: _registryOpen,
                     childBuilder: (_) =>
-                        const EdgeInsetsDirectional.only(top: 12).pad(
+                        const EdgeInsetsDirectional.only(top: 2).pad(
                           BistreSettingAnchor(
                             anchorKey: 'agent.mcp.registry',
                             borderRadius: BistreRadius.control,
@@ -579,7 +571,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ),
       ),
-      const SizedBox(height: 16),
       BistreSettingsSection(
         title: tr(L10nKey.settingsSleepSectionTitle),
         subtitle: tr(L10nKey.settingsSleepSectionSubtitle),
@@ -664,14 +655,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, l10n),
         ],
       ),
-      if (isAndroid) ...[
-        const SizedBox(height: 16),
+      if (isAndroid)
         AndroidTermuxBridgeCard(
           controller: ctrl,
           onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
           onRequestGrant: () => unawaited(_requestTermuxGrant()),
         ),
-      ],
     ];
   }
 }

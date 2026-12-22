@@ -1,8 +1,18 @@
 import 'dart:convert';
 
 import 'api.dart' as frb;
-import 'bistre_engine_gateway.dart' show normalizeApprovalDecision;
 import 'engine_settings_record.dart';
+
+String normalizeApprovalDecision(String raw) =>
+    switch (raw.trim().toLowerCase()) {
+      'approve_once' || 'once' || 'allow' => 'approve_once',
+      'approve_for_thread' ||
+      'thread' ||
+      'chat' ||
+      'allow_chat' => 'approve_for_thread',
+      'stop' => 'stop',
+      _ => 'deny',
+    };
 
 /// Isolated subagent control, transcript forensics, worktree lifecycle, and scoped approval RPCs.
 abstract interface class EngineSubagentGateway {

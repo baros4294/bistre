@@ -130,6 +130,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
+      spacing: 4,
       children: [
         Semantics(
           container: true,
@@ -142,6 +143,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   expanded: canExpand ? _expanded : null,
                   onPressed: rowTap,
                   child: Row(
+                    spacing: 6,
                     children: [
                       (failed
                               ? BistreUiIcon.info
@@ -149,11 +151,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                               ? BistreUiIcon.shield
                               : toolIconFor(e.toolName))
                           .glyph(12, iconColor),
-                      const SizedBox(width: 6),
-                      if (mcpNs != null) ...[
-                        _compactPill(theme, mcpNs),
-                        const SizedBox(width: 5),
-                      ],
+                      if (mcpNs != null) _compactPill(theme, mcpNs),
                       Row(
                         spacing: 6,
                         children: [
@@ -176,8 +174,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                         ],
                       ).exp,
-                      if (matchCount != null) ...[
-                        const SizedBox(width: 6),
+                      if (matchCount != null)
                         _compactPill(
                           theme,
                           l10n.t(
@@ -187,23 +184,17 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             {'count': matchCount},
                           ),
                         ),
-                      ],
-                      if (isWebSearch && searchHits.isNotEmpty) ...[
-                        const SizedBox(width: 6),
+                      if (isWebSearch && searchHits.isNotEmpty)
                         _compactPill(
                           theme,
                           l10n.t(L10nKey.chatActivityResultsCount, {
                             'count': searchHits.length,
                           }),
                         ),
-                      ],
                       if (diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
-                        const SizedBox(width: 6),
+                          (diffCounts.added > 0 || diffCounts.removed > 0))
                         _diffCountBadges(theme, l10n, diffCounts),
-                      ],
-                      if (e.durationMs > 0) ...[
-                        const SizedBox(width: 6),
+                      if (e.durationMs > 0)
                         InkText.caption(
                           l10n.formatDuration(
                             e.durationMs,
@@ -211,15 +202,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           ),
                           color: theme.inkMuted,
                         ),
-                      ],
-                      if (canExpand &&
-                          (!running || fullShellCmd.isNotEmpty)) ...[
-                        const SizedBox(width: 4),
+                      if (canExpand && (!running || fullShellCmd.isNotEmpty))
                         (_expanded
                                 ? BistreUiIcon.chevronDown
                                 : BistreUiIcon.chevronEnd)
                             .glyph(11, theme.inkMuted),
-                      ],
                     ],
                   ),
                 ).exp,
@@ -235,7 +222,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           ),
         ),
         if (awaiting) ...[
-          const SizedBox(height: 6),
           if (hasDiff)
             ToolDiffViewer(
               diffText: effectiveDiff,
@@ -246,8 +232,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             _shellCommandBox(theme, l10n, fullShellCmd)
           else if (cleanOutput.isNotEmpty)
             _monoScrollBox(theme, clipText(cleanOutput, 1200)),
-          if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
-            const SizedBox(height: 8),
           ToolApprovalControls(
             entry: e,
             isActiveApproval: widget.isActiveApproval,
@@ -259,14 +243,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             onStop: widget.onStop,
           ),
         ] else if (_expanded && canExpand) ...[
-          const SizedBox(height: 4),
           if (isWebSearch && searchHits.isNotEmpty)
             _buildWebSearchDropdown(theme, l10n, searchHits)
           else ...[
-            if (fullShellCmd.isNotEmpty) ...[
+            if (fullShellCmd.isNotEmpty)
               _shellCommandBox(theme, l10n, fullShellCmd),
-              if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
-            ],
             if (hasDiff)
               ToolDiffViewer(
                 diffText: effectiveDiff,
@@ -293,28 +274,27 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return BistreSpacing.only(s: 16, t: 2, b: 2).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final hit in shown)
             PressableArea(
-              label: shown[i].title,
-              onPressed: () => widget.onOpenLink?.call(shown[i].url),
+              label: hit.title,
+              onPressed: () => widget.onOpenLink?.call(hit.url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(
+                  spacing: 6,
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
-                    const SizedBox(width: 6),
                     OwnDirection(
-                      text: shown[i].title,
+                      text: hit.title,
                       child: InkText.caption(
-                        shown[i].title,
+                        hit.title,
                         color: theme.inkPrimary,
                         singleLine: true,
                       ),
                     ).exp,
-                    const SizedBox(width: 8),
                     InkText.caption(
-                      shown[i].host,
+                      hit.host,
                       singleLine: true,
                       textDirection: TextDirection.ltr,
                     ),
@@ -322,19 +302,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 ),
               ),
             ),
-          ],
           if (remaining > 0)
-            BistreSpacing.only(t: 4)
-                .pad(
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActivityShowMore, {
-                      'count': remaining,
-                    }),
-                    compact: true,
-                    onPressed: () => setState(() => _showAllSearchHits = true),
-                  ),
-                )
-                .align(AlignmentDirectional.centerStart),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
+              compact: true,
+              onPressed: () => setState(() => _showAllSearchHits = true),
+            ).align(AlignmentDirectional.centerStart),
         ],
       ),
     );
@@ -352,6 +325,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     ({int added, int removed}) counts,
   ) => Row(
     mainAxisSize: MainAxisSize.min,
+    spacing: 4,
     children: [
       if (counts.added > 0)
         InkText.caption(
@@ -359,7 +333,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           color: theme.statusOk,
           singleLine: true,
         ),
-      if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
         InkText.caption(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),

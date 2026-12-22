@@ -41,24 +41,18 @@ class PinnedRepliesModal extends StatelessWidget {
       title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: onClose,
+      showDivider: true,
       maxWidth: (media.width * 0.92).clamp(280.0, 560.0),
       maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
-          if (pinned.isEmpty)
-            BistreSpacing.xy(0, BistreSpacing.s24).pad(
+      child: pinned.isEmpty
+          ? BistreSpacing.xy(0, BistreSpacing.s24).pad(
               InkText.compact(
                 l10n.t(L10nKey.chatPinnedEmpty),
                 color: theme.inkMuted,
               ).centered,
             )
-          else
-            ScrollEdgeFade(
+          : ScrollEdgeFade(
               fadeColor: theme.bgElevated,
               child: ListView.separated(
                 shrinkWrap: pinned.length <= 6,
@@ -68,9 +62,7 @@ class PinnedRepliesModal extends StatelessWidget {
                 itemBuilder: (_, index) =>
                     _pinnedCard(theme, l10n, pinned[index]),
               ),
-            ).flexible,
-        ],
-      ),
+            ),
     );
   }
 
@@ -615,47 +607,16 @@ Widget _overlayModalFrame(
   required double maxHeight,
   required Widget body,
   Widget? footer,
-}) => FolioModalBackdrop(
-  onDismiss: onClose,
+}) => BistreModalDialog(
+  icon: icon,
+  titleWidget: title,
+  headerTrailing: trailing,
+  closeLabel: l10n.t(L10nKey.shellClose),
+  onClose: onClose,
+  showDivider: true,
   reduceMotionOverride: reduceMotionOverride,
-  child: GestureDetector(
-    onTap: () {},
-    child: FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 12,
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-      boxShadow: theme.floatingShadow,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              BistreIcon.accent(icon),
-              const SizedBox(width: BistreSpacing.s8),
-              title.exp,
-              if (trailing != null) ...[
-                trailing,
-                const SizedBox(width: BistreSpacing.s4),
-              ],
-              bistreCloseButton(
-                l10n.t(L10nKey.shellClose),
-                onClose,
-                size: 15,
-                dimension: 34,
-              ),
-            ],
-          ),
-          const SizedBox(height: BistreSpacing.s12),
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
-          body.flexible,
-          if (footer case final footerWidget?) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            footerWidget,
-          ],
-        ],
-      ),
-    ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
-  ),
+  maxWidth: maxWidth,
+  maxHeight: maxHeight,
+  footer: footer,
+  child: body,
 );

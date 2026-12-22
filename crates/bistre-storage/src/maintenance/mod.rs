@@ -18,21 +18,32 @@ use crate::durability::{self, map_sqlite_err};
 use crate::{CheckpointStats, StorageHandle, now_unix_ms};
 use backup::vacuum_into_atomic;
 
+pub use export::{ExportBranchScope, ThreadExportOptions};
+
 impl StorageHandle {
     /// Exports a conversation thread cleanly as branch-aware Markdown, self-contained HTML5,
     /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys (`A-070`).
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
+        self.export_thread_with_options(thread_id, format, ThreadExportOptions::default())
+    }
+
+    /// Exports a conversation thread with explicit branch scope and thinking/tool filters.
+    pub fn export_thread_with_options(
+        &self,
+        thread_id: &str,
+        format: &str,
+        options: ThreadExportOptions,
+    ) -> BistreResult<String> {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         if format.eq_ignore_ascii_case("json") {
-            let nodes = self.list_nodes(thread_id)?;
-            return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
+            return export::export_thread_json(self, thread, options, now_unix_ms());
         }
         if format.eq_ignore_ascii_case("html") {
-            return export::export_thread_html(self, &thread);
+            return export::export_thread_html(self, &thread, options);
         }
-        export::export_thread_markdown(self, &thread)
+        export::export_thread_markdown(self, &thread, options)
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's

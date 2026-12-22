@@ -13,7 +13,6 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../shell/controller/folio_controller.dart';
 
 /// Slider row inside [ChatInspectorDrawer] supporting local preview (`onChanged`)
@@ -300,9 +299,6 @@ class InspectorActionsSection extends StatelessWidget {
           canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
           theme.inkSecondary,
         ),
-        InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
-        for (final fmt in ChatExportFormat.values)
-          act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
         // Clearing cannot be undone: the first press asks, the second clears.
         BistreTwoPressConfirmButton.labeled(
           key: ValueKey<String?>(controller.activeThread?.id),
