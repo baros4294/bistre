@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 
 /// Live Android foreground-service and universal AOSP background-restriction state from `MainActivity`.
 class AndroidPowerState {
@@ -73,7 +74,9 @@ class AndroidAccessibilityStatus {
 class BistrePowerGuardHost {
   const BistrePowerGuardHost._();
 
-  static const _powerChannel = MethodChannel('dev.bistre.app/power_guard');
+  static const _powerChannel = MethodChannel(
+    AndroidHostContract.powerGuardChannel,
+  );
   static const _termuxChannel = MethodChannel('dev.bistre.app/termux');
   static const _phoneUseChannel = MethodChannel('bistre/phone_use');
 
@@ -84,8 +87,10 @@ class BistrePowerGuardHost {
   ) {
     if (!Platform.isAndroid) return;
     _powerChannel.setMethodCallHandler((call) async {
-      if (call.arguments case {'event': final String kind}
-          when call.method == 'onPowerEvent' && kind.isNotEmpty) {
+      if (call.arguments
+          case {AndroidHostContract.powerEventKeyEvent: final String kind}
+          when call.method == AndroidHostContract.callbackPowerEvent &&
+              kind.isNotEmpty) {
         onEvent(kind);
       }
     });
@@ -101,8 +106,9 @@ class BistrePowerGuardHost {
     String method,
     T fallback, [
     Map<String, Object?>? args,
+    bool? isAndroidOverride,
   ]) async {
-    if (!Platform.isAndroid) return fallback;
+    if (!(isAndroidOverride ?? Platform.isAndroid)) return fallback;
     try {
       return await channel.invokeMethod<T>(method, args) ?? fallback;
     } on PlatformException {
@@ -116,7 +122,14 @@ class BistrePowerGuardHost {
     MethodChannel channel,
     String method, [
     Map<String, Object?>? args,
-  ]) => _invoke<Map<Object?, Object?>?>(channel, method, null, args);
+    bool? isAndroidOverride,
+  ]) => _invoke<Map<Object?, Object?>?>(
+    channel,
+    method,
+    null,
+    args,
+    isAndroidOverride,
+  );
 
   static Future<bool> _invokeBool(
     MethodChannel channel,
@@ -127,19 +140,31 @@ class BistrePowerGuardHost {
   static Future<AndroidPowerState> _invokePowerState(
     String method, [
     Map<String, Object?>? args,
-  ]) async => _decodePowerState(await _invokeMap(_powerChannel, method, args));
+    bool? isAndroidOverride,
+  ]) async => _decodePowerState(
+    await _invokeMap(_powerChannel, method, args, isAndroidOverride),
+  );
 
   static Future<AndroidPowerState> startAndroidAgentService({
     required int activeCount,
     required String summary,
     bool holdLocks = true,
     bool keepReady = false,
-  }) => _invokePowerState('startAgentService', <String, Object?>{
-    'activeCount': activeCount,
-    'summary': summary,
-    'holdLocks': holdLocks,
-    'keepReady': keepReady,
-  });
+    bool needsMic = false,
+    bool needsMediaPlayback = false,
+    @visibleForTesting bool? isAndroidOverride,
+  }) => _invokePowerState(
+    AndroidHostContract.methodStartAgentService,
+    AndroidAgentServiceArgs(
+      activeCount: activeCount,
+      summary: summary,
+      holdLocks: holdLocks,
+      keepReady: keepReady,
+      needsMic: needsMic,
+      needsMediaPlayback: needsMediaPlayback,
+    ).toMap(),
+    isAndroidOverride,
+  );
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
       _invokePowerState('stopAgentService');

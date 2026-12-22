@@ -103,7 +103,7 @@ class MainActivity : FlutterFragmentActivity() {
                 Log.w("Bistre", "SAF workspace mirror import failed: ${err.message}")
             }.getOrNull()
             mainHandler.post {
-                deliverPickerResult(cb, "folder", mirroredPath)
+                deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_FOLDER, mirroredPath)
             }
         }
     }
@@ -125,7 +125,9 @@ class MainActivity : FlutterFragmentActivity() {
                 uri,
                 SharedFiles.SAF_PICKED_DIR,
             )
-            mainHandler.post { deliverPickerResult(cb, "file", path) }
+            mainHandler.post {
+                deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_FILE, path)
+            }
         }
     }
 
@@ -143,10 +145,10 @@ class MainActivity : FlutterFragmentActivity() {
         val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
         if (staged == null) {
             runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
-            deliverPickerResult(cb, "save", null)
+            deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_SAVE, null)
         } else {
             pendingExportUris[staged.absolutePath] = uri
-            deliverPickerResult(cb, "save", staged.absolutePath)
+            deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_SAVE, staged.absolutePath)
         }
     }
 
@@ -291,11 +293,35 @@ class MainActivity : FlutterFragmentActivity() {
         if (ch != null && !activityDestroyed.get()) {
             mainHandler.post {
                 if (!activityDestroyed.get()) {
-                    ch.invokeMethod("onSharedText", shared)
+                    ch.invokeMethod(
+                        AndroidHostContract.CALLBACK_SHARED_TEXT,
+                        shared,
+                        object : MethodChannel.Result {
+                            override fun success(result: Any?) {
+                                if (pendingSharedText == shared) {
+                                    pendingSharedText = null
+                                }
+                            }
+
+                            override fun error(code: String, message: String?, details: Any?) {}
+
+                            override fun notImplemented() {}
+                        },
+                    )
                 }
             }
         }
         return true
+    }
+
+    internal fun consumePendingSharedText(): String? {
+        val pending = pendingSharedText
+        pendingSharedText = null
+        return pending
+    }
+
+    internal fun setHostChannelForTest(channel: MethodChannel?) {
+        hostChannel = channel
     }
 
     private fun scheduleMirrorSyncAll() {
@@ -309,7 +335,7 @@ class MainActivity : FlutterFragmentActivity() {
                     mainHandler.post {
                         if (!activityDestroyed.get()) {
                             hostChannel?.invokeMethod(
-                                "onWorkspaceSyncResult",
+                                AndroidHostContract.CALLBACK_WORKSPACE_SYNC_RESULT,
                                 conflicted.map { it.toMap() },
                             )
                         }
@@ -319,7 +345,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
+    internal fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
         if (cb != null) {
             cb.success(path)
             return
@@ -327,8 +353,11 @@ class MainActivity : FlutterFragmentActivity() {
         // Activity was recreated while the system picker was open: notify Dart if attached.
         if (path != null && !activityDestroyed.get()) {
             hostChannel?.invokeMethod(
-                "onPendingPickerResult",
-                mapOf("kind" to kind, "path" to path),
+                AndroidHostContract.CALLBACK_PENDING_PICKER_RESULT,
+                mapOf(
+                    AndroidHostContract.PICKER_KEY_KIND to kind,
+                    AndroidHostContract.PICKER_KEY_PATH to path,
+                ),
             )
         }
     }
@@ -383,13 +412,14 @@ class MainActivity : FlutterFragmentActivity() {
 
         powerChannel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "startAgentService" -> {
-                    val count = call.argument<Int>("activeCount") ?: 1
-                    val summary = call.argument<String>("summary").orEmpty()
-                    val holdLocks = call.argument<Boolean>("holdLocks") ?: true
-                    val keepReady = call.argument<Boolean>("keepReady") ?: false
-                    val needsMic = call.argument<Boolean>("needsMic") ?: false
-                    val needsMediaPlayback = call.argument<Boolean>("needsMediaPlayback") ?: false
+                AndroidHostContract.METHOD_START_AGENT_SERVICE -> {
+                    val count = call.argument<Int>(AndroidHostContract.ARG_ACTIVE_COUNT) ?: 1
+                    val summary = call.argument<String>(AndroidHostContract.ARG_SUMMARY).orEmpty()
+                    val holdLocks = call.argument<Boolean>(AndroidHostContract.ARG_HOLD_LOCKS) ?: true
+                    val keepReady = call.argument<Boolean>(AndroidHostContract.ARG_KEEP_READY) ?: false
+                    val needsMic = call.argument<Boolean>(AndroidHostContract.ARG_NEEDS_MIC) ?: false
+                    val needsMediaPlayback =
+                        call.argument<Boolean>(AndroidHostContract.ARG_NEEDS_MEDIA_PLAYBACK) ?: false
                     val started = BistreAgentService.start(
                         this,
                         count,
@@ -645,7 +675,10 @@ class MainActivity : FlutterFragmentActivity() {
                         },
                         onPcmChunk = { b64 ->
                             if (!activityDestroyed.get()) {
-                                this.hostChannel?.invokeMethod("onMicPcmChunk", b64)
+                                this.hostChannel?.invokeMethod(
+                                    AndroidHostContract.CALLBACK_MIC_PCM_CHUNK,
+                                    b64,
+                                )
                             }
                         },
                     ).also { micCapture = it }
@@ -712,15 +745,10 @@ class MainActivity : FlutterFragmentActivity() {
                     val playSound = call.argument<Boolean>("playSound") ?: true
                     result.success(showCompletionNotification(title, body, playSound))
                 }
-                else -> result.notImplemented()
-            }
-        }
-
-        pendingSharedText?.let { shared ->
-            mainHandler.post {
-                if (!activityDestroyed.get()) {
-                    hostChannel.invokeMethod("onSharedText", shared)
+                AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT -> {
+                    result.success(consumePendingSharedText())
                 }
+                else -> result.notImplemented()
             }
         }
 
@@ -966,7 +994,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun mediaPlaybackFailed() {
         if (!activityDestroyed.get()) {
-            hostChannel?.invokeMethod("onMediaPlaybackFailed", null)
+            hostChannel?.invokeMethod(AndroidHostContract.CALLBACK_MEDIA_PLAYBACK_FAILED, null)
         }
     }
 
@@ -998,7 +1026,10 @@ class MainActivity : FlutterFragmentActivity() {
                         if (files.isNotEmpty() && !activityDestroyed.get()) {
                             mainHandler.post {
                                 if (!activityDestroyed.get()) {
-                                    hostChannel.invokeMethod("onFilesDropped", files)
+                                    hostChannel.invokeMethod(
+                                        AndroidHostContract.CALLBACK_FILES_DROPPED,
+                                        files,
+                                    )
                                 }
                             }
                         }
@@ -1039,9 +1070,9 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     companion object {
-        private const val HOST_CHANNEL = "bistre/desktop_host"
+        private const val HOST_CHANNEL = AndroidHostContract.DESKTOP_HOST_CHANNEL
         private const val PHONE_USE_CHANNEL = "bistre/phone_use"
-        private const val POWER_CHANNEL = "dev.bistre.app/power_guard"
+        private const val POWER_CHANNEL = AndroidHostContract.POWER_GUARD_CHANNEL
         private const val TERMUX_CHANNEL = "dev.bistre.app/termux"
         private const val VAULT_CHANNEL = "dev.bistre.app/vault_key"
         private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
@@ -1155,7 +1186,10 @@ class MainActivity : FlutterFragmentActivity() {
             val ch = activePowerChannel ?: return false
             Handler(Looper.getMainLooper()).post {
                 runCatching {
-                    ch.invokeMethod("onPowerEvent", mapOf("event" to eventKind))
+                    ch.invokeMethod(
+                        AndroidHostContract.CALLBACK_POWER_EVENT,
+                        mapOf(AndroidHostContract.POWER_EVENT_KEY_EVENT to eventKind),
+                    )
                 }
             }
             return true

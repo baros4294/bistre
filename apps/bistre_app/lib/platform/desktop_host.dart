@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
@@ -64,7 +65,7 @@ class BistreDesktopHost {
 
   static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
     listeners.add(callback);
-    _ensureChannelHandler();
+    ensureChannelHandler();
     return () => listeners.remove(callback);
   }
 
@@ -122,13 +123,11 @@ class BistreDesktopHost {
         final bounds = _parseWindowBounds(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
       default:
-        BistreQuickAskHost.handleHostCall(call);
+        routeAndroidHostCall(call, BistreQuickAskHost.handleHostCall);
     }
   }
 
-  static void ensureChannelHandler() => _ensureChannelHandler();
-
-  static void _ensureChannelHandler() {
+  static void ensureChannelHandler() {
     // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
     if (_channelHandlerAttached ||
         !(Platform.isWindows || Platform.isAndroid || Platform.isLinux)) {

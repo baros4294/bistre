@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'api.dart' as frb;
@@ -341,4 +342,47 @@ final class ContextStateInvalidatedEvent extends BistreEvent {
   });
   final String? threadId;
   final String domain;
+}
+
+int _eventSubSeq = 0;
+
+/// Opens the FRB event stream and notifies Rust via `unsubscribeEvents` if the
+/// latest active subscription is cancelled.
+Stream<BistreEvent> openCancelableFrbEventStream() => wrapCancelableEventStream(
+  () => frb.subscribeEvents().map(BistreEvent.fromFrame),
+  frb.unsubscribeEvents,
+);
+
+/// Wraps a raw FRB event stream so cancelling the latest subscription notifies
+/// the Rust side via [onLatestCancel] without firing for superseded streams.
+Stream<BistreEvent> wrapCancelableEventStream(
+  Stream<BistreEvent> Function() open,
+  Future<void> Function() onLatestCancel,
+) {
+  final seq = ++_eventSubSeq;
+  StreamSubscription<BistreEvent>? inner;
+  late final StreamController<BistreEvent> ctrl;
+  ctrl = StreamController<BistreEvent>(
+    sync: true,
+    onListen: () {
+      inner = open().listen(
+        ctrl.add,
+        onError: ctrl.addError,
+        onDone: ctrl.close,
+      );
+    },
+    onPause: () => inner?.pause(),
+    onResume: () => inner?.resume(),
+    onCancel: () {
+      if (_eventSubSeq == seq) {
+        unawaited(
+          onLatestCancel().catchError((Object e) {
+            assert(e.toString().isNotEmpty);
+          }),
+        );
+      }
+      return inner?.cancel();
+    },
+  );
+  return ctrl.stream;
 }

@@ -12,6 +12,27 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::{broadcast, watch};
 
+#[cfg(test)]
+pub(crate) struct TestEngineStub {
+    pub(crate) fail_health: std::sync::atomic::AtomicBool,
+    pub(crate) fail_shutdown: std::sync::atomic::AtomicBool,
+    pub(crate) shutdown_calls: std::sync::atomic::AtomicUsize,
+    pub(crate) events_tx: broadcast::Sender<EngineEvent>,
+}
+
+#[cfg(test)]
+impl TestEngineStub {
+    pub(crate) fn new(fail_health: bool, fail_shutdown: bool) -> Arc<Self> {
+        let (events_tx, _) = broadcast::channel(16);
+        Arc::new(Self {
+            fail_health: std::sync::atomic::AtomicBool::new(fail_health),
+            fail_shutdown: std::sync::atomic::AtomicBool::new(fail_shutdown),
+            shutdown_calls: std::sync::atomic::AtomicUsize::new(0),
+            events_tx,
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum ActiveEngine {
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
@@ -21,6 +42,8 @@ pub(crate) enum ActiveEngine {
         client: Arc<dyn EngineClient>,
         direct: Option<Arc<InProcessEngine>>,
     },
+    #[cfg(test)]
+    TestStub(Arc<TestEngineStub>),
 }
 
 impl ActiveEngine {
@@ -42,6 +65,17 @@ impl ActiveEngine {
                 serde_json::to_string(&snap)
                     .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
             }
+            #[cfg(test)]
+            Self::TestStub(stub) => {
+                if stub.fail_health.load(std::sync::atomic::Ordering::SeqCst) {
+                    Err(BistreError::with_detail(
+                        DiagnosticKey::InternalError,
+                        "forced_health_failure",
+                    ))
+                } else {
+                    Ok(r#"{"status_key":"diag.ok"}"#.to_owned())
+                }
+            }
         }
     }
 
@@ -53,6 +87,8 @@ impl ActiveEngine {
             Self::InProcess { client, .. } => {
                 bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await
             }
+            #[cfg(test)]
+            Self::TestStub(_) => Err(BistreError::new(DiagnosticKey::InvalidInput)),
         }
     }
 
@@ -79,6 +115,8 @@ impl ActiveEngine {
                     .synthesize_speech(provider_id, model_id, text, voice)
                     .await
             }
+            #[cfg(test)]
+            Self::TestStub(_) => Err(BistreError::new(DiagnosticKey::InvalidInput)),
         }
     }
 
@@ -95,6 +133,8 @@ impl ActiveEngine {
             }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.get_checkpoint_blob(checkpoint_id).await,
+            #[cfg(test)]
+            Self::TestStub(_) => Ok(None),
         }
     }
 
@@ -107,6 +147,8 @@ impl ActiveEngine {
             Self::Ipc(client) => client.transcribe_dictation_audio(&wav_bytes).await,
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.transcribe_dictation_audio(wav_bytes).await,
+            #[cfg(test)]
+            Self::TestStub(_) => Err(BistreError::new(DiagnosticKey::InvalidInput)),
         }
     }
 
@@ -116,6 +158,8 @@ impl ActiveEngine {
             Self::Ipc(client) => client.subscribe_events(),
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.subscribe_events(),
+            #[cfg(test)]
+            Self::TestStub(stub) => stub.events_tx.subscribe(),
         }
     }
 
@@ -125,6 +169,8 @@ impl ActiveEngine {
             Self::Ipc(client) => client.reconnect_event_stream(),
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { .. } => {}
+            #[cfg(test)]
+            Self::TestStub(_) => {}
         }
     }
 
@@ -137,8 +183,34 @@ impl ActiveEngine {
             }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.shutdown().await,
+            #[cfg(test)]
+            Self::TestStub(stub) => {
+                stub.shutdown_calls
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if stub.fail_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+                    Err(BistreError::with_detail(
+                        DiagnosticKey::InternalError,
+                        "forced_shutdown_failure",
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
+}
+
+pub(crate) struct OpenedEngine {
+    pub(crate) engine: ActiveEngine,
+    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+    pub(crate) writer_lock: Option<bistre_ipc_client::locks::WriterLock>,
+}
+
+pub(crate) struct EventStreamHandle {
+    pub(crate) rx: broadcast::Receiver<EngineEvent>,
+    pub(crate) shutdown_rx: watch::Receiver<bool>,
+    pub(crate) cancel_rx: watch::Receiver<u64>,
+    pub(crate) generation: u64,
 }
 
 #[derive(Default)]
@@ -147,6 +219,8 @@ struct EngineState {
     #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
     writer_lock: Option<bistre_ipc_client::locks::WriterLock>,
     shutdown_tx: Option<watch::Sender<bool>>,
+    subscriber_gen: u64,
+    subscriber_cancel_tx: Option<watch::Sender<u64>>,
     /// Pre-attached event receiver captured at `install_engine` to close the startup gap
     /// before Flutter invokes `subscribe_events` (`A-085`).
     initial_rx: Option<broadcast::Receiver<EngineEvent>>,
@@ -180,7 +254,7 @@ pub(crate) fn current_engine() -> Result<ActiveEngine, String> {
 pub(crate) fn current_in_process_direct() -> Option<Arc<InProcessEngine>> {
     match ENGINE.read().engine.as_ref() {
         Some(ActiveEngine::InProcess { direct, .. }) => direct.clone(),
-        None => None,
+        _ => None,
     }
 }
 
@@ -188,12 +262,11 @@ pub(crate) fn current_in_process_direct() -> Option<Arc<InProcessEngine>> {
 pub(crate) fn current_in_process_client() -> Option<Arc<dyn EngineClient>> {
     match ENGINE.read().engine.as_ref() {
         Some(ActiveEngine::InProcess { client, .. }) => Some(Arc::clone(client)),
-        None => None,
+        _ => None,
     }
 }
 
-pub(crate) fn current_event_stream()
--> Result<(broadcast::Receiver<EngineEvent>, watch::Receiver<bool>), String> {
+pub(crate) fn current_event_stream() -> Result<EventStreamHandle, String> {
     let mut guard = ENGINE.write();
     let engine = guard
         .engine
@@ -204,19 +277,52 @@ pub(crate) fn current_event_stream()
         .as_ref()
         .map(watch::Sender::subscribe)
         .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
+    guard.subscriber_gen = guard.subscriber_gen.wrapping_add(1);
+    let generation = guard.subscriber_gen;
+    let cancel_tx = guard
+        .subscriber_cancel_tx
+        .as_ref()
+        .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
+    if cancel_tx.send(generation).is_err() {
+        tracing::debug!("FFI subscriber generation receiver already closed");
+    }
+    let cancel_rx = cancel_tx.subscribe();
     let rx = match guard.initial_rx.take() {
         Some(buffered) => buffered,
         None => engine.subscribe_events(),
     };
-    Ok((rx, shutdown_rx))
+    Ok(EventStreamHandle {
+        rx,
+        shutdown_rx,
+        cancel_rx,
+        generation,
+    })
 }
 
-pub(crate) fn install_engine(engine: ActiveEngine) {
-    let (shutdown_tx, _) = watch::channel(false);
-    let initial_rx = engine.subscribe_events();
+pub(crate) fn cancel_event_subscribers() {
     let mut guard = ENGINE.write();
-    guard.engine = Some(engine);
+    guard.subscriber_gen = guard.subscriber_gen.wrapping_add(1);
+    let next_gen = guard.subscriber_gen;
+    if let Some(tx) = guard.subscriber_cancel_tx.as_ref()
+        && tx.send(next_gen).is_err()
+    {
+        tracing::debug!("FFI subscriber generation receiver already closed");
+    }
+}
+
+pub(crate) fn install_engine(opened: OpenedEngine) {
+    let (shutdown_tx, _) = watch::channel(false);
+    let initial_rx = opened.engine.subscribe_events();
+    let mut guard = ENGINE.write();
+    guard.subscriber_gen = guard.subscriber_gen.wrapping_add(1);
+    let (cancel_tx, _) = watch::channel(guard.subscriber_gen);
+    guard.engine = Some(opened.engine);
+    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+    {
+        guard.writer_lock = opened.writer_lock;
+    }
     guard.shutdown_tx = Some(shutdown_tx);
+    guard.subscriber_cancel_tx = Some(cancel_tx);
     guard.initial_rx = Some(initial_rx);
 }
 
@@ -224,6 +330,7 @@ pub(crate) async fn retire_engine() -> Result<(), String> {
     let (previous, shutdown_tx) = {
         let mut guard = ENGINE.write();
         guard.initial_rx = None;
+        guard.subscriber_cancel_tx = None;
         let prev = guard.engine.take();
         let tx = guard.shutdown_tx.take();
         (prev, tx)
@@ -244,24 +351,36 @@ pub(crate) async fn retire_engine() -> Result<(), String> {
     res
 }
 
+#[cfg(feature = "in-process-engine")]
+async fn open_in_process_engine(
+    data_dir: &str,
+    key: Option<VaultKey>,
+) -> Result<OpenedEngine, String> {
+    let dir = data_dir.to_owned();
+    let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, key))
+        .await
+        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+        .map_err(ffi_err)?;
+    let client: Arc<dyn EngineClient> = Arc::clone(&engine) as Arc<dyn EngineClient>;
+    Ok(OpenedEngine {
+        engine: ActiveEngine::InProcess {
+            client,
+            direct: Some(engine),
+        },
+        #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+        writer_lock: None,
+    })
+}
+
 pub(crate) async fn open_engine(
     data_dir: &str,
     vault_key: Option<Vec<u8>>,
-) -> Result<ActiveEngine, String> {
+) -> Result<OpenedEngine, String> {
     let vault_key = vault_key.map(zeroize::Zeroizing::new);
     #[cfg(feature = "in-process-engine")]
     if let Some(bytes) = vault_key {
         let key = VaultKey::from_slice(&bytes).map_err(ffi_err)?;
-        let dir = data_dir.to_owned();
-        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, Some(key)))
-            .await
-            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(ffi_err)?;
-        let client: Arc<dyn EngineClient> = Arc::clone(&engine) as Arc<dyn EngineClient>;
-        return Ok(ActiveEngine::InProcess {
-            client,
-            direct: Some(engine),
-        });
+        return open_in_process_engine(data_dir, Some(key)).await;
     }
     #[cfg(not(feature = "in-process-engine"))]
     if vault_key.is_some() {
@@ -278,7 +397,9 @@ pub(crate) async fn open_engine(
         )
         .await
         .map_err(ffi_err)?;
-        Ok(ActiveEngine::Ipc(client))
+        Ok(OpenedEngine {
+            engine: ActiveEngine::Ipc(client),
+        })
     }
     #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
     {
@@ -289,25 +410,18 @@ pub(crate) async fn open_engine(
         .await
         .map_err(ffi_err)?;
         let (engine, lock) = desktop.into_parts();
-        ENGINE.write().writer_lock = lock;
-        Ok(ActiveEngine::InProcess {
-            client: engine,
-            direct: None,
+        Ok(OpenedEngine {
+            engine: ActiveEngine::InProcess {
+                client: engine,
+                direct: None,
+            },
+            writer_lock: lock,
         })
     }
     #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]
     {
         let key = bistre_core::vault_key::resolve_vault_key(std::path::Path::new(data_dir)).await;
-        let dir = data_dir.to_owned();
-        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, key))
-            .await
-            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(ffi_err)?;
-        let client: Arc<dyn EngineClient> = Arc::clone(&engine) as Arc<dyn EngineClient>;
-        Ok(ActiveEngine::InProcess {
-            client,
-            direct: Some(engine),
-        })
+        open_in_process_engine(data_dir, key).await
     }
     #[cfg(all(
         not(any(windows, target_os = "linux")),
@@ -327,6 +441,17 @@ pub(crate) async fn wait_shutdown(rx: &mut watch::Receiver<bool>) {
     }
     while rx.changed().await.is_ok() {
         if *rx.borrow() {
+            return;
+        }
+    }
+}
+
+pub(crate) async fn wait_subscriber_cancelled(rx: &mut watch::Receiver<u64>, generation: u64) {
+    if *rx.borrow() != generation {
+        return;
+    }
+    while rx.changed().await.is_ok() {
+        if *rx.borrow() != generation {
             return;
         }
     }

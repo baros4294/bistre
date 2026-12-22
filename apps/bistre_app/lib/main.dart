@@ -19,6 +19,7 @@ import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
 import 'l10n/l10n_keys.g.dart';
+import 'platform/android_host_contract.dart';
 import 'platform/crash_recorder.dart';
 import 'platform/desktop_host.dart';
 import 'platform/host_memory.dart';
@@ -273,6 +274,23 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     BistreDesktopHost.attachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
+    BistreAndroidHostCallbacks.attachSharedTextListener(
+      _onSharedText,
+      ensureHandler: BistreDesktopHost.ensureChannelHandler,
+    );
+    BistreAndroidHostCallbacks.attachWorkspaceSyncResultListener(
+      _onWorkspaceSyncResult,
+      ensureHandler: BistreDesktopHost.ensureChannelHandler,
+    );
+    BistreAndroidHostCallbacks.attachPendingPickerResultListener(
+      _onPendingPickerResult,
+      ensureHandler: BistreDesktopHost.ensureChannelHandler,
+    );
+    unawaited(
+      BistreAndroidHostCallbacks.consumePendingSharedText().then((shared) {
+        if (mounted && shared != null) _onSharedText(shared);
+      }),
+    );
   }
 
   @override
@@ -285,6 +303,13 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
+    BistreAndroidHostCallbacks.detachSharedTextListener(_onSharedText);
+    BistreAndroidHostCallbacks.detachWorkspaceSyncResultListener(
+      _onWorkspaceSyncResult,
+    );
+    BistreAndroidHostCallbacks.detachPendingPickerResultListener(
+      _onPendingPickerResult,
+    );
     super.dispose();
   }
 
@@ -309,6 +334,15 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
 
   void _onMediaPlaybackFailed() =>
       widget.folioController.onMediaPlaybackFailed();
+
+  void _onSharedText(String text) =>
+      widget.folioController.handleSharedText(text);
+
+  void _onWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) =>
+      widget.folioController.handleWorkspaceSyncResult(reports);
+
+  void _onPendingPickerResult(AndroidPendingPickerResult result) =>
+      widget.folioController.handlePendingPickerResult(result);
 
   void _onFilesDropped(List<String> paths) {
     for (final path in paths) {

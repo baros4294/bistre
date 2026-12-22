@@ -898,8 +898,7 @@ class FrbBistreEngineGateway
     [id],
   );
   @override
-  Stream<BistreEvent> subscribeEvents() =>
-      frb.subscribeEvents().map(BistreEvent.fromFrame);
+  Stream<BistreEvent> subscribeEvents() => openCancelableFrbEventStream();
   @override
   Future<void> reconnectEventStream() => frb.reconnectEventStream();
   @override

@@ -223,6 +223,11 @@ mixin FolioBootMixin on FolioControllerBase {
     void run() {
       if (session.disposed) return;
       session.postBootDeferred = false;
+      final pendingShare = session.pendingSharedText;
+      if (pendingShare != null) {
+        session.pendingSharedText = null;
+        insertDraftText(pendingShare);
+      }
       syncContextUsage();
       if (defer) flushDeferredThreadExtras(threadId, generation);
       unawaited(_probeLowMemoryHost());

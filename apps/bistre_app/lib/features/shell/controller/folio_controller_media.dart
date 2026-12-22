@@ -12,6 +12,7 @@ import '../../chat/feed/plain_preview.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'folio_controller_runs.dart';
 import 'kv_persistence_helper.dart';
 import 'media_voice_store.dart';
 import 'ui_display_prefs.dart';
@@ -435,7 +436,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   static const int _kFallbackPcmMinBytes = 16000 * 2 ~/ 4;
 
   void _notifyVoice() {
-    if (!session.disposed) voiceState.value++;
+    if (!session.disposed) syncAndroidVoiceService(this);
   }
 
   Future<String?> _captureAndTranscribeFallback(int seq) async {
