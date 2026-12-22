@@ -33,6 +33,7 @@ mod records;
 mod rewind;
 mod rpc_meta;
 mod search_filter;
+pub mod semver;
 mod settings;
 pub mod spend;
 pub mod stage_handoff;
