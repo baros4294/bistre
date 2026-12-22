@@ -77,7 +77,8 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         }
     }
     let has_skills = crate::skill_install::has_app_skills(storage)
-        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage));
+        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage))
+        || crate::skills::user_global_has_any_skills(storage);
     if has_skills && permissions.get("skill_load") != Some(&ToolPermission::Off) {
         schemas.push(crate::agent_context::skill_load_schema());
     }

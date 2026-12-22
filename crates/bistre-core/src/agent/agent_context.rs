@@ -13,8 +13,6 @@ use serde_json::Value;
 use crate::skills;
 use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
 
-const MAX_WORKSPACE_INSTRUCTIONS_BYTES: usize = 16 * 1024;
-const MAX_SKILLS_INDEX_BYTES: usize = crate::context::skills::SKILL_INDEX_BUDGET_BYTES;
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
 
 /// Loads all configured workspace roots (`agent.workspace_folders`, ensuring `agent.workspace_root`
@@ -172,75 +170,50 @@ pub(crate) fn workspace_has_any_skills(storage: &StorageHandle) -> bool {
         .any(|r| !skills::discover_workspace_skills(r).is_empty())
 }
 
-/// Appends workspace instructions (`AGENTS.md` + `CLAUDE.md`), workspace skills index, and
-/// saved memory entries to `prompt`.
+/// Appends static layered instructions (user-global + workspace root, even when `TrustPreset::Off`),
+/// harness prompt + skills index (when tools are active), and saved memory entries to `prompt`.
 pub(crate) fn append_agent_prompt_context(
     storage: &StorageHandle,
     thread_id: &str,
     mode: ThreadMode,
     prompt: &mut String,
 ) {
+    let home = crate::rules::resolve_user_home_dir();
+    append_agent_prompt_context_with_home(storage, thread_id, mode, prompt, home.as_deref());
+}
+
+/// Same as [`append_agent_prompt_context`] with an explicit `home_dir` for deterministic testing.
+pub(crate) fn append_agent_prompt_context_with_home(
+    storage: &StorageHandle,
+    thread_id: &str,
+    mode: ThreadMode,
+    prompt: &mut String,
+    home_dir: Option<&Path>,
+) {
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
     let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
+    let roots = match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
+        Ok(roots) => roots,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "chat folders unreadable; no workspace instructions or skills sent"
+            );
+            Vec::new()
+        }
+    };
+    if tools_on {
+        append_harness_prompt(mode, &roots, prompt);
+    }
+    let static_instr = crate::rules::build_static_instructions_block(storage, &roots, home_dir);
+    append_prompt_section(prompt, &static_instr);
 
     if tools_on {
-        let roots = match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
-            Ok(roots) => roots,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "chat folders unreadable; no workspace instructions or skills sent"
-                );
-                Vec::new()
-            }
-        };
-        append_harness_prompt(mode, &roots, prompt);
-        let mut instr = String::new();
-        for root in &roots {
-            for (path, text) in skills::discover_workspace_instructions(root) {
-                let fname = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("AGENTS.md");
-                if !instr.is_empty() {
-                    instr.push_str("\n\n");
-                }
-                instr.push_str(&skills::format_untrusted_instruction(fname, &text));
-            }
-        }
-        if !instr.is_empty() {
-            let bounded = truncate_utf8(instr, MAX_WORKSPACE_INSTRUCTIONS_BYTES);
-            append_prompt_section(prompt, &bounded);
-        }
-
-        let mut skill_lines = String::new();
-        // Workspace skills first, then Bistre's own (`skill_install`).
-        let app_skills = crate::skill_install::app_skills_dir(storage)
-            .map_or_else(Vec::new, |dir| skills::discover_skills_in(&dir));
-        let workspace_skills = roots
-            .iter()
-            .flat_map(|r| skills::discover_workspace_skills(r));
-        for sk in workspace_skills.chain(app_skills) {
-            skill_lines.push_str("- ");
-            skill_lines.push_str(&sk.name);
-            if !sk.description.is_empty() {
-                skill_lines.push_str(": ");
-                skill_lines.push_str(&sk.description);
-            }
-            skill_lines.push_str(" (path: ");
-            skill_lines.push_str(&sk.path);
-            skill_lines.push_str(")\n");
-        }
-        if !skill_lines.is_empty() {
-            let bounded = truncate_utf8(
-                format!(
-                    "<untrusted_skills_index>\n[Skills: call `skill_load` with a skill's path to read its full instructions]\n{skill_lines}</untrusted_skills_index>"
-                ),
-                MAX_SKILLS_INDEX_BYTES,
-            );
-            append_prompt_section(prompt, &bounded);
-        }
+        let skills_section = crate::context::skills::build_skills_index_section(
+            storage, &roots, thread_id, home_dir,
+        );
+        append_prompt_section(prompt, &skills_section);
     }
 
     match storage.list_memory_entries(None) {
@@ -273,7 +246,7 @@ pub(crate) fn append_agent_prompt_context(
 
 /// JSON schema for the `skill_load` built-in tool.
 pub(crate) fn skill_load_schema() -> Value {
-    serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed workspace SKILL.md file.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#).unwrap_or(Value::Null)
+    serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.","parameters":{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}}"#).unwrap_or(Value::Null)
 }
 
 /// JSON schema for the `agent_memory` built-in tool.
@@ -298,44 +271,6 @@ fn ok_tool_output(
         duration_ms: 0,
         media_attachments: Vec::new(),
     }
-}
-
-/// Executes `skill_load` against any bound workspace root (fail closed on path escape).
-pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let raw_path = args
-        .get("path")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    if roots.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "no_workspace",
-        ));
-    }
-    let mut last_err =
-        BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside_workspace");
-    for root in roots {
-        let candidate = Path::new(raw_path);
-        let full = if candidate.is_absolute() {
-            candidate.to_path_buf()
-        } else {
-            root.join(candidate)
-        };
-        match skills::load_skill_body(root, &full) {
-            Ok(body) => {
-                return Ok(ok_tool_output(
-                    "skill_load",
-                    ToolRiskTier::Tier0ReadOnly,
-                    format!("Loaded skill {raw_path}"),
-                    body,
-                ));
-            }
-            Err(err) => last_err = err,
-        }
-    }
-    Err(last_err)
 }
 
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
@@ -502,7 +437,7 @@ pub(crate) fn run_workspace_file_tool(
         .first()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
     let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
-    match tool_name {
+    let mut out = match tool_name {
         "read" => {
             let raw_rel = req_str(args, "path")?;
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
@@ -513,47 +448,53 @@ pub(crate) fn run_workspace_file_tool(
             {
                 read_ledger.record(thread_id, raw_rel, &digest);
             }
-            Ok(out)
+            out
         }
         "edit" => {
             if args.get("edits").is_some_and(Value::is_array) {
-                return run_fs("fs_multi_edit");
+                run_fs("fs_multi_edit")?
+            } else {
+                let raw_rel = req_str(args, "path")?;
+                let (root, rel) =
+                    resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
+                crate::tools::run_workspace_edit(
+                    storage,
+                    read_ledger,
+                    root,
+                    thread_id,
+                    run_id,
+                    node_id,
+                    raw_rel,
+                    rel,
+                    args,
+                )?
             }
-            let raw_rel = req_str(args, "path")?;
-            let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            crate::tools::run_workspace_edit(
-                storage,
-                read_ledger,
-                root,
-                thread_id,
-                run_id,
-                node_id,
-                raw_rel,
-                rel,
-                args,
-            )
         }
-        "write" => run_fs("write"),
+        "write" => run_fs("write")?,
         "grep" => {
             let pattern = req_str(args, "pattern")?;
             if let Some(sub) = args.get("subpath").and_then(Value::as_str) {
                 let (root, rel) = resolve_root_and_path(roots, sub).unwrap_or((primary, sub));
-                tool_grep(root, pattern, Some(rel))
+                tool_grep(root, pattern, Some(rel))?
             } else {
-                tool_grep(primary, pattern, None)
+                tool_grep(primary, pattern, None)?
             }
         }
         "glob" => {
             let pattern = req_str(args, "pattern")?;
             let (root, pat) = resolve_root_and_path(roots, pattern).unwrap_or((primary, pattern));
-            tool_glob(root, pat)
+            tool_glob(root, pat)?
         }
-        name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_tool",
-        )),
-    }
+        name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name)?,
+        _ => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "unknown_tool",
+            ));
+        }
+    };
+    crate::rules::append_lazy_rules_for_tool(storage, roots, thread_id, tool_name, args, &mut out);
+    Ok(out)
 }
 
 /// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.

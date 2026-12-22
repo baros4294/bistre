@@ -135,6 +135,70 @@ async fn directory_junction_and_symlink_never_read_external_canary() -> TestResu
         assert!(instrs.iter().all(|(_, text)| !text.contains(CANARY_TOKEN)));
         assert!(read_workspace_file_confined(&ws, "AGENTS.md", 65_536, "missing").is_err());
     }
+
+    // Layered rules (.claude/rules, nested overrides) and cross-harness skill dirs must refuse
+    // symlinks/junctions, hardlinks, traversal, and forbidden secret paths.
+    std::fs::create_dir_all(ws.join(".claude/rules"))?;
+    std::fs::create_dir_all(ws.join(".claude/skills"))?;
+    std::fs::create_dir_all(ws.join(concat!(".open", "code/skills")))?;
+    std::fs::create_dir_all(ws.join("sub/pkg"))?;
+    let claude_skill_link = ws.join(".claude/skills/escape");
+    assert!(create_dir_link_or_junction(&outer, &claude_skill_link).await?);
+    let oc_skill_link = ws.join(concat!(".open", "code/skills/escape"));
+    assert!(create_dir_link_or_junction(&outer, &oc_skill_link).await?);
+    assert!(
+        skills::discover_workspace_skills(&ws)
+            .iter()
+            .all(|s| !s.description.contains(CANARY_TOKEN))
+    );
+
+    if try_create_file_symlink(&outer.join("canary.txt"), &ws.join(".claude/rules/leak.md"))? {
+        let static_rules = bistre_core::rules::discover_workspace_static_instructions(&ws);
+        assert!(static_rules.iter().all(|(_, t)| !t.contains(CANARY_TOKEN)));
+    }
+    if try_create_file_symlink(
+        &outer.join("canary.txt"),
+        &ws.join("sub/AGENTS.override.md"),
+    )? {
+        let nested = bistre_core::rules::discover_nested_and_scoped_rules(
+            &ws,
+            &["sub/pkg/main.rs".to_owned()],
+        );
+        assert!(nested.iter().all(|(_, t)| !t.contains(CANARY_TOKEN)));
+    }
+    std::fs::hard_link(ws.join("safe.txt"), ws.join("sub/CLAUDE.local.md"))?;
+    std::fs::hard_link(ws.join("safe.txt"), ws.join(".claude/rules/hardlink.md"))?;
+    let nested_hl = bistre_core::rules::discover_nested_and_scoped_rules(
+        &ws,
+        &[
+            "sub/pkg/main.rs".to_owned(),
+            "../outer/canary.txt".to_owned(),
+        ],
+    );
+    assert!(
+        nested_hl
+            .iter()
+            .all(|(p, _)| !p.ends_with("CLAUDE.local.md"))
+    );
+    let static_hl = bistre_core::rules::discover_workspace_static_instructions(&ws);
+    assert!(static_hl.iter().all(|(p, _)| !p.ends_with("hardlink.md")));
+
+    let fake_home = tmp.path().join("fake_home");
+    std::fs::create_dir_all(fake_home.join(".claude/skills"))?;
+    assert!(create_dir_link_or_junction(&outer, &fake_home.join(".claude/skills/escape")).await?);
+    if try_create_file_symlink(
+        &outer.join("canary.txt"),
+        &fake_home.join(".claude/CLAUDE.md"),
+    )? {
+        let user_rules =
+            bistre_core::rules::discover_user_global_instructions(None, Some(&fake_home), true);
+        assert!(user_rules.iter().all(|(_, t)| !t.contains(CANARY_TOKEN)));
+    }
+    assert!(
+        skills::discover_user_global_skills(&fake_home)
+            .iter()
+            .all(|s| !s.description.contains(CANARY_TOKEN))
+    );
     Ok(())
 }
 

@@ -34,7 +34,7 @@ pub use ota::release_cli::run_ota_manifest_cli;
 pub use platform::{desktop_helpers, net, process_util, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
-    ToolExecutionOutput, classify_tool_risk, secret_paths, skill_archive, skills, tool_glob,
+    ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skill_archive, skills, tool_glob,
     tool_grep, tool_read_with_media,
 };
 
