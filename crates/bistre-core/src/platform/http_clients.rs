@@ -424,6 +424,15 @@ mod tests {
                 "{blocked} must be refused"
             );
         }
+        let http_public_origin = reqwest::Url::parse("http://example.com/releases/latest")?;
+        assert!(
+            validate_ota_redirect(&http_public_origin, &public_ok, 1).is_err(),
+            "non-loopback http origin must be refused"
+        );
+        let http_loopback_origin = reqwest::Url::parse("http://127.0.0.1:8080/feed")?;
+        assert!(validate_ota_redirect(&http_loopback_origin, &public_ok, 1).is_ok());
+        let https_loopback = reqwest::Url::parse("https://127.0.0.1/pkg")?;
+        assert!(validate_ota_redirect(&http_loopback_origin, &https_loopback, 1).is_err());
         Ok(())
     }
 
