@@ -58,10 +58,7 @@ class PromptPresetsRow extends StatelessWidget {
                 semanticsLabel: l.t(L10nKey.settingsPresetsUse, {
                   'name': p.name,
                 }),
-                onPressed: () => prompt.value = TextEditingValue(
-                  text: p.text,
-                  selection: TextSelection.collapsed(offset: p.text.length),
-                ),
+                onPressed: () => prompt.setTextCollapsed(p.text),
               ),
               BistreTwoPressConfirmButton.icon(
                 key: ValueKey('preset_remove_${p.name}'),

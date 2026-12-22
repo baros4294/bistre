@@ -159,6 +159,14 @@ class SubagentStepRow extends StatelessWidget {
     final subtitle = row.toolName != null && row.toolName!.isNotEmpty
         ? bidiIsolateLtr(row.toolName!)
         : row.eventType;
+    final statusLabel = l10n.t(
+      subagentStepStatusKey(row.errorFlag, row.status),
+    );
+    final statusColor = subagentStepStatusColor(
+      theme,
+      row.errorFlag,
+      row.status,
+    );
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 8),
       child: Column(
@@ -168,21 +176,21 @@ class SubagentStepRow extends StatelessWidget {
             pressScale: kRowPressScale,
             hoverScale: 1,
             child: PressableArea(
-              label: '$stepTitle $subtitle',
+              label: l10n.joinMeta(<String>[stepTitle, subtitle, statusLabel]),
               expanded: open,
               onPressed: onToggle,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 36),
                 child: Row(
                   children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: row.errorFlag
-                            ? theme.statusErr
-                            : subagentStatusColor(theme, row.status),
-                        shape: BoxShape.circle,
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -192,6 +200,13 @@ class SubagentStepRow extends StatelessWidget {
                         singleLine: true,
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    InkText.caption(
+                      statusLabel,
+                      color: statusColor,
+                      singleLine: true,
+                    ),
+                    const SizedBox(width: 6),
                     BistreIcon(
                       open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
                       size: 12,
@@ -204,29 +219,34 @@ class SubagentStepRow extends StatelessWidget {
           ),
           DisclosureReveal(
             open: open,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 15, top: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (entries == null)
-                    InkText.caption(
-                      l10n.t(L10nKey.subagentDrawerExpandStep),
-                      color: theme.inkMuted,
-                    )
-                  else
-                    for (final entry in entries!) ...[
-                      _SubagentEntrySlice(entry: entry),
-                      const SizedBox(height: 6),
-                    ],
-                ],
-              ),
-            ),
+            child: _buildDisclosureBody(theme, l10n),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildDisclosureBody(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 15, top: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (entries == null)
+          InkText.caption(
+            l10n.t(L10nKey.subagentDrawerExpandStep),
+            color: theme.inkMuted,
+          )
+        else
+          for (final entry in entries!) ...[
+            _SubagentEntrySlice(entry: entry),
+            const SizedBox(height: 6),
+          ],
+      ],
+    ),
+  );
 }
 
 class _SubagentEntrySlice extends StatelessWidget {
@@ -281,7 +301,6 @@ class SubagentDirectComposer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.sendingControl,
-    required this.onKeyEvent,
     required this.onSubmit,
   });
 
@@ -289,46 +308,7 @@ class SubagentDirectComposer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool sendingControl;
-  final KeyEventResult Function(FocusNode, KeyEvent) onKeyEvent;
   final void Function({bool interrupt}) onSubmit;
-
-  Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: onKeyEvent,
-    child: subagentSurfaceBox(
-      theme,
-      borderColor: theme.borderControl,
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 10,
-        vertical: 8,
-      ),
-      child: Stack(
-        children: [
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (_, val, _) => val.text.isEmpty
-                ? IgnorePointer(
-                    child: InkText.compact(placeholder, color: theme.inkMuted),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          EditableText(
-            controller: controller,
-            focusNode: focusNode,
-            style: BistreTypography.bodyCompact(
-              theme.inkPrimary,
-              config: theme.typography,
-            ),
-            cursorColor: theme.accentBrass,
-            backgroundCursorColor: theme.bgSurface,
-            maxLines: 3,
-            minLines: 1,
-          ),
-        ],
-      ),
-    ),
-  );
 
   Widget _buildActionRow(BistreLocalizationController l10n) => Wrap(
     spacing: 8,
@@ -359,7 +339,6 @@ class SubagentDirectComposer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final placeholder = l10n.t(
       run.isActive
@@ -371,7 +350,15 @@ class SubagentDirectComposer extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildInputBox(theme, placeholder),
+          QuillInput(
+            controller: controller,
+            focusNode: focusNode,
+            placeholder: placeholder,
+            semanticsLabel: placeholder,
+            onSubmitted: onSubmit,
+            maxLines: 3,
+            compact: true,
+          ),
           const SizedBox(height: 8),
           _buildActionRow(l10n),
         ],
