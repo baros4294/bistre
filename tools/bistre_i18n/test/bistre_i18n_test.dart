@@ -175,4 +175,115 @@ void main() {
       contains('Orphaned diagnostic key "diag.orphan.dead"'),
     );
   });
+
+  test('glossary rejects subagent, fork, mount, backoff, cache, utility, and compact terms', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_i18n_new_terms_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/en.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "en",
+  "direction": "ltr",
+  "entries": {
+    "t.subagent": { "message": "Subagent transcript", "context": "Label", "tone": "calm_editorial", "max_chars": 40, "placeholders": {} },
+    "t.subagents": { "message": "Subagents", "context": "Label", "tone": "calm_editorial", "max_chars": 40, "placeholders": {} },
+    "t.fork": { "message": "Fork this chat", "context": "Label", "tone": "concise_action", "max_chars": 40, "placeholders": {} },
+    "t.mount": { "message": "Mount folder", "context": "Label", "tone": "concise_action", "max_chars": 40, "placeholders": {} },
+    "t.backoff": { "message": "Exponential backoff", "context": "Label", "tone": "diagnostic", "max_chars": 40, "placeholders": {} },
+    "t.cache_read": { "message": "Cache read tokens", "context": "Label", "tone": "diagnostic", "max_chars": 40, "placeholders": {} },
+    "t.cache_write": { "message": "Cache write tokens", "context": "Label", "tone": "diagnostic", "max_chars": 40, "placeholders": {} },
+    "t.utility": { "message": "Utility requests", "context": "Label", "tone": "calm_editorial", "max_chars": 40, "placeholders": {} },
+    "t.compact": { "message": "Compact now", "context": "Label", "tone": "concise_action", "max_chars": 40, "placeholders": {} }
+  }
+}
+''');
+    final joined = validateCatalogDirectory(tmp).errors.join('\n');
+    for (final expected in const <String>[
+      '[en][t.subagent] uses "subagent"',
+      '[en][t.subagents] uses "subagents"',
+      '[en][t.fork] uses "fork"',
+      '[en][t.mount] uses "mount"',
+      '[en][t.backoff] uses "backoff"',
+      '[en][t.cache_read] uses "cache read"',
+      '[en][t.cache_write] uses "cache write"',
+      '[en][t.utility] uses "utility requests"',
+      '[en][t.compact] uses "compact"',
+    ]) {
+      expect(joined, contains(expected));
+    }
+  });
+
+  test('glossary rejects leaked English jargon in non-English catalogs', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_i18n_non_en_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/en.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "en",
+  "direction": "ltr",
+  "entries": {
+    "demo.helper": { "message": "Helper status", "context": "Label", "tone": "calm_editorial", "max_chars": 40, "placeholders": {} }
+  }
+}
+''');
+    File('${tmp.path}/ar.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "ar",
+  "direction": "rtl",
+  "entries": {
+    "demo.helper": { "message": "حالة Subagent", "context": "Label", "tone": "calm_editorial", "max_chars": 40, "placeholders": {} }
+  }
+}
+''');
+    File('${tmp.path}/vi.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "vi",
+  "direction": "ltr",
+  "entries": {
+    "demo.helper": { "message": "Trạng thái endpoint", "context": "Label", "tone": "calm_editorial", "max_chars": 40, "placeholders": {} }
+  }
+}
+''');
+    final res = validateCatalogDirectory(tmp);
+    expect(res.isValid, isFalse);
+    final joined = res.errors.join('\n');
+    expect(joined, contains('[ar][demo.helper] uses "subagent"'));
+    expect(joined, contains('[vi][demo.helper] uses "endpoint"'));
+  });
+
+  test('Arabic CLDR plural validation requires all six categories and accepts exact =0/=1/=2', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_i18n_ar_plural_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/en.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "en",
+  "direction": "ltr",
+  "entries": {
+    "p.incomplete": { "message": "{n, plural, one{1 item} other{{n} items}}", "context": "Count", "tone": "diagnostic", "max_chars": 60, "placeholders": { "n": { "type": "int", "example": "3" } } },
+    "p.full": { "message": "{n, plural, one{1 item} other{{n} items}}", "context": "Count", "tone": "diagnostic", "max_chars": 60, "placeholders": { "n": { "type": "int", "example": "3" } } },
+    "p.exact": { "message": "{n, plural, one{1 item} other{{n} items}}", "context": "Count", "tone": "diagnostic", "max_chars": 60, "placeholders": { "n": { "type": "int", "example": "3" } } }
+  }
+}
+''');
+    File('${tmp.path}/ar.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "ar",
+  "direction": "rtl",
+  "entries": {
+    "p.incomplete": { "message": "{n, plural, one{عنصر واحد} other{{n} عناصر}}", "context": "Count", "tone": "diagnostic", "max_chars": 60, "placeholders": { "n": { "type": "int", "example": "3" } } },
+    "p.full": { "message": "{n, plural, zero{لا عناصر} one{عنصر واحد} two{عنصران} few{{n} عناصر} many{{n} عنصرًا} other{{n} عنصر}}", "context": "Count", "tone": "diagnostic", "max_chars": 60, "placeholders": { "n": { "type": "int", "example": "3" } } },
+    "p.exact": { "message": "{n, plural, =0{0 عناصر} =1{عنصر واحد} =2{عنصران} few{{n} عناصر} many{{n} عنصرًا} other{{n} عنصر}}", "context": "Count", "tone": "diagnostic", "max_chars": 60, "placeholders": { "n": { "type": "int", "example": "3" } } }
+  }
+}
+''');
+    final res = validateCatalogDirectory(tmp);
+    expect(res.isValid, isFalse);
+    final joined = res.errors.join('\n');
+    expect(
+      joined,
+      contains(
+        '[ar][p.incomplete] Arabic plural for "{n}" missing CLDR categories: zero, two, few, many',
+      ),
+    );
+    expect(joined, isNot(contains('p.full')));
+    expect(joined, isNot(contains('p.exact')));
+  });
 }

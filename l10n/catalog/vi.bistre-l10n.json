@@ -5519,7 +5519,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_auth_bearer": {
-      "message": "Bearer token",
+      "message": "Mã truy cập Bearer",
       "context": "Settings > Agent > MCP server: static Bearer token authentication option",
       "tone": "concise_action",
       "max_chars": 28,
@@ -5594,7 +5594,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_env_key_placeholder": {
-      "message": "VARIABLE_NAME",
+      "message": "TEN_BIEN",
       "context": "Placeholder for an MCP stdio environment variable name",
       "tone": "concise_action",
       "max_chars": 32,
@@ -9494,7 +9494,7 @@
       "placeholders": {}
     },
     "settings.sync.access_key": {
-      "message": "Access key ID",
+      "message": "ID khóa truy cập",
       "context": "Input label for S3 access key ID",
       "tone": "concise_action",
       "max_chars": 36,
@@ -9660,7 +9660,7 @@
       "placeholders": {}
     },
     "settings.sync.secret_key": {
-      "message": "Secret access key (lưu trong két bảo mật)",
+      "message": "Khóa truy cập bí mật (lưu trong két bảo mật)",
       "context": "Input label for S3 secret access key stored in the OS vault",
       "tone": "concise_action",
       "max_chars": 56,
@@ -11226,7 +11226,7 @@
       "placeholders": {}
     },
     "subagent.approval.banner": {
-      "message": "Tác vụ con {name} yêu cầu phê duyệt {tool}",
+      "message": "Trợ lý phụ {name} yêu cầu phê duyệt {tool}",
       "context": "Live announcement when a subagent awaits approval for a tool call",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -11242,7 +11242,7 @@
       }
     },
     "subagent.composer.placeholder_running": {
-      "message": "Điều hướng tác vụ con này...",
+      "message": "Điều hướng trợ lý phụ này...",
       "context": "Input placeholder when steering a running subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11357,14 +11357,14 @@
       }
     },
     "subagent.drawer.close": {
-      "message": "Đóng ngăn tác vụ con",
+      "message": "Đóng ngăn trợ lý phụ",
       "context": "Accessible label for button closing the live subagent drawer",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "subagent.drawer.empty_steps": {
-      "message": "Đang chờ các bước của tác vụ con...",
+      "message": "Đang chờ các bước của trợ lý phụ...",
       "context": "Empty state inside the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -11390,7 +11390,7 @@
       }
     },
     "subagent.drawer.title": {
-      "message": "Nhật ký tác vụ con",
+      "message": "Nhật ký trợ lý phụ",
       "context": "Header title of the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -11404,7 +11404,7 @@
       "placeholders": {}
     },
     "subagent.empty": {
-      "message": "Chưa có tác vụ con nào chạy trong cuộc trò chuyện này.",
+      "message": "Chưa có trợ lý phụ nào chạy trong cuộc trò chuyện này.",
       "context": "Empty state in Subagent Inspector when no child runs exist",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -11495,7 +11495,7 @@
       "placeholders": {}
     },
     "subagent.title": {
-      "message": "Tác vụ con",
+      "message": "Trợ lý phụ",
       "context": "Header title for the Subagent Inspector section",
       "tone": "concise_action",
       "max_chars": 24,
