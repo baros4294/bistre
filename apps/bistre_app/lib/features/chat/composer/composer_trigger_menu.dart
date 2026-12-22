@@ -10,6 +10,20 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 
+final RegExp _kAtTriggerRe = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$');
+
+/// Extracts an active `/` slash command or trailing `@` mention trigger from [text].
+({String prefix, String query}) detectComposerTrigger(String text) {
+  final trimmed = text.trimLeft();
+  if (trimmed.startsWith('/') && !trimmed.contains(' ')) {
+    return (prefix: '/', query: trimmed.substring(1));
+  }
+  final match = _kAtTriggerRe.firstMatch(text);
+  return match != null
+      ? (prefix: '@', query: match.group(1) ?? '')
+      : (prefix: '', query: '');
+}
+
 /// One selectable entry in the vertical `@` mention or `/` slash command menu.
 @immutable
 class ComposerTriggerItem {

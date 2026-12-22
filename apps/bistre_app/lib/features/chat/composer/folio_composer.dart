@@ -108,29 +108,18 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _handleTextChanged(String text) {
-    final trimmedStart = text.trimLeft();
-    String nextTrigger = '', nextQuery = '';
-    if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
-      nextTrigger = '/';
-      nextQuery = trimmedStart.substring(1);
-    } else {
-      final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
-      if (match != null) {
-        nextTrigger = '@';
-        nextQuery = match.group(1) ?? '';
-      }
-    }
-    if (nextTrigger == '@' && _triggerPrefix != '@') {
+    final (:prefix, :query) = detectComposerTrigger(text);
+    if (prefix == '@' && _triggerPrefix != '@') {
       // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
     }
-    if (nextTrigger == '/' && _triggerPrefix != '/') {
+    if (prefix == '/' && _triggerPrefix != '/') {
       unawaited(widget.controller.ensurePromptsLoaded());
     }
-    if (nextTrigger != _triggerPrefix || nextQuery != _triggerQuery) {
+    if (prefix != _triggerPrefix || query != _triggerQuery) {
       setState(() {
-        _triggerPrefix = nextTrigger;
-        _triggerQuery = nextQuery;
+        _triggerPrefix = prefix;
+        _triggerQuery = query;
         _triggerSelectedIndex = 0;
       });
     }
