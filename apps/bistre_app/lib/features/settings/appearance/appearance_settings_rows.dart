@@ -105,13 +105,10 @@ class AppearancePreviewCard extends StatelessWidget {
             radius: BistreRadius.control,
             border: theme.borderHairline,
             child: BistreSpacing.sym(12, 9).pad(
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: InkText(
-                  _kPreviewCode,
-                  role: InkTextRole.codeBlock,
-                  color: theme.inkPrimary,
-                ),
+              InkText(
+                _kPreviewCode,
+                role: InkTextRole.codeBlock,
+                color: theme.inkPrimary,
               ),
             ),
           ),

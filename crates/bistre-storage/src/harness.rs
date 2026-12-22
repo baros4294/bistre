@@ -634,7 +634,7 @@ fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceChec
     })
 }
 
-fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
+pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
     let pinned: i64 = row.get(6)?;
     Ok(MemoryEntryRecord {
         id: row.get(0)?,

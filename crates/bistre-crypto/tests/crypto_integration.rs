@@ -1,0 +1,118 @@
+//! Integration tests for `bistre-crypto` public cryptographic and vault boundaries.
+
+use bistre_crypto::env_scrub::{SCRUBBED_ENV_SUFFIXES, SCRUBBED_EXACT_ENV_VARS};
+use bistre_crypto::snapshot_cipher::{
+    SNAPSHOT_MAGIC, decrypt_snapshot, derive_snapshot_key, encrypt_snapshot,
+};
+use bistre_crypto::{
+    LocalSecretVault, Sha256Stream, VaultKey, sha256_file, sha256_hex, verify_minisign_bytes,
+};
+use bistre_protocol::{DiagnosticKey, atomic_write_bytes};
+use tempfile::tempdir;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn sha256_hex_stream_and_file_agree_across_chunk_boundaries() -> TestResult {
+    let dir = tempdir()?;
+    let payload: Vec<u8> = (0_usize..140_000)
+        .map(|i| u8::try_from(i % 251).unwrap_or(0))
+        .collect();
+    let path = dir.path().join("chunked.bin");
+    atomic_write_bytes(&path, &payload)?;
+
+    let direct = sha256_hex(&payload);
+    let mut stream = Sha256Stream::new();
+    for chunk in payload.chunks(4093) {
+        stream.update(chunk);
+    }
+    let streamed = stream.finalize_hex();
+    let (file_hex, file_size) = sha256_file(&path)?;
+
+    assert_eq!(direct.len(), 64);
+    assert_eq!(direct, streamed);
+    assert_eq!(direct, file_hex);
+    assert_eq!(file_size, u64::try_from(payload.len())?);
+    Ok(())
+}
+
+#[test]
+fn verify_minisign_bytes_fails_closed_on_malformed_key_and_signature() {
+    let bad_pk = verify_minisign_bytes("not-base64-pk", b"manifest", "sig");
+    assert_eq!(
+        bad_pk.err().map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::CryptoSignatureInvalid,
+            Some("invalid_public_key".to_owned()),
+        ))
+    );
+
+    // Valid minisign public key encoding format (test-only dummy key bytes, not a real signing key).
+    let valid_pk = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    let bad_sig = verify_minisign_bytes(valid_pk, b"manifest", "not-a-minisign-sig");
+    assert_eq!(
+        bad_sig.err().map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::CryptoSignatureInvalid,
+            Some("invalid_signature_format".to_owned()),
+        ))
+    );
+}
+
+#[test]
+fn local_secret_vault_persists_reopens_and_rejects_wrong_key() -> TestResult {
+    let dir = tempdir()?;
+    let key = VaultKey::generate()?;
+    let key_bytes = *key.as_bytes();
+    let vault = LocalSecretVault::open(dir.path(), Some(key))?;
+    vault.put("provider:test", b"secret-token-value")?;
+    assert_eq!(
+        vault.get("provider:test")?.as_deref().map(Vec::as_slice),
+        Some(b"secret-token-value".as_slice())
+    );
+    drop(vault);
+
+    let reopened = LocalSecretVault::open(dir.path(), Some(VaultKey::from_slice(&key_bytes)?))?;
+    assert_eq!(
+        reopened.get("provider:test")?.as_deref().map(Vec::as_slice),
+        Some(b"secret-token-value".as_slice())
+    );
+    reopened.delete("provider:test")?;
+    assert!(reopened.get("provider:test")?.is_none());
+    drop(reopened);
+
+    let wrong_key = VaultKey::generate()?;
+    let vault_with_secret =
+        LocalSecretVault::open(dir.path(), Some(VaultKey::from_slice(&key_bytes)?))?;
+    vault_with_secret.put("provider:sealed", b"top-secret")?;
+    drop(vault_with_secret);
+
+    let wrong_open = LocalSecretVault::open(dir.path(), Some(wrong_key))?;
+    assert!(wrong_open.get("provider:sealed")?.is_none());
+    Ok(())
+}
+
+#[test]
+fn snapshot_cipher_roundtrips_and_rejects_tampering_or_wrong_passphrase() -> TestResult {
+    let passphrase = b"correct-horse-battery-staple";
+    let plaintext = b"bistre-encrypted-snapshot-payload-v1";
+    let envelope = encrypt_snapshot(passphrase, plaintext)?;
+    assert!(envelope.starts_with(SNAPSHOT_MAGIC));
+
+    let decrypted = decrypt_snapshot(passphrase, &envelope)?;
+    assert_eq!(decrypted.as_slice(), plaintext);
+
+    assert!(decrypt_snapshot(b"wrong-passphrase", &envelope).is_err());
+    assert!(encrypt_snapshot(b"", plaintext).is_err());
+    assert!(derive_snapshot_key(b"", &[1_u8; 16]).is_err());
+
+    let mut tampered = envelope;
+    if let Some(last) = tampered.last_mut() {
+        *last ^= 0xFF;
+    }
+    assert!(decrypt_snapshot(passphrase, &tampered).is_err());
+
+    assert!(SCRUBBED_EXACT_ENV_VARS.contains(&"BISTRE_VAULT_KEY"));
+    assert!(SCRUBBED_ENV_SUFFIXES.contains(&"_API_KEY"));
+    Ok(())
+}

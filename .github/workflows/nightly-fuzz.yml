@@ -122,6 +122,21 @@ jobs:
           run_fuzz "sse::tests" "junit-sse.xml" \
             "cargo nextest run --locked -p bistre-core --lib sse::tests" \
             -p bistre-core --lib sse::tests
+          run_fuzz "framing::framing_proptest" "junit-ipc-framing-proptest.xml" \
+            "cargo nextest run --locked -p bistre-ipc-client --lib framing::framing_proptest" \
+            -p bistre-ipc-client --lib framing::framing_proptest
+          run_fuzz "providers::proptests" "junit-wire-parse-proptest.xml" \
+            "cargo nextest run --locked -p bistre-core --lib providers::proptests" \
+            -p bistre-core --lib providers::proptests
+          run_fuzz "stdio_io::stdio_io_proptest" "junit-mcp-stdio-proptest.xml" \
+            "cargo nextest run --locked -p bistre-core --lib mcp::stdio_io::stdio_io_proptest" \
+            -p bistre-core --lib mcp::stdio_io::stdio_io_proptest
+          run_fuzz "ota_manifest::ota_manifest_proptest" "junit-ota-manifest-proptest.xml" \
+            "cargo nextest run --locked -p bistre-core --lib ota::ota_manifest::ota_manifest_proptest" \
+            -p bistre-core --lib ota::ota_manifest::ota_manifest_proptest
+          run_fuzz "search_proptest" "junit-search-proptest.xml" \
+            "cargo nextest run --locked -p bistre-storage --test search_proptest" \
+            -p bistre-storage --test search_proptest
       - name: Publish Nightly Rust Fuzz summary
         if: always()
         shell: bash

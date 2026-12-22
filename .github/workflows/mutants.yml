@@ -109,10 +109,50 @@ jobs:
             cargo mutants \
               --copy-target=true -j 2 --cargo-arg=--locked \
               --test-tool nextest --timeout 90 \
-              -p bistre-crypto -p bistre-storage \
+              -p bistre-crypto -p bistre-storage -p bistre-ipc-client -p bistre-core \
               --file 'crates/bistre-storage/src/schema.rs' \
               --file 'crates/bistre-storage/src/lib.rs' \
+              --file 'crates/bistre-storage/src/durability.rs' \
+              --file 'crates/bistre-storage/src/search.rs' \
               --file 'crates/bistre-crypto/src/lib.rs' \
-              --file 'crates/bistre-crypto/src/pipe_identity.rs' \
+              --file 'crates/bistre-ipc-client/src/framing.rs' \
+              --file 'crates/bistre-core/src/ota/ota_manifest.rs' \
+              --file 'crates/bistre-core/src/ota/ota_verify.rs' \
+              --file 'crates/bistre-core/src/providers/wire_parse.rs' \
+              --file 'crates/bistre-core/src/providers/sse.rs' \
               -- --profile ci --fail-fast
           fi
+
+  cargo-mutants-windows:
+    name: cargo-mutants (Windows pipe_identity)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash .github/scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-fortress-v3-windows-2025
+          cache-workspace-crates: false
+          save-if: false
+          cache-bin: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-mutants@26.2.0,cargo-nextest@0.9.152
+      - name: Run cargo-mutants on Windows-only pipe_identity.rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo mutants \
+            --copy-target=true -j 2 --cargo-arg=--locked \
+            --test-tool nextest --timeout 90 \
+            -p bistre-crypto \
+            --file 'crates/bistre-crypto/src/pipe_identity.rs' \
+            -- --profile ci --fail-fast

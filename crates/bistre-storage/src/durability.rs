@@ -9,7 +9,7 @@ use std::time::Duration;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ThreadSummary, restrict_file_permissions,
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, Error as SqlErr, ErrorCode, OpenFlags, OptionalExtension};
 
 use crate::CheckpointStats;
 use crate::read_pool::ReadPool;
@@ -115,6 +115,17 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
     Ok(())
 }
 
+/// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
+pub(crate) fn open_configured_writer(
+    db_path: &Path,
+    create_if_missing: bool,
+) -> BistreResult<Connection> {
+    let conn = open_writer_connection(db_path, create_if_missing)?;
+    configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
+    conn.set_prepared_statement_cache_capacity(64);
+    Ok(conn)
+}
+
 /// Opens a writer connection without `SQLITE_OPEN_URI` so raw paths containing `?`/`#` work (`A-173`).
 pub(crate) fn open_writer_connection(
     db_path: &Path,
@@ -155,9 +166,11 @@ pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreRes
     clippy::needless_pass_by_value,
     reason = "Passed directly as Result::map_err callback."
 )]
-pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
-    if let rusqlite::Error::SqliteFailure(ffi_err, _) = &err {
-        return match ffi_err.code {
+pub fn map_sqlite_err(err: SqlErr) -> BistreError {
+    let corrupt =
+        || BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
+    match err {
+        SqlErr::SqliteFailure(ffi_err, _) => match ffi_err.code {
             ErrorCode::DiskFull => {
                 BistreError::with_detail(DiagnosticKey::StorageDiskFull, "sqlite_full")
             }
@@ -168,9 +181,7 @@ pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
             ErrorCode::DatabaseCorrupt if ffi_err.extended_code == 267 => {
                 BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
             }
-            ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT)
-            }
+            ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
             ErrorCode::SystemIoFailure => BistreError::with_detail(
                 DiagnosticKey::StorageIoError,
                 format!("sqlite_{}", ffi_err.extended_code),
@@ -182,9 +193,13 @@ pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
                 DiagnosticKey::InternalError,
                 format!("sqlite_{}", ffi_err.extended_code),
             ),
-        };
+        },
+        SqlErr::FromSqlConversionFailure(..)
+        | SqlErr::InvalidColumnType(..)
+        | SqlErr::IntegralValueOutOfRange(..)
+        | SqlErr::Utf8Error(..) => corrupt(),
+        _ => BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error"),
     }
-    BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error")
 }
 
 /// Appends an ASCII `suffix` directly to an arbitrary `OsStr` path without lossy UTF-8 (`A-171`).
@@ -214,9 +229,7 @@ pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
 /// Attempts to reopen the writer connection without `SQLITE_OPEN_CREATE` (`A-121`)
 /// after a transient `SQLITE_IOERR`, preventing silent creation of an unmigrated DB.
 pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
-    match open_writer_connection(db_path, false).and_then(|fresh| {
-        configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite).map(|()| fresh)
-    }) {
+    match open_configured_writer(db_path, false) {
         Ok(fresh) => {
             *conn = fresh;
             tracing::warn!("reopened sqlite writer connection after io error");

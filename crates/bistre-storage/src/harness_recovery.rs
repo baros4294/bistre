@@ -38,15 +38,8 @@ pub(crate) fn apply_agent_run_patch(
     now: i64,
 ) -> AgentRunRecord {
     AgentRunRecord {
-        id: existing.id,
-        thread_id: existing.thread_id,
-        parent_run_id: existing.parent_run_id,
-        root_node_id: existing.root_node_id,
-        mode: existing.mode,
         status: patch.status.unwrap_or(existing.status),
         step_index: patch.step_index.unwrap_or(existing.step_index),
-        max_steps: existing.max_steps,
-        unattended_policy: existing.unattended_policy,
         worktree_path: patch.worktree_path.unwrap_or(existing.worktree_path),
         retry_after_ms: patch.retry_after_ms.unwrap_or(existing.retry_after_ms),
         last_heartbeat_ms: now,
@@ -58,13 +51,13 @@ pub(crate) fn apply_agent_run_patch(
             .unwrap_or(existing.partial_thinking_buffer),
         cost_micros: patch.cost_micros.unwrap_or(existing.cost_micros),
         error_key: patch.error_key.unwrap_or(existing.error_key),
-        created_at_ms: existing.created_at_ms,
         updated_at_ms: now,
         spawn_depth: patch.spawn_depth.unwrap_or(existing.spawn_depth),
         sub_run_id: patch.sub_run_id.unwrap_or(existing.sub_run_id),
         worktree_owner: patch.worktree_owner.unwrap_or(existing.worktree_owner),
         held_by: patch.held_by.unwrap_or(existing.held_by),
         stop_reason: patch.stop_reason.unwrap_or(existing.stop_reason),
+        ..existing
     }
 }
 
@@ -195,7 +188,8 @@ const fn is_unstripped_audit_event(ev: &EngineEvent) -> bool {
 /// Outcome of one atomic boot-time recovery sweep.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InterruptedRecoveryBatch {
-    /// Runs that were active at restart, now marked `failed` (`diag.run.interrupted`).
+    /// Runs that were active at restart, now marked `interrupted` (`daemon_restart`) for
+    /// subagent writers or `failed` otherwise (all with `diag.run.interrupted`).
     pub recovered_runs: Vec<AgentRunRecord>,
     /// In-flight non-idempotent tool steps marked `interrupted` (never replayed).
     pub interrupted_non_idempotent_steps: u32,
@@ -240,7 +234,12 @@ impl StorageHandle {
                     fail_active_runs(tx, now)?;
                     let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
                     for run in &mut runs {
-                        run.status = RunStatus::Failed;
+                        if run.worktree_owner.as_deref() == Some("subagent") {
+                            run.status = RunStatus::Interrupted;
+                            run.stop_reason = Some("daemon_restart".to_owned());
+                        } else {
+                            run.status = RunStatus::Failed;
+                        }
                         run.error_key = Some(err_key.clone());
                         run.last_heartbeat_ms = now;
                         run.updated_at_ms = now;

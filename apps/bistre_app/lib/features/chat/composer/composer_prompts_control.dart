@@ -145,15 +145,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
 
   Widget _buildPopoverBody(BuildContext context) {
     final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
-    final allUser = [
-      for (final p in ctrl.allPromptTemplates)
-        if (p.isUserScope) p,
-    ];
+    final allUser = ctrl.allPromptTemplates.where((p) => p.isUserScope);
     final hasHidden = allUser.any((p) => p.isHidden);
-    final visible = [
-      for (final p in allUser)
-        if (_showHidden || !p.isHidden) p,
-    ];
+    final visible = _showHidden ? allUser : allUser.where((p) => !p.isHidden);
     final tags = {for (final p in visible) ...p.tags}.toList(growable: false)
       ..sort();
     final activeTag = tags.contains(_selectedTag) ? _selectedTag : null;
@@ -195,10 +189,18 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           ],
         ),
         const SizedBox(height: BistreSpacing.s8),
-        _buildTagBar(l10n, tags, activeTag, hasHidden),
-        const SizedBox(height: BistreSpacing.s8),
+        if (tags.isNotEmpty || hasHidden) ...[
+          _buildTagBar(l10n, tags, activeTag, hasHidden),
+          const SizedBox(height: BistreSpacing.s8),
+        ],
         const FolioDivider(),
-        _buildPromptList(context, l10n, ctrl, filtered).flexible,
+        _buildPromptList(
+          context,
+          l10n,
+          ctrl,
+          filtered,
+          allUser.isEmpty,
+        ).flexible,
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s8),
         _buildFooter(l10n, draft),
@@ -252,19 +254,16 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                 widget.onOpenEditor(initialBody: draft);
               },
       ),
-      for (final (k, lbl, fn) in [
-        (
-          'composer_prompts_import_btn',
-          L10nKey.composerPromptsImport,
-          _importJson,
-        ),
-        (
-          'composer_prompts_export_btn',
-          L10nKey.composerPromptsExport,
-          _exportJson,
-        ),
-      ])
-        _compactBtn(k, l10n.t(lbl), () => unawaited(fn())),
+      _compactBtn(
+        'composer_prompts_import_btn',
+        l10n.t(L10nKey.composerPromptsImport),
+        () => unawaited(_importJson()),
+      ),
+      _compactBtn(
+        'composer_prompts_export_btn',
+        l10n.t(L10nKey.composerPromptsExport),
+        () => unawaited(_exportJson()),
+      ),
     ],
   );
 
@@ -273,10 +272,14 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     BistreLocalizationController l10n,
     FolioController ctrl,
     List<EnginePromptTemplate> filtered,
+    bool libraryEmpty,
   ) {
     if (filtered.isEmpty) {
+      final emptyKey = libraryEmpty
+          ? L10nKey.composerPromptsEmptyLibrary
+          : L10nKey.composerPromptsEmpty;
       return BistreSpacing.symV(BistreSpacing.s24)
-          .pad(InkText.caption(l10n.t(L10nKey.composerPromptsEmpty)).centered);
+          .pad(InkText.caption(l10n.t(emptyKey)).centered);
     }
     return ScrollEdgeFade(
       fadeColor: BistreTheme.of(context).bgElevated,

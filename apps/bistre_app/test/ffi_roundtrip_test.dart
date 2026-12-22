@@ -248,6 +248,106 @@ void main() {
       ('night', true, 18, 880, 'local-ffi-model'),
     );
   });
+
+  test('FRB round-trip: projects, thread mutations, exclusions, settings bundle, wallet, MCP, and wipe', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
+    await gateway.init(tmpDir.path);
+
+    expect(gateway.dialectDescriptors().length, 4);
+    expect(gateway.defaultTitlePrompt(), isNotEmpty);
+    expect(
+      gateway
+          .resolveProviderEndpoint('openai', 'https://api.openai.com/v1')
+          .modelsUrl,
+      contains('/models'),
+    );
+
+    final project = await gateway.saveProject(
+      const EngineProject(
+        name: 'FFI Project',
+        instructions: 'Keep tests deterministic.',
+      ),
+    );
+    expect(
+      (await gateway.listProjects()).any((p) => p.id == project.id),
+      isTrue,
+    );
+
+    final thread = await gateway.createThread('Expanded FFI', 'act');
+    final updated = await gateway.updateThread(
+      threadId: thread.id,
+      title: 'Renamed FFI',
+      isPinned: true,
+    );
+    expect((updated.title, updated.isPinned), ('Renamed FFI', true));
+    await gateway.moveThreadToProject(thread.id, project.id);
+
+    final n1 = await gateway.appendNode(
+      threadId: thread.id,
+      role: 'user',
+      content: 'First manual node',
+    );
+    final n2 = await gateway.appendNode(
+      threadId: thread.id,
+      parentId: n1.id,
+      role: 'assistant',
+      content: 'Second manual node',
+    );
+    expect(
+      (await gateway.listNodesWindow(threadId: thread.id, limit: 10)).length,
+      2,
+    );
+    expect(await gateway.threadHistoryRev(thread.id), greaterThan(0));
+    expect(await gateway.getThreadSpendMicros(thread.id), 0);
+
+    await gateway.setNodeExcluded(
+      threadId: thread.id,
+      nodeId: n2.id,
+      excluded: true,
+    );
+    expect(await gateway.listExcludedNodes(thread.id), <String>[n2.id]);
+    await gateway.setContextStartPin(threadId: thread.id, nodeId: n1.id);
+    expect(await gateway.getContextStartPin(thread.id), n1.id);
+
+    await gateway.setKvMeta('ffi.probe.key', 'probe-val');
+    expect(await gateway.getKvMeta('ffi.probe.key'), 'probe-val');
+    final exportedSettings = await gateway.exportSettingsJson();
+    expect(exportedSettings, contains('provider_stateless_default'));
+
+    await gateway.setMcpToken(serverId: 'srv-ffi', token: 'tok-123');
+    final hasToken = await gateway.hasMcpToken('srv-ffi');
+    final syncCfg = await gateway.getSyncConfig();
+    final dailySpend = await gateway.getWalletDailySpendMicros();
+    final breakdown = await gateway.getWalletSpendBreakdown(null);
+    final ledgerCsv = await gateway.exportWalletLedger(null, 'csv');
+    final storageFiles = await gateway.listStorageFiles();
+    final skillsState = await gateway.listSkillsState(threadId: thread.id);
+    final checkpoints = await gateway.listCheckpoints(thread.id);
+    expect(
+      (
+        hasToken,
+        syncCfg.backend,
+        dailySpend,
+        breakdown.totalRequests,
+        checkpoints.isEmpty,
+      ),
+      (true, 'disabled', 0, 0, true),
+    );
+    expect(ledgerCsv, isNotEmpty);
+    expect(storageFiles, isA<List<Object>>());
+    expect(skillsState, isA<List<Object>>());
+
+    await gateway.requestDataWipe();
+    final pendingBefore = await gateway.dataWipePending();
+    final cancelledWipe = await gateway.cancelDataWipe();
+    final pendingAfter = await gateway.dataWipePending();
+    expect((pendingBefore, cancelledWipe, pendingAfter), (true, true, false));
+
+    await gateway.clearDiagnosticLog();
+    expect(await gateway.getDiagnosticLog(), isA<String>());
+    await gateway.deleteThread(thread.id);
+    await gateway.deleteProject(project.id);
+  });
 }
 
 Directory _openIsolatedTempDir(FrbBistreEngineGateway gateway) {

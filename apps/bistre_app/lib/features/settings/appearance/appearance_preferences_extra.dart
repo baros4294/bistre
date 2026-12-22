@@ -214,15 +214,13 @@ Widget _buildSyntaxThemeRow(
       radius: BistreRadius.control,
       border: theme.borderHairline,
       child: (const EdgeInsetsDirectional.all(10)).pad(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Text.rich(
-            highlightCodeSpans(
-              _kCodeSample,
-              theme,
-              syntaxThemeIdOverride: activeSyntaxId,
-            ),
+        Text.rich(
+          highlightCodeSpans(
+            _kCodeSample,
+            theme,
+            syntaxThemeIdOverride: activeSyntaxId,
           ),
+          textDirection: TextDirection.ltr,
         ),
       ),
     ),

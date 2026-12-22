@@ -11,6 +11,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
+import '../chat/feed/content_direction.dart';
 import '../settings/shell/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
@@ -427,16 +428,22 @@ class GroundingSourceRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              InkText(
-                source.title.isEmpty ? source.url : source.title,
-                role: InkTextRole.labelStrong,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              OwnDirection(
+                text: source.title.isEmpty ? source.url : source.title,
+                child: InkText.label(
+                  source.title.isEmpty ? source.url : source.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               Row(
                 spacing: 6,
                 children: [
-                  InkText.caption(source.host, singleLine: true).flexible,
+                  InkText.caption(
+                    source.host,
+                    singleLine: true,
+                    textDirection: TextDirection.ltr,
+                  ).flexible,
                   if (turnNumber != null)
                     InkText.caption(
                       l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{

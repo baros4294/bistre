@@ -286,9 +286,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       children: [
         if (preview.isNotEmpty) ...[
           const SizedBox(height: 4),
-          InkText(
+          InkText.compact(
             preview,
-            role: InkTextRole.bodyCompact,
             color: theme.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -299,27 +298,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
           spacing: 8,
           runSpacing: 2,
           children: [
-            InkText(
+            InkText.caption(
               l10n.t(subagentStatusKey(run.status)),
-              role: InkTextRole.captionMeta,
               color: statusColor,
             ),
             if (heldByKey != null)
-              InkText(
-                l10n.t(heldByKey),
-                role: InkTextRole.captionMeta,
-                color: theme.accentBrass,
-              ),
-            InkText(
-              elapsed,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
-            InkText(
-              costLabel,
-              role: InkTextRole.captionMeta,
-              color: theme.inkSecondary,
-            ),
+              InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
+            InkText.caption(elapsed, color: theme.inkMuted),
+            InkText.caption(costLabel, color: theme.inkSecondary),
           ],
         ),
       ],
@@ -340,22 +326,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
       ),
       const SizedBox(width: 8),
-      Expanded(
-        child: InkText(
-          profileLabel,
-          role: InkTextRole.labelStrong,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
+      Expanded(child: InkText.label(profileLabel, singleLine: true)),
       const SizedBox(width: 6),
-      InkText(
+      InkText.caption(
         l10n.t(L10nKey.subagentDepthBadge, <String, Object?>{
           'depth': node.run.spawnDepth > 0
               ? node.run.spawnDepth
               : node.depth + 1,
         }),
-        role: InkTextRole.captionMeta,
         color: theme.inkMuted,
       ),
     ],
@@ -382,12 +360,11 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              InkText(
+              InkText.caption(
                 l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
                   'name': profileLabel,
                   'tool': bidiIsolateLtr(ap.toolName),
                 }),
-                role: InkTextRole.captionMeta,
                 color: theme.inkPrimary,
               ),
               const SizedBox(height: 6),
