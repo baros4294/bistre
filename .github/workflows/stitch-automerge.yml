@@ -226,9 +226,12 @@ jobs:
               ] | any(
                 startswith("crates/bistre-storage/") or
                 startswith("crates/bistre-crypto/") or
+                . == "crates/bistre-ipc-client/src/framing.rs" or
                 startswith("crates/bistre-core/src/platform/") or
                 . == "crates/bistre-core/src/agent/agent_approvals.rs" or
-                startswith("crates/bistre-core/src/ota/")
+                startswith("crates/bistre-core/src/ota/") or
+                . == "crates/bistre-core/src/providers/wire_parse.rs" or
+                . == "crates/bistre-core/src/providers/sse.rs"
               )
             ' <<<"$files_json")"
             mutants_conclusion="$(gh api "repos/${REPO}/actions/workflows/mutants.yml/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
