@@ -61,9 +61,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
   Future<void> _openConflictSheet(EngineAgentRun run) async {
     final subRunId = resolveSubRunId(run);
+    final gw = widget.controller.gateway;
     String unifiedDiff = run.partialTextBuffer;
     try {
-      final slice = await widget.controller.gateway.listSubagentTranscript(
+      final slice = await gw.listSubagentTranscript(
         subRunId: subRunId,
         mode: 'slice',
         maxChars: 4000,
@@ -159,17 +160,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     }
   }
 
-  List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
+  Iterable<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
     final subId = resolveSubRunId(run);
-    final rows = widget.controller.session.toolActivitiesByThread[run.threadId];
-    if (rows == null) return const [];
-    return rows
+    return (widget.controller.session.toolActivitiesByThread[run.threadId] ??
+            const [])
         .where(
           (e) =>
               e.status == 'awaiting_approval' &&
               (e.runId == run.id || e.runId == subId),
-        )
-        .toList(growable: false);
+        );
   }
 
   @override
@@ -349,6 +348,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         borderColor: theme.statusWarn,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
           children: [
             InkText.caption(
               l10n.t(L10nKey.subagentApprovalBanner, {
@@ -357,7 +357,6 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
               }),
               color: theme.inkPrimary,
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -394,38 +393,29 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     EngineAgentRun run,
     bool busy,
-  ) {
-    final active = run.isActive;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
+  ) => Wrap(
+    spacing: 6,
+    runSpacing: 6,
+    children: [
+      EngravedButton(
+        label: l10n.t(L10nKey.subagentActionInspect),
+        compact: true,
+        onPressed: () => _openDrawer(run),
+      ),
+      subagentToggleRunButton(
+        l10n,
+        run,
+        busy: busy,
+        onPressed: () =>
+            unawaited(_quickControl(run, run.isActive ? 'stop' : 'continue')),
+      ),
+      if (run.isConflictPreserved)
         EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInspect),
+          label: l10n.t(L10nKey.subagentConflictOpen),
           compact: true,
-          onPressed: () => _openDrawer(run),
+          primary: true,
+          onPressed: () => unawaited(_openConflictSheet(run)),
         ),
-        EngravedButton(
-          label: l10n.t(
-            active
-                ? L10nKey.subagentActionStop
-                : L10nKey.subagentActionContinue,
-          ),
-          compact: true,
-          destructive: active,
-          onPressed: busy
-              ? null
-              : () =>
-                    unawaited(_quickControl(run, active ? 'stop' : 'continue')),
-        ),
-        if (run.isConflictPreserved)
-          EngravedButton(
-            label: l10n.t(L10nKey.subagentConflictOpen),
-            compact: true,
-            primary: true,
-            onPressed: () => unawaited(_openConflictSheet(run)),
-          ),
-      ],
-    );
-  }
+    ],
+  );
 }
