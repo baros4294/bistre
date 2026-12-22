@@ -47,10 +47,7 @@ impl InProcessEngine {
         self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
         self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
-        self.delete_thread(thread_id: String) -> () => {
-            self.delete_thread_inner(thread_id.clone()).await?;
-            crate::tool_spill::gc_thread_blobs_off_worker(self.data_dir.clone(), thread_id).await
-        };
+        self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
         self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads(workspace_id.as_deref())).await;
         self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
