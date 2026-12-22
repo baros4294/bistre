@@ -957,6 +957,65 @@ else:
                 self.assertIn("if: runner.os == 'Windows'\n", window, f"{wf_name}:{idx + 1} must not gate unzip shim beyond Windows")
                 self.assertIn("subosito/flutter-action@", window, f"{wf_name}:{idx + 1} must precede subosito/flutter-action")
 
+    def test_sign_android_disables_v4_idsig_and_guards_dist_contents(self) -> None:
+        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        sign_start = release_yml.index("\n  sign-android:\n")
+        sign_end = release_yml.index("\n  sbom-cyclonedx:\n", sign_start)
+        sign_job = release_yml[sign_start:sign_end]
+
+        sign_cmd_match = re.search(
+            r'"\$apksigner_bin" sign[\s\S]*?--out "\$dst" "\$src"',
+            sign_job,
+        )
+        self.assertIsNotNone(sign_cmd_match, "sign-android must invoke apksigner sign")
+        assert sign_cmd_match is not None
+        self.assertIn(
+            "--v4-signing-enabled false",
+            sign_cmd_match.group(0),
+            "sign-android must pass --v4-signing-enabled false to apksigner sign",
+        )
+
+        sha_idx = sign_job.index("sha256sum bistre-*.apk > sha256sums-android-arm64.txt")
+        upload_idx = sign_job.index("actions/upload-artifact@", sha_idx)
+        post_sha = sign_job[sha_idx:upload_idx]
+        guard_start = post_sha.index('expected_apk="bistre-${RELEASE_TAG}-android-arm64.apk"')
+        guard_end = post_sha.index("\n      - name:", guard_start)
+        guard_lines = [
+            ln[10:] if ln.startswith(" " * 10) else ln
+            for ln in post_sha[guard_start:guard_end].splitlines()
+        ]
+        guard_script = "set -euo pipefail\n" + "\n".join(guard_lines) + "\n"
+
+        tag = "v2.7.0"
+        apk_name = f"bistre-{tag}-android-arm64.apk"
+        sums_name = "sha256sums-android-arm64.txt"
+
+        def run_guard(files: list[str]) -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                dist = pathlib.Path(tmpdir) / "dist"
+                dist.mkdir()
+                for name in files:
+                    (dist / name).write_text("x\n", encoding="utf-8")
+                return subprocess.run(
+                    ["bash", "-c", guard_script],
+                    cwd=tmpdir,
+                    env={**os.environ, "RELEASE_TAG": tag},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+        ok = run_guard([apk_name, sums_name])
+        self.assertEqual(ok.returncode, 0, msg=ok.stderr)
+
+        for extra_name in (f"{apk_name}.idsig", "unexpected.txt"):
+            bad = run_guard([apk_name, sums_name, extra_name])
+            self.assertNotEqual(bad.returncode, 0, msg=f"dist guard must reject {extra_name}")
+            self.assertIn(extra_name, bad.stderr)
+
+        missing = run_guard([apk_name])
+        self.assertNotEqual(missing.returncode, 0, msg="dist guard must reject missing checksum file")
+
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
     def setUp(self) -> None:
