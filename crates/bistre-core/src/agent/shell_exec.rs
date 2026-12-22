@@ -274,6 +274,23 @@ fn validate_pytest_args(argv: &[&str]) -> Option<String> {
     (!bad).then(|| format!("pytest {first}"))
 }
 
+fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
+    argv.iter().any(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        let is_long = |s| matches!(s, "property" | "target" | "logger" | "filelogger" | "dl");
+        if let Some(r) = lower.strip_prefix("--") {
+            is_long(r.split([':', '=']).next().unwrap_or(r))
+        } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
+            let n = r.split([':', '=']).next().unwrap_or(r);
+            is_long(n)
+                || matches!(n, "p" | "t" | "l" | "fl" | "flp")
+                || (lower.starts_with('-') && n.contains(['p', 't']))
+        } else {
+            lower.starts_with('@')
+        }
+    })
+}
+
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
     const BLOCKED_NPM: &[&str] = &[
         "--script-shell",
@@ -288,15 +305,19 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
             !matches!(sub, "test" | "ls" | "list" | "outdated" | "why" | "info")
                 || has_blocked_flag(argv, BLOCKED_NPM, &[])
         }
-        "dotnet" => argv
-            .iter()
-            .any(|a| a.starts_with("-p:") || a.starts_with("/p:") || a.starts_with("--property:")),
+        "dotnet" => {
+            !matches!(sub, "test" | "build" | "restore" | "format" | "list")
+                || has_dangerous_dotnet_arg(argv)
+        }
         "gradle" | "gradlew" => {
             has_blocked_flag(argv, &["--init-script", "--build-file"], &['I', 'b', 'D'])
         }
-        "rustc" | "rustup" => {
-            has_blocked_flag(argv, &["--sysroot", "--remap-path-prefix"], &['C', 'L'])
-        }
+        "rustc" => has_blocked_flag(argv, &["--sysroot", "--remap-path-prefix"], &['C', 'L']),
+        "rustup" => match sub {
+            "show" | "which" | "check" => false,
+            "toolchain" | "target" | "component" => argv.get(1).copied() != Some("list"),
+            _ => true,
+        },
         "flutter" | "dart" => match sub {
             "test" | "analyze" | "format" | "doctor" => false,
             "pub" => !matches!(
