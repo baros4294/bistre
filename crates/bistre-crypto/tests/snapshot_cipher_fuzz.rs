@@ -3,17 +3,19 @@
 
 use std::sync::LazyLock;
 
+use bistre_crypto::sealed::Argon2Params;
 use bistre_crypto::snapshot_cipher::{
-    MAX_SNAPSHOT_CIPHER_BYTES, SNAPSHOT_ENVELOPE_VERSION, SNAPSHOT_MAGIC, decrypt_snapshot,
-    encrypt_snapshot, hmac_sha256, hmac_sha256_hex,
+    MAX_SNAPSHOT_CIPHER_BYTES, SNAPSHOT_ENVELOPE_VERSION, SNAPSHOT_ENVELOPE_VERSION_V1,
+    SNAPSHOT_MAGIC, decrypt_snapshot, encrypt_snapshot, hmac_sha256, hmac_sha256_hex,
 };
 use bistre_protocol::{BistreResult, DiagnosticKey};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 
-const HEADER_LEN: usize = 54;
+const HEADER_LEN_V1: usize = 54;
+const HEADER_LEN_V2: usize = 66;
 const TAG_LEN: usize = 16;
-const MIN_ENVELOPE_LEN: usize = HEADER_LEN + TAG_LEN;
+const MIN_ENVELOPE_LEN_V1: usize = HEADER_LEN_V1 + TAG_LEN;
 const FIXED_PASS: &[u8] = b"bistre-deterministic-sync-passphrase";
 const FIXED_PLAIN: &[u8] = b"bistre-snapshot-payload-with-structured-metadata-0123456789";
 
@@ -28,10 +30,26 @@ fn sample_envelope() -> Result<&'static [u8], String> {
         .map_err(|err| format!("failed to build sample envelope: {err}"))
 }
 
+fn read_u16_le(bytes: &[u8], start: usize) -> Option<u16> {
+    let slice = bytes.get(start..start + 2)?;
+    let Ok(arr) = <[u8; 2]>::try_from(slice) else {
+        return None;
+    };
+    Some(u16::from_le_bytes(arr))
+}
+
+fn read_u32_le(bytes: &[u8], start: usize) -> Option<u32> {
+    let slice = bytes.get(start..start + 4)?;
+    let Ok(arr) = <[u8; 4]>::try_from(slice) else {
+        return None;
+    };
+    Some(u32::from_le_bytes(arr))
+}
+
 #[test]
 fn envelope_header_and_empty_passphrase_fail_closed() -> TestResult {
     let envelope = sample_envelope()?;
-    assert_eq!(envelope.len(), HEADER_LEN + FIXED_PLAIN.len() + TAG_LEN);
+    assert_eq!(envelope.len(), HEADER_LEN_V2 + FIXED_PLAIN.len() + TAG_LEN);
     assert!(envelope.starts_with(SNAPSHOT_MAGIC));
     let ver_bytes = envelope.get(12..14).ok_or("missing version bytes")?;
     assert_eq!(
@@ -79,7 +97,7 @@ fn header_magic_version_salt_nonce_and_tag_bitflips_fail_closed() -> TestResult 
         Some("sync_envelope_magic_invalid")
     );
 
-    // Flip a bit in version (12..14)
+    // Flip a bit in version (12..14): v2 ^ 0x02 = 0 (unsupported)
     let mut bad_ver = base.to_vec();
     if let Some(b) = bad_ver.get_mut(12) {
         *b ^= 0x02;
@@ -92,11 +110,21 @@ fn header_magic_version_salt_nonce_and_tag_bitflips_fail_closed() -> TestResult 
         Some("sync_envelope_unsupported_version")
     );
 
-    // Flip a bit in salt (14..30) and nonce (30..54) and AEAD tag (end)
-    for idx in [14_usize, 29, 30, 53, HEADER_LEN, base.len() - 1] {
+    // Flip an out-of-bounds bit in KDF params (14..26): m_cost > 1 GiB
+    let mut bad_kdf = base.to_vec();
+    if let Some(b) = bad_kdf.get_mut(17) {
+        *b ^= 0x01;
+    }
+    let err = decrypt_snapshot(FIXED_PASS, &bad_kdf)
+        .err()
+        .ok_or("expected kdf err")?;
+    assert_eq!(err.detail_code.as_deref(), Some("sync_kdf_failed"));
+
+    // Flip an in-bounds KDF param (14), salt (26..42), nonce (42..66), ciphertext, and AEAD tag
+    for idx in [14_usize, 26, 41, 42, 65, HEADER_LEN_V2, base.len() - 1] {
         let mut tampered = base.to_vec();
         if let Some(b) = tampered.get_mut(idx) {
-            *b ^= 0x80;
+            *b ^= 0x01;
         }
         let err = decrypt_snapshot(FIXED_PASS, &tampered)
             .err()
@@ -120,9 +148,16 @@ proptest! {
     ) {
         let base = sample_envelope().map_err(TestCaseError::fail)?;
         let idx = offset % base.len();
+        // Bound m_cost byte 2 (idx 16) and t_cost byte 0 (idx 18) mutations so fuzzing never
+        // allocates up to 1 GiB or runs 63 Argon2 iterations on valid-but-huge KDF overrides.
+        let effective_mask = if (idx == 16 && (mask & 0xF0) == 0) || (idx == 18 && mask < 0x40) {
+            mask | 0x80
+        } else {
+            mask
+        };
         let mut mutated = base.to_vec();
         if let Some(slot) = mutated.get_mut(idx) {
-            *slot ^= mask;
+            *slot ^= effective_mask;
         }
         let err = decrypt_snapshot(FIXED_PASS, &mutated).err();
         prop_assert!(err.is_some());
@@ -130,7 +165,22 @@ proptest! {
             let expected = if idx < 12 {
                 "sync_envelope_magic_invalid"
             } else if idx < 14 {
-                "sync_envelope_unsupported_version"
+                if read_u16_le(&mutated, 12) == Some(SNAPSHOT_ENVELOPE_VERSION_V1) {
+                    "sync_decrypt_auth_failed"
+                } else {
+                    "sync_envelope_unsupported_version"
+                }
+            } else if idx < 26 {
+                let kdf = Argon2Params {
+                    m_cost: read_u32_le(&mutated, 14).unwrap_or(0),
+                    t_cost: read_u32_le(&mutated, 18).unwrap_or(0),
+                    p_cost: read_u32_le(&mutated, 22).unwrap_or(0),
+                };
+                if kdf.validate() {
+                    "sync_decrypt_auth_failed"
+                } else {
+                    "sync_kdf_failed"
+                }
             } else {
                 "sync_decrypt_auth_failed"
             };
@@ -145,7 +195,7 @@ proptest! {
         let res = decrypt_snapshot(FIXED_PASS, &raw);
         prop_assert!(res.is_err());
         if let Err(err) = res {
-            if raw.len() < MIN_ENVELOPE_LEN {
+            if raw.len() < MIN_ENVELOPE_LEN_V1 {
                 prop_assert_eq!(err.detail_code.as_deref(), Some("sync_envelope_truncated"));
             } else if !raw.starts_with(SNAPSHOT_MAGIC) {
                 prop_assert_eq!(err.detail_code.as_deref(), Some("sync_envelope_magic_invalid"));
