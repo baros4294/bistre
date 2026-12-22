@@ -138,6 +138,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
           semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
           maxLines: 1,
           obscureText: true,
+          textDirection: TextDirection.ltr,
           onSubmitted: () => unawaited(_save(_field.text)),
         ),
         const SizedBox(height: 6),

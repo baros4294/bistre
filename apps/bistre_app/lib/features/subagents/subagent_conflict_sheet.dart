@@ -252,27 +252,24 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           spacing: 12,
           runSpacing: 4,
           children: [
-            InkText(
+            InkText.caption(
               l10n.t(L10nKey.subagentConflictTestStatus, <String, Object?>{
                 'status': widget.details.testStatus,
               }),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
-            InkText(
+            InkText.caption(
               l10n.t(L10nKey.subagentConflictFilesChanged, <String, Object?>{
                 'count': files.length,
               }),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
           ],
         ),
         if (wt.isNotEmpty) ...[
           const SizedBox(height: 6),
-          InkText(
+          InkText.caption(
             '${l10n.t(L10nKey.subagentConflictWorktreePath)}: ${bidiIsolateLtr(wt)}',
-            role: InkTextRole.captionMeta,
             color: theme.inkMuted,
           ),
         ],
@@ -294,9 +291,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                       horizontal: 6,
                       vertical: 2,
                     ),
-                    child: InkText(
+                    child: InkText.caption(
                       bidiIsolateLtr(f),
-                      role: InkTextRole.captionMeta,
                       color: theme.inkPrimary,
                     ),
                   ),
@@ -314,9 +310,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     String diff,
   ) {
     if (diff.isEmpty) {
-      return InkText(
+      return InkText.compact(
         l10n.t(L10nKey.subagentConflictNoDiff),
-        role: InkTextRole.bodyCompact,
         color: theme.inkMuted,
       );
     }

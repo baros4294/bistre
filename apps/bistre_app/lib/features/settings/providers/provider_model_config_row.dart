@@ -64,6 +64,7 @@ class ProviderModelConfigRow extends StatelessWidget {
                   semanticsLabel: l10n.t(L10nKey.providerFieldModel),
                   maxLines: 1,
                   submitOnEnter: false,
+                  textDirection: TextDirection.ltr,
                   onChanged: (_) => onChanged(),
                   onSubmitted: onSubmitted,
                 ),

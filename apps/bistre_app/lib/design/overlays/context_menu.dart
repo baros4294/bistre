@@ -222,7 +222,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           // Window coordinates are physical by nature: the menu opens where the pointer is,
           // measured, so rows can grow with the text and it still stays inside the window.
           CustomSingleChildLayout(
-            delegate: _MenuAt(_at),
+            delegate: _MenuAt(_at, Directionality.of(context)),
             child: _buildMenuSurface(BistreTheme.of(context), maxH),
           ),
         ],
@@ -233,9 +233,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
 /// Opens the menu at [at], moved inside the window by its measured size.
 class _MenuAt extends SingleChildLayoutDelegate {
-  const _MenuAt(this.at);
+  const _MenuAt(this.at, this.textDirection);
 
   final Offset at;
+  final TextDirection textDirection;
 
   static const double _margin = 8;
 
@@ -248,14 +249,18 @@ class _MenuAt extends SingleChildLayoutDelegate {
   Offset getPositionForChild(Size size, Size childSize) {
     double clamp(double v, double max) =>
         v.clamp(_margin, math.max(_margin, max - _margin));
+    final rawX = textDirection == TextDirection.rtl
+        ? at.dx - childSize.width
+        : at.dx;
     return Offset(
-      clamp(at.dx, size.width - childSize.width),
+      clamp(rawX, size.width - childSize.width),
       clamp(at.dy, size.height - childSize.height),
     );
   }
 
   @override
-  bool shouldRelayout(_MenuAt oldDelegate) => oldDelegate.at != at;
+  bool shouldRelayout(_MenuAt oldDelegate) =>
+      oldDelegate.at != at || oldDelegate.textDirection != textDirection;
 }
 
 /// Reusable keyboard-navigable menu row shared by context menus and anchored action popovers.

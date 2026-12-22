@@ -557,22 +557,18 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             ),
             SizedBox(
               width: 112,
-              child: Directionality(
+              child: QuillInput(
+                controller: _hexCtrl,
+                focusNode: _hexFocus,
+                placeholder: l10n.t(L10nKey.placeholderHexColor),
+                semanticsLabel: l10n.t(L10nKey.settingsAppearanceHexColorLabel),
+                hasError: _hexInvalid,
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
                 textDirection: TextDirection.ltr,
-                child: QuillInput(
-                  controller: _hexCtrl,
-                  focusNode: _hexFocus,
-                  placeholder: l10n.t(L10nKey.placeholderHexColor),
-                  semanticsLabel: l10n.t(
-                    L10nKey.settingsAppearanceHexColorLabel,
-                  ),
-                  hasError: _hexInvalid,
-                  maxLines: 1,
-                  compact: true,
-                  submitOnEnter: false,
-                  onChanged: _onHexInputChanged,
-                  onSubmitted: _onHexInputSubmitted,
-                ),
+                onChanged: _onHexInputChanged,
+                onSubmitted: _onHexInputSubmitted,
               ),
             ),
             if (ratio != null)

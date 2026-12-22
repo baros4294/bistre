@@ -222,7 +222,11 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 accent,
               ),
               const SizedBox(width: 7),
-              InkText.label(cp.filePath, singleLine: true).exp,
+              InkText.label(
+                cp.filePath,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ).exp,
             ],
           ),
           const SizedBox(height: 4),
