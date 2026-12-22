@@ -28,7 +28,7 @@ pub const CRON_WORKTREE_ROOT_NAME: &str = "cron-worktrees";
 /// Mandatory directory-name prefix for every cron-owned worktree.
 pub const CRON_WORKTREE_DIR_PREFIX: &str = "bistre-cron-";
 /// Upper bound for one `git worktree add` invocation.
-const GIT_WORKTREE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const GIT_WORKTREE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(2);
 
 /// Durable registry entry recording a cron-created isolated worktree in SQLite `kv_meta`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

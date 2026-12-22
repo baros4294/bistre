@@ -22,7 +22,7 @@ pub const IPC_EVENT_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long one frame may take to arrive.
 pub const IPC_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the app waits for the daemon's reply on quick operations.
-pub const IPC_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+pub const IPC_REPLY_TIMEOUT: Duration = Duration::from_mins(2);
 /// How long the app waits for long daemon work (a run, download, picker, or tool call).
 pub const IPC_WORK_REPLY_TIMEOUT: Duration = Duration::from_hours(24);
 

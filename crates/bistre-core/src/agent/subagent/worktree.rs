@@ -15,7 +15,7 @@ use crate::tools::secret_paths::is_forbidden_secret_path;
 /// Directory under `<data_dir>` holding subagent worktrees (disjoint from `cron-worktrees/`).
 pub(crate) const SUBAGENT_WORKTREES_DIR: &str = "subagent-worktrees";
 /// Timeout for one git operation inside worktree lifecycle.
-const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
+const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_mins(2);
 /// Maximum bytes copied during dirty overlay (`64 MiB`).
 const MAX_OVERLAY_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum directory depth walked during dirty overlay.

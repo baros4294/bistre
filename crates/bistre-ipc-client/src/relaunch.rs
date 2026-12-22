@@ -25,7 +25,7 @@ use crate::{CORE_VERSION, DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 /// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker (`A-083`).
 pub const MAX_RELAUNCHES: usize = 3;
 /// Sliding window for the crash-loop relaunch circuit breaker (`A-083`: 3 restarts / 60s).
-pub const RELAUNCH_WINDOW: Duration = Duration::from_secs(60);
+pub const RELAUNCH_WINDOW: Duration = Duration::from_mins(1);
 
 /// Jittered reconnect schedule whose cumulative wait (`~12.4 s`) exceeds [`DAEMON_START_WAIT`] (`10 s`, `A-080`).
 const RECONNECT_DELAYS_MS: [u64; 9] = [100, 250, 500, 1_050, 1_900, 2_050, 2_100, 2_200, 2_250];

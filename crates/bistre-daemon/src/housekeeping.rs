@@ -38,7 +38,7 @@ pub(crate) fn default_data_dir() -> BistreResult<PathBuf> {
 }
 
 /// Longest the daemon sleeps before re-reading cron schedules (the app process may edit them).
-pub(crate) const MAX_SCHEDULE_SLEEP: Duration = Duration::from_secs(300);
+pub(crate) const MAX_SCHEDULE_SLEEP: Duration = Duration::from_mins(5);
 /// How long an active-scoped daemon waits, with the window closed and no work, before exiting.
 pub(crate) const IDLE_EXIT_GRACE: Duration = Duration::from_secs(10);
 /// Shortest housekeeping sleep: a due job that could not be advanced never makes the loop spin.
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn housekeeping_waits_within_its_bounds() {
-        let hr = Duration::from_secs(3600);
+        let hr = Duration::from_hours(1);
         assert_eq!(housekeeping_wait(Duration::ZERO, false), MIN_SCHEDULE_SLEEP);
         assert_eq!(housekeeping_wait(hr, false), MAX_SCHEDULE_SLEEP);
         assert_eq!(

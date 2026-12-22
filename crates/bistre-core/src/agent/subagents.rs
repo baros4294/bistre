@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
 
 /// Upper bound for one `git worktree` call before the whole tree is killed.
-const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(2);
 
 /// Isolated workspace handle created for a background subagent run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
