@@ -354,6 +354,8 @@ class SubagentDirectComposer extends StatelessWidget {
         spacing: 8,
         children: [
           Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
             onKeyEvent: onKeyEvent,
             child: subagentSurfaceBox(
               theme,
