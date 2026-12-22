@@ -34,6 +34,8 @@ pub struct LiveStorageRefSnapshot {
     pub background_overflow_paths: HashSet<String>,
 }
 
+pub(crate) const UNREAD_DONE_SUMMARY_SQL: &str = "SELECT v.thread_id, v.latest_rev, v.viewed_rev, 1 AS has_viewed FROM ( SELECT substr(kv.key, 24) AS thread_id, (SELECT MAX(n.rowid) FROM nodes n WHERE n.thread_id = substr(kv.key, 24)) AS latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev FROM kv_meta kv WHERE kv.key >= 'thread.last_viewed_rev:' AND kv.key < 'thread.last_viewed_rev;' ) v WHERE v.latest_rev > v.viewed_rev AND EXISTS ( SELECT 1 FROM agent_runs ar WHERE ar.thread_id = v.thread_id AND ar.status NOT IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'cancelled') ) ORDER BY v.latest_rev DESC";
+
 impl StorageHandle {
     /// Lists checkpoint metadata for `thread_id` without reading `pre_image_blob` bytes.
     pub fn list_checkpoints_metadata(
@@ -56,23 +58,18 @@ impl StorageHandle {
         )
     }
 
-    /// Returns every thread with a finished, non-cancelled run whose latest node revision
+    /// Returns every viewed thread with a finished, non-cancelled run whose latest node revision
     /// exceeds `kv_meta['thread.last_viewed_rev:<thread_id>']` in one batched SQL query.
     pub fn list_unread_done_summary(&self) -> BistreResult<Vec<UnreadDoneEntry>> {
         let conn = self.open_reader()?;
-        crate::query_all(
-            &conn,
-            "WITH finished_threads AS ( SELECT DISTINCT thread_id FROM agent_runs WHERE status NOT IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'cancelled') ), thread_revs AS ( SELECT n.thread_id AS thread_id, MAX(n.rowid) AS latest_rev FROM nodes n JOIN finished_threads ft ON ft.thread_id = n.thread_id GROUP BY n.thread_id ) SELECT tr.thread_id, tr.latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev, kv.value IS NOT NULL AS has_viewed FROM thread_revs tr LEFT JOIN kv_meta kv ON kv.key = 'thread.last_viewed_rev:' || tr.thread_id WHERE tr.latest_rev > COALESCE(CAST(kv.value AS INTEGER), 0) ORDER BY tr.latest_rev DESC",
-            [],
-            |row| {
-                Ok(UnreadDoneEntry {
-                    thread_id: row.get(0)?,
-                    latest_rev: row.get(1)?,
-                    last_viewed_rev: row.get(2)?,
-                    has_viewed_rev: row.get::<_, i64>(3)? != 0,
-                })
-            },
-        )
+        crate::query_all(&conn, UNREAD_DONE_SUMMARY_SQL, [], |row| {
+            Ok(UnreadDoneEntry {
+                thread_id: row.get(0)?,
+                latest_rev: row.get(1)?,
+                last_viewed_rev: row.get(2)?,
+                has_viewed_rev: row.get::<_, i64>(3)? != 0,
+            })
+        })
     }
 
     /// Returns aggregated counts, token totals, and settled spend for one thread (`A-076`).

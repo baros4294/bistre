@@ -137,10 +137,12 @@ void main() {
         isTrue,
       );
 
-      await c.createCustomProvider(
+      await c.createProvider(
         name: 'Proxy',
+        dialect: 'custom_openai',
         baseUrl: 'https://proxy.example.com/v1',
         defaultModel: 'm',
+        iconSlug: 'server',
       );
       await _openProviderAdvanced(t, s, 'Proxy');
       expect(find.text(store), findsNothing);

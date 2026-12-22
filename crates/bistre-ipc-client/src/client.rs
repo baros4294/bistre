@@ -24,6 +24,8 @@ pub use crate::framing::{
 };
 /// Authenticated local IPC method requesting clean graceful daemon shutdown (`D5-5`).
 pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
+/// Read-only, protocol-agnostic probe returning server `protocol_version`, `core_version`, and health.
+pub const DAEMON_VERSION_PROBE: &str = "daemon_version_probe";
 /// Opt-in handshake method switching an IPC stream into persistent multiplexed unary mode.
 pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
 
@@ -283,7 +285,17 @@ pub(crate) async fn send_daemon_rpc_probe(
     read_ipc_frame_within(&mut stream, limit).await
 }
 
+/// Returns `true` when `err` is a protocol-version mismatch diagnostic from a live daemon.
+pub(crate) fn is_protocol_mismatch_error(err: &BistreError) -> bool {
+    err.detail_code
+        .as_deref()
+        .is_some_and(|d| d.starts_with("ipc_protocol_mismatch"))
+}
+
 /// Probes whether a live `bistre-daemon` is reachable on `endpoint`.
+///
+/// Protocol-mismatch replies still prove a live daemon is listening on `endpoint` and must not
+/// be misclassified as a stopped daemon during upgrades.
 pub async fn probe_daemon_alive(endpoint: &str) -> bool {
     let req = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,
@@ -293,7 +305,9 @@ pub async fn probe_daemon_alive(endpoint: &str) -> bool {
     };
     send_daemon_rpc_probe(endpoint, req, IPC_FRAME_TIMEOUT)
         .await
-        .is_ok_and(|resp| resp.error.is_none())
+        .is_ok_and(|resp| {
+            resp.error.is_none() || resp.error.as_ref().is_some_and(is_protocol_mismatch_error)
+        })
 }
 
 /// Sends an authenticated local IPC `daemon_shutdown` RPC to trigger graceful daemon exit (`D5-5`).

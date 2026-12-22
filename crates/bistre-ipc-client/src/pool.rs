@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -156,6 +156,7 @@ pub struct IpcMuxPool {
     conn: tokio::sync::Mutex<Option<Arc<MuxConnection>>>,
     active_conn: Mutex<Option<Arc<MuxConnection>>>,
     mux_unsupported: AtomicBool,
+    seen_generation: AtomicU64,
 }
 
 impl std::fmt::Debug for IpcMuxPool {
@@ -174,6 +175,14 @@ impl IpcMuxPool {
             conn: tokio::sync::Mutex::new(None),
             active_conn: Mutex::new(None),
             mux_unsupported: AtomicBool::new(false),
+            seen_generation: AtomicU64::new(0),
+        }
+    }
+
+    fn sync_coordinator_generation(&self, coordinator: &RelaunchCoordinator) {
+        let generation = coordinator.daemon_generation();
+        if self.seen_generation.swap(generation, Ordering::AcqRel) != generation {
+            self.mux_unsupported.store(false, Ordering::Release);
         }
     }
 
@@ -208,12 +217,20 @@ impl IpcMuxPool {
             request_id,
             payload,
         };
+        let mut retried_after_upgrade = false;
         let (conn, resp_rx) = loop {
             match self.get_or_connect(coordinator, data_dir, relaunch).await? {
                 ConnectOutcome::SingleShot => {
-                    return self
-                        .call_single_shot(encoded, limit, coordinator, data_dir, relaunch)
-                        .await;
+                    let before_gen = coordinator.daemon_generation();
+                    let stream = self
+                        .open_stream_or_relaunch(coordinator, data_dir, relaunch)
+                        .await?;
+                    if !retried_after_upgrade && coordinator.daemon_generation() != before_gen {
+                        retried_after_upgrade = true;
+                        drop(stream);
+                        continue;
+                    }
+                    return self.call_single_shot_on(stream, encoded, limit).await;
                 }
                 ConnectOutcome::Mux(c) => {
                     // R2-F4: re-check `alive` under `pending.lock()` before inserting so a waiter
@@ -233,21 +250,16 @@ impl IpcMuxPool {
         self.write_and_await(conn, encoded, resp_rx, limit).await
     }
 
-    async fn call_single_shot(
+    async fn call_single_shot_on(
         &self,
+        mut stream: DaemonStream,
         encoded: EncodedRequest,
         limit: Duration,
-        coordinator: &RelaunchCoordinator,
-        data_dir: Option<&Path>,
-        relaunch: Option<&DaemonRelauncher>,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
         let EncodedRequest {
             request_id,
             payload,
         } = encoded;
-        let mut stream = self
-            .open_stream_or_relaunch(coordinator, data_dir, relaunch)
-            .await?;
         write_raw_ipc_frame(&mut stream, &payload)
             .await
             .map_err(MuxCallError::Transport)?;
@@ -342,9 +354,12 @@ impl IpcMuxPool {
                     .ensure_daemon_ready(&self.endpoint, data_dir, relaunch)
                     .await
                 {
-                    Ok(true) => open_daemon_stream(&self.endpoint)
-                        .await
-                        .map_err(MuxCallError::NotSent),
+                    Ok(true) => {
+                        self.sync_coordinator_generation(coordinator);
+                        open_daemon_stream(&self.endpoint)
+                            .await
+                            .map_err(MuxCallError::NotSent)
+                    }
                     Ok(false) => Err(MuxCallError::NotSent(first_err)),
                     Err(err) => Err(MuxCallError::NotSent(err)),
                 }
@@ -359,6 +374,7 @@ impl IpcMuxPool {
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
     ) -> Result<ConnectOutcome, MuxCallError> {
+        self.sync_coordinator_generation(coordinator);
         if self.mux_unsupported.load(Ordering::Acquire) {
             return Ok(ConnectOutcome::SingleShot);
         }
