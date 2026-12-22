@@ -94,12 +94,20 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
             Some("initialize") if !modern => {
                 writeln!(out, "{}", reply(initialize_answer(march_2025, &msg)))?;
             }
-            Some("initialize" | "server/discover") => writeln!(
-                out,
-                "{}",
-                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })
-            )?,
-            Some("ping") if !hang_ping => writeln!(out, "{}", reply(json!({})))?,
+            Some("initialize" | "server/discover") => {
+                if msg.get("method").and_then(Value::as_str) == Some("server/discover") {
+                    note("discover")?;
+                }
+                writeln!(
+                    out,
+                    "{}",
+                    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })
+                )?;
+            }
+            Some("ping") if !hang_ping => {
+                note("ping")?;
+                writeln!(out, "{}", reply(json!({})))?;
+            }
             Some("tools/list") => writeln!(out, "{}", reply(tools_page(&msg)))?,
             Some("tools/call") => match msg.pointer("/params/name").and_then(Value::as_str) {
                 Some("hold") => {
@@ -157,6 +165,22 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
                     }
                 }
                 Some("die") => return Ok(()),
+                Some("die_once") => {
+                    if let Some(flag) = heartbeat.as_deref().map(|p| p.with_extension("died"))
+                        && std::fs::metadata(&flag).is_err()
+                    {
+                        let mut f = std::fs::File::create(&flag)?;
+                        f.write_all(b"1")?;
+                        return Ok(());
+                    }
+                    writeln!(
+                        out,
+                        "{}",
+                        reply(
+                            json!({ "content": [{ "type": "text", "text": "ok-after-restart" }] })
+                        )
+                    )?;
+                }
                 _ => writeln!(
                     out,
                     "{}",
@@ -580,12 +604,14 @@ async fn vault_env_overlay_passes_secrets_blocks_ld_preload_and_hashes_fingerpri
     let resolved = crate::mcp::mcp_vault::resolve_stdio_env(&server, Some(&vault));
     let fp = crate::mcp_era::stdio_session_fingerprint(&server, &resolved);
     assert!(!fp.contains("vault-token-77"));
+    let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
     let out = crate::mcp_stdio::call_stdio_mcp_tool_with_env(
         &server,
         &resolved,
         "env_echo",
         &json!({}),
         None,
+        &cancel,
     )
     .await?;
     assert_eq!(out.text, "secret=vault-token-77 preload=");

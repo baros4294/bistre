@@ -132,6 +132,7 @@ async fn stateless_mrtr_auto_pings_resumes_and_enforces_round_cap() -> TestResul
         tool_name: "looping",
         arguments: &json!({}),
         data_dir: None,
+        cancel: crate::mcp::mcp_cancel::CancellationToken::new(),
     };
     let err = call_http_mcp_tool_with_mrtr(&McpHttpTransport::new(), &cfg2, None, &req, |reqs| {
         let mut ans = Map::new();
@@ -281,6 +282,7 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
         session_id: None,
         protocol_version: MCP_PROTOCOL_2026,
         has_json_body: true,
+        last_event_id: None,
     };
     let headers = mcp_headers(&url, None, &spec)?;
     let resp = transport
@@ -446,6 +448,7 @@ fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
         session_id: None,
         protocol_version: MCP_PROTOCOL_2026,
         has_json_body: true,
+        last_event_id: None,
     };
     for bad in [
         r"http://169.254.169.254\@127.0.0.1/mcp",

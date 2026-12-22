@@ -18,6 +18,7 @@ const MAX_MCP_SCHEMA_DEPTH: usize = 12;
 const MAX_MCP_SCHEMA_PROPERTIES: usize = 128;
 /// Maximum schema object nodes visited during sanitization (`D2-2`).
 const MAX_MCP_SCHEMA_NODES: usize = 1024;
+use crate::mcp::mcp_support::sanitize_scalar_value;
 /// Maximum wire length accepted by strict provider tool-name validators (`D2-2`).
 const MAX_MCP_TOOL_NAME_WIRE_LEN: usize = 64;
 /// Maximum content items scanned in one MCP `tools/call` result (`A-135`).
@@ -96,10 +97,11 @@ fn sanitize_object_node(
     }
     if let Some(inner) = collapse_nullable_union(node) {
         let mut merged = sanitize_object_node(inner, depth + 1, budget);
-        if let Some(desc) = node.get("description").and_then(Value::as_str)
+        if let Some(desc) = node.get("description")
             && !merged.contains_key("description")
+            && let Some(clean) = sanitize_scalar_value("description", desc)
         {
-            merged.insert("description".to_owned(), Value::String(desc.to_owned()));
+            merged.insert("description".to_owned(), clean);
         }
         return merged;
     }
@@ -118,25 +120,24 @@ fn copy_scalar_keywords(node: &Map<String, Value>, out: &mut Map<String, Value>)
     }
     for &key in ALLOWED_SCALAR_KEYWORDS {
         if let Some(val) = node.get(key)
-            && (val.is_string() || val.is_number() || val.is_boolean())
+            && let Some(clean) = sanitize_scalar_value(key, val)
         {
-            out.insert(key.to_owned(), val.clone());
+            out.insert(key.to_owned(), clean);
         }
     }
     if let Some(Value::Array(items)) = node.get("enum") {
         let clean: Vec<Value> = items
             .iter()
             .take(MAX_MCP_SCHEMA_PROPERTIES)
-            .filter(|v| v.is_string() || v.is_number() || v.is_boolean())
-            .cloned()
+            .filter_map(|v| sanitize_scalar_value("enum", v))
             .collect();
         if !clean.is_empty() {
             out.insert("enum".to_owned(), Value::Array(clean));
         }
     } else if let Some(c) = node.get("const")
-        && (c.is_string() || c.is_number() || c.is_boolean())
+        && let Some(clean) = sanitize_scalar_value("const", c)
     {
-        out.insert("enum".to_owned(), Value::Array(vec![c.clone()]));
+        out.insert("enum".to_owned(), Value::Array(vec![clean]));
     }
 }
 

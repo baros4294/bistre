@@ -548,10 +548,10 @@ fn mcp_session_debug_redacts_bearer_token_and_session_id() {
         server_id: "s",
         era_key: "k".to_owned(),
         url: "https://mcp.example.invalid/rpc",
-        bearer_token: Some(canary),
+        auth: McpAuth::Static(Some(canary)),
+        cancel: CancellationToken::new(),
         session_id: Some(canary.to_owned()),
         protocol_version: MCP_PROTOCOL_2026.to_owned(),
-        renewed: false,
         modern: true,
     };
     let rendered = format!("{session:?}");

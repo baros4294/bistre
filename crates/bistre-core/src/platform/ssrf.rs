@@ -194,26 +194,24 @@ impl PublicWebTransport {
         Ok((status, resp_headers, fetched.body))
     }
 
-    /// `POST`s JSON and returns the response before its body is read, redirects refused and
-    /// the whole exchange limited to `max_open`; the caller bounds what it reads.
+    /// `POST`s JSON (when `body` is `Some`) or `GET`s (when `None`) and returns the response
+    /// before its body is read, redirects refused and exchange limited to `max_open`.
     pub(crate) async fn open_json_stream(
         &self,
         url: &str,
         headers: reqwest::header::HeaderMap,
-        body: &serde_json::Value,
+        body: Option<&serde_json::Value>,
         max_open: std::time::Duration,
     ) -> BistreResult<reqwest::Response> {
-        let resp = self
-            .stream_client()?
-            .post(validate_public_url(url)?)
-            .headers(headers)
-            .json(body)
-            .timeout(max_open)
-            .send()
-            .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
-            })?;
+        let client = self.stream_client()?;
+        let parsed = validate_public_url(url)?;
+        let req = match body {
+            Some(b) => client.post(parsed).headers(headers).json(b),
+            None => client.get(parsed).headers(headers),
+        };
+        let resp = req.timeout(max_open).send().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        })?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));
         }

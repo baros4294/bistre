@@ -101,13 +101,7 @@ pub(crate) fn normalize_and_sort_tools_bounded(
     out
 }
 
-/// Wraps an MCP tool output payload in explicit untrusted-data boundary tags (`D1-04`).
-#[must_use]
-pub(crate) fn wrap_mcp_result(server_name: &str, tool_name: &str, text: &str) -> String {
-    format!(
-        "<untrusted_mcp_result server=\"{server_name}\" tool=\"{tool_name}\">\n{text}\n</untrusted_mcp_result>"
-    )
-}
+pub(crate) use crate::mcp::mcp_support::{BoundedLru, wrap_mcp_result};
 
 /// Stable session fingerprint for a stdio MCP server config using a BLAKE3 digest of the sorted
 /// resolved `env` map (never plaintext env secrets, `A-001`).
@@ -341,14 +335,14 @@ struct HttpEraEntry {
     era: HttpEra,
 }
 
-static HTTP_ERAS: LazyLock<Mutex<HashMap<String, HttpEraEntry>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static HTTP_ERAS: LazyLock<Mutex<BoundedLru<HttpEraEntry>>> =
+    LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
 
 static HTTP_INIT_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-static AUTH_EPOCHS: LazyLock<Mutex<HashMap<String, u64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static AUTH_EPOCHS: LazyLock<Mutex<BoundedLru<u64>>> =
+    LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
 
 /// Current monotonic auth epoch for `server_id` (bumped on token rotation/revocation, `A-134`).
 #[must_use]
@@ -362,12 +356,9 @@ pub(crate) fn auth_epoch(server_id: &str) -> u64 {
 /// Bumps `server_id`'s auth epoch so cached HTTP eras and listen fingerprints invalidate (`A-134`).
 pub(crate) fn bump_auth_epoch(server_id: &str) -> u64 {
     let mut map = lock_or_recover(&AUTH_EPOCHS, "mcp_auth_epochs");
-    if map.len() >= MAX_HTTP_ERAS && !map.contains_key(server_id) {
-        map.clear();
-    }
-    let entry = map.entry(server_id.to_owned()).or_insert(0);
-    *entry = entry.saturating_add(1);
-    *entry
+    let next = map.get(server_id).copied().unwrap_or(0).saturating_add(1);
+    map.insert(server_id.to_owned(), next);
+    next
 }
 
 /// Per-key lock serializing concurrent `server/discover` / `initialize` and 404 session renewals.
@@ -399,11 +390,7 @@ pub(crate) fn cached_http_era(key: &str) -> Option<HttpEra> {
 
 /// Remembers `era` for `key` (bound to `server_id`).
 pub(crate) fn remember_http_era(key: &str, server_id: &str, era: HttpEra) {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    if map.len() >= MAX_HTTP_ERAS && !map.contains_key(key) {
-        map.clear();
-    }
-    map.insert(
+    lock_or_recover(&HTTP_ERAS, "mcp_http_eras").insert(
         key.to_owned(),
         HttpEraEntry {
             server_id: server_id.to_owned(),
@@ -414,19 +401,15 @@ pub(crate) fn remember_http_era(key: &str, server_id: &str, era: HttpEra) {
 
 /// Forgets one server's era after a failed call, so the next call probes again.
 pub(crate) fn forget_http_era(key: &str) {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key);
+    drop(lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key));
 }
 
 /// Forgets every cached HTTP era belonging to `server_id` (used on token rotation, `A-134`).
 pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    let gone: Vec<String> = map
-        .iter()
-        .filter(|(_, v)| v.server_id == server_id)
-        .map(|(k, _)| k.clone())
-        .collect();
-    gone.into_iter()
-        .filter_map(|k| map.remove(&k).map(|e| (k, e.era)))
+    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
+        .remove_where(|_, e| e.server_id == server_id)
+        .into_iter()
+        .map(|(k, e)| (k, e.era))
         .collect()
 }
 
@@ -434,14 +417,10 @@ pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpE
 pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
     kept: Option<&std::collections::HashSet<String, S>>,
 ) -> Vec<(String, HttpEra)> {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    let gone: Vec<String> = map
-        .keys()
-        .filter(|k| kept.is_none_or(|keep| !keep.contains(*k)))
-        .cloned()
-        .collect();
-    gone.into_iter()
-        .filter_map(|k| map.remove(&k).map(|e| (k, e.era)))
+    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
+        .remove_where(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
+        .into_iter()
+        .map(|(k, e)| (k, e.era))
         .collect()
 }
 

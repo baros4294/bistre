@@ -214,6 +214,7 @@ async fn listen_loop(
 ) {
     let mut wait = LISTEN_RETRY_MIN;
     let mut failures = 0_u32;
+    let mut last_event_id: Option<String> = None;
     let current_bearer = Arc::new(Mutex::new(bearer));
     let (change_tx, change_rx) = tokio::sync::mpsc::channel(DEBOUNCE_QUEUE);
     let _debouncer = AbortOnDrop(
@@ -250,7 +251,15 @@ async fn listen_loop(
     loop {
         let opened = Instant::now();
         let active_bearer = lock_or_recover(&current_bearer, "mcp_listen_bearer").clone();
-        match listen_once(&transport, &server, active_bearer.as_deref(), &on_change).await {
+        match listen_once(
+            &transport,
+            &server,
+            active_bearer.as_deref(),
+            &mut last_event_id,
+            &on_change,
+        )
+        .await
+        {
             Ok(StreamEnd::Declined) => {
                 tracing::info!(server = %server.id, "mcp server sends no tool list changes");
                 decline(&server.id, print);
@@ -372,14 +381,16 @@ fn is_json_content_type(resp: &reqwest::Response) -> bool {
 }
 
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
-/// change notice and flushing `framer.finish()` on EOF (`A-179`).
+/// change notice, tracking SSE `id:` into `last_event_id`, and flushing `framer.finish()` on EOF (`A-179`).
 pub(crate) async fn listen_once(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer: Option<&str>,
+    last_event_id: &mut Option<String>,
     on_change: &(dyn Fn() + Sync),
 ) -> BistreResult<StreamEnd> {
-    let mut resp = crate::mcp::open_listen_stream(transport, server, bearer).await?;
+    let mut resp =
+        crate::mcp::open_listen_stream(transport, server, bearer, last_event_id.as_deref()).await?;
     let status = resp.status();
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Ok(StreamEnd::Unauthorized);
@@ -410,7 +421,11 @@ pub(crate) async fn listen_once(
             json_body.extend_from_slice(&chunk);
             continue;
         }
-        for payload in framer.push_bytes(&chunk)? {
+        let payloads = framer.push_bytes(&chunk)?;
+        if let Some(eid) = framer.last_event_id() {
+            *last_event_id = Some(eid.to_owned());
+        }
+        for payload in payloads {
             if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
                 return Ok(end);
             }
@@ -421,7 +436,11 @@ pub(crate) async fn listen_once(
             serde_json::from_slice(&json_body).map_err(|_| listen_err("mcp_listen_json"))?;
         return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
     }
-    for payload in framer.finish() {
+    let tail = framer.finish();
+    if let Some(eid) = framer.last_event_id() {
+        *last_event_id = Some(eid.to_owned());
+    }
+    for payload in tail {
         if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
             return Ok(end);
         }

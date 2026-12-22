@@ -4,41 +4,44 @@
 use std::fmt;
 use std::time::Duration;
 
+use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use super::client::{
     MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026,
-    McpHttpTransport, json_rpc_result,
+    McpHttpTransport, McpServerConfig, json_rpc_result,
 };
 use super::http_transport::{
-    McpHeaderSpec, handle_http_error, header_str, is_event_stream_content_type, mcp_headers,
-    read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
+    McpHeaderSpec, handle_http_error, header_str, is_event_stream_content_type, mcp_cancelled_err,
+    mcp_headers, read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
+};
+use super::mcp_support::{
+    CancellationToken, is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error,
 };
 use crate::mcp_era::{
-    HttpEra, ProbeVerdict, cached_http_era, complete_result, forget_http_era, http_init_lock,
-    probe_verdict, remember_http_era, with_modern_meta,
+    HttpEra, ProbeVerdict, cached_http_era, complete_result, forget_http_era, http_era_key,
+    http_init_lock, probe_verdict, remember_http_era, with_modern_meta,
 };
 
 /// Maximum total duration for an active streaming SSE MCP tool call (`10 min`, `D2-4`).
 const MCP_SSE_MAX_OPEN: Duration = Duration::from_mins(10);
+/// Maximum `GET` `Last-Event-ID` reconnection attempts after an SSE mid-stream drop.
+const MAX_SSE_RESUME_ATTEMPTS: usize = 3;
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
 pub(super) fn request(id: u64, method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
 
-fn is_rpc_answer(err: &BistreError) -> bool {
-    err.detail_code
-        .as_deref()
-        .is_some_and(|d| d.starts_with("mcp_rpc_error_"))
-}
-
-fn is_expired_session_error(err: &BistreError) -> bool {
-    err.detail_code
-        .as_deref()
-        .is_some_and(text_signals_expired_session)
+/// Dynamic or static authorization source for [`McpSession`].
+pub(super) enum McpAuth<'a> {
+    Static(Option<&'a str>),
+    Vault {
+        vault: &'a LocalSecretVault,
+        server: &'a McpServerConfig,
+    },
 }
 
 /// Per-server MCP protocol state: the era, and for a legacy server its `Mcp-Session-Id`
@@ -48,25 +51,28 @@ pub(super) struct McpSession<'a> {
     pub(super) server_id: &'a str,
     pub(super) era_key: String,
     pub(super) url: &'a str,
-    pub(super) bearer_token: Option<&'a str>,
+    pub(super) auth: McpAuth<'a>,
+    pub(super) cancel: CancellationToken,
     pub(super) session_id: Option<String>,
     pub(super) protocol_version: String,
-    pub(super) renewed: bool,
     /// `2026-07-28`: `_meta` on every request, no session.
     pub(super) modern: bool,
 }
 
 impl fmt::Debug for McpSession<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let auth_redacted = match &self.auth {
+            McpAuth::Static(Some(_)) | McpAuth::Vault { .. } => Some("[REDACTED]"),
+            McpAuth::Static(None) => None,
+        };
         f.debug_struct("McpSession")
             .field("url", &self.url)
-            .field("bearer_token", &self.bearer_token.map(|_| "[REDACTED]"))
+            .field("bearer_token", &auth_redacted)
             .field(
                 "session_id",
                 &self.session_id.as_ref().map(|_| "[REDACTED]"),
             )
             .field("protocol_version", &self.protocol_version)
-            .field("renewed", &self.renewed)
             .field("modern", &self.modern)
             .finish()
     }
@@ -78,18 +84,59 @@ impl<'a> McpSession<'a> {
         server_id: &'a str,
         era_key: String,
         url: &'a str,
-        bearer_token: Option<&'a str>,
+        auth: McpAuth<'a>,
+        cancel: CancellationToken,
     ) -> Self {
         Self {
             transport,
             server_id,
             era_key,
             url,
-            bearer_token,
+            auth,
+            cancel,
             session_id: None,
             protocol_version: String::new(),
-            renewed: false,
             modern: false,
+        }
+    }
+
+    async fn resolve_bearer(&self) -> BistreResult<Option<String>> {
+        match &self.auth {
+            McpAuth::Static(tok) => Ok(tok.map(str::to_owned)),
+            McpAuth::Vault { vault, server } => {
+                crate::mcp::oauth::resolve_mcp_http_auth(self.transport, vault, server).await
+            }
+        }
+    }
+
+    async fn try_refresh_on_401(&mut self, rejected_bearer: Option<&str>) -> bool {
+        let McpAuth::Vault { vault, server } = &self.auth else {
+            return false;
+        };
+        match crate::mcp::oauth::force_refresh_oauth_access_token(
+            self.transport,
+            vault,
+            self.server_id,
+            self.url,
+            rejected_bearer,
+            crate::engine_runs::utc_now_unix_ms(),
+        )
+        .await
+        {
+            Ok(Some(refreshed)) if !refreshed.trim().is_empty() => {
+                self.era_key = http_era_key(server);
+                true
+            }
+            Ok(_) => false,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    detail = err.detail_code.as_deref().unwrap_or_default(),
+                    server = %self.server_id,
+                    "mcp http 401 oauth refresh failed"
+                );
+                false
+            }
         }
     }
 
@@ -111,7 +158,11 @@ impl<'a> McpSession<'a> {
             return Ok(());
         }
         let lock = http_init_lock(&self.era_key);
-        let _guard = lock.lock().await;
+        let _guard = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return Err(mcp_cancelled_err()),
+            g = lock.lock() => g,
+        };
         if let Some(era) = cached_http_era(&self.era_key) {
             self.resume(era);
             return Ok(());
@@ -157,9 +208,12 @@ impl<'a> McpSession<'a> {
     }
 
     async fn renew_legacy_session(&mut self, stale_id: &str) -> BistreResult<()> {
-        self.renewed = true;
         let lock = http_init_lock(&self.era_key);
-        let _guard = lock.lock().await;
+        let _guard = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return Err(mcp_cancelled_err()),
+            g = lock.lock() => g,
+        };
         if let Some(HttpEra::Legacy {
             session_id: Some(fresh),
             protocol_version,
@@ -176,9 +230,14 @@ impl<'a> McpSession<'a> {
         Ok(())
     }
 
-    fn should_retry_expired_status(&self, status: StatusCode, method: &str, bytes: &[u8]) -> bool {
+    fn should_retry_expired_status(
+        status: StatusCode,
+        renewed: bool,
+        method: &str,
+        bytes: &[u8],
+    ) -> bool {
         status == StatusCode::BAD_REQUEST
-            && !self.renewed
+            && !renewed
             && !matches!(method, "initialize" | "tools/call")
             && text_signals_expired_session(&String::from_utf8_lossy(bytes))
     }
@@ -189,21 +248,40 @@ impl<'a> McpSession<'a> {
         tool_name: Option<&str>,
         body: &Value,
     ) -> BistreResult<Value> {
+        let cancel = self.cancel.clone();
+        self.rpc_with_cancel(method, tool_name, body, &cancel).await
+    }
+
+    pub(super) async fn rpc_with_cancel(
+        &mut self,
+        method: &str,
+        tool_name: Option<&str>,
+        body: &Value,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
         let req_id = body.get("id").and_then(Value::as_u64);
+        let mut renewed = false;
+        let mut auth_refreshed = false;
         loop {
+            if cancel.is_cancelled() {
+                return Err(mcp_cancelled_err());
+            }
             let sent_sid = self.session_id.clone();
+            let sent_bearer = self.resolve_bearer().await?;
             let spec = McpHeaderSpec {
                 method,
                 tool_name,
                 session_id: sent_sid.as_deref(),
                 protocol_version: &self.protocol_version,
                 has_json_body: true,
+                last_event_id: None,
             };
-            let headers = mcp_headers(self.url, self.bearer_token, &spec)?;
-            let resp = self
-                .transport
-                .post_response(self.url, headers, body, MCP_SSE_MAX_OPEN)
-                .await?;
+            let headers = mcp_headers(self.url, sent_bearer.as_deref(), &spec)?;
+            let resp = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(mcp_cancelled_err()),
+                res = self.transport.post_response(self.url, headers, body, MCP_SSE_MAX_OPEN) => res?,
+            };
             let status = resp.status();
             let resp_headers = resp.headers().clone();
             if let Some(id) = header_str(&resp_headers, MCP_SESSION_HEADER)
@@ -211,29 +289,114 @@ impl<'a> McpSession<'a> {
             {
                 self.session_id = Some(id.to_owned());
             }
+            if status == StatusCode::UNAUTHORIZED && !auth_refreshed {
+                auth_refreshed = true;
+                if self.try_refresh_on_401(sent_bearer.as_deref()).await {
+                    continue;
+                }
+            }
             if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE)
                 && let Some(stale) = sent_sid.as_deref()
-                && !self.renewed
+                && !renewed
                 && method != "initialize"
             {
+                renewed = true;
                 self.renew_legacy_session(stale).await?;
                 continue;
             }
             if !status.is_success() {
-                let bytes =
-                    read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT)
-                        .await?;
+                let bytes = read_http_body_bounded(
+                    resp,
+                    MAX_MCP_HTTP_RESPONSE_BYTES,
+                    MCP_CALL_TIMEOUT,
+                    cancel,
+                )
+                .await?;
                 if let Some(stale) = sent_sid.as_deref()
-                    && self.should_retry_expired_status(status, method, &bytes)
+                    && Self::should_retry_expired_status(status, renewed, method, &bytes)
                 {
+                    renewed = true;
                     self.renew_legacy_session(stale).await?;
                     continue;
                 }
                 return handle_http_error(status, &resp_headers, &bytes);
             }
-            let val = decode_success_response(resp, &resp_headers, req_id, self.server_id).await?;
+            let val = self
+                .decode_success_response(resp, req_id, method, tool_name, cancel)
+                .await?;
             return json_rpc_result(val);
         }
+    }
+
+    async fn decode_success_response(
+        &self,
+        resp: reqwest::Response,
+        req_id: Option<u64>,
+        method: &str,
+        tool_name: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
+        if is_event_stream_content_type(resp.headers()) {
+            return self
+                .stream_sse_with_resume(resp, req_id, method, tool_name, cancel)
+                .await;
+        }
+        let bytes =
+            read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, cancel)
+                .await?;
+        serde_json::from_slice::<Value>(&bytes)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_json"))
+    }
+
+    async fn stream_sse_with_resume(
+        &self,
+        mut resp: reqwest::Response,
+        req_id: Option<u64>,
+        method: &str,
+        tool_name: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
+        let mut last_event_id: Option<String> = None;
+        for attempt in 0..=MAX_SSE_RESUME_ATTEMPTS {
+            match stream_mcp_sse_response(resp, req_id, self.server_id, cancel, &mut last_event_id)
+                .await
+            {
+                Ok(val) => return Ok(val),
+                Err(err)
+                    if attempt < MAX_SSE_RESUME_ATTEMPTS
+                        && matches!(
+                            err.detail_code.as_deref(),
+                            Some("mcp_sse_read" | "mcp_sse_empty")
+                        )
+                        && last_event_id.as_deref().is_some_and(|s| !s.is_empty()) =>
+                {
+                    let bearer = self.resolve_bearer().await?;
+                    let spec = McpHeaderSpec {
+                        method,
+                        tool_name,
+                        session_id: self.session_id.as_deref(),
+                        protocol_version: &self.protocol_version,
+                        has_json_body: false,
+                        last_event_id: last_event_id.as_deref(),
+                    };
+                    let headers = mcp_headers(self.url, bearer.as_deref(), &spec)?;
+                    let resumed = tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => return Err(mcp_cancelled_err()),
+                        res = self.transport.get_stream(self.url, headers, MCP_SSE_MAX_OPEN) => res?,
+                    };
+                    if !resumed.status().is_success() {
+                        return Err(err);
+                    }
+                    resp = resumed;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Err(BistreError::with_detail(
+            DiagnosticKey::McpRequestFailed,
+            "mcp_sse_empty",
+        ))
     }
 
     async fn initialize(&mut self) -> BistreResult<Value> {
@@ -267,8 +430,10 @@ impl<'a> McpSession<'a> {
             session_id: self.session_id.as_deref(),
             protocol_version: &self.protocol_version,
             has_json_body: true,
+            last_event_id: None,
         };
-        if let Ok(headers) = mcp_headers(self.url, self.bearer_token, &spec)
+        let bearer = self.resolve_bearer().await.unwrap_or(None);
+        if let Ok(headers) = mcp_headers(self.url, bearer.as_deref(), &spec)
             && let Err(err) = self
                 .transport
                 .post_response(self.url, headers, &notif, MCP_CALL_TIMEOUT)
@@ -292,8 +457,16 @@ impl<'a> McpSession<'a> {
             session_id: Some(&id),
             protocol_version: &self.protocol_version,
             has_json_body: false,
+            last_event_id: None,
         };
-        let headers = match mcp_headers(self.url, self.bearer_token, &spec) {
+        let bearer = match self.resolve_bearer().await {
+            Ok(b) => b,
+            Err(err) => {
+                tracing::debug!(key = err.key.as_key(), "mcp session close auth skipped");
+                None
+            }
+        };
+        let headers = match mcp_headers(self.url, bearer.as_deref(), &spec) {
             Ok(h) => h,
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "mcp session close skipped");
@@ -311,37 +484,13 @@ impl<'a> McpSession<'a> {
             Err(err) if is_rpc_answer(err) && !is_expired_session_error(err) => {
                 remember_http_era(&self.era_key, self.server_id, self.era());
             }
+            Err(err) if is_transient_or_single_call_error(err) => {}
             Err(_) => {
                 forget_http_era(&self.era_key);
                 self.close().await;
             }
         }
         answer
-    }
-}
-
-async fn decode_success_response(
-    resp: reqwest::Response,
-    resp_headers: &reqwest::header::HeaderMap,
-    req_id: Option<u64>,
-    server_id: &str,
-) -> BistreResult<Value> {
-    if is_event_stream_content_type(resp_headers) {
-        return stream_mcp_sse_response(resp, req_id, server_id).await;
-    }
-    let bytes = read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT).await?;
-    serde_json::from_slice::<Value>(&bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_json"))
-}
-
-/// Task polls on the HTTP session that launched the tool call.
-pub(super) struct HttpTaskRpc<'s, 'a>(pub(super) &'s mut McpSession<'a>, pub(super) u64);
-
-impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
-    async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
-        self.1 += 1;
-        let body = request(self.1, method, &self.0.params(params));
-        self.0.rpc(method, None, &body).await
     }
 }
 

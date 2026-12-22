@@ -552,29 +552,15 @@ pub(crate) async fn dispatch_with_progress(
         return Ok(out);
     }
     if call.name != "shell" {
+        let (cancel, _guard) =
+            crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
         return dispatch_single_tool(
-            storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
+            storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None, &cancel,
         )
         .await;
     }
     super::shell_launch::dispatch_shell_tool(
         storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk, args,
-    )
-    .await
-}
-
-/// Dispatches a pre-approved read-only tool call concurrently from `tool_batch::prefetch_parallel_reads`.
-pub(crate) async fn dispatch_read_only_prefetch(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    catalog: &ActiveToolCatalog,
-    run_ids: (&str, &str),
-    tool_name: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let (thread_id, run_id) = run_ids;
-    dispatch_single_tool(
-        storage, services, catalog, thread_id, run_id, None, tool_name, args, None,
     )
     .await
 }
@@ -597,6 +583,7 @@ pub(super) async fn dispatch_single_tool(
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "mcp_search" {
         return crate::context::mcp_defer::dispatch_mcp_search(catalog, args);
@@ -605,7 +592,8 @@ pub(super) async fn dispatch_single_tool(
         return crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args);
     }
     if tool_name == "mcp_call" {
-        return crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args).await;
+        return crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel)
+            .await;
     }
 
     if let Some((srv, remote_name)) = catalog.mcp_dispatch.get(tool_name) {
@@ -615,6 +603,7 @@ pub(super) async fn dispatch_single_tool(
             srv,
             remote_name,
             args,
+            cancel,
         )
         .await;
     }

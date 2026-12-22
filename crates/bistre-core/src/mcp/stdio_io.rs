@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 
+use crate::mcp::mcp_cancel::CancellationToken;
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
     ChildContainment, apply_user_env_overlay, no_window_command, spawn_contained,
@@ -254,12 +255,21 @@ impl StdioTransport {
         self.last_activity_ms.load(Ordering::Relaxed)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_last_activity_ms(&self, ms: i64) {
+        self.last_activity_ms.store(ms, Ordering::Relaxed);
+    }
+
     pub(crate) async fn rpc(
         &self,
         method: &str,
         params: Value,
         timeout: Duration,
+        cancel: &CancellationToken,
     ) -> BistreResult<Value> {
+        if cancel.is_cancelled() {
+            return Err(stdio_err("mcp_cancelled"));
+        }
         if !self.shared.alive.load(Ordering::SeqCst) {
             return Err(stdio_err("mcp_stdio_eof"));
         }
@@ -272,7 +282,7 @@ impl StdioTransport {
             }
             map.insert(id, tx);
         }
-        let mut cancel = CancelOnDrop {
+        let mut cancel_guard = CancelOnDrop {
             shared: Arc::clone(&self.shared),
             writer_tx: self.writer_tx.clone(),
             request_id: id,
@@ -280,22 +290,26 @@ impl StdioTransport {
         };
         let req = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         if let Err(err) = self.send_line(&req).await {
-            cancel.armed = false;
+            cancel_guard.armed = false;
             lock_or_recover(&self.shared.pending, "mcp_stdio_pending").remove(&id);
             return Err(err);
         }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(res)) => {
-                cancel.armed = false;
-                self.last_activity_ms
-                    .store(crate::engine_runs::utc_now_unix_ms(), Ordering::Relaxed);
-                res
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(stdio_err("mcp_cancelled")),
+            res = tokio::time::timeout(timeout, rx) => match res {
+                Ok(Ok(val)) => {
+                    cancel_guard.armed = false;
+                    self.last_activity_ms
+                        .store(crate::engine_runs::utc_now_unix_ms(), Ordering::Relaxed);
+                    val
+                }
+                Ok(Err(_)) => {
+                    cancel_guard.armed = false;
+                    Err(stdio_err("mcp_stdio_eof"))
+                }
+                Err(_) => Err(stdio_err("mcp_stdio_timeout")),
             }
-            Ok(Err(_)) => {
-                cancel.armed = false;
-                Err(stdio_err("mcp_stdio_eof"))
-            }
-            Err(_) => Err(stdio_err("mcp_stdio_timeout")),
         }
     }
 }

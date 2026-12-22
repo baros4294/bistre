@@ -197,6 +197,7 @@ pub(crate) async fn dispatch_mcp_call(
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
     args: &Value,
+    cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     let (exposed, srv, remote_name) = resolve_mcp_call_target(catalog, args)?;
     if resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed)
@@ -217,7 +218,7 @@ pub(crate) async fn dispatch_mcp_call(
             ));
         }
     };
-    invoke_mcp_tool(services, exposed, srv, remote_name, &inner_args).await
+    invoke_mcp_tool(services, exposed, srv, remote_name, &inner_args, cancel).await
 }
 
 /// Executes one resolved MCP tool call using vault-backed stdio env overlays and OAuth 2.1 /
@@ -228,12 +229,14 @@ pub(crate) async fn invoke_mcp_tool(
     srv: &McpServerConfig,
     remote_name: &str,
     args: &Value,
+    cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let req = McpCallRequest {
         tool_name: remote_name,
         arguments: args,
         data_dir: Some(&services.data_dir),
+        cancel: cancel.clone(),
     };
     let out =
         crate::mcp::call_mcp_tool_rich_with_vault(&services.mcp_http, srv, &services.vault, &req)

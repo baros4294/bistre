@@ -12,6 +12,7 @@ use reqwest::{Method, StatusCode, Url};
 use serde_json::Value;
 
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
+use crate::mcp::mcp_cancel::CancellationToken;
 use crate::ssrf::{PublicBody, PublicWebTransport};
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
@@ -66,13 +67,36 @@ impl McpHttpTransport {
         if !crate::net::is_loopback_url(parsed.as_str()) {
             return self
                 .public
-                .open_json_stream(parsed.as_str(), headers, body, max_open)
+                .open_json_stream(parsed.as_str(), headers, Some(body), max_open)
                 .await;
         }
         self.local_client()?
             .post(parsed)
             .headers(headers)
             .json(body)
+            .timeout(max_open)
+            .send()
+            .await
+            .map_err(|_| mcp_connect_err())
+    }
+
+    /// Sends a `GET` request to resume an interrupted SSE stream with `Last-Event-ID`.
+    pub(super) async fn get_stream(
+        &self,
+        url: &str,
+        headers: HeaderMap,
+        max_open: Duration,
+    ) -> BistreResult<reqwest::Response> {
+        let parsed = validate_remote_mcp_url(url, true)?;
+        if !crate::net::is_loopback_url(parsed.as_str()) {
+            return self
+                .public
+                .open_json_stream(parsed.as_str(), headers, None, max_open)
+                .await;
+        }
+        self.local_client()?
+            .get(parsed)
+            .headers(headers)
             .timeout(max_open)
             .send()
             .await
@@ -176,6 +200,7 @@ pub(super) struct McpHeaderSpec<'a> {
     pub(super) session_id: Option<&'a str>,
     pub(super) protocol_version: &'a str,
     pub(super) has_json_body: bool,
+    pub(super) last_event_id: Option<&'a str>,
 }
 
 pub(super) fn mcp_headers(
@@ -206,6 +231,11 @@ pub(super) fn mcp_headers(
         && let Ok(v) = HeaderValue::from_str(id)
     {
         headers.insert(MCP_SESSION_HEADER, v);
+    }
+    if let Some(eid) = spec.last_event_id.filter(|s| !s.is_empty())
+        && let Ok(v) = HeaderValue::from_str(eid)
+    {
+        headers.insert("Last-Event-ID", v);
     }
     if let Some(tok) = bearer_token.map(str::trim).filter(|t| !t.is_empty()) {
         let safe_scheme = Url::parse(url.trim()).is_ok_and(|parsed| {
@@ -286,10 +316,14 @@ pub(super) async fn read_http_body_bounded(
     mut resp: reqwest::Response,
     max_bytes: usize,
     timeout: Duration,
+    cancel: &CancellationToken,
 ) -> BistreResult<Vec<u8>> {
     let deadline = tokio::time::Instant::now() + timeout;
     let mut body = Vec::new();
     loop {
+        if cancel.is_cancelled() {
+            return Err(mcp_cancelled_err());
+        }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err(BistreError::with_detail(
@@ -297,20 +331,24 @@ pub(super) async fn read_http_body_bounded(
                 "mcp_timeout",
             ));
         }
-        let chunk = match tokio::time::timeout(remaining, resp.chunk()).await {
-            Ok(Ok(Some(c))) => c,
-            Ok(Ok(None)) => return Ok(body),
-            Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_read",
-                ));
-            }
-            Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_timeout",
-                ));
+        let chunk = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(mcp_cancelled_err()),
+            next = tokio::time::timeout(remaining, resp.chunk()) => match next {
+                Ok(Ok(Some(c))) => c,
+                Ok(Ok(None)) => return Ok(body),
+                Ok(Err(_)) => {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::McpRequestFailed,
+                        "mcp_read",
+                    ));
+                }
+                Err(_) => {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::McpRequestFailed,
+                        "mcp_timeout",
+                    ));
+                }
             }
         };
         if body.len().saturating_add(chunk.len()) > max_bytes {
@@ -321,37 +359,51 @@ pub(super) async fn read_http_body_bounded(
 }
 
 /// Streams a Streamable HTTP `text/event-stream` response incrementally (`D2-4`, `A-135`),
-/// returning as soon as `expected_id` arrives under per-chunk idle timeout and hard byte cap.
+/// returning as soon as `expected_id` arrives under per-chunk idle timeout, cancellation, and
+/// hard byte cap. Captures any SSE `id:` into `last_event_id` for `Last-Event-ID` resumption.
 pub(super) async fn stream_mcp_sse_response(
     mut resp: reqwest::Response,
     expected_id: Option<u64>,
     server_id: &str,
+    cancel: &CancellationToken,
+    last_event_id: &mut Option<String>,
 ) -> BistreResult<Value> {
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;
     let mut fallback: Option<Value> = None;
     loop {
-        let chunk = match tokio::time::timeout(MCP_CALL_TIMEOUT, resp.chunk()).await {
-            Ok(Ok(Some(c))) => c,
-            Ok(Ok(None)) => break,
-            Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_sse_read",
-                ));
-            }
-            Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_sse_timeout",
-                ));
+        if cancel.is_cancelled() {
+            return Err(mcp_cancelled_err());
+        }
+        let chunk = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(mcp_cancelled_err()),
+            next = tokio::time::timeout(MCP_CALL_TIMEOUT, resp.chunk()) => match next {
+                Ok(Ok(Some(c))) => c,
+                Ok(Ok(None)) => break,
+                Ok(Err(_)) => {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::McpRequestFailed,
+                        "mcp_sse_read",
+                    ));
+                }
+                Err(_) => {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::McpRequestFailed,
+                        "mcp_sse_timeout",
+                    ));
+                }
             }
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_MCP_HTTP_RESPONSE_BYTES {
             return Err(mcp_too_large_err());
         }
-        for payload in framer.push_bytes(&chunk)? {
+        let payloads = framer.push_bytes(&chunk)?;
+        if let Some(eid) = framer.last_event_id() {
+            *last_event_id = Some(eid.to_owned());
+        }
+        for payload in payloads {
             if let Some(matched) =
                 inspect_sse_event(&payload, expected_id, server_id, &mut fallback)
             {
@@ -359,7 +411,11 @@ pub(super) async fn stream_mcp_sse_response(
             }
         }
     }
-    for payload in framer.finish() {
+    let tail = framer.finish();
+    if let Some(eid) = framer.last_event_id() {
+        *last_event_id = Some(eid.to_owned());
+    }
+    for payload in tail {
         if let Some(matched) = inspect_sse_event(&payload, expected_id, server_id, &mut fallback) {
             return Ok(matched);
         }
@@ -414,6 +470,10 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
         ));
     }
     crate::ssrf::validate_public_url(parsed.as_str())
+}
+
+pub(super) fn mcp_cancelled_err() -> BistreError {
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_cancelled")
 }
 
 fn mcp_connect_err() -> BistreError {

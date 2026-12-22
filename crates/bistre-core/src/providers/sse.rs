@@ -30,6 +30,8 @@ pub struct SseFramer {
     /// Bytes at the start of `pending` already searched for a line ending, so each chunk is
     /// scanned once (linear in the line length, not quadratic).
     scanned: usize,
+    /// Last valid SSE `id:` field value seen on this stream (for `Last-Event-ID` resumption).
+    last_event_id: Option<String>,
 }
 
 fn is_complete_json(text: &str) -> bool {
@@ -84,6 +86,12 @@ fn is_balanced_json_frame(text: &str) -> bool {
 impl SseFramer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Returns the most recent SSE `id:` field value seen on this stream, if any.
+    #[must_use]
+    pub fn last_event_id(&self) -> Option<&str> {
+        self.last_event_id.as_deref()
     }
 
     fn buffered_bytes(&self) -> usize {
@@ -254,11 +262,15 @@ impl SseFramer {
             }
             return;
         }
-        if line.starts_with(':')
-            || line.starts_with("event:")
-            || line.starts_with("id:")
-            || line.starts_with("retry:")
-        {
+        if let Some(id_val) = line.strip_prefix("id:") {
+            self.saw_sse_field = true;
+            let id_val = id_val.strip_prefix(' ').unwrap_or(id_val);
+            if !id_val.contains('\0') && id_val.len() <= 4096 {
+                self.last_event_id = Some(id_val.to_owned());
+            }
+            return;
+        }
+        if line.starts_with(':') || line.starts_with("event:") || line.starts_with("retry:") {
             self.saw_sse_field = true;
             return;
         }

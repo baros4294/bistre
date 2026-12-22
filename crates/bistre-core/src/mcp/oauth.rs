@@ -97,6 +97,11 @@ fn parse_token_response(
     })
 }
 
+enum RefreshMode<'a> {
+    Normal,
+    Force(Option<&'a str>),
+}
+
 /// Returns a valid resource-bound OAuth 2.1 access token for `server_id`, refreshing through a
 /// per-server `tokio::sync::Mutex` so concurrent callers never race a rotating refresh token (`A-001`).
 pub async fn get_valid_oauth_access_token(
@@ -106,11 +111,20 @@ pub async fn get_valid_oauth_access_token(
     server_url: &str,
     now_unix_ms: i64,
 ) -> BistreResult<Option<String>> {
-    get_oauth_access_token_inner(transport, vault, server_id, server_url, now_unix_ms, None).await
+    get_oauth_access_token_inner(
+        transport,
+        vault,
+        server_id,
+        server_url,
+        now_unix_ms,
+        RefreshMode::Normal,
+    )
+    .await
 }
 
 /// Forces a single-flight OAuth 2.1 access token refresh after an HTTP `401 Unauthorized` response
-/// (`R2-E8`). If another task already rotated the stored token past `rejected_bearer`, returns the
+/// (`R2-E8`). If another task already rotated the stored token past `rejected_bearer` (or past the
+/// token observed before acquiring the refresh lock when `rejected_bearer` is `None`), returns the
 /// newer token without consuming the refresh token twice.
 pub(crate) async fn force_refresh_oauth_access_token(
     transport: &McpHttpTransport,
@@ -126,7 +140,7 @@ pub(crate) async fn force_refresh_oauth_access_token(
         server_id,
         server_url,
         now_unix_ms,
-        Some(rejected_bearer.unwrap_or("")),
+        RefreshMode::Force(rejected_bearer.filter(|s| !s.is_empty())),
     )
     .await
 }
@@ -137,7 +151,7 @@ async fn get_oauth_access_token_inner(
     server_id: &str,
     server_url: &str,
     now_unix_ms: i64,
-    force_refresh_if_matches: Option<&str>,
+    mode: RefreshMode<'_>,
 ) -> BistreResult<Option<String>> {
     let canonical = canonical_resource_uri(server_url)?;
     let Some(tokens) = load_oauth_tokens(vault, server_id)? else {
@@ -146,10 +160,17 @@ async fn get_oauth_access_token_inner(
     if tokens.resource != canonical {
         return Err(oauth_err("mcp_oauth_resource_mismatch"));
     }
+    let expected_rejected: Option<String> = match mode {
+        RefreshMode::Normal => None,
+        RefreshMode::Force(rejected) => {
+            Some(rejected.map_or_else(|| tokens.access_token.clone(), str::to_owned))
+        }
+    };
     let needs_refresh = |t: &OAuthTokenSet| {
         t.is_expired(now_unix_ms, OAUTH_EXPIRY_SKEW_MS)
-            || force_refresh_if_matches
-                .is_some_and(|rejected| rejected.is_empty() || t.access_token == rejected)
+            || expected_rejected
+                .as_deref()
+                .is_some_and(|rejected| t.access_token == rejected)
     };
     if !needs_refresh(&tokens) {
         return Ok(Some(tokens.access_token));

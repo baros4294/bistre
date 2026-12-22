@@ -57,17 +57,24 @@ pub(crate) async fn prefetch_parallel_reads(
         let storage_c = Arc::clone(storage);
         let services_c = services.clone();
         let catalog_c = catalog.clone();
+        let cancel_c = Arc::clone(cancel_flag);
         let tid_c = thread_id.to_owned();
         let rid_c = run_id.to_owned();
         join_set.spawn(async move {
             let started = Instant::now();
-            let res = crate::agent_tools::dispatch_read_only_prefetch(
+            let (cancel, _guard) =
+                crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(&cancel_c);
+            let res = super::agent_tools::dispatch_single_tool(
                 &storage_c,
                 &services_c,
                 &catalog_c,
-                (&tid_c, &rid_c),
+                &tid_c,
+                &rid_c,
+                None,
                 &call.name,
                 &args,
+                None,
+                &cancel,
             )
             .await;
             let dur = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);

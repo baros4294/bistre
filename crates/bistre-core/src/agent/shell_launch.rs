@@ -369,6 +369,8 @@ pub(super) async fn dispatch_shell_tool(
         summary: crate::tool_batch::running_tool_summary(&call.name, args),
         risk,
     };
+    let (cancel, _cancel_guard) =
+        crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
     let (out, ()) = tokio::join!(
         super::agent_tools::dispatch_single_tool(
             storage,
@@ -380,6 +382,7 @@ pub(super) async fn dispatch_shell_tool(
             &call.name,
             args,
             Some(tx),
+            &cancel,
         ),
         crate::shell_progress::forward_shell_progress(rx, target),
     );

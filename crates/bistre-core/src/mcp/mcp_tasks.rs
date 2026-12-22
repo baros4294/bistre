@@ -10,7 +10,11 @@ use std::time::Duration;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde_json::{Value, json};
 
+use crate::mcp::mcp_cancel::CancellationToken;
 use crate::mcp_era::complete_result;
+
+/// Best-effort budget for sending `tasks/cancel` when a run is cancelled.
+const CANCEL_RPC_TIMEOUT: Duration = Duration::from_millis(150);
 
 /// The extension every modern request declares in `clientCapabilities.extensions`.
 pub(crate) const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
@@ -105,33 +109,59 @@ pub(crate) trait TaskRpc {
         method: &'static str,
         params: Value,
     ) -> impl Future<Output = BistreResult<Value>> + Send;
+
+    /// Sends best-effort `tasks/cancel` even after the caller's [`CancellationToken`] has fired.
+    fn cancel_task(&mut self, task_id: &str) -> impl Future<Output = BistreResult<Value>> + Send
+    where
+        Self: Send,
+    {
+        self.call("tasks/cancel", json!({ "taskId": task_id }))
+    }
 }
 
 /// Follows `task_id` until it ends and returns its result. It polls at the server's interval
-/// (clamped to 250 ms to 10 s) for at most `max_wait`; a task that needs input or outlives
-/// `max_wait` is cancelled (best effort) and fails. A dropped future (a stopped run) stops
-/// polling; the server's task then expires by its own TTL.
+/// (clamped to 250 ms to 10 s) for at most `max_wait`; a task that needs input, outlives
+/// `max_wait`, or is cancelled via `cancel` sends best-effort `tasks/cancel` and fails.
 pub(crate) async fn await_task(
-    rpc: &mut impl TaskRpc,
+    rpc: &mut (impl TaskRpc + Send),
     task_id: &str,
     first_poll: Duration,
     max_wait: Duration,
+    cancel: &CancellationToken,
 ) -> BistreResult<Value> {
     let deadline = tokio::time::Instant::now() + max_wait;
     let mut wait = first_poll;
     loop {
+        if cancel.is_cancelled() {
+            cancel_best_effort(rpc, task_id).await;
+            return Err(task_error("mcp_cancelled"));
+        }
         if tokio::time::Instant::now() + wait > deadline {
-            cancel(rpc, task_id).await;
+            cancel_best_effort(rpc, task_id).await;
             return Err(task_error("mcp_task_timeout"));
         }
-        tokio::time::sleep(wait).await;
-        let resp = rpc.call("tasks/get", json!({ "taskId": task_id })).await?;
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                cancel_best_effort(rpc, task_id).await;
+                return Err(task_error("mcp_cancelled"));
+            }
+            () = tokio::time::sleep(wait) => {}
+        }
+        let resp = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                cancel_best_effort(rpc, task_id).await;
+                return Err(task_error("mcp_cancelled"));
+            }
+            res = rpc.call("tasks/get", json!({ "taskId": task_id })) => res?,
+        };
         match read_task_state(&resp) {
             Ok(TaskState::Done(result)) => return Ok(result),
             Ok(TaskState::Wait(next)) => wait = next,
             Err(err) => {
                 if err.detail_code.as_deref() == Some("mcp_input_required") {
-                    cancel(rpc, task_id).await;
+                    cancel_best_effort(rpc, task_id).await;
                 }
                 return Err(err);
             }
@@ -139,9 +169,15 @@ pub(crate) async fn await_task(
     }
 }
 
-async fn cancel(rpc: &mut impl TaskRpc, task_id: &str) {
-    if let Err(err) = rpc.call("tasks/cancel", json!({ "taskId": task_id })).await {
-        tracing::debug!(key = err.key.as_key(), "mcp tasks/cancel not acknowledged");
+async fn cancel_best_effort(rpc: &mut (impl TaskRpc + Send), task_id: &str) {
+    match tokio::time::timeout(CANCEL_RPC_TIMEOUT, rpc.cancel_task(task_id)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => {
+            tracing::debug!(key = err.key.as_key(), "mcp tasks/cancel not acknowledged");
+        }
+        Err(_) => {
+            tracing::debug!("mcp tasks/cancel timed out");
+        }
     }
 }
 
@@ -220,7 +256,8 @@ mod tests {
             );
         }
         let mut rpc = script(&[state("working"), state("working"), done]);
-        let result = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT).await?;
+        let cancel = CancellationToken::new();
+        let result = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT, &cancel).await?;
         assert_eq!(
             result.pointer("/content/0/text").and_then(Value::as_str),
             Some("built")
@@ -239,7 +276,8 @@ mod tests {
             );
         }
         let mut rpc = script(&[failed]);
-        let err = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT)
+        let cancel = CancellationToken::new();
+        let err = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT, &cancel)
             .await
             .err();
         assert_eq!(
@@ -248,7 +286,7 @@ mod tests {
         );
 
         let mut rpc = script(&[state("input_required")]);
-        let err = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT)
+        let err = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT, &cancel)
             .await
             .err();
         assert_eq!(
@@ -262,9 +300,15 @@ mod tests {
         );
 
         let mut rpc = script(&[state("working"), state("working")]);
-        let err = await_task(&mut rpc, "t1", MIN_POLL, Duration::from_millis(600))
-            .await
-            .err();
+        let err = await_task(
+            &mut rpc,
+            "t1",
+            MIN_POLL,
+            Duration::from_millis(600),
+            &cancel,
+        )
+        .await
+        .err();
         assert_eq!(
             err.and_then(|e| e.detail_code).as_deref(),
             Some("mcp_task_timeout")
