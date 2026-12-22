@@ -9,6 +9,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
+import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -19,22 +20,20 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
-void _expectNoLiveRegionAncestor(WidgetTester tester, Finder finder) {
-  SemanticsNode? node = tester.getSemantics(finder);
-  while (node != null) {
+void _noLive(WidgetTester t, Finder finder) {
+  for (SemanticsNode? n = t.getSemantics(finder); n != null; n = n.parent) {
     expect(
-      node.getSemanticsData().flagsCollection.isLiveRegion,
+      n.getSemanticsData().flagsCollection.isLiveRegion,
       isFalse,
-      reason: 'Unexpected liveRegion ancestor "${node.label}" over $finder',
+      reason: 'Unexpected liveRegion ancestor "${n.label}" over $finder',
     );
-    node = node.parent;
   }
 }
 
-void _expectLiveRegion(WidgetTester tester, Finder finder, Object label) {
-  final node = tester.getSemantics(finder);
-  expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
-  expect(node.label, label);
+void _live(WidgetTester t, Finder f, Object label) {
+  final n = t.getSemantics(f);
+  expect(n.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+  expect(n.label, label);
 }
 
 Finder _announcerIn(Type parent) => find.descendant(
@@ -42,11 +41,12 @@ Finder _announcerIn(Type parent) => find.descendant(
   matching: find.byType(BistreLiveStatus),
 );
 
+Finder _btn(BistreLocalizationController l10n, L10nKey key) =>
+    find.widgetWithText(EngravedButton, l10n.t(key));
+
 List<SemanticsNode> _collectLiveRegions(SemanticsNode node) {
   var root = node;
-  while (root.parent != null) {
-    root = root.parent!;
-  }
+  while (root.parent != null) root = root.parent!;
   final nodes = <SemanticsNode>[];
   void visit(SemanticsNode n) {
     if (n.getSemanticsData().flagsCollection.isLiveRegion) nodes.add(n);
@@ -61,10 +61,10 @@ List<SemanticsNode> _collectLiveRegions(SemanticsNode node) {
 }
 
 Future<void> _withSemantics(
-  WidgetTester tester,
+  WidgetTester t,
   Future<void> Function() body,
 ) async {
-  final handle = tester.ensureSemantics();
+  final handle = t.ensureSemantics();
   try {
     await body();
   } finally {
@@ -132,7 +132,7 @@ void main() {
         final finder = find.byType(BistreLiveStatus);
         await pump('');
         expect(tester.getSize(finder), Size.zero);
-        _expectLiveRegion(tester, finder, isEmpty);
+        _live(tester, finder, isEmpty);
 
         await pump('1 item', d: debounce);
         await tester.pump(const Duration(milliseconds: 120));
@@ -187,7 +187,7 @@ void main() {
 
         final announcer = find.byType(BistreLiveStatus);
         expect(announcer, findsOneWidget);
-        _expectLiveRegion(tester, announcer, l10n.t(L10nKey.asyncPanelLoading));
+        _live(tester, announcer, l10n.t(L10nKey.asyncPanelLoading));
 
         rebuild(
           () => state = const AsyncPanelState<String>.refreshing('Refresh'),
@@ -197,18 +197,13 @@ void main() {
           tester.getSemantics(announcer).label,
           l10n.t(L10nKey.asyncPanelLoading),
         );
-        _expectNoLiveRegionAncestor(
-          tester,
-          find.byKey(const ValueKey<String>('ready_action_btn')),
-        );
+        const readyBtn = ValueKey<String>('ready_action_btn');
+        _noLive(tester, find.byKey(readyBtn));
 
         rebuild(() => state = const AsyncPanelState<String>.ready('Open item'));
         await tester.pump();
         expect(tester.getSemantics(announcer).label, isEmpty);
-        _expectNoLiveRegionAncestor(
-          tester,
-          find.byKey(const ValueKey<String>('ready_action_btn')),
-        );
+        _noLive(tester, find.byKey(readyBtn));
 
         rebuild(() => state = const AsyncPanelState<String>.empty());
         await tester.pump();
@@ -224,11 +219,11 @@ void main() {
         final liveRegions = _collectLiveRegions(tester.getSemantics(announcer));
         expect(liveRegions.length, 1);
         expect(liveRegions.single.label, 'Backend unavailable');
-        _expectNoLiveRegionAncestor(
+        _noLive(
           tester,
           find.byKey(const ValueKey<String>('async_panel_retry_button')),
         );
-        _expectNoLiveRegionAncestor(tester, find.text('Backend unavailable'));
+        _noLive(tester, find.text('Backend unavailable'));
       });
     },
   );
@@ -273,17 +268,14 @@ void main() {
         });
         final announcer = _announcerIn(SubagentInspectorSection);
         expect(announcer, findsOneWidget);
-        _expectLiveRegion(tester, announcer, expectedBanner);
+        _live(tester, announcer, expectedBanner);
 
         for (final key in const [
           L10nKey.toolApproveOnce,
           L10nKey.toolDeny,
           L10nKey.toolStop,
         ]) {
-          _expectNoLiveRegionAncestor(
-            tester,
-            find.widgetWithText(EngravedButton, l10n.t(key)),
-          );
+          _noLive(tester, _btn(l10n, key));
         }
       });
     },
@@ -319,14 +311,10 @@ void main() {
         );
         await pumpFrames(tester, 4);
 
-        final announcer = _announcerIn(SubagentConflictSheet);
-        expect(announcer, findsOneWidget);
-        _expectLiveRegion(tester, announcer, isEmpty);
+        final announcer = _announcerIn(SubagentConflictSheet).first;
+        _live(tester, announcer, isEmpty);
 
-        final applyBtn = find.widgetWithText(
-          EngravedButton,
-          l10n.t(L10nKey.subagentConflictApply),
-        );
+        final applyBtn = _btn(l10n, L10nKey.subagentConflictApply);
         final focusBefore = FocusManager.instance.primaryFocus;
         await tester.tap(applyBtn);
         await pumpFrames(tester, 4);
@@ -336,13 +324,14 @@ void main() {
           'Patch conflict in lib/app.dart',
         );
         expect(FocusManager.instance.primaryFocus, focusBefore);
-        _expectNoLiveRegionAncestor(tester, applyBtn);
+        _noLive(tester, applyBtn);
+        _noLive(tester, _btn(l10n, L10nKey.commonRetry));
       });
     },
   );
 
   testWidgets(
-    'SubagentLiveDrawer announces empty steps and status notes without streaming buffers or wrapping controls',
+    'SubagentLiveDrawer announces empty steps and control errors without streaming buffers or wrapping controls',
     (tester) async {
       await _withSemantics(tester, () async {
         final indexCompleter = Completer<EngineSubagentTranscriptSlice>();
@@ -356,9 +345,9 @@ void main() {
             (_) => const EngineSubagentControlResult(
               subRunId: 'sub-drawer-1',
               action: 'stop',
-              status: 'stopped',
-              ok: true,
-              message: 'Helper stopped cleanly',
+              status: 'running',
+              ok: false,
+              message: 'Helper stop failed',
             ),
           );
         final thread = gw.seedThread(title: 'Main', updatedAtMs: 2000);
@@ -378,17 +367,16 @@ void main() {
         );
         await pumpFrames(tester, 2);
 
-        final announcer = _announcerIn(SubagentLiveDrawer);
-        expect(announcer, findsOneWidget);
-        _expectLiveRegion(tester, announcer, isEmpty);
-        _expectNoLiveRegionAncestor(
-          tester,
-          find.text('Thinking token stream...'),
+        final drawerAnnouncers = _announcerIn(SubagentLiveDrawer);
+        expect(drawerAnnouncers, findsNWidgets(2));
+        final controlAnnouncer = drawerAnnouncers.first;
+        final panelAnnouncer = _announcerIn(
+          FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>,
         );
-        _expectNoLiveRegionAncestor(
-          tester,
-          find.text('Partial output stream...'),
-        );
+        _live(tester, controlAnnouncer, isEmpty);
+        _live(tester, panelAnnouncer, l10n.t(L10nKey.asyncPanelLoading));
+        _noLive(tester, find.text('Thinking token stream...'));
+        _noLive(tester, find.text('Partial output stream...'));
 
         indexCompleter.complete(
           const EngineSubagentTranscriptSlice(
@@ -399,19 +387,26 @@ void main() {
         );
         await pumpFrames(tester, 4);
         expect(
-          tester.getSemantics(announcer).label,
+          tester.getSemantics(panelAnnouncer).label,
           l10n.t(L10nKey.subagentDrawerEmptySteps),
         );
 
-        final stopBtn = find.widgetWithText(
-          EngravedButton,
-          l10n.t(L10nKey.subagentActionStop),
-        );
+        final stopBtn = _btn(l10n, L10nKey.subagentActionStop);
         await tester.tap(stopBtn);
         await pumpFrames(tester, 4);
-        expect(tester.getSemantics(announcer).label, 'Helper stopped cleanly');
-        _expectNoLiveRegionAncestor(tester, stopBtn);
-        _expectNoLiveRegionAncestor(tester, find.byType(EditableText));
+        expect(
+          tester.getSemantics(controlAnnouncer).label,
+          'Helper stop failed',
+        );
+        _noLive(tester, stopBtn);
+        _noLive(tester, find.byType(EditableText));
+        _noLive(
+          tester,
+          find.descendant(
+            of: find.byType(SubagentInlineErrorBanner),
+            matching: find.bySemanticsLabel(l10n.t(L10nKey.shellDismiss)),
+          ),
+        );
       });
     },
   );
@@ -443,7 +438,7 @@ void main() {
 
         final announcer = _announcerIn(TurnRewindOverlay);
         expect(announcer, findsOneWidget);
-        _expectLiveRegion(tester, announcer, l10n.t(L10nKey.asyncPanelLoading));
+        _live(tester, announcer, l10n.t(L10nKey.asyncPanelLoading));
 
         final focusBefore = FocusManager.instance.primaryFocus;
         firstPreview.complete(const EngineRewindPreview());
@@ -487,11 +482,8 @@ void main() {
           label,
           contains(l10n.t(L10nKey.rewindFilesCount, {'count': '1'})),
         );
-        _expectNoLiveRegionAncestor(
-          tester,
-          find.widgetWithText(EngravedButton, l10n.t(L10nKey.toolStop)),
-        );
-        _expectNoLiveRegionAncestor(tester, find.text('lib/main.dart'));
+        _noLive(tester, _btn(l10n, L10nKey.toolStop));
+        _noLive(tester, find.text('lib/main.dart'));
       });
     },
   );

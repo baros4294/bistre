@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
+import '../../design/primitives/folio_skeleton_rows.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -17,31 +20,31 @@ Widget subagentSurfaceBox(
   BistreThemeData theme, {
   required Widget child,
   EdgeInsetsGeometry padding = const EdgeInsetsDirectional.all(8),
-  BorderRadiusGeometry radius = BistreRadius.control,
+  BorderRadius radius = BistreRadius.control,
   Color? color,
   Color? borderColor,
 }) => DecoratedBox(
-  decoration: BoxDecoration(
+  decoration: bistreBox(
     color: color ?? theme.bgSurface,
-    borderRadius: radius,
-    border: Border.all(color: borderColor ?? theme.borderHairline),
+    radius: radius,
+    borderColor: borderColor ?? theme.borderHairline,
   ),
-  child: Padding(padding: padding, child: child),
+  child: padding.pad(child),
 );
 
-/// Compact action button shared across subagent inspector, drawer, and conflict views.
-Widget subagentActionBtn(
+/// Stop/Continue action button shared by [SubagentDrawerHeader] and [SubagentInspectorSection].
+Widget subagentToggleRunButton(
   BistreLocalizationController l10n,
-  L10nKey key,
-  VoidCallback? onPressed, {
-  bool primary = false,
-  bool destructive = false,
+  EngineAgentRun run, {
+  required bool busy,
+  required VoidCallback onPressed,
 }) => EngravedButton(
-  label: l10n.t(key),
+  label: l10n.t(
+    run.isActive ? L10nKey.subagentActionStop : L10nKey.subagentActionContinue,
+  ),
   compact: true,
-  primary: primary,
-  destructive: destructive,
-  onPressed: onPressed,
+  destructive: run.isActive,
+  onPressed: busy ? null : onPressed,
 );
 
 /// Header bar for [SubagentLiveDrawer] with profile, status, held-by badge,
@@ -76,24 +79,18 @@ class SubagentDrawerHeader extends StatelessWidget {
             spacing: 6,
             children: [
               InkText.label(l10n.t(L10nKey.subagentDrawerTitle)).exp,
-              subagentActionBtn(
+              subagentToggleRunButton(
                 l10n,
-                run.isActive
-                    ? L10nKey.subagentActionStop
-                    : L10nKey.subagentActionContinue,
-                sendingControl
-                    ? null
-                    : () => unawaited(
-                        onControl(run.isActive ? 'stop' : 'continue'),
-                      ),
-                destructive: run.isActive,
+                run,
+                busy: sendingControl,
+                onPressed: () =>
+                    unawaited(onControl(run.isActive ? 'stop' : 'continue')),
               ),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
+              bistreCloseButton(
+                l10n.t(L10nKey.subagentDrawerClose),
+                onClose,
                 size: 14,
                 dimension: 32,
-                semanticsLabel: l10n.t(L10nKey.subagentDrawerClose),
-                onPressed: onClose,
               ),
             ],
           ),
@@ -113,15 +110,77 @@ class SubagentDrawerHeader extends StatelessWidget {
               if (heldByKey != null)
                 InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
               if (run.isConflictPreserved && onOpenConflict != null)
-                subagentActionBtn(
-                  l10n,
-                  L10nKey.subagentConflictOpen,
-                  onOpenConflict,
+                EngravedButton(
+                  label: l10n.t(L10nKey.subagentConflictOpen),
+                  compact: true,
+                  onPressed: onOpenConflict,
                 ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Pinned inline error banner pairing a geometric [BistreStatusMark], localized
+/// message, optional Retry/Dismiss actions, and optional sibling [BistreLiveStatus.announcer].
+class SubagentInlineErrorBanner extends StatelessWidget {
+  const SubagentInlineErrorBanner({
+    super.key,
+    required this.message,
+    this.onRetry,
+    this.onDismiss,
+    this.busy = false,
+    this.announce = true,
+  });
+
+  final String message;
+  final VoidCallback? onRetry, onDismiss;
+  final bool busy, announce;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final card = subagentSurfaceBox(
+      theme,
+      color: theme.statusErr.withValues(alpha: 0.08),
+      borderColor: theme.statusErr.withValues(alpha: 0.35),
+      padding: BistreSpacing.xy(12, 8),
+      child: Row(
+        spacing: 8,
+        children: [
+          BistreStatusMark(
+            shape: BistreStatusShape.triangle,
+            color: theme.statusErr,
+            size: 12,
+            semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
+          ),
+          InkText.compact(message, color: theme.inkPrimary).exp,
+          if (onRetry case final retry?)
+            EngravedButton(
+              label: l10n.t(L10nKey.commonRetry),
+              compact: true,
+              onPressed: busy ? null : retry,
+            ),
+          if (onDismiss case final dismiss?)
+            bistreCloseButton(
+              l10n.t(L10nKey.shellDismiss),
+              dismiss,
+              dimension: 26,
+            ),
+        ],
+      ),
+    );
+    if (!announce) return card;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BistreLiveStatus.announcer(announcement: message),
+        card,
+      ],
     );
   }
 }
@@ -134,12 +193,17 @@ class SubagentStepRow extends StatelessWidget {
     required this.open,
     required this.entries,
     required this.onToggle,
+    this.loading = false,
+    this.errorMessage,
+    this.onRetry,
   });
 
   final EngineSubagentTranscriptIndexRow row;
-  final bool open;
+  final bool open, loading;
   final List<EngineSubagentTranscriptEntry>? entries;
   final VoidCallback onToggle;
+  final VoidCallback? onRetry;
+  final String? errorMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -170,40 +234,30 @@ class SubagentStepRow extends StatelessWidget {
               label: l10n.joinMeta(<String>[stepTitle, subtitle, statusLabel]),
               expanded: open,
               onPressed: onToggle,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 36),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    ExcludeSemantics(
-                      child: Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: statusColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: InkText.compact(
-                        l10n.joinMeta(<String>[stepTitle, subtitle]),
-                        singleLine: true,
-                      ),
-                    ),
-                    InkText.caption(
-                      statusLabel,
-                      color: statusColor,
-                      singleLine: true,
-                    ),
-                    BistreIcon(
-                      open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                      size: 12,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ),
-              ),
+              child: Row(
+                spacing: 8,
+                children: [
+                  BistreStatusMark(
+                    shape: BistreStatusShape.dot,
+                    color: statusColor,
+                    size: 7,
+                  ),
+                  InkText.compact(
+                    l10n.joinMeta(<String>[stepTitle, subtitle]),
+                    singleLine: true,
+                  ).exp,
+                  InkText.caption(
+                    statusLabel,
+                    color: statusColor,
+                    singleLine: true,
+                  ),
+                  BistreIcon(
+                    open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+                    size: 12,
+                    color: theme.inkMuted,
+                  ),
+                ],
+              ).constrain(minHeight: 36),
             ),
           ),
           DisclosureReveal(
@@ -218,32 +272,34 @@ class SubagentStepRow extends StatelessWidget {
   Widget _buildDisclosureBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => BistreSpacing.steb(15, 4, 0, 0).pad(
+  ) => BistreSpacing.only(s: 15, t: 4).pad(
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        if (entries == null)
+        if (loading)
+          BistreLiveStatus(
+            announcement: l10n.t(L10nKey.asyncPanelLoading),
+            child: const FolioSkeletonRows(rowCount: 2),
+          )
+        else if (errorMessage case final err? when err.isNotEmpty)
+          SubagentInlineErrorBanner(message: err, onRetry: onRetry)
+        else if (entries == null)
           InkText.caption(
             l10n.t(L10nKey.subagentDrawerExpandStep),
             color: theme.inkMuted,
           )
         else
-          for (final entry in entries!) _SubagentEntrySlice(entry: entry),
+          for (final entry in entries!) _buildEntrySlice(theme, l10n, entry),
       ],
     ),
   );
-}
 
-class _SubagentEntrySlice extends StatelessWidget {
-  const _SubagentEntrySlice({required this.entry});
-
-  final EngineSubagentTranscriptEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+  Widget _buildEntrySlice(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineSubagentTranscriptEntry entry,
+  ) {
     final actorBadge = switch (entry.role.toLowerCase()) {
       'user' => l10n.t(L10nKey.subagentActorYou),
       'orchestrator' => l10n.t(L10nKey.subagentHeldByOrchestrator),
@@ -292,33 +348,6 @@ class SubagentDirectComposer extends StatelessWidget {
   final bool sendingControl;
   final void Function({bool interrupt}) onSubmit;
 
-  Widget _buildActionRow(BistreLocalizationController l10n) => Wrap(
-    spacing: 8,
-    runSpacing: 6,
-    alignment: WrapAlignment.end,
-    children: [
-      if (run.isActive) ...[
-        subagentActionBtn(
-          l10n,
-          L10nKey.subagentActionSteer,
-          sendingControl ? null : onSubmit,
-        ),
-        subagentActionBtn(
-          l10n,
-          L10nKey.subagentActionInterruptContinue,
-          sendingControl ? null : () => onSubmit(interrupt: true),
-          primary: true,
-        ),
-      ] else
-        subagentActionBtn(
-          l10n,
-          L10nKey.subagentActionRedirect,
-          sendingControl ? null : onSubmit,
-          primary: true,
-        ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -327,6 +356,16 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
+    final actions = run.isActive
+        ? [
+            (L10nKey.subagentActionSteer, false, onSubmit),
+            (
+              L10nKey.subagentActionInterruptContinue,
+              true,
+              () => onSubmit(interrupt: true),
+            ),
+          ]
+        : [(L10nKey.subagentActionRedirect, true, onSubmit)];
     return const EdgeInsetsDirectional.all(12).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -341,7 +380,20 @@ class SubagentDirectComposer extends StatelessWidget {
             maxLines: 3,
             compact: true,
           ),
-          _buildActionRow(l10n),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            children: [
+              for (final (key, primary, fn) in actions)
+                EngravedButton(
+                  label: l10n.t(key),
+                  compact: true,
+                  primary: primary,
+                  onPressed: sendingControl ? null : fn,
+                ),
+            ],
+          ),
         ],
       ),
     );
