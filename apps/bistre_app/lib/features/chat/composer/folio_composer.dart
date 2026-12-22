@@ -46,17 +46,17 @@ class FolioComposer extends StatefulWidget {
 }
 
 class _FolioComposerState extends State<FolioComposer> {
+  static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
+
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
-  final TextEditingController _textController = TextEditingController();
-  final GlobalKey<ComposerPromptHostState> _promptHostKey =
-      GlobalKey<ComposerPromptHostState>();
-  late final ContentInsertionConfiguration _contentInsertion =
-      ContentInsertionConfiguration(
-        allowedMimeTypes: kComposerInsertedImageMimeTypes,
-        onContentInserted: _onKeyboardContentInserted,
-      );
+  final _textController = TextEditingController();
+  final _promptHostKey = GlobalKey<ComposerPromptHostState>();
+  late final _contentInsertion = ContentInsertionConfiguration(
+    allowedMimeTypes: kComposerInsertedImageMimeTypes,
+    onContentInserted: _onKeyboardContentInserted,
+  );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '';
@@ -108,18 +108,7 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _handleTextChanged(String text) {
-    final trimmedStart = text.trimLeft();
-    String nextTrigger = '', nextQuery = '';
-    if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
-      nextTrigger = '/';
-      nextQuery = trimmedStart.substring(1);
-    } else {
-      final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
-      if (match != null) {
-        nextTrigger = '@';
-        nextQuery = match.group(1) ?? '';
-      }
-    }
+    final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
@@ -138,14 +127,9 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
-    setState(() {
-      _triggerPrefix = _triggerQuery = '';
-      _triggerSelectedIndex = 0;
-    });
+    _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(
-        _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
-      );
+      _setComposerText(_textController.text.replaceFirst(_mentionTailRe, ''));
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -161,9 +145,7 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(
-      _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token),
-    );
+    _setComposerText(_textController.text.replaceFirst(_mentionTailRe, token));
     widget.focusNode.requestFocus();
   }
 
@@ -221,6 +203,7 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
   /// stays, and the field is never edited during IME composition unless [armStaleGuard] flushes.
   void _clearSentText(String sent, {bool armStaleGuard = false}) {
+    _clearTriggerMenu();
     final value = _textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
       _sentWhileComposing = sent;
@@ -282,8 +265,17 @@ class _FolioComposerState extends State<FolioComposer> {
     ctrl: ctrl,
   );
 
+  void _clearTriggerMenu() {
+    if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
+    setState(() {
+      _triggerPrefix = _triggerQuery = '';
+      _triggerSelectedIndex = 0;
+    });
+  }
+
   Future<void> _submit({bool fromSendButton = false}) async {
     final flushed = fromSendButton && flushImeComposition(_textController);
+    final l10n = BistreLocalizations.of(context);
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
@@ -292,10 +284,7 @@ class _FolioComposerState extends State<FolioComposer> {
           _imeGuard.recentlyEndedComposing()) {
         return;
       }
-      final items = _buildTriggerItems(
-        BistreLocalizations.of(context),
-        widget.controller,
-      );
+      final items = _buildTriggerItems(l10n, widget.controller);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -308,6 +297,7 @@ class _FolioComposerState extends State<FolioComposer> {
       text: text,
       ctrl: widget.controller,
       textController: _textController,
+      l10n: l10n,
       clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
     ))
@@ -428,10 +418,7 @@ class _FolioComposerState extends State<FolioComposer> {
         if (items.isEmpty) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.escape:
-            setState(() {
-              _triggerPrefix = '';
-              _triggerQuery = '';
-            });
+            _clearTriggerMenu();
             return KeyEventResult.handled;
           case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
             final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1;
@@ -538,82 +525,8 @@ class _FolioComposerState extends State<FolioComposer> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (ctrl.pendingSteering.isNotEmpty) ...[
-                            bistrePanel(
-                              theme.bgSurface.withValues(alpha: 0.65),
-                              radius: const BorderRadius.vertical(
-                                top: Radius.circular(15),
-                              ),
-                              child:
-                                  BistreSpacing.steb(
-                                    BistreSpacing.s12,
-                                    8,
-                                    8,
-                                    8,
-                                  ).pad(
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            WaxSealBadge(
-                                              label: l10n.t(
-                                                L10nKey.composerSteerQueued,
-                                                {
-                                                  'count': ctrl
-                                                      .pendingSteering
-                                                      .length,
-                                                },
-                                              ),
-                                              status: WaxSealStatus.warn,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 6),
-                                        for (final item in ctrl.pendingSteering)
-                                          BistreSpacing.steb(0, 3, 0, 0).pad(
-                                            Row(
-                                              children: [
-                                                InkText.caption(
-                                                  item.content,
-                                                  color: theme.inkPrimary,
-                                                  singleLine: true,
-                                                ).exp,
-                                                const SizedBox(width: 6),
-                                                EngravedButton(
-                                                  label: l10n.t(
-                                                    L10nKey
-                                                        .composerSteerNowAction,
-                                                  ),
-                                                  compact: true,
-                                                  onPressed: () => unawaited(
-                                                    ctrl.promoteQueuedSteeringNow(
-                                                      item,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                bistreCloseButton(
-                                                  l10n.t(L10nKey.shellRemove),
-                                                  () => unawaited(
-                                                    ctrl.removeSteeringMessage(
-                                                      item.id,
-                                                    ),
-                                                  ),
-                                                  size: 12,
-                                                  dimension: 22,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                            ),
-                            const FolioDivider(),
-                          ],
+                          if (ctrl.pendingSteering.isNotEmpty)
+                            ComposerSteeringBanner(controller: ctrl),
                           if (quote != null)
                             ComposerQuoteBanner(
                               quote: quote,
