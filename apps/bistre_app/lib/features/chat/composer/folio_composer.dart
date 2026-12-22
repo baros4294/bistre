@@ -280,9 +280,8 @@ class _FolioComposerState extends State<FolioComposer> {
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
       // Never pick while the IME is composing or just confirmed a candidate.
       if (isImeComposing(_textController.value) ||
-          _imeGuard.recentlyEndedComposing()) {
+          _imeGuard.recentlyEndedComposing())
         return;
-      }
       final items = _buildTriggerItems(l10n, widget.controller);
       if (items.isNotEmpty) {
         _applyTriggerOption(
