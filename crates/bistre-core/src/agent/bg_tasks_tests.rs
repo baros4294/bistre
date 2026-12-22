@@ -75,3 +75,63 @@ async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestRe
     assert_eq!(item.status, BackgroundTaskStatus::Completed);
     Ok(())
 }
+
+#[tokio::test]
+async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_drain.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_drain",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cmd = if cfg!(windows) {
+        "ping -n 30 127.0.0.1"
+    } else {
+        "sleep 30"
+    };
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-drain",
+            cmd,
+            Some("Long sleep"),
+            0,
+            true,
+            false,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+
+    assert!(mgr.kill_all_and_drain(Duration::from_secs(5)).await);
+
+    let listed = storage.list_background_tasks(Some(&thread.id), 10)?;
+    let [item] = listed.as_slice() else {
+        return Err(format!("expected 1 listed task, got {}", listed.len()).into());
+    };
+    assert_eq!(item.status, BackgroundTaskStatus::Killed);
+    assert!(item.finished_at_ms.is_some());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn kill_all_and_drain_returns_false_when_supervisor_times_out() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_timeout.sqlite"))?;
+    let (tx, _rx) = broadcast::channel(8);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    lock_or_recover(&mgr.supervisors, "bg_task_supervisors").spawn(std::future::pending());
+
+    let drained = mgr.kill_all_and_drain(Duration::from_millis(40)).await;
+    assert!(!drained);
+    storage.shutdown()?;
+    Ok(())
+}
