@@ -345,39 +345,13 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
-      valueListenable: ctrl.voiceState,
-      builder: (context, _, _) => BistreIconButton(
-        icon: BistreUiIcon.audioLines,
-        size: 15,
-        dimension: 32,
-        active: ctrl.liveVoiceActive,
-        color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
-        semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-        onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
-      ),
-    );
-
     final info = ctrl.activeModelInfo;
-    final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    Widget attachButton() => BistreIconButton(
-      icon: BistreUiIcon.paperclip,
-      size: 15,
-      dimension: 30,
-      semanticsLabel: attachLabel,
-      onPressed: () => unawaited(
-        ctrl.pickComposerAttachment(
-          title: attachLabel,
-          filterLabel: attachLabel,
-        ),
-      ),
-    );
     Widget promptsButton() =>
         buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          attachButton(),
+          buildComposerAttachButton(ctrl, l10n),
           promptsButton(),
           ComposerFolderButton(controller: ctrl),
           const SizedBox(width: 4),
@@ -833,13 +807,20 @@ class _FolioComposerState extends State<FolioComposer> {
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           children: [
-                                            attachButton(),
+                                            buildComposerAttachButton(
+                                              ctrl,
+                                              l10n,
+                                            ),
                                             promptsButton(),
                                             ComposerFolderButton(
                                               controller: ctrl,
                                             ),
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              buildComposerLiveVoiceButton(
+                                                ctrl,
+                                                theme,
+                                                l10n,
+                                              ),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
