@@ -80,23 +80,6 @@ class BistreDesktopHost {
     }
   }
 
-  static DesktopWindowBounds? _parseWindowBounds(Object? raw) {
-    if (raw is! Map<Object?, Object?>) return null;
-    final x = (raw['x'] as num?)?.toInt();
-    final y = (raw['y'] as num?)?.toInt();
-    final w = (raw['width'] as num?)?.toInt();
-    final h = (raw['height'] as num?)?.toInt();
-    if (x == null || y == null || w == null || h == null) return null;
-    if (w < 720 || h < 520) return null;
-    return DesktopWindowBounds(
-      x: x,
-      y: y,
-      width: w,
-      height: h,
-      maximized: raw['maximized'] as bool? ?? false,
-    );
-  }
-
   static Future<void> _handleHostCall(MethodCall call) async {
     switch (call.method) {
       case 'onSystemThemeChanged':
@@ -119,7 +102,7 @@ class BistreDesktopHost {
           _notify(_micPcmListeners, b64);
         }
       case 'onWindowBoundsChanged':
-        final bounds = _parseWindowBounds(call.arguments);
+        final bounds = DesktopWindowBounds.tryParseMap(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
       default:
         BistreQuickAskHost.handleHostCall(call);
@@ -128,12 +111,11 @@ class BistreDesktopHost {
 
   static void ensureChannelHandler() => _ensureChannelHandler();
 
+  static bool get _isDesktop => Platform.isWindows || Platform.isLinux;
+  static bool get _isSupported => _isDesktop || Platform.isAndroid;
+
   static void _ensureChannelHandler() {
-    // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
-    if (_channelHandlerAttached ||
-        !(Platform.isWindows || Platform.isAndroid || Platform.isLinux)) {
-      return;
-    }
+    if (_channelHandlerAttached || !_isSupported) return;
     _channelHandlerAttached = true;
     _channel.setMethodCallHandler(_handleHostCall);
   }
@@ -181,7 +163,7 @@ class BistreDesktopHost {
     required String title,
     required bool video,
   }) async =>
-      (Platform.isWindows || Platform.isAndroid || Platform.isLinux) &&
+      _isSupported &&
       await _invokeBool('playMediaFile', {
         'path': path,
         'title': title,
@@ -295,7 +277,7 @@ class BistreDesktopHost {
     required Color textColor,
     required Color borderColor,
   }) async {
-    if (!Platform.isWindows && !Platform.isLinux) return;
+    if (!_isDesktop) return;
     await _invokeBool('setWindowTheme', {
       'isDark': isDark,
       'captionRgb': captionColor.toARGB32() & 0x00FFFFFF,
@@ -306,56 +288,51 @@ class BistreDesktopHost {
 
   /// Sets the native window caption (`<chat title> - Bistre`, live run progress included).
   static Future<void> setWindowTitle(String title) async {
-    if ((!Platform.isWindows && !Platform.isLinux) || title.trim().isEmpty) {
-      return;
+    if (_isDesktop && title.trim().isNotEmpty) {
+      await _invokeBool('setWindowTitle', {'title': title});
     }
-    await _invokeBool('setWindowTitle', {'title': title});
   }
 
   /// Total physical memory in bytes on Windows (`0` when unknown).
-  static Future<int> totalMemoryBytes() async {
-    if (!Platform.isWindows) return 0;
-    return _invoke<int>('getTotalMemoryBytes', fallback: 0);
-  }
+  static Future<int> totalMemoryBytes() => Platform.isWindows
+      ? _invoke<int>('getTotalMemoryBytes', fallback: 0)
+      : Future.value(0);
 
   /// Whether this platform has the native open and save file dialogs (Windows
   /// `IFileDialog`, Linux GTK, Android SAF); elsewhere [pickLocalFile] and [saveLocalFile] return null.
-  static bool get canSaveFiles =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
+  static bool get canSaveFiles => _isSupported;
+
+  static Future<String?> _fileDialog(
+    String method,
+    Map<String, Object?> args,
+  ) => _isSupported
+      ? _invoke<String?>(method, args: args, fallback: null)
+      : Future.value();
 
   /// Opens a native OS file picker for local fonts (`.ttf`/`.otf`) or custom icons.
   static Future<String?> pickLocalFile({
     required String title,
     required String filterLabel,
     required String filterSpec,
-  }) async => canSaveFiles
-      ? _invoke<String?>(
-          'pickLocalFile',
-          args: {
-            'title': title,
-            'filterLabel': filterLabel,
-            'filterSpec': filterSpec,
-          },
-          fallback: null,
-        )
-      : null;
+  }) => _fileDialog('pickLocalFile', {
+    'title': title,
+    'filterLabel': filterLabel,
+    'filterSpec': filterSpec,
+  });
 
   /// Opens a native OS folder picker (Windows `IFileOpenDialog` `FOS_PICKFOLDERS`,
   /// Android `ACTION_OPEN_DOCUMENT_TREE`, Linux parent-attached `GtkFileChooserNative`).
   static Future<String?> pickLocalFolder({required String title}) async {
-    if (!canSaveFiles) return null;
-    final chosen = await _invoke<String?>(
-      'pickLocalFolder',
-      args: {'title': title},
-      fallback: null,
-    );
-    return chosen != null && chosen.trim().isNotEmpty ? chosen.trim() : null;
+    final chosen = (await _fileDialog('pickLocalFolder', {
+      'title': title,
+    }))?.trim();
+    return chosen != null && chosen.isNotEmpty ? chosen : null;
   }
 
   /// Whether the native desktop window is currently the OS foreground window.
   static Future<bool> isWindowFocused() async {
     // Elsewhere the embedder reports focus through the app lifecycle (inactive = unfocused).
-    if (!Platform.isWindows && !Platform.isLinux) {
+    if (!_isDesktop) {
       final state = WidgetsBinding.instance.lifecycleState;
       return state == null || state == AppLifecycleState.resumed;
     }
@@ -367,21 +344,30 @@ class BistreDesktopHost {
     required String title,
     required String body,
     bool playSound = false,
+    String urgency = 'normal',
+    String? threadId,
   }) async {
+    final level = urgency == 'critical' ? 'critical' : 'normal';
     if (Platform.isWindows || Platform.isAndroid) {
       await _invokeBool('showNotification', {
         'title': title,
         'body': body,
         'playSound': playSound,
+        'urgency': level,
+        if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
       });
       return;
     }
     if (Platform.isLinux) {
+      if (level == 'critical') {
+        await _invokeBool('setWindowUrgent', {'urgent': true});
+      }
       // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
       await _invokeHostOrLinux('showNotification', 'notify', {
         'title': title,
         'body': body,
         'play_sound': false,
+        'urgency': level,
       });
       if (playSound) unawaited(playNotificationSound());
     }
@@ -455,14 +441,13 @@ class BistreDesktopHost {
         open: open,
         quit: quit,
       );
-      return;
+    } else if (Platform.isWindows) {
+      await _invokeBool('setTrayLabels', {
+        'quickAsk': quickAsk,
+        'open': open,
+        'quit': quit,
+      });
     }
-    if (!Platform.isWindows) return;
-    await _invokeBool('setTrayLabels', {
-      'quickAsk': quickAsk,
-      'open': open,
-      'quit': quit,
-    });
   }
 
   /// Enables or disables the native system tray icon.
@@ -478,18 +463,12 @@ class BistreDesktopHost {
     required String defaultName,
     required String filterLabel,
     required String filterSpec,
-  }) async => canSaveFiles
-      ? _invoke<String?>(
-          'saveLocalFile',
-          args: {
-            'title': title,
-            'defaultName': defaultName,
-            'filterLabel': filterLabel,
-            'filterSpec': filterSpec,
-          },
-          fallback: null,
-        )
-      : null;
+  }) => _fileDialog('saveLocalFile', {
+    'title': title,
+    'defaultName': defaultName,
+    'filterLabel': filterLabel,
+    'filterSpec': filterSpec,
+  });
 
   /// Extensions never handed to the OS "open" verb (mirrors Rust
   /// `process_util::BLOCKED_OPEN_EXTENSIONS` and Windows runner `IsBlockedOpenExtension`).
@@ -565,8 +544,9 @@ class BistreDesktopHost {
   /// Opens `dirPath` in the native OS file explorer (safe local folders only).
   static Future<void> openFolder(String dirPath) async {
     final safePath = await _resolveSafeLocalEntityAsync(dirPath, isDir: true);
-    if (safePath == null || (!Platform.isWindows && !Platform.isLinux)) return;
-    await _invokeHostOrLinux('openFolder', 'open_folder', {'path': safePath});
+    if (safePath != null && _isDesktop) {
+      await _invokeHostOrLinux('openFolder', 'open_folder', {'path': safePath});
+    }
   }
 
   /// `true` for an existing local file that is neither a Windows UNC network path nor named
@@ -581,8 +561,7 @@ class BistreDesktopHost {
 
   /// Whether this platform can hand a file to its default app (on Android, the app the
   /// user picks).
-  static bool get canOpenFiles =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
+  static bool get canOpenFiles => _isSupported;
 
   /// The normalized link when [url] is `http(s)` with a host and no login, the only links
   /// Bistre hands to a browser; `null` otherwise.
@@ -642,8 +621,7 @@ class BistreDesktopHost {
   }
 
   /// Whether this platform can put a picture on the clipboard.
-  static bool get canCopyPictures =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
+  static bool get canCopyPictures => _isSupported;
 
   @visibleForTesting
   static void Function(ui.ImmutableBuffer buffer)? debugOnCopyPictureBuffer;
@@ -716,21 +694,14 @@ class BistreDesktopHost {
     }
   }
 
-  static Future<DesktopWindowBounds?> readWindowBounds() async {
-    if (!Platform.isWindows && !Platform.isLinux) return null;
-    final raw = await _invoke<Object?>('getWindowBounds', fallback: null);
-    return _parseWindowBounds(raw);
-  }
+  static Future<DesktopWindowBounds?> readWindowBounds() async => _isDesktop
+      ? DesktopWindowBounds.tryParseMap(
+          await _invoke<Object?>('getWindowBounds', fallback: null),
+        )
+      : null;
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
-    if (!Platform.isWindows && !Platform.isLinux) return;
-    await _invokeBool('setWindowBounds', {
-      'x': bounds.x,
-      'y': bounds.y,
-      'width': bounds.width,
-      'height': bounds.height,
-      'maximized': bounds.maximized,
-    });
+    if (_isDesktop) await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
@@ -842,17 +813,12 @@ class BistreDesktopHost {
   /// Removes [callback] from mic PCM listeners, or clears all when [callback] is omitted.
   static void detachMicPcmListener([
     void Function(String pcmBase64)? callback,
-  ]) {
-    if (callback == null) {
-      _micPcmListeners.clear();
-    } else {
-      _micPcmListeners.remove(callback);
-    }
-  }
+  ]) => callback == null
+      ? _micPcmListeners.clear()
+      : _micPcmListeners.remove(callback);
 
   /// Live Voice and dictation fallback need the host's microphone stream (Windows, Linux, Android).
-  static bool get canCaptureMic =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
+  static bool get canCaptureMic => _isSupported;
 
   /// Whether the host platform implements OS speech-to-text dictation.
   static bool get canDictate => Platform.isWindows || Platform.isAndroid;

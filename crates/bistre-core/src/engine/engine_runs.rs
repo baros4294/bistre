@@ -8,9 +8,10 @@ use std::time::Instant;
 use bistre_protocol::{BistreError, NodeRecord, ThreadMode, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
+use super::engine_runs_outcome::resolve_run_wire;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
-use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
+use crate::engine::continuation_plan::ContinuationPlan;
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall, TurnOriginMeta};
@@ -132,20 +133,16 @@ impl DurableRun<'_> {
         *lock_or_recover(&self.wal_ck, "wal_checkpointer") = StreamingWalCheckpointer::default();
     }
 
-    async fn execute(mut self) -> (String, bool) {
+    async fn execute(mut self) -> (String, bool, bool) {
         loop {
             let mut step = match self.prepare_step().await {
                 StepPrep::Ready(s) => s,
                 StepPrep::RetryLoop => continue,
                 StepPrep::Stop => break,
             };
-            let request_id = if self.auto_continue_count == 0 {
-                format!("{}:llm:{}", self.run_id, self.step_index)
-            } else {
-                format!(
-                    "{}:llm:{}:c{}",
-                    self.run_id, self.step_index, self.auto_continue_count
-                )
+            let request_id = match self.auto_continue_count {
+                0 => format!("{}:llm:{}", self.run_id, self.step_index),
+                c => format!("{}:llm:{}:c{c}", self.run_id, self.step_index),
             };
             self.run_step_seq = self.run_step_seq.saturating_add(1);
             let step_rec = self.record_llm_step_start();
@@ -153,34 +150,25 @@ impl DurableRun<'_> {
             let (outcome, elapsed_ms) = self.stream_one_llm_call(&mut step, &request_id).await;
 
             let (committed_id, pending_tools, paused_turn, abnormal_stop) = match outcome {
-                Ok(res) => {
-                    match self
-                        .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
-                        .await
-                    {
-                        StreamOkOutcome::ContinueLoop => continue,
-                        StreamOkOutcome::Done {
-                            committed_assistant_id,
-                            pending_tool_calls,
-                            paused_turn,
-                            abnormal_stop,
-                        } => (
-                            committed_assistant_id,
-                            pending_tool_calls,
-                            paused_turn,
-                            abnormal_stop,
-                        ),
-                    }
-                }
-                Err(err) => {
-                    match self
-                        .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
-                        .await
-                    {
-                        StreamErrOutcome::RetryLoop => continue,
-                        StreamErrOutcome::Stop => break,
-                    }
-                }
+                Ok(res) => match self
+                    .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
+                    .await
+                {
+                    StreamOkOutcome::ContinueLoop => continue,
+                    StreamOkOutcome::Done {
+                        committed_assistant_id: id,
+                        pending_tool_calls: tools,
+                        paused_turn: paused,
+                        abnormal_stop: abnormal,
+                    } => (id, tools, paused, abnormal),
+                },
+                Err(err) => match self
+                    .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
+                    .await
+                {
+                    StreamErrOutcome::RetryLoop => continue,
+                    StreamErrOutcome::Stop => break,
+                },
             };
 
             if self.cancelled
@@ -410,7 +398,7 @@ impl DurableRun<'_> {
         }
     }
 
-    async fn finalize(mut self) -> (String, bool) {
+    async fn finalize(mut self) -> (String, bool, bool) {
         if let Some(mut partial) = self.accumulated_res.take()
             && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
         {
@@ -464,6 +452,7 @@ impl DurableRun<'_> {
         }
         let disposition =
             RunDisposition::classify(self.cancelled, self.failed_key, self.incomplete_reason);
+        let failed = disposition.is_failed();
         finish_run(
             self.storage,
             self.events_tx,
@@ -473,7 +462,7 @@ impl DurableRun<'_> {
             self.step_index,
             self.total_cost,
         );
-        (self.current_stream_node_id, self.cancelled)
+        (self.current_stream_node_id, self.cancelled, failed)
     }
 
     pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {
@@ -527,15 +516,9 @@ pub(crate) async fn execute_durable_stream_loop(
     stateless_default: bool,
     max_steps: u32,
     continuation_seed: Option<ContinuationSeed>,
-) -> (String, bool) {
-    let is_local = crate::net::is_loopback_url(&provider.base_url);
-    let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
-    let wired = initial_adv.speaking(provider);
-    let scope = registry::CatalogScope::of(&wired);
-    let raw_rates = services.pricing.rates_for(&scope, model).await;
-    let model_rates = initial_adv.resolve_rates(model, raw_rates);
-    let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
-    if let Some(media_cancelled) = crate::turn_context::try_run_media_route(
+) -> (String, bool, bool) {
+    let wire = resolve_run_wire(storage, services, provider, model, continuation_seed).await;
+    if let Some((media_cancelled, media_failed)) = crate::turn_context::try_run_media_route(
         storage,
         services,
         events_tx,
@@ -543,22 +526,15 @@ pub(crate) async fn execute_durable_stream_loop(
         thread_id,
         run_id,
         &current_parent_id,
-        &wired,
+        &wire.wired,
         keys,
         model,
-        model_rates.clone(),
+        wire.model_rates.clone(),
     )
     .await
     {
-        return (current_stream_node_id, media_cancelled);
+        return (current_stream_node_id, media_cancelled, media_failed);
     }
-    let (accumulated_res, manual_continue_source_id, incomplete_reason) = match continuation_seed {
-        Some(seed) => {
-            let (out, src, reason) = stream_outcome_from_seed(seed);
-            (Some(out), Some(src), Some(reason))
-        }
-        None => (None, None, None),
-    };
     let run = DurableRun {
         storage,
         services,
@@ -566,25 +542,19 @@ pub(crate) async fn execute_durable_stream_loop(
         cancel_flag,
         thread_id,
         run_id,
-        provider: &wired,
+        provider: &wire.wired,
         keys,
         model,
         system_prompt,
         gen_params,
         stateless_default,
         max_steps,
-        is_local,
-        scope,
-        media_out: initial_adv
-            .output_modalities(model, model_rates.clone())
-            .unwrap_or_default(),
-        reads: model_rates.as_ref().and_then(|r| r.input_modalities),
-        model_rates,
-        catalog_voice: services
-            .pricing
-            .snapshot()
-            .voice(model)
-            .map(ToOwned::to_owned),
+        is_local: crate::net::is_loopback_url(&provider.base_url),
+        scope: wire.scope,
+        media_out: wire.media_out,
+        reads: wire.reads,
+        model_rates: wire.model_rates,
+        catalog_voice: wire.catalog_voice,
         media_pick: crate::media_gen::load_media_pick(storage),
         run_policy: agent::RunApprovalPolicy::load(storage, run_id),
         persistent_mode: crate::goal::is_persistent_mode(storage, thread_id),
@@ -611,9 +581,9 @@ pub(crate) async fn execute_durable_stream_loop(
         reactive_wakeups: 0,
         auto_continue_count: 0,
         short_retry_count: 0,
-        accumulated_res,
-        incomplete_reason,
-        manual_continue_source_id,
+        accumulated_res: wire.accumulated_res,
+        incomplete_reason: wire.incomplete_reason,
+        manual_continue_source_id: wire.manual_continue_source_id,
         disable_chain_next_step: false,
         resume_paused: false,
         last_workspace_root: None,

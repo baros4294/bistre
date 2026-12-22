@@ -18,28 +18,25 @@ class BistreQuickAskHost {
 
   /// True while the saved quick entry shortcut is enabled on Linux but the active
   /// desktop session blocks global shortcut registration.
-  static final ValueNotifier<bool> quickEntryUnsupported = ValueNotifier<bool>(
-    false,
-  );
+  static final ValueNotifier<bool> quickEntryUnsupported = ValueNotifier(false);
 
   /// Combined listenable for conflict (`refused`) and unsupported-session notices.
   static Listenable quickEntryNoticeListenable(Listenable refused) =>
-      Listenable.merge(<Listenable>[refused, quickEntryUnsupported]);
+      Listenable.merge([refused, quickEntryUnsupported]);
 
   static L10nKey? quickEntryNoticeKey(String combo, bool refused) =>
       combo.isEmpty
       ? null
-      : (refused
-            ? L10nKey.shortcutsQuickEntryRefused
-            : (quickEntryUnsupported.value
-                  ? L10nKey.shortcutsQuickEntryUnsupported
-                  : null));
+      : refused
+      ? L10nKey.shortcutsQuickEntryRefused
+      : quickEntryUnsupported.value
+      ? L10nKey.shortcutsQuickEntryUnsupported
+      : null;
 
-  static final Set<VoidCallback> _quickAskShownListeners = <VoidCallback>{};
-  static final Set<void Function(QuickAskWindowBounds bounds)>
-  _quickAskBoundsListeners = <void Function(QuickAskWindowBounds bounds)>{};
-  static final Set<void Function(String threadId)>
-  _openThreadFromQuickAskListeners = <void Function(String threadId)>{};
+  static final _quickAskShownListeners = <VoidCallback>{};
+  static final _quickAskBoundsListeners =
+      <void Function(QuickAskWindowBounds)>{};
+  static final _openThreadFromQuickAskListeners = <void Function(String)>{};
 
   @visibleForTesting
   static Future<bool> Function(String method, Map<String, Object?>? args)?
@@ -64,6 +61,12 @@ class BistreQuickAskHost {
     }
   }
 
+  static void _emit<T>(Set<void Function(T)> listeners, T value) {
+    for (final cb in List<void Function(T)>.of(listeners)) {
+      cb(value);
+    }
+  }
+
   /// Dispatches Quick Ask host callbacks received on `bistre/desktop_host`.
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
@@ -74,98 +77,71 @@ class BistreQuickAskHost {
         return true;
       case 'onQuickAskBoundsChanged':
         final bounds = QuickAskWindowBounds.tryParseMap(call.arguments);
-        if (bounds != null) {
-          for (final cb in List<void Function(QuickAskWindowBounds)>.of(
-            _quickAskBoundsListeners,
-          )) {
-            cb(bounds);
-          }
-        }
+        if (bounds != null) _emit(_quickAskBoundsListeners, bounds);
         return true;
       case 'onOpenThreadFromQuickAsk':
         final raw = call.arguments;
-        final threadId = raw is Map<Object?, Object?>
-            ? (raw['threadId'] as String? ?? '')
-            : '';
-        for (final cb in List<void Function(String)>.of(
+        _emit(
           _openThreadFromQuickAskListeners,
-        )) {
-          cb(threadId);
-        }
+          raw is Map<Object?, Object?>
+              ? (raw['threadId'] as String? ?? '')
+              : '',
+        );
         return true;
       default:
         return false;
     }
   }
 
-  static VoidCallback attachQuickAskShownListener(VoidCallback callback) {
-    _quickAskShownListeners.add(callback);
-    return () => _quickAskShownListeners.remove(callback);
+  static VoidCallback _attach<T>(Set<T> set, T cb) {
+    set.add(cb);
+    return () => set.remove(cb);
   }
+
+  static VoidCallback attachQuickAskShownListener(VoidCallback cb) =>
+      _attach(_quickAskShownListeners, cb);
 
   static VoidCallback attachQuickAskBoundsListener(
-    void Function(QuickAskWindowBounds bounds) callback,
-  ) {
-    _quickAskBoundsListeners.add(callback);
-    return () => _quickAskBoundsListeners.remove(callback);
-  }
+    void Function(QuickAskWindowBounds bounds) cb,
+  ) => _attach(_quickAskBoundsListeners, cb);
 
   static VoidCallback attachOpenThreadFromQuickAskListener(
-    void Function(String threadId) callback,
-  ) {
-    _openThreadFromQuickAskListeners.add(callback);
-    return () => _openThreadFromQuickAskListeners.remove(callback);
-  }
+    void Function(String threadId) cb,
+  ) => _attach(_openThreadFromQuickAskListeners, cb);
 
-  static bool get _canInvoke =>
-      debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
+  static Future<bool> _invokeDesktop(
+    String method, [
+    Map<String, Object?>? args,
+  ]) => (debugInvokeOverride != null || Platform.isWindows || Platform.isLinux)
+      ? _invoke<bool>(method, args: args, fallback: false)
+      : Future<bool>.value(false);
 
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
-      !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'showQuickAskWindow',
-          args: <String, Object?>{
-            if (activationToken != null && activationToken.isNotEmpty)
-              'activationToken': activationToken,
-          },
-          fallback: false,
-        );
+      _invokeDesktop('showQuickAskWindow', <String, Object?>{
+        if (activationToken != null && activationToken.isNotEmpty)
+          'activationToken': activationToken,
+      });
 
-  static Future<bool> hideQuickAskWindow() => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>('hideQuickAskWindow', fallback: false);
+  static Future<bool> hideQuickAskWindow() =>
+      _invokeDesktop('hideQuickAskWindow');
 
-  static Future<bool> setQuickAskPinned(bool pinned) => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'setQuickAskPinned',
-          args: <String, Object?>{'pinned': pinned},
-          fallback: false,
-        );
+  static Future<bool> setQuickAskPinned(bool pinned) =>
+      _invokeDesktop('setQuickAskPinned', <String, Object?>{'pinned': pinned});
 
-  static Future<bool> openInMainWindow({String? threadId}) => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'openInMainWindow',
-          args: <String, Object?>{'threadId': threadId ?? ''},
-          fallback: false,
-        );
+  static Future<bool> openInMainWindow({String? threadId}) => _invokeDesktop(
+    'openInMainWindow',
+    <String, Object?>{'threadId': threadId ?? ''},
+  );
 
-  static Future<QuickAskWindowBounds?> readQuickAskBounds() async {
-    if (!Platform.isWindows && !Platform.isLinux) return null;
-    final raw = await _invoke<Object?>('getQuickAskBounds', fallback: null);
-    return QuickAskWindowBounds.tryParseMap(raw);
-  }
+  static Future<QuickAskWindowBounds?> readQuickAskBounds() async =>
+      (Platform.isWindows || Platform.isLinux)
+      ? QuickAskWindowBounds.tryParseMap(
+          await _invoke<Object?>('getQuickAskBounds', fallback: null),
+        )
+      : null;
 
-  static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) async {
-    if (!Platform.isWindows && !Platform.isLinux) return;
-    await _invoke<bool>(
-      'setQuickAskBounds',
-      args: bounds.toHostMap(),
-      fallback: false,
-    );
-  }
+  static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) =>
+      _invokeDesktop('setQuickAskBounds', bounds.toHostMap());
 
   /// Reads the live Linux global hotkey status reported by `bistre-daemon` in `kv_meta`.
   /// Returns `null` if the daemon has not reported status yet or the bridge is unavailable.
@@ -220,20 +196,16 @@ class BistreQuickAskHost {
     }
   }
 
-  /// Syncs the Linux quick entry hotkey conflict/unsupported status into [refused].
   static Future<void> syncLinuxQuickEntryHotkey(
     String combo,
     ValueNotifier<bool> refused,
   ) async {
     final status = await readLinuxHotkeyStatus(combo);
-    if (combo.isEmpty) {
-      refused.value = false;
-    } else if (status != null) {
-      refused.value = status.refused;
+    if (combo.isEmpty || status != null) {
+      refused.value = combo.isNotEmpty && status!.refused;
     }
   }
 
-  /// Persists localized Linux tray menu labels via `kv_meta`.
   static Future<void> setLinuxTrayLabels({
     required String quickAsk,
     required String open,
@@ -242,13 +214,9 @@ class BistreQuickAskHost {
     try {
       await core.rpcCall(
         method: 'set_kv_meta',
-        paramsJson: jsonEncode(<Object?>[
+        paramsJson: jsonEncode([
           'settings.tray_labels',
-          jsonEncode(<String, String>{
-            'quickAsk': quickAsk,
-            'open': open,
-            'quit': quit,
-          }),
+          jsonEncode({'quickAsk': quickAsk, 'open': open, 'quit': quit}),
         ]),
       );
     } on Object catch (e) {
@@ -261,36 +229,67 @@ class BistreQuickAskHost {
     String action, {
     String? activationToken,
   }) async {
-    if (action == 'open') {
-      if (!Platform.isLinux) return;
+    if (action == 'quick_ask') {
+      await showQuickAskWindow(activationToken: activationToken);
+    } else if (action == 'open' && Platform.isLinux) {
       await _invoke<bool>(
         'presentWindow',
-        args: <String, Object?>{
-          if (activationToken != null && activationToken.isNotEmpty)
+        args: {
+          if (activationToken?.isNotEmpty ?? false)
             'activationToken': activationToken,
         },
         fallback: false,
       );
-    } else if (action == 'quick_ask') {
-      await showQuickAskWindow(activationToken: activationToken);
-    } else if (action == 'quit') {
-      if (!Platform.isLinux) return;
+    } else if (action == 'quit' && Platform.isLinux) {
       await BistreDesktopHost.cleanupChimeTempFiles();
       await _invoke<bool>('quitWindow', fallback: false);
     }
   }
 
-  /// Shows a desktop completion notification only when unfocused and [shouldSkip] is false.
+  static final Set<String> _notifiedFailureRuns = <String>{};
+
+  static void clearFailureAlertForThread(String threadId) =>
+      _notifiedFailureRuns.removeWhere((k) => k.startsWith('$threadId:'));
+
+  static bool claimFailureAlert(String threadId, String dedupeKey) {
+    if (!_notifiedFailureRuns.add('$threadId:$dedupeKey')) return false;
+    if (_notifiedFailureRuns.length > 64) {
+      _notifiedFailureRuns.remove(_notifiedFailureRuns.first);
+    }
+    return true;
+  }
+
+  static String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+  }) => switch (kind) {
+    'approval' =>
+      masked
+          ? 'Tool approval needed'
+          : '$threadTitle — ${(detail?.isNotEmpty ?? false) ? detail : 'Tool approval needed'}',
+    'failure' => masked ? 'Run failed' : '$threadTitle — Run failed',
+    _ => masked ? '' : threadTitle,
+  };
+
+  /// Shows a desktop notification only when unfocused and [shouldSkip] is false.
   static Future<void> notifyIfUnfocused({
+    String title = 'Bistre',
     required String body,
     required bool playSound,
     required bool Function() shouldSkip,
+    String urgency = 'normal',
+    String? threadId,
   }) async {
-    if (await BistreDesktopHost.isWindowFocused() || shouldSkip()) return;
-    await BistreDesktopHost.showNotification(
-      title: 'Bistre',
-      body: body,
-      playSound: playSound,
-    );
+    if (!await BistreDesktopHost.isWindowFocused() && !shouldSkip()) {
+      await BistreDesktopHost.showNotification(
+        title: title,
+        body: body,
+        playSound: playSound,
+        urgency: urgency,
+        threadId: threadId,
+      );
+    }
   }
 }

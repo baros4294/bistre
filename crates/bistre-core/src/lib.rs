@@ -780,16 +780,14 @@ impl InProcessEngine {
             remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
             active_runs.fetch_sub(1, Ordering::SeqCst);
             drop(lease_guard);
-            emit(
-                &events_tx,
-                EngineEvent::PowerStatusChanged {
-                    status: power.status(),
-                },
-            );
+            let status = power.status();
+            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
+            let (node_id, cancelled, failed) = final_node_id;
             let fin = EngineEvent::RunFinished {
                 thread_id: thread_id.clone(),
-                node_id: final_node_id.0,
-                cancelled: final_node_id.1,
+                node_id,
+                cancelled,
+                failed,
             };
             emit_logged(&storage, &events_tx, Some(thread_id), fin);
             // Signal completion only after all cleanup and RunFinished are committed.

@@ -370,4 +370,47 @@ void main() {
     ) as ContextStateInvalidatedEvent;
     expect((inv.threadId, inv.domain), ('t1', 'skills'));
   });
+
+  test(
+    'RunFinishedEvent decodes failed flag and defaults to false when omitted',
+    () {
+      final failed = BistreEvent.fromFrame(
+        _jsonFrame({
+          'kind': 'run_finished',
+          'thread_id': 't1',
+          'node_id': 'n1',
+          'cancelled': false,
+          'failed': true,
+        }),
+      ) as RunFinishedEvent;
+      expect(
+        (failed.threadId, failed.cancelled, failed.failed),
+        ('t1', false, true),
+      );
+
+      final ok = BistreEvent.fromFrame(
+        _jsonFrame({
+          'kind': 'run_finished',
+          'thread_id': 't1',
+          'node_id': 'n2',
+          'cancelled': false,
+          'failed': false,
+        }),
+      ) as RunFinishedEvent;
+      expect((ok.nodeId, ok.failed), ('n2', false));
+
+      final legacy = BistreEvent.fromFrame(
+        _jsonFrame({
+          'kind': 'run_finished',
+          'thread_id': 't1',
+          'node_id': 'n3',
+          'cancelled': true,
+        }),
+      ) as RunFinishedEvent;
+      expect(
+        (legacy.nodeId, legacy.cancelled, legacy.failed),
+        ('n3', true, false),
+      );
+    },
+  );
 }

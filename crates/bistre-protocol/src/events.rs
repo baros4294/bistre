@@ -223,6 +223,8 @@ pub enum EngineEvent {
         thread_id: String,
         node_id: String,
         cancelled: bool,
+        #[serde(default)]
+        failed: bool,
     },
     RunStateChanged {
         run: AgentRunRecord,
@@ -425,5 +427,37 @@ impl EngineEvent {
             | Self::ContextStateInvalidated { .. } => {}
         }
         ev
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_finished_failed_round_trips_and_defaults_false() -> Result<(), serde_json::Error> {
+        let failed = EngineEvent::RunFinished {
+            thread_id: "t1".into(),
+            node_id: "n1".into(),
+            cancelled: false,
+            failed: true,
+        };
+        let encoded = serde_json::to_string(&failed)?;
+        let decoded: EngineEvent = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded, failed);
+
+        let legacy: EngineEvent = serde_json::from_str(
+            r#"{"kind":"run_finished","thread_id":"t1","node_id":"n1","cancelled":false}"#,
+        )?;
+        assert_eq!(
+            legacy,
+            EngineEvent::RunFinished {
+                thread_id: "t1".into(),
+                node_id: "n1".into(),
+                cancelled: false,
+                failed: false,
+            }
+        );
+        Ok(())
     }
 }

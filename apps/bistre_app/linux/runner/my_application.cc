@@ -276,6 +276,14 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   } else if (g_strcmp0(method, "isWindowFocused") == 0) {
     g_autoptr(FlValue) active = fl_value_new_bool(gtk_window_is_active(window));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(active));
+  } else if (has_map && g_strcmp0(method, "setWindowUrgent") == 0) {
+    FlValue* urgent_val = fl_value_lookup_string(args, "urgent");
+    const gboolean urgent = urgent_val != nullptr &&
+                            fl_value_get_type(urgent_val) == FL_VALUE_TYPE_BOOL &&
+                            fl_value_get_bool(urgent_val);
+    gtk_window_set_urgency_hint(window, urgent && !gtk_window_is_active(window));
+    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else if (g_strcmp0(method, "getWindowBounds") == 0) {
     gint w = 1280, h = 720;
     gtk_window_get_size(window, &w, &h);

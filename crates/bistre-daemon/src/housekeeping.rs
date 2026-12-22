@@ -352,6 +352,7 @@ mod tests {
             thread_id: "t".to_owned(),
             node_id: "n".to_owned(),
             cancelled: false,
+            failed: false,
         }));
     }
 
@@ -468,6 +469,7 @@ mod tests {
             thread_id: "t-live".to_owned(),
             node_id: "n-live".to_owned(),
             cancelled: false,
+            failed: false,
         })?;
         flush_housekeeping_event_bus(&tx).await?;
 

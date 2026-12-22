@@ -420,3 +420,50 @@ impl DurableRun<'_> {
         )
     }
 }
+
+pub(super) struct RunWire {
+    pub(super) wired: bistre_protocol::ProviderProfile,
+    pub(super) scope: crate::registry::CatalogScope,
+    pub(super) model_rates: Option<crate::registry::ModelRates>,
+    pub(super) media_out: crate::registry::ModalitySet,
+    pub(super) reads: Option<crate::registry::ModalitySet>,
+    pub(super) catalog_voice: Option<String>,
+    pub(super) accumulated_res: Option<providers::StreamOutcome>,
+    pub(super) manual_continue_source_id: Option<String>,
+    pub(super) incomplete_reason: Option<IncompleteReason>,
+}
+
+pub(super) async fn resolve_run_wire(
+    storage: &crate::Arc<crate::StorageHandle>,
+    services: &crate::turn_context::StreamServices,
+    provider: &bistre_protocol::ProviderProfile,
+    model: &str,
+    continuation_seed: Option<crate::continuation::ContinuationSeed>,
+) -> RunWire {
+    let adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
+    let wired = adv.speaking(provider);
+    let scope = crate::registry::CatalogScope::of(&wired);
+    let raw_rates = services.pricing.rates_for(&scope, model).await;
+    let model_rates = adv.resolve_rates(model, raw_rates);
+    let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
+    let (accumulated_res, manual_continue_source_id, incomplete_reason) = continuation_seed
+        .map(crate::engine::continuation_plan::stream_outcome_from_seed)
+        .map_or((None, None, None), |(o, s, r)| (Some(o), Some(s), Some(r)));
+    RunWire {
+        wired,
+        scope,
+        media_out: adv
+            .output_modalities(model, model_rates.clone())
+            .unwrap_or_default(),
+        reads: model_rates.as_ref().and_then(|r| r.input_modalities),
+        model_rates,
+        catalog_voice: services
+            .pricing
+            .snapshot()
+            .voice(model)
+            .map(ToOwned::to_owned),
+        accumulated_res,
+        manual_continue_source_id,
+        incomplete_reason,
+    }
+}

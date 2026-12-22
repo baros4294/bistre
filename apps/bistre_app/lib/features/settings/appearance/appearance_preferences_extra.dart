@@ -109,10 +109,11 @@ List<WidgetBuilder> _toggleRows(
   BistreLocalizationController l10n,
   FolioController ctrl,
   Map<String, Object?> json,
-  List<(String, L10nKey, String)> specs,
-) => [
+  List<(String, L10nKey, String)> specs, {
+  String prefix = 'appearance.prefs.',
+}) => [
   for (final (a, k, f) in specs)
-    _toggleBuilder(l10n, ctrl, json, 'appearance.prefs.$a', k, f),
+    _toggleBuilder(l10n, ctrl, json, '$prefix$a', k, f),
 ];
 
 const _kDisplayToggles = [
@@ -232,14 +233,19 @@ List<WidgetBuilder> _desktopRowBuilders(
   FolioController ctrl,
   Map<String, Object?> json,
 ) => [
-  _toggleBuilder(
-    l10n,
-    ctrl,
-    json,
-    'appearance.desktop.notify',
-    L10nKey.settingsDesktopNotify,
-    'desktopNotifyOnComplete',
-  ),
+  ..._toggleRows(l10n, ctrl, json, const [
+    ('notify', L10nKey.settingsDesktopNotify, 'desktopNotifyOnComplete'),
+    (
+      'notify_approval',
+      L10nKey.settingsDesktopNotifyApproval,
+      'desktopNotifyOnApproval',
+    ),
+    (
+      'notify_failure',
+      L10nKey.settingsDesktopNotifyFailure,
+      'desktopNotifyOnFailure',
+    ),
+  ], prefix: 'appearance.desktop.'),
   _toggleBuilder(
     l10n,
     ctrl,

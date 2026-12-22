@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
@@ -440,4 +441,33 @@ mixin FolioRunsMixin on FolioControllerBase {
       notify(StoreMask.session);
     });
   }
+}
+
+void notifyDesktopAlert(
+  FolioControllerBase c,
+  String kind,
+  String threadId, {
+  String? key,
+  String? detail,
+}) {
+  if (kind == 'failure' &&
+      !BistreQuickAskHost.claimFailureAlert(threadId, key ?? ''))
+    return;
+  final title =
+      c.threadStore.findThread(threadId)?.title ??
+      c.threadStore.defaultThreadTitle;
+  unawaited(
+    BistreQuickAskHost.notifyIfUnfocused(
+      body: BistreQuickAskHost.formatDesktopAlertBody(
+        kind: kind,
+        threadTitle: title,
+        masked: c.prefs.settings.maskWindowTitleAndNotifications,
+        detail: detail,
+      ),
+      playSound: c.prefs.uiPrefs.desktopNotifySound,
+      urgency: kind == 'complete' ? 'normal' : 'critical',
+      threadId: threadId,
+      shouldSkip: () => c.session.disposed,
+    ),
+  );
 }
