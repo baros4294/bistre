@@ -136,13 +136,13 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
+  static final _atTriggerTail = RegExp(r'@[a-zA-Z0-9._/-]*$');
+
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
     _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(
-        _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
-      );
+      _setComposerText(_textController.text.replaceFirst(_atTriggerTail, ''));
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -158,9 +158,7 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(
-      _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token),
-    );
+    _setComposerText(_textController.text.replaceFirst(_atTriggerTail, token));
     widget.focusNode.requestFocus();
   }
 
