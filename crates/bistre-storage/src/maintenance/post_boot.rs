@@ -280,7 +280,7 @@ impl PostBootState {
     fn transition_and_join(&self, next: PostBootSignal) {
         {
             let mut state = lock_or_recover(&self.signal.0, "post_boot_signal");
-            if *state == PostBootSignal::Waiting || next == PostBootSignal::Cancelled {
+            if *state != PostBootSignal::Cancelled {
                 *state = next;
                 self.signal.1.notify_all();
             }
@@ -334,7 +334,10 @@ fn run_post_boot_pass(
     }) else {
         return;
     };
-    if has_task_logs && !is_cancelled(signal) {
+    if is_cancelled(signal) {
+        return;
+    }
+    if has_task_logs {
         cleanup_orphaned_logs(&ro_conn, db_path);
     }
     if !need_deferred_integrity || is_cancelled(signal) {

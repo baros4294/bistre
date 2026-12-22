@@ -48,8 +48,8 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
-        let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
         self.post_boot.cancel_and_join();
+        let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
         *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();

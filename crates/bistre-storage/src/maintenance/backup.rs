@@ -121,8 +121,10 @@ fn map_backup_sqlite_err(
 fn remove_file_if_exists(path: &Path, context: &str) -> bool {
     match std::fs::remove_file(path) {
         Ok(()) => true,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
         Err(err) => {
+            if let std::io::ErrorKind::NotFound = err.kind() {
+                return false;
+            }
             tracing::debug!(error = %err, context, "file removal skipped");
             false
         }

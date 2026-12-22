@@ -200,8 +200,6 @@ fn restore_cancels_post_boot_and_clears_forensic_scrub_deadline()
     let storage = StorageHandle::open(&db_path)?;
     *lock_or_recover(&storage.forensic_scrub_deadline, "forensic_scrub_deadline") =
         Some(Instant::now() + std::time::Duration::from_secs(60));
-    // Let post-boot enter its settle wait before restore cancels and joins it.
-    std::thread::park_timeout(std::time::Duration::from_millis(30));
 
     let report = storage.restore_database(&backup_path)?;
     assert_eq!(report.thread_count, 1);
