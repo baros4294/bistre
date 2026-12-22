@@ -87,14 +87,13 @@ impl StorageHandle {
             let Some(mut msg) = query_one(tx, "id = ?1 AND status = 'pending'", [&id])? else {
                 return Ok(None);
             };
-            let n = tx
-                .execute(
-                    "UPDATE steering_queue SET lane = ?2 WHERE id = ?1 AND status = 'pending'",
-                    params![&id, lane.as_str()],
-                )
-                .map_err(map_sqlite_err)?;
+            tx.execute(
+                "UPDATE steering_queue SET lane = ?2 WHERE id = ?1 AND status = 'pending'",
+                params![&id, lane.as_str()],
+            )
+            .map_err(map_sqlite_err)?;
             msg.lane = lane;
-            Ok((n > 0).then_some(msg))
+            Ok(Some(msg))
         })
     }
 
@@ -109,9 +108,9 @@ impl StorageHandle {
                 None => query_one(tx, "thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms DESC, rowid DESC LIMIT 1", [&tid])?,
             };
             let Some(mut msg) = target else { return Ok(None) };
-            let n = tx.execute("UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1 AND status = 'pending'", [&msg.id]).map_err(map_sqlite_err)?;
+            tx.execute("UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1 AND status = 'pending'", [&msg.id]).map_err(map_sqlite_err)?;
             "cancelled".clone_into(&mut msg.status);
-            Ok((n > 0).then_some(msg))
+            Ok(Some(msg))
         })
     }
 }
