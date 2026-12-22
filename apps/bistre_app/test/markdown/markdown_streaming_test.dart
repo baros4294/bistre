@@ -439,16 +439,22 @@ void main() {
       expect(stabilizeStreamingTail('See [Bistre](https://ex'), 'See Bistre');
     });
 
-    test('StreamingFrameScheduler enforces 120 Hz pacing, UTF-16 safety, and final flush', () {
-      final sched = StreamingFrameScheduler();
-      expect(sched.onArrival(0, 100), isNull);
-      final first = sched.onVsync(8.33);
-      expect(first, isNotNull);
-      expect(sched.onVsync(10.0), isNull);
-      expect(sched.onVsync(16.67), greaterThan(first!));
-      expect(sched.onArrival(20.0, 120, isFinal: true), 120);
-      expect(sched.hasBacklog, isFalse);
-      expect(StreamingFrameScheduler.safeUtf16SliceEnd('Hi \u{1F600}!', 4), 5);
+    test('safeUtf16Length handles surrogate pairs, clamping, and normal code units', () {
+      const emoji = 'Hi \u{1F600}!';
+      expect(safeUtf16Length(0, emoji.length, emoji.codeUnitAt), 0);
+      expect(safeUtf16Length(2, emoji.length, emoji.codeUnitAt), 2);
+      expect(safeUtf16Length(3, emoji.length, emoji.codeUnitAt), 3);
+      expect(safeUtf16Length(4, emoji.length, emoji.codeUnitAt), 5);
+      expect(safeUtf16Length(5, emoji.length, emoji.codeUnitAt), 5);
+      expect(safeUtf16Length(6, emoji.length, emoji.codeUnitAt), 6);
+      expect(safeUtf16Length(-5, emoji.length, emoji.codeUnitAt), 0);
+      expect(safeUtf16Length(99, emoji.length, emoji.codeUnitAt), emoji.length);
+      expect(safeUtf16Length(3, 0, ''.codeUnitAt), 0);
+      const trailingHigh = 'a\uD83D';
+      expect(
+        safeUtf16Length(2, trailingHigh.length, trailingHigh.codeUnitAt),
+        2,
+      );
     });
 
     test('IncrementalMarkdownParser matches full parse across streams and edge probes', () {
