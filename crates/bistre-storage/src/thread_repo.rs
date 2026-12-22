@@ -1,7 +1,5 @@
 //! Thread and message-tree repository (`impl StorageHandle`): threads, nodes, branches, and compaction summaries.
 
-use std::sync::atomic::Ordering;
-
 use super::{
     BistreError, BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID,
     DiagnosticKey, MAX_BRANCH_DEPTH, NodeRecord, NodeRole, OptionalExtension, StorageHandle,
@@ -240,7 +238,7 @@ impl StorageHandle {
         T: Send + 'static,
         F: FnMut(&mut Connection) -> BistreResult<T> + Send + 'static,
     {
-        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
+        let fts_repair = self.fts_repair.clone();
         self.write(move |conn| match op(conn) {
             Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
                 tracing::error!(
@@ -252,7 +250,7 @@ impl StorageHandle {
                         .map_err(map_sqlite_err)?;
                     crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
                 })?;
-                fts_stale.store(true, Ordering::Release);
+                let _armed = fts_repair.mark_stale_and_arm();
                 op(conn)
             }
             other => other,

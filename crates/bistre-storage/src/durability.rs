@@ -269,17 +269,46 @@ fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i
     }
 }
 
+/// Per-table `secure-delete = 1` status tracked independently for word-indexed FTS5 tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FtsSecureDeleteStatus {
+    pub(crate) nodes_word: bool,
+    pub(crate) memory_entries: bool,
+}
+
+impl FtsSecureDeleteStatus {
+    pub(crate) const fn is_hardened(self, table: &str) -> bool {
+        match table.as_bytes() {
+            b"nodes_fts" => self.nodes_word,
+            b"memory_entries_fts" => self.memory_entries,
+            _ => false,
+        }
+    }
+
+    pub(crate) const fn to_bits(self) -> u8 {
+        (self.nodes_word as u8) | ((self.memory_entries as u8) << 1)
+    }
+
+    pub(crate) const fn from_bits(bits: u8) -> Self {
+        Self {
+            nodes_word: (bits & 1) != 0,
+            memory_entries: (bits & 2) != 0,
+        }
+    }
+}
+
 /// Enables FTS5 `secure-delete = 1` on `nodes_fts` and `memory_entries_fts` so word postings
 /// are overwritten directly on commit, and explicitly disables `secure-delete` on
 /// `nodes_fts_tri` (`0`) so `nodes_tri_ad` appends tombstones on commit and defers expensive
 /// trigram segment rewrites to the coalesced background scrub (`D4-05`).
-pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool> {
-    let mut word_enabled = true;
-    for (table, expected) in [
-        ("nodes_fts", 1_i64),
-        ("memory_entries_fts", 1),
-        ("nodes_fts_tri", 0),
-    ] {
+pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
+    let mut status = FtsSecureDeleteStatus {
+        nodes_word: true,
+        memory_entries: true,
+    };
+    for entry in &crate::maintenance::fts_repair::FTS5_MANIFEST {
+        let table = entry.table;
+        let expected = entry.expected_secure_delete;
         let config_table = format!("{table}_config");
         if fts_table_exists(conn, table)?
             && !fts5_secure_delete_matches(conn, &config_table, expected)
@@ -289,12 +318,14 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
             )
         {
             if table == "nodes_fts" {
-                word_enabled = false;
+                status.nodes_word = false;
+            } else if table == "memory_entries_fts" {
+                status.memory_entries = false;
             }
             tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
         }
     }
-    Ok(word_enabled)
+    Ok(status)
 }
 
 pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
@@ -384,6 +415,12 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
         ));
     }
     Ok(())
+}
+
+/// Verifies FTS5 virtual table existence, all nine sync triggers, backing-table row-count parity,
+/// and `VALUES('integrity-check')` across every entry in the declarative FTS5 manifest.
+pub fn verify_fts5_integrity(conn: &Connection) -> BistreResult<()> {
+    crate::maintenance::fts_repair::verify_fts5_manifest(conn)
 }
 
 /// Volatile/provider-opaque metadata keys stripped during portable export/import (`A-070`, `A-127`).

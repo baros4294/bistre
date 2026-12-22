@@ -256,7 +256,8 @@ fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestRe
 
     let conn = open_writer_connection(&db_path, false)?;
     let before = conn.total_changes();
-    assert!(enable_fts5_secure_delete(&conn)?);
+    let status = enable_fts5_secure_delete(&conn)?;
+    assert!(status.nodes_word && status.memory_entries);
     assert_eq!(
         conn.total_changes(),
         before,
@@ -271,7 +272,8 @@ fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestRe
         "INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 1)",
         [],
     )?;
-    assert!(enable_fts5_secure_delete(&conn)?);
+    let repaired = enable_fts5_secure_delete(&conn)?;
+    assert!(repaired.nodes_word && repaired.memory_entries);
     let word_val: i64 = conn.query_row(
         "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
         [],

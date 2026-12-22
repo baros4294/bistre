@@ -20,6 +20,9 @@ use crate::durability::{
 };
 use crate::harness_recovery::EventReplayRing;
 use crate::maintenance::backup::cleanup_orphaned_logs;
+use crate::maintenance::fts_repair::{
+    FTS_REPAIR_COALESCE_DELAY, FtsRepairContext, verify_fts5_read_only,
+};
 use crate::{StorageHandle, WriterMessage, now_unix_ms};
 
 pub(crate) const KV_CLEAN_SHUTDOWN_KEY: &str = "storage.clean_shutdown";
@@ -50,6 +53,12 @@ enum PostBootSignal {
     Waiting,
     RunNow,
     Cancelled,
+}
+
+#[derive(Clone, Copy)]
+struct PostBootChecks {
+    deferred_integrity: bool,
+    fts_check: bool,
 }
 
 struct IntegrityShared {
@@ -230,6 +239,7 @@ impl PostBootState {
         writer_tx: mpsc::SyncSender<WriterMessage>,
         event_ring: Arc<EventReplayRing>,
         latest_cursor: Arc<AtomicU64>,
+        fts_repair: FtsRepairContext,
     ) -> Self {
         let shared = Arc::new(IntegrityShared {
             verified: AtomicBool::new(outcome.integrity_verified),
@@ -239,10 +249,13 @@ impl PostBootState {
             latest_cursor,
         });
         let signal = Arc::new((Mutex::new(PostBootSignal::Waiting), Condvar::new()));
-        let (worker_signal, worker_shared, need_check) = (
+        let (worker_signal, worker_shared, checks) = (
             Arc::clone(&signal),
             Arc::clone(&shared),
-            outcome.need_deferred_integrity,
+            PostBootChecks {
+                deferred_integrity: outcome.need_deferred_integrity,
+                fts_check: outcome.mode != StartupIntegrityMode::FullMigrationCheck,
+            },
         );
         let thread = match thread::Builder::new()
             .name("bistre-sqlite-post-boot".to_owned())
@@ -250,9 +263,10 @@ impl PostBootState {
                 run_post_boot_pass(
                     &worker_signal,
                     &db_path,
-                    need_check,
+                    checks,
                     &writer_tx,
                     &worker_shared,
+                    &fts_repair,
                 );
             }) {
             Ok(handle) => Some(handle),
@@ -301,9 +315,10 @@ fn is_cancelled(signal: &(Mutex<PostBootSignal>, Condvar)) -> bool {
 fn run_post_boot_pass(
     signal: &(Mutex<PostBootSignal>, Condvar),
     db_path: &Path,
-    need_deferred_integrity: bool,
+    checks: PostBootChecks,
     writer_tx: &mpsc::SyncSender<WriterMessage>,
     shared: &IntegrityShared,
+    fts_repair: &FtsRepairContext,
 ) {
     {
         let state = lock_or_recover(&signal.0, "post_boot_signal");
@@ -320,7 +335,7 @@ fn run_post_boot_pass(
     let has_task_logs = db_path.parent().is_some_and(|dir| {
         std::fs::symlink_metadata(dir.join("task_logs")).is_ok_and(|m| m.is_dir())
     });
-    if !has_task_logs && !need_deferred_integrity {
+    if !has_task_logs && !checks.deferred_integrity && !checks.fts_check {
         return;
     }
     if is_cancelled(signal) {
@@ -340,7 +355,10 @@ fn run_post_boot_pass(
     if has_task_logs {
         cleanup_orphaned_logs(&ro_conn, db_path);
     }
-    if !need_deferred_integrity || is_cancelled(signal) {
+    if checks.fts_check {
+        run_post_boot_fts_verification(&ro_conn, writer_tx, fts_repair, signal);
+    }
+    if !checks.deferred_integrity || is_cancelled(signal) {
         drop(ro_conn);
         return;
     }
@@ -348,6 +366,75 @@ fn run_post_boot_pass(
     drop(ro_conn);
     if shared.finish_verify(res).is_ok() && !is_cancelled(signal) {
         persist_last_full_check_async(writer_tx, now_unix_ms());
+    }
+}
+
+fn run_post_boot_fts_verification(
+    ro_conn: &Connection,
+    writer_tx: &mpsc::SyncSender<WriterMessage>,
+    fts_repair: &FtsRepairContext,
+    signal: &(Mutex<PostBootSignal>, Condvar),
+) {
+    if is_cancelled(signal) || fts_repair.fts_stale.load(Ordering::Acquire) {
+        return;
+    }
+    let fts_res = verify_fts5_read_only(ro_conn).and_then(|()| {
+        if is_cancelled(signal) {
+            return Ok(());
+        }
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        if writer_tx
+            .try_send(WriterMessage::VerifyFts5Integrity { reply: reply_tx })
+            .is_err()
+        {
+            return Ok(());
+        }
+        match reply_rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(res) => res,
+            Err(err) => {
+                tracing::debug!(error = %err, "timed out waiting for FTS5 integrity-check");
+                Ok(())
+            }
+        }
+    });
+    if let Err(err) = fts_res {
+        tracing::warn!(
+            key = err.key.as_key(),
+            detail = ?err.detail_code,
+            "post-boot FTS5 verification detected drift or corruption; scheduling background repair"
+        );
+        fts_repair.fts_stale.store(true, Ordering::Release);
+        if !is_cancelled(signal) {
+            persist_fts_stale_async(writer_tx);
+            if fts_repair.arm_repair(FTS_REPAIR_COALESCE_DELAY)
+                && writer_tx.try_send(WriterMessage::Wake).is_err()
+            {
+                tracing::debug!("could not wake writer for post-boot FTS5 repair");
+            }
+        }
+    }
+}
+
+fn persist_fts_stale_async(writer_tx: &mpsc::SyncSender<WriterMessage>) {
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    let task: crate::WriteTask = Box::new(move |conn_slot| {
+        let res = match conn_slot.as_ref() {
+            Some(conn) => set_kv_meta_on(conn, "search.fts_stale", "1").inspect_err(|err| {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "could not persist search.fts_stale during post-boot check"
+                );
+            }),
+            None => Err(crate::writer_poisoned_error()),
+        };
+        if reply_tx.send(res).is_err() {
+            tracing::debug!("post-boot fts_stale caller stopped waiting");
+        }
+    });
+    if writer_tx.try_send(WriterMessage::Execute(task)).is_ok()
+        && let Err(err) = reply_rx.recv_timeout(Duration::from_secs(2))
+    {
+        tracing::debug!(error = %err, "timed out waiting for search.fts_stale write");
     }
 }
 

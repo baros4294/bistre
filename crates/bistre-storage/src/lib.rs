@@ -128,6 +128,10 @@ pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'st
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
+    Wake,
+    VerifyFts5Integrity {
+        reply: mpsc::SyncSender<BistreResult<()>>,
+    },
     Shutdown {
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
         mark_clean: bool,
@@ -151,8 +155,8 @@ pub struct StorageHandle {
     post_boot: post_boot::PostBootState,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
-    /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
-    fts_secure_delete: bool,
+    /// Shared FTS5 health, `secure-delete` status, and coalesced online repair coordinator.
+    fts_repair: maintenance::fts_repair::FtsRepairContext,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
@@ -210,6 +214,8 @@ impl StorageHandle {
         // resets `secure-delete` back to default (`R2-S5`).
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
+        let fts_repair =
+            maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
         // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
@@ -217,6 +223,7 @@ impl StorageHandle {
             &writer_conn,
             &db_path,
             fts_secure_delete,
+            Some(&fts_repair),
             None,
             Some(&has_pre_migration_backups),
         )?;
@@ -226,7 +233,7 @@ impl StorageHandle {
 
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
         let loop_flags = forensic_scrub::WriterLoopFlags {
-            fts_secure_delete,
+            fts_repair: fts_repair.clone(),
             clean_shutdown_active: startup.clean_shutdown_active,
         };
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
@@ -246,8 +253,10 @@ impl StorageHandle {
             writer_tx.clone(),
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
+            fts_repair.clone(),
         );
 
+        let fts_stale = Arc::clone(&fts_repair.fts_stale);
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -256,8 +265,8 @@ impl StorageHandle {
             latest_cursor,
             event_ring,
             post_boot,
-            fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
-            fts_secure_delete,
+            fts_stale,
+            fts_repair,
             write_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
             has_pre_migration_backups,

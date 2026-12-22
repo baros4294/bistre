@@ -368,7 +368,7 @@ impl StorageHandle {
         let encoded = serde_json::to_string(&defaults).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
-        self.write_tx(move |tx| {
+        self.write_node_change_tx(move |tx| {
             const EXACT_KEYS: &[&str] = &[
                 "settings.ui_prefs",
                 "settings.default_models",
@@ -415,7 +415,7 @@ impl StorageHandle {
                     .map_err(map_sqlite_err)?;
             }
             crate::upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded)?;
-            Ok(defaults)
+            Ok(defaults.clone())
         })
     }
 }
