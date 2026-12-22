@@ -418,3 +418,38 @@ fn v19_migration_rebuilds_tool_execution_intents_missing_on_delete_cascade() -> 
     );
     Ok(())
 }
+
+#[test]
+fn non_draft_revision_advances_on_non_draft_writes_and_restore_but_not_drafts() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("non_draft_rev.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.non_draft_revision(), 0);
+    assert_eq!(storage.write_commit_count(), 0);
+
+    let thread = storage.create_thread(None, "RevThread", ThreadMode::Act, None, None)?;
+    assert_eq!(storage.non_draft_revision(), 1);
+    assert_eq!(storage.write_commit_count(), 1);
+
+    storage.save_draft(thread.id.clone(), "draft 1".to_owned())?;
+    storage.save_draft(thread.id.clone(), "draft 2".to_owned())?;
+    assert_eq!(storage.non_draft_revision(), 1);
+    assert_eq!(storage.write_commit_count(), 3);
+
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hello".to_owned(),
+        None,
+    )?;
+    assert_eq!(storage.non_draft_revision(), 2);
+    assert_eq!(storage.write_commit_count(), 4);
+
+    let backup_path = dir.path().join("backup.sqlite3");
+    storage.backup_database(&backup_path)?;
+    let before_restore = storage.non_draft_revision();
+    storage.restore_database(&backup_path)?;
+    assert_eq!(storage.non_draft_revision(), before_restore + 1);
+    Ok(())
+}
