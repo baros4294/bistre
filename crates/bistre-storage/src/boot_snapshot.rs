@@ -35,13 +35,6 @@ fn load_boot_snapshot_in_tx(
         Some(v) => Some(v),
         None => get_kv_meta_on(conn, "ui.display_prefs")?,
     };
-    let event_cursor: i64 = crate::query_one(
-        conn,
-        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
-        [],
-        |row| row.get(0),
-    )?;
-
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
             core_version: String::new(),
@@ -51,6 +44,8 @@ fn load_boot_snapshot_in_tx(
             node_count: sh.node_count,
             active_runs: 0,
             status_key: DiagnosticKey::Ok,
+            vault_state: bistre_protocol::VaultState::Unlocked,
+            vault_detail: None,
         },
         settings: load_settings_on(conn)?,
         providers: list_providers_on(conn)?,
@@ -66,13 +61,17 @@ fn load_boot_snapshot_in_tx(
         active_context_start_pin: None,
         active_checkpoints: Vec::new(),
         active_draft: None,
-        event_cursor,
+        event_cursor: crate::query_one(
+            conn,
+            "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
+            [],
+            |row| row.get(0),
+        )?,
     };
     if let Some(ref tid) = snap.active_thread_id {
-        let (nodes, has_earlier) = list_nodes_window_on(conn, tid, None, node_window_limit)?;
-        snap.active_nodes = nodes;
-        snap.active_has_earlier_nodes = has_earlier;
-        if has_earlier {
+        (snap.active_nodes, snap.active_has_earlier_nodes) =
+            list_nodes_window_on(conn, tid, None, node_window_limit)?;
+        if snap.active_has_earlier_nodes {
             snap.active_thread_spend_micros = Some(thread_spend_micros_on(conn, tid)?.as_micros());
         }
         snap.active_pending_steering = list_pending_steering_on(conn, tid)?;

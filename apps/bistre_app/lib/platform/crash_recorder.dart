@@ -34,23 +34,11 @@ class CrashRecorder {
     RegExp(r'(https?://)[^/\s:@]+:[^/\s@]+@', caseSensitive: false),
     RegExp(r'((?:set-)?cookie\s*:\s*)[^\r\n]+', caseSensitive: false),
     RegExp(
-      r'(["'
-      "'"
-      r']?(?:prompt|user_content|system_prompt)["'
-      "'"
-      r']?\s*:\s*")[^"\r\n]*',
+      r'''(["']?(?:prompt|user_content|system_prompt)["']?\s*:\s*")[^"\r\n]*''',
       caseSensitive: false,
     ),
     RegExp(
-      r'(["'
-      "'"
-      r']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|access[_-]?token|refresh[_-]?token|session[_-]?id|x-csrf-token|cookie|secret|password|passphrase|key|sig|signature)["'
-      "'"
-      r']?\s*[:=]\s*["'
-      "'"
-      r']?)[^\s&;,"'
-      "'"
-      r'\}]+',
+      r'''(["']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|access[_-]?token|refresh[_-]?token|session[_-]?id|x-csrf-token|cookie|secret|password|passphrase|key|sig|signature)["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+''',
       caseSensitive: false,
     ),
     RegExp(r'\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b'),
@@ -155,7 +143,7 @@ class CrashRecorder {
   }
 
   static List<int> _readRecentStartupCrashesSync(String dataDir, int nowMs) {
-    if (dataDir.trim().isEmpty || dataDir == 'memory') return const <int>[];
+    if (_isEphemeralDir(dataDir)) return const <int>[];
     final bytes = _readBoundedSafeSync(
       dataDir,
       _file(dataDir, _kStartupCrashesFile),
@@ -173,7 +161,7 @@ class CrashRecorder {
 
   /// Records a startup crash timestamp inside `<dataDir>/.startup_crashes` for crash-loop detection.
   static void recordStartupCrashSync(String dataDir, {DateTime? now}) {
-    if (dataDir.trim().isEmpty || dataDir == 'memory') return;
+    if (_isEphemeralDir(dataDir)) return;
     final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
     final recent = [..._readRecentStartupCrashesSync(dataDir, nowMs), nowMs];
     final trimmed = recent.length > _kMaxStartupCrashEntries
@@ -197,8 +185,7 @@ class CrashRecorder {
 
   /// Clears persisted startup crash timestamps so the next launch exits safe mode.
   static bool clearStartupCrashes(String dataDir) =>
-      dataDir.trim().isEmpty ||
-      dataDir == 'memory' ||
+      _isEphemeralDir(dataDir) ||
       _deleteSafeSync(dataDir, _file(dataDir, _kStartupCrashesFile));
 
   static List<int> _encodeBoundedUtf8(String text, int maxBytes) {
