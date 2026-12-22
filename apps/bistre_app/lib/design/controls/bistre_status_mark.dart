@@ -14,7 +14,7 @@ class DiagnosticBannerSurface extends StatelessWidget {
     super.key,
     required this.dotColor,
     required this.message,
-    required this.onDismiss,
+    this.onDismiss,
     required this.reduceMotionOverride,
     this.reason,
     this.actions = const <Widget>[],
@@ -29,7 +29,7 @@ class DiagnosticBannerSurface extends StatelessWidget {
   final String? reason;
   final List<Widget> actions;
   final VoidCallback? onCopyDetails;
-  final VoidCallback onDismiss;
+  final VoidCallback? onDismiss;
   final bool reduceMotionOverride;
   final Offset beginOffset;
   final Key? copyKey, dismissKey;
@@ -100,13 +100,15 @@ class DiagnosticBannerSurface extends StatelessWidget {
                 ),
                 control: _buildActions(l10n),
               ).exp,
-              const SizedBox(width: 4),
-              bistreCloseButton(
-                l10n.t(L10nKey.shellDismiss),
-                onDismiss,
-                key: dismissKey,
-                dimension: 26,
-              ),
+              if (onDismiss case final dismiss?) ...[
+                const SizedBox(width: 4),
+                bistreCloseButton(
+                  l10n.t(L10nKey.shellDismiss),
+                  dismiss,
+                  key: dismissKey,
+                  dimension: 26,
+                ),
+              ],
             ],
           ),
         ),

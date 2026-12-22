@@ -101,18 +101,12 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
               ),
             ),
           ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: BistreOverlayFocusTrap(
-                debugLabel: 'subagent_conflict_sheet',
-                registerInPopoverRegistry: true,
-                onDismiss: widget.onClose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 680,
-                    maxHeight: 620,
-                  ),
+          const EdgeInsetsDirectional.all(BistreSpacing.s16)
+              .pad(
+                BistreOverlayFocusTrap(
+                  debugLabel: 'subagent_conflict_sheet',
+                  registerInPopoverRegistry: true,
+                  onDismiss: widget.onClose,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.bgElevated,
@@ -125,18 +119,15 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                       children: [
                         _header(l10n),
                         const FolioDivider(),
-                        Flexible(
-                          child: _buildSheetBody(theme, l10n, files, diff),
-                        ),
+                        _buildSheetBody(theme, l10n, files, diff).flexible,
                         const FolioDivider(),
                         _actionsBar(l10n),
                       ],
                     ),
-                  ),
+                  ).constrain(maxWidth: 680, maxHeight: 620),
                 ),
-              ),
-            ),
-          ),
+              )
+              .centered,
         ],
       ),
     );
@@ -154,90 +145,78 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       padding: const EdgeInsetsDirectional.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
           _metaBlock(theme, l10n, files),
-          const SizedBox(height: 12),
           _diffBlock(theme, l10n, diff),
-          if (_statusMessage case final msg? when msg.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            InkText(
-              msg,
-              role: InkTextRole.captionMeta,
-              color: theme.statusWarn,
-            ),
-          ],
+          if (_statusMessage case final msg? when msg.isNotEmpty)
+            InkText.caption(msg, color: theme.statusWarn),
         ],
       ),
     ),
   );
 
-  Widget _header(BistreLocalizationController l10n) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: InkText(
-            l10n.t(L10nKey.subagentConflictTitle),
-            role: InkTextRole.labelStrong,
-          ),
+  Widget _header(BistreLocalizationController l10n) =>
+      BistreSpacing.steb(16, 12, 10, 10).pad(
+        Row(
+          children: [
+            InkText.label(l10n.t(L10nKey.subagentConflictTitle)).exp,
+            BistreIconButton(
+              icon: BistreUiIcon.close,
+              size: 14,
+              dimension: 32,
+              semanticsLabel: l10n.t(L10nKey.shellClose),
+              onPressed: widget.onClose,
+            ),
+          ],
         ),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 14,
-          dimension: 32,
-          semanticsLabel: l10n.t(L10nKey.shellClose),
-          onPressed: widget.onClose,
-        ),
-      ],
-    ),
-  );
+      );
 
-  Widget _actionsBar(BistreLocalizationController l10n) => Padding(
-    padding: const EdgeInsetsDirectional.all(12),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.end,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInspect),
-          compact: true,
-          onPressed: _busy ? null : widget.onInspect,
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictContinueResolve),
-          compact: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() async {
-                    await widget.onContinueToResolve();
-                    if (mounted) widget.onClose();
-                  }),
-                ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictDiscard),
-          compact: true,
-          destructive: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() async {
-                    await widget.onDiscardAndGc();
-                    if (mounted) widget.onClose();
-                  }),
-                ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictApply),
-          compact: true,
-          primary: true,
-          onPressed: _busy ? null : () => unawaited(_handleApply()),
-        ),
-      ],
-    ),
-  );
+  Widget _actionsBar(BistreLocalizationController l10n) {
+    Widget btn(
+      L10nKey key,
+      VoidCallback? onTap, {
+      bool primary = false,
+      bool destructive = false,
+    }) => EngravedButton(
+      label: l10n.t(key),
+      compact: true,
+      primary: primary,
+      destructive: destructive,
+      onPressed: _busy ? null : onTap,
+    );
+    VoidCallback runAndClose(Future<void> Function() op) =>
+        () => unawaited(
+          _runAction(() async {
+            await op();
+            if (mounted) widget.onClose();
+          }),
+        );
+    return const EdgeInsetsDirectional.all(12).pad(
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.end,
+        children: [
+          btn(L10nKey.subagentActionInspect, widget.onInspect),
+          btn(
+            L10nKey.subagentConflictContinueResolve,
+            runAndClose(widget.onContinueToResolve),
+          ),
+          btn(
+            L10nKey.subagentConflictDiscard,
+            runAndClose(widget.onDiscardAndGc),
+            destructive: true,
+          ),
+          btn(
+            L10nKey.subagentConflictApply,
+            () => unawaited(_handleApply()),
+            primary: true,
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _metaBlock(
     BistreThemeData theme,
@@ -247,34 +226,32 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final wt = widget.details.worktreePath?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
       children: [
         Wrap(
           spacing: 12,
           runSpacing: 4,
           children: [
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictTestStatus, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictTestStatus, {
                 'status': widget.details.testStatus,
               }),
               color: theme.inkSecondary,
             ),
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictFilesChanged, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictFilesChanged, {
                 'count': files.length,
               }),
               color: theme.inkSecondary,
             ),
           ],
         ),
-        if (wt.isNotEmpty) ...[
-          const SizedBox(height: 6),
+        if (wt.isNotEmpty)
           InkText.caption(
             '${l10n.t(L10nKey.subagentConflictWorktreePath)}: ${bidiIsolateLtr(wt)}',
             color: theme.inkMuted,
           ),
-        ],
-        if (files.isNotEmpty) ...[
-          const SizedBox(height: 8),
+        if (files.isNotEmpty)
           Wrap(
             spacing: 6,
             runSpacing: 4,
@@ -286,20 +263,12 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                     borderRadius: BistreRadius.tiny,
                     border: Border.all(color: theme.borderHairline),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: InkText.caption(
-                      bidiIsolateLtr(f),
-                      color: theme.inkPrimary,
-                    ),
+                  child: BistreSpacing.xy(6, 2).pad(
+                    InkText.caption(bidiIsolateLtr(f), color: theme.inkPrimary),
                   ),
                 ),
             ],
           ),
-        ],
       ],
     );
   }
@@ -324,9 +293,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           borderRadius: BistreRadius.control,
           border: Border.all(color: theme.borderHairline),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
+        child: const EdgeInsets.all(10).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final line in lines)

@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -131,28 +135,264 @@ void registerTurnRewindTests() {
       });
     },
   );
+
+  testWidgets(
+    'preview failure shows inline error banner, disables restore actions, and recovers on Retry',
+    (t) async {
+      var failPreview = true;
+      final gw = _seedRewindGateway()
+        ..on<EngineRewindPreview>('previewRewind', (_) {
+          if (failPreview) {
+            throw StateError(
+              'diag.io.permission_denied:reason=Workspace index unavailable',
+            );
+          }
+          return _samplePreview();
+        });
+      await openChatShell(t, gw, (s) async {
+        s.controller.openRewindMenu();
+        await _settle(t);
+
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+        expect(_key('rewind_preview_error'), findsOneWidget);
+        expect(find.byType(DiagnosticBannerSurface), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindPreviewError)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindNoFileChanges)), findsNothing);
+        expect(s.controller.lastDiagnosticKey, isNull);
+
+        for (final id in [
+          'rewind_action_conversation_only',
+          'rewind_action_code_only',
+          'rewind_action_both',
+        ]) {
+          expect(t.widget<EngravedButton>(_key(id)).onPressed, isNull);
+        }
+
+        failPreview = false;
+        await tapVisible(t, _key('rewind_preview_retry'));
+        await _settle(t);
+
+        expect(_key('rewind_preview_error'), findsNothing);
+        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(
+          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          isNotNull,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'execute failure keeps TurnRewindOverlay open with inline banner and Retry recovers',
+    (t) async {
+      var failExecute = true;
+      final gw = _seedRewindGateway()
+        ..on<EngineRewindResult>('executeRewind', (c) {
+          if (failExecute) {
+            throw StateError(
+              'diag.io.permission_denied:reason=File is locked by another process',
+            );
+          }
+          return EngineRewindResult(
+            restoredFiles: const <String>['src/app.dart'],
+            conversationRewound: c.args['mode'] != EngineRewindMode.codeOnly,
+          );
+        });
+      await openChatShell(t, gw, (s) async {
+        s.controller.openRewindMenu();
+        await _settle(t);
+
+        await tapVisible(t, _key('rewind_action_both'));
+        await _settle(t);
+
+        expect(find.byType(TurnRewindOverlay), findsOneWidget);
+        expect(_key('rewind_execute_error'), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindExecuteError)), findsOneWidget);
+        expect(_key('rewind_submitting_indicator'), findsNothing);
+        expect(s.controller.lastDiagnosticKey, isNull);
+        expect(
+          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          isNotNull,
+        );
+
+        failExecute = false;
+        await tapVisible(t, _key('rewind_execute_retry'));
+        await _settle(t);
+
+        expect(find.byType(TurnRewindOverlay), findsNothing);
+        expect(gw.callsTo('executeRewind'), hasLength(2));
+      });
+    },
+  );
+
+  testWidgets(
+    'pending preview and execute show FolioProgressBar states and block duplicate submissions',
+    (t) async {
+      final previewGate = Completer<EngineRewindPreview>();
+      final executeGate = Completer<EngineRewindResult>();
+      final gw = _seedRewindGateway()
+        ..on<EngineRewindPreview>('previewRewind', (_) => previewGate.future)
+        ..on<EngineRewindResult>('executeRewind', (_) => executeGate.future);
+      await openChatShell(t, gw, (s) async {
+        s.controller.openRewindMenu();
+        await pumpFrames(t, 4);
+
+        expect(_key('rewind_preview_loading'), findsOneWidget);
+        expect(find.byType(FolioProgressBar), findsOneWidget);
+        expect(find.text(s.t(L10nKey.rewindPreviewLoading)), findsOneWidget);
+        expect(
+          t.getSize(_key('rewind_preview_loading')).height,
+          greaterThanOrEqualTo(72),
+        );
+        expect(
+          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          isNull,
+        );
+
+        previewGate.complete(_samplePreview());
+        await _settle(t);
+        expect(_key('rewind_preview_loading'), findsNothing);
+
+        await tapVisible(t, _key('rewind_action_both'));
+        await pumpFrames(t);
+        expect(_key('rewind_submitting_indicator'), findsOneWidget);
+        expect(find.byType(FolioProgressBar), findsOneWidget);
+        expect(
+          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          isNull,
+        );
+
+        await t.tap(_key('rewind_action_both'), warnIfMissed: false);
+        await pumpFrames(t, 2);
+        expect(gw.callsTo('executeRewind'), hasLength(1));
+
+        executeGate.complete(
+          const EngineRewindResult(
+            restoredFiles: <String>['src/app.dart'],
+            conversationRewound: true,
+          ),
+        );
+        await _settle(t);
+        expect(find.byType(TurnRewindOverlay), findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'desktop split-pane shows 20-turn rail beside diff cards with independent scrolling',
+    (t) async {
+      final gw = _seedManyTurnsGateway(20);
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.selectThread(gw.threads.first.id);
+        await pumpFrames(t, 6);
+        s.controller.openRewindMenu();
+        await _settle(t);
+
+        final railRect = t.getRect(_key('rewind_turn_rail'));
+        final diffRect = t.getRect(_key('rewind_diff_pane'));
+        expect(railRect.right, lessThan(diffRect.left));
+        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(
+          find.descendant(
+            of: find.byType(TurnRewindOverlay),
+            matching: find.byWidgetPredicate(
+              (w) => w is FolioDivider && w.vertical,
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        await t.drag(_key('rewind_turn_rail'), const Offset(0, -300));
+        await pumpFrames(t, 4);
+        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'phone layout renders 20 turns single-column without overflow and keeps both panes scrollable',
+    (t) async {
+      final gw = _seedManyTurnsGateway(20);
+      await withShell(t, gw: gw, layout: ShellLayout.phone, (s) async {
+        await s.controller.selectThread(gw.threads.first.id);
+        await pumpFrames(t, 6);
+        s.controller.openRewindMenu();
+        await _settle(t);
+
+        final railRect = t.getRect(_key('rewind_turn_rail'));
+        final diffRect = t.getRect(_key('rewind_diff_pane'));
+        expect(railRect.bottom, lessThan(diffRect.top));
+        expect(
+          find.descendant(
+            of: find.byType(TurnRewindOverlay),
+            matching: find.byWidgetPredicate(
+              (w) => w is FolioDivider && w.vertical,
+            ),
+          ),
+          findsNothing,
+        );
+        expect(find.byType(ToolDiffViewer), findsWidgets);
+        expect(t.takeException(), isNull);
+
+        await t.drag(_key('rewind_turn_rail'), const Offset(0, -120));
+        await pumpFrames(t);
+        await t.drag(_key('rewind_diff_pane'), const Offset(0, -120));
+        await pumpFrames(t);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+}
+
+EngineRewindPreview _samplePreview() => const EngineRewindPreview(
+  files: <EngineRewindFilePreview>[
+    EngineRewindFilePreview(
+      filePath: 'src/app.dart',
+      action: EngineRewindFileAction.restore,
+      diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
+      hasExternalConflict: true,
+    ),
+    EngineRewindFilePreview(
+      filePath: 'src/extra.dart',
+      action: EngineRewindFileAction.delete,
+      diffText: '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
+    ),
+  ],
+);
+
+RecordingStubGateway _seedManyTurnsGateway(int count) {
+  final nodes = <EngineNode>[];
+  String? parentId;
+  for (var i = 1; i <= count; i++) {
+    final uId = 'u-$i', aId = 'a-$i';
+    nodes.add(
+      EngineNode(
+        id: uId,
+        threadId: 'thread-1',
+        parentId: parentId,
+        role: 'user',
+        content: 'Refactor turn $i across auth store and router',
+        createdAtMs: i * 2000,
+      ),
+    );
+    nodes.add(
+      EngineNode(
+        id: aId,
+        threadId: 'thread-1',
+        parentId: uId,
+        role: 'assistant',
+        content: 'Applied turn $i changes.',
+        createdAtMs: i * 2000 + 1000,
+      ),
+    );
+    parentId = aId;
+  }
+  return _seedRewindGateway()..on<List<EngineNode>>('listNodes', (_) => nodes);
 }
 
 RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)
-  ..on<EngineRewindPreview>(
-    'previewRewind',
-    (_) => const EngineRewindPreview(
-      files: <EngineRewindFilePreview>[
-        EngineRewindFilePreview(
-          filePath: 'src/app.dart',
-          action: EngineRewindFileAction.restore,
-          diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
-          hasExternalConflict: true,
-        ),
-        EngineRewindFilePreview(
-          filePath: 'src/extra.dart',
-          action: EngineRewindFileAction.delete,
-          diffText:
-              '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
-        ),
-      ],
-    ),
-  )
+  ..on<EngineRewindPreview>('previewRewind', (_) => _samplePreview())
   ..on<EngineRewindResult>(
     'executeRewind',
     (c) => EngineRewindResult(

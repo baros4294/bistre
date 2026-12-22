@@ -293,28 +293,27 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return BistreSpacing.only(s: 16, t: 2, b: 2).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final hit in shown)
             PressableArea(
-              label: shown[i].title,
-              onPressed: () => widget.onOpenLink?.call(shown[i].url),
+              label: hit.title,
+              onPressed: () => widget.onOpenLink?.call(hit.url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(
+                  spacing: 6,
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
-                    const SizedBox(width: 6),
                     OwnDirection(
-                      text: shown[i].title,
+                      text: hit.title,
                       child: InkText.caption(
-                        shown[i].title,
+                        hit.title,
                         color: theme.inkPrimary,
                         singleLine: true,
                       ),
                     ).exp,
-                    const SizedBox(width: 8),
                     InkText.caption(
-                      shown[i].host,
+                      hit.host,
                       singleLine: true,
                       textDirection: TextDirection.ltr,
                     ),
@@ -322,19 +321,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 ),
               ),
             ),
-          ],
           if (remaining > 0)
-            BistreSpacing.only(t: 4)
-                .pad(
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActivityShowMore, {
-                      'count': remaining,
-                    }),
-                    compact: true,
-                    onPressed: () => setState(() => _showAllSearchHits = true),
-                  ),
-                )
-                .align(AlignmentDirectional.centerStart),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
+              compact: true,
+              onPressed: () => setState(() => _showAllSearchHits = true),
+            ).align(AlignmentDirectional.centerStart),
         ],
       ),
     );
@@ -352,6 +344,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     ({int added, int removed}) counts,
   ) => Row(
     mainAxisSize: MainAxisSize.min,
+    spacing: 4,
     children: [
       if (counts.added > 0)
         InkText.caption(
@@ -359,7 +352,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           color: theme.statusOk,
           singleLine: true,
         ),
-      if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
         InkText.caption(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
@@ -451,31 +443,22 @@ String? synthesizePendingEditDiff(
   }
 
   bool writePair(Map<String, Object?> m, {bool includeContent = false}) {
-    final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
-        .toString();
+    final oldStr = '${m['old_string'] ?? m['old_text'] ?? m['old'] ?? ''}';
     final newStr =
-        (m['new_string'] ??
-                m['new_text'] ??
-                m['new'] ??
-                (includeContent ? m['content'] : null) ??
-                '')
-            .toString();
+        '${m['new_string'] ?? m['new_text'] ?? m['new'] ?? (includeContent ? m['content'] : null) ?? ''}';
     if (oldStr.isNotEmpty) writeLines('-', oldStr);
     if (newStr.isNotEmpty) writeLines('+', newStr);
     return oldStr.isNotEmpty || newStr.isNotEmpty;
   }
 
-  if (lower == 'fs_multi_edit' || args['edits'] is List) {
-    final edits = args['edits'];
-    if (edits is List && edits.isNotEmpty) {
-      for (var i = 0; i < edits.length; i++) {
-        final item = edits[i];
-        if (item is! Map<String, Object?>) continue;
+  if (args['edits'] case final List<Object?> edits when edits.isNotEmpty) {
+    for (var i = 0; i < edits.length; i++) {
+      if (edits[i] case final Map<String, Object?> item) {
         buf.writeln('@@ edit ${i + 1} @@');
         writePair(item);
       }
-      return buf.toString().trimRight();
     }
+    return buf.toString().trimRight();
   }
 
   if (!writePair(args, includeContent: true)) return null;

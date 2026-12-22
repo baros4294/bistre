@@ -47,9 +47,9 @@ class PinnedRepliesModal extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             BistreSpacing.xy(0, BistreSpacing.s24).pad(
               InkText.compact(
@@ -88,6 +88,7 @@ class PinnedRepliesModal extends StatelessWidget {
       borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s4,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -116,7 +117,6 @@ class PinnedRepliesModal extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s4),
           OwnDirection(
             text: node.content.trim(),
             child: InkText.compact(
@@ -194,6 +194,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
         fadeColor: theme.bgElevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s8,
           children: [
             // The plain summary first: model, tokens, time, cost.
             if (widget.node.usageMeta case final usage?) ...[
@@ -205,26 +206,21 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                         'provider': l10n.isolate(usage.providerName),
                       }),
               ),
-              const SizedBox(height: BistreSpacing.s8),
-              UsageBreakdownRows(usage: usage),
-              const SizedBox(height: BistreSpacing.s16),
+              BistreSpacing.only(b: BistreSpacing.s8)
+                  .pad(UsageBreakdownRows(usage: usage)),
             ],
             if (sources.isNotEmpty) ...[
               InkText.label(
                 l10n.t(L10nKey.chatTurnSources, {'count': sources.length}),
                 color: theme.accentBrass,
               ),
-              const SizedBox(height: BistreSpacing.s8),
-              for (final source in sources) ...[
+              for (final source in sources)
                 GroundingSourceRow(
                   source: source,
                   onOpenLink: () => widget.controller.openLink(source.url),
                   onCopyLink: () =>
                       unawaited(widget.controller.copyText(source.url)),
                 ),
-                const SizedBox(height: BistreSpacing.s4),
-              ],
-              const SizedBox(height: BistreSpacing.s12),
             ],
             _foldableCodeBlock(
               l10n,
@@ -280,6 +276,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 _foldableCodeBlock(
                   l10n,
@@ -289,7 +286,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                   () => setState(() => _requestOpen = !_requestOpen),
                   onCopy: widget.onCopy,
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 _foldableCodeBlock(
                   l10n,
                   L10nKey.chatTurnRawResponse,
@@ -299,9 +295,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                   onCopy: widget.onCopy,
                 ),
                 if (exchange.truncated)
-                  BistreSpacing.only(
-                    t: BistreSpacing.s4,
-                  ).pad(InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated))),
+                  InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated)),
               ],
             ),
     );
@@ -559,6 +553,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   }) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: BistreSpacing.s8,
     children: [
       Stack(
         children: [
@@ -589,12 +584,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ],
       ).flexible,
       if (cut)
-        (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
-          InkText.caption(
-            l10n.t(L10nKey.viewerTextCut, {
-              'size': l10n.fileSize(kMaxViewerTextBytes),
-            }),
-          ),
+        InkText.caption(
+          l10n.t(L10nKey.viewerTextCut, {
+            'size': l10n.fileSize(kMaxViewerTextBytes),
+          }),
         ),
     ],
   );
@@ -628,6 +621,7 @@ Widget _overlayModalFrame(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           Row(
             children: [
@@ -646,14 +640,9 @@ Widget _overlayModalFrame(
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s12),
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           body.flexible,
-          if (footer case final footerWidget?) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            footerWidget,
-          ],
+          ?footer,
         ],
       ),
     ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),

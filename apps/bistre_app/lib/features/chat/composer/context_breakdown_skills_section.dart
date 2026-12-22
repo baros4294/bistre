@@ -23,35 +23,26 @@ class ContextNotSentSkillsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 6),
-        const FolioDivider(),
-        const SizedBox(height: 6),
-        InkText(
+        BistreSpacing.symV(6).pad(const FolioDivider()),
+        InkText.caption(
           l10n.t(L10nKey.chatContextNotSentSkills, {'count': skipped.length}),
-          role: InkTextRole.captionMeta,
         ),
         for (final sk in skipped)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
-            child: Row(
+          BistreSpacing.symV(3).pad(
+            Row(
+              spacing: 8,
               children: [
-                Expanded(
-                  child: InkText(
-                    sk.name,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                InkText(
+                InkText.compact(
+                  sk.name,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                ).exp,
+                InkText.caption(
                   l10n.t(
                     !sk.effectiveEnabled
                         ? L10nKey.skillsStateDisabled
                         : L10nKey.skillsStateNotSent,
                   ),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkMuted,
                 ),
               ],

@@ -31,23 +31,20 @@ class ProviderListRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final p = provider;
-    return SettingsEntityTile(
-      label: provider.name,
-      subtitle: provider.defaultModel,
-      muted: !provider.isEnabled,
-      selected: selected,
-      cardRow: cardRow,
-      onTap: onTap,
-      leading: providerLabIcon(provider, size: 18),
-      trailing: BistreStatusMark.providerStatus(
-        context,
-        isActiveGlobal: isActiveGlobal,
-        isReady: p.isReady,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SettingsEntityTile(
+    label: provider.name,
+    subtitle: provider.defaultModel,
+    muted: !provider.isEnabled,
+    selected: selected,
+    cardRow: cardRow,
+    onTap: onTap,
+    leading: providerLabIcon(provider, size: 18),
+    trailing: BistreStatusMark.providerStatus(
+      context,
+      isActiveGlobal: isActiveGlobal,
+      isReady: provider.isReady,
+    ),
+  );
 }
 
 class SelectableModelRow extends StatelessWidget {
@@ -68,9 +65,14 @@ class SelectableModelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final modelArgs = {'model': model.id};
-    final settingsLabel = l10n.t(L10nKey.providerModelSettingsNamed, modelArgs);
-    final removeLabel = l10n.t(L10nKey.settingsProviderRemoveModel, modelArgs);
+    Widget iconBtn(BistreUiIcon icon, L10nKey labelKey, VoidCallback onTap) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 28,
+          semanticsLabel: l10n.t(labelKey, {'model': model.id}),
+          onPressed: onTap,
+        );
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
@@ -84,39 +86,34 @@ class SelectableModelRow extends StatelessWidget {
         ),
         child: BistreSpacing.xy(10, 6).pad(
           Row(
+            spacing: 4,
             children: [
               BistreInteractive(
                 semanticsLabel: model.id,
                 selected: selected,
                 onTap: onTap,
                 builder: (_, _, _) => Row(
+                  spacing: 4,
                   children: [
                     InkText.caption(
                       model.id,
                       color: selected ? theme.inkPrimary : theme.inkSecondary,
                       singleLine: true,
                     ).exp,
-                    if (selected) ...[
+                    if (selected)
                       const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                      const SizedBox(width: 4),
-                    ],
                   ],
                 ),
               ).exp,
-              BistreIconButton(
-                icon: BistreUiIcon.settings,
-                size: 12,
-                dimension: 28,
-                semanticsLabel: settingsLabel,
-                onPressed: onConfigure,
+              iconBtn(
+                BistreUiIcon.settings,
+                L10nKey.providerModelSettingsNamed,
+                onConfigure,
               ),
-              const SizedBox(width: 4),
-              BistreIconButton(
-                icon: BistreUiIcon.trash,
-                size: 12,
-                dimension: 28,
-                semanticsLabel: removeLabel,
-                onPressed: onHide,
+              iconBtn(
+                BistreUiIcon.trash,
+                L10nKey.settingsProviderRemoveModel,
+                onHide,
               ),
             ],
           ),
@@ -189,6 +186,7 @@ class ProviderIconRow extends StatelessWidget {
           ? picker
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 Wrap(
                   spacing: 6,
@@ -207,7 +205,6 @@ class ProviderIconRow extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 picker,
               ],
             ),
@@ -281,11 +278,8 @@ class ProviderCreatePanel extends StatefulWidget {
 }
 
 class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
-  final SettingsTextFields _fields = SettingsTextFields(4);
-  List<TextEditingController> get _ctrls => _fields.ctrls;
-  List<FocusNode> get _focus => _fields.focus;
-  String _dialect = 'custom_openai';
-  String _iconSlug = 'openai';
+  final _fields = SettingsTextFields(4);
+  String _dialect = 'custom_openai', _iconSlug = 'openai';
   bool _iconPickerOpen = false;
 
   @override
@@ -312,15 +306,16 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
   void _applyPreset(EngineProviderPreset? tpl) {
     final preset =
         tpl ?? widget.controller.gateway.providerPresets().firstOrNull;
-    _ctrls[0].text = preset?.name ?? '';
+    final c = _fields.ctrls;
+    c[0].text = preset?.name ?? '';
     _dialect = preset?.dialect ?? 'custom_openai';
     final presetUrl = preset?.defaultBaseUrl ?? '';
-    _ctrls[1].text = presetUrl.isNotEmpty
+    c[1].text = presetUrl.isNotEmpty
         ? presetUrl
         : (widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '');
-    _ctrls[2].clear();
+    c[2].clear();
     _iconSlug = preset?.iconSlug ?? 'server';
-    _ctrls[3].clear();
+    c[3].clear();
   }
 
   @override
@@ -328,6 +323,15 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    Widget field(int i, L10nKey l, L10nKey p, {L10nKey? d, bool obs = false}) =>
+        SettingsInputRow(
+          label: l10n.t(l),
+          description: d == null ? null : l10n.t(d),
+          controller: _fields.ctrls[i],
+          focusNode: _fields.focus[i],
+          placeholder: l10n.t(p),
+          obscureText: obs,
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -359,11 +363,10 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
                 _iconPickerOpen = false;
               }),
             ),
-            SettingsInputRow(
-              label: l10n.t(L10nKey.providerFieldName),
-              controller: _ctrls[0],
-              focusNode: _focus[0],
-              placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
+            field(
+              0,
+              L10nKey.providerFieldName,
+              L10nKey.providerFieldNamePlaceholder,
             ),
             SettingsDropdownRow(
               dropdownKey: const ValueKey('provider_add_format_dropdown'),
@@ -377,45 +380,42 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
                 ('custom_openai', L10nKey.providerDialectCustom),
               ]),
             ),
-            SettingsInputRow(
-              label: l10n.t(L10nKey.providerFieldBaseUrl),
-              controller: _ctrls[1],
-              focusNode: _focus[1],
-              placeholder: l10n.t(L10nKey.placeholderServerUrl),
+            field(
+              1,
+              L10nKey.providerFieldBaseUrl,
+              L10nKey.placeholderServerUrl,
             ),
-            SettingsInputRow(
-              label: l10n.t(L10nKey.providerFieldModel),
-              controller: _ctrls[2],
-              focusNode: _focus[2],
-              placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
+            field(
+              2,
+              L10nKey.providerFieldModel,
+              L10nKey.providerFieldModelPlaceholder,
             ),
-            SettingsInputRow(
-              label: l10n.t(L10nKey.providerFieldApiKey),
-              description: l10n.t(L10nKey.providerVaultNote),
-              controller: _ctrls[3],
-              focusNode: _focus[3],
-              placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
-              obscureText: true,
+            field(
+              3,
+              L10nKey.providerFieldApiKey,
+              L10nKey.providerFieldApiKeyPlaceholder,
+              d: L10nKey.providerVaultNote,
+              obs: true,
             ),
             (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
               Row(
+                spacing: 10,
                 children: [
                   EngravedButton(
                     label: l10n.t(L10nKey.providerAddButton),
                     primary: true,
                     onPressed: () async {
                       final created = await ctrl.createProvider(
-                        name: _ctrls[0].text,
+                        name: _fields.ctrls[0].text,
                         dialect: _dialect,
-                        baseUrl: _ctrls[1].text,
-                        defaultModel: _ctrls[2].text,
+                        baseUrl: _fields.ctrls[1].text,
+                        defaultModel: _fields.ctrls[2].text,
                         iconSlug: _iconSlug,
-                        apiKey: _ctrls[3].text,
+                        apiKey: _fields.ctrls[3].text,
                       );
                       if (created != null && mounted) widget.onCreated(created);
                     },
                   ),
-                  const SizedBox(width: 10),
                   if (ctrl.providers.isNotEmpty)
                     EngravedButton(
                       label: l10n.t(L10nKey.threadCancel),

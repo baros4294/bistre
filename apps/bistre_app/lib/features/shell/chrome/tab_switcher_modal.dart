@@ -198,9 +198,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   onChanged: (_) => setState(() {}),
                 ),
               ],
-              const SizedBox(height: BistreSpacing.s12),
-              const FolioDivider(),
-              const SizedBox(height: BistreSpacing.s12),
+              BistreSpacing.symV(BistreSpacing.s12).pad(const FolioDivider()),
               if (filtered.isEmpty)
                 BistreLiveStatus.text(
                   l10n.t(L10nKey.shellTabsNoMatches),

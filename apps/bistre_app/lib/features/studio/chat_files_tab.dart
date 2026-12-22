@@ -23,6 +23,11 @@ const String kAbsentFileDigest = 'absent';
 /// Which files the Files tab shows.
 enum ChatFileFilter { all, sent, made, edited }
 
+typedef _FilesPayload = ({
+  List<EngineChatFile> files,
+  List<EngineCheckpoint> checkpoints,
+});
+
 /// Studio > Files: every file of the open chat (the ones you sent, the ones replies and
 /// tools made, and the workspace files the agent edited), newest first, filtered by kind.
 /// A sent or made file opens its preview and can be found in the chat; an edited file
@@ -65,12 +70,13 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   Widget _buildItems(
     BuildContext context,
     FolioController ctrl,
-    ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
+    _FilesPayload data,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
+    spacing: BistreSpacing.s8,
     children: [
-      for (final f in data.files) ...[
+      for (final f in data.files)
         _chatFileRow(
           BistreTheme.of(context),
           BistreLocalizations.of(context),
@@ -83,12 +89,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             }
           },
         ),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-      for (final cp in data.checkpoints) ...[
-        _buildCheckpointCard(context, cp),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
+      for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
     ],
   );
   @override
@@ -127,21 +128,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ? L10nKey.studioFilesEmpty
           : L10nKey.studioFilesNoneOfKind,
     );
-    final AsyncPanelState<
-      ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
-    >
-    panelState;
-    if (isLoading && !hasAnyRaw) {
-      panelState = const AsyncPanelState.loading();
-    } else if (isLoading && hasAnyRaw) {
-      panelState = AsyncPanelState.refreshing(payload);
-    } else if (error != null && !hasAnyRaw) {
-      panelState = AsyncPanelState.error(error);
-    } else if (shown.isEmpty && checkpoints.isEmpty) {
-      panelState = const AsyncPanelState.empty();
-    } else {
-      panelState = AsyncPanelState.ready(payload);
-    }
+    final panelState = isLoading
+        ? (hasAnyRaw
+              ? AsyncPanelState.refreshing(payload)
+              : const AsyncPanelState<_FilesPayload>.loading())
+        : error != null && !hasAnyRaw
+        ? AsyncPanelState<_FilesPayload>.error(error)
+        : shown.isEmpty && checkpoints.isEmpty
+        ? const AsyncPanelState<_FilesPayload>.empty()
+        : AsyncPanelState.ready(payload);
 
     Widget emptyCard() => FolioSurface(
       tone: FolioTone.elevated,
@@ -150,6 +145,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
       children: [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
@@ -167,10 +163,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
-        const SizedBox(height: BistreSpacing.s12),
-        FolioAsyncPanel<
-          ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
-        >(
+        FolioAsyncPanel(
           state: panelState,
           skeletonStyle: FolioSkeletonStyle.cards,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -216,12 +209,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            spacing: 7,
             children: [
               (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
                 13,
                 accent,
               ),
-              const SizedBox(width: 7),
               InkText.label(
                 cp.filePath,
                 singleLine: true,
@@ -342,14 +335,14 @@ String? _rangeFromDiffText(String? diff) {
 
 String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
   if (rawJson.trim().isEmpty) return null;
-  Object? decoded;
+  final Map<String, Object?> map;
   try {
-    decoded = jsonDecode(rawJson);
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, Object?>) return null;
+    map = decoded;
   } on FormatException {
     return null;
   }
-  if (decoded is! Map<String, Object?>) return null;
-  final map = decoded;
   if (requiredPath != null) {
     final argPath = (map['path'] ?? map['file_path'] ?? map['file'])
         ?.toString()
@@ -369,21 +362,16 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
     return null;
   }
 
-  final start = numField(const <String>[
-    'start_line',
-    'line_start',
-    'startLine',
-    'offset',
-    'line',
-  ]);
+  const startKeys = ['start_line', 'line_start', 'startLine', 'offset', 'line'];
+  final start = numField(startKeys);
   if (start == null || start < 1) return null;
-  final end = numField(const <String>['end_line', 'line_end', 'endLine']);
+  final end = numField(const ['end_line', 'line_end', 'endLine']);
   if (end != null && end >= start) return _formatLineSpan(start, end);
-  final limit = numField(const <String>['limit', 'lines', 'count']);
-  if (limit != null && limit > 0) {
-    return _formatLineSpan(start, start + limit - 1);
-  }
-  return _formatLineSpan(start, start);
+  final limit = numField(const ['limit', 'lines', 'count']);
+  return _formatLineSpan(
+    start,
+    limit != null && limit > 0 ? start + limit - 1 : start,
+  );
 }
 
 /// Derives actual read/edited line bounds for [cp] from live tool activities or committed

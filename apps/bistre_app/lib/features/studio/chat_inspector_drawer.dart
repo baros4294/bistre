@@ -184,79 +184,83 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     FolioController ctrl,
     EngineThread? thread,
   ) {
-    final tempMilli = _previewTempMilli ?? thread?.temperatureMilli;
-    final maxTok = _previewMaxTok ?? thread?.maxOutputTokens;
-    final topPMilli = _previewTopPMilli ?? thread?.topPMilli;
     final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
+    Widget slider({
+      required L10nKey label,
+      required int? current,
+      required double fallback,
+      required double min,
+      required double max,
+      required double step,
+      required void Function(int? v) setPreview,
+      required int? Function() getPreview,
+      required Future<void> Function(int v) commit,
+      double scale = 1000,
+    }) {
+      int toInt(double v) => (v * scale).round();
+      return InspectorSliderRow(
+        label: l10n.t(label),
+        displayValue: current == null
+            ? defaultLabel
+            : scale == 1
+            ? current.toString()
+            : (current / scale).toStringAsFixed(2),
+        value: ((current ?? fallback) / scale).clamp(min, max),
+        min: min,
+        max: max,
+        step: step,
+        unset: current == null,
+        unsetLabel: defaultLabel,
+        onChanged: (v) => setState(() => setPreview(toInt(v))),
+        onChangeEnd: (v) {
+          final next = toInt(v);
+          setState(() => setPreview(next));
+          _commitPreview(
+            commit(next),
+            () => getPreview() == next,
+            () => setPreview(null),
+          );
+        },
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        InspectorSliderRow(
-          label: l10n.t(L10nKey.settingsAssistantsTemperature),
-          displayValue: tempMilli != null
-              ? (tempMilli / 1000.0).toStringAsFixed(2)
-              : defaultLabel,
-          value: (tempMilli ?? 700) / 1000.0,
+        slider(
+          label: L10nKey.settingsAssistantsTemperature,
+          current: _previewTempMilli ?? thread?.temperatureMilli,
+          fallback: 700,
           min: 0.0,
           max: 2.0,
           step: 0.05,
-          unset: tempMilli == null,
-          unsetLabel: defaultLabel,
-          onChanged: (v) =>
-              setState(() => _previewTempMilli = (v * 1000).round()),
-          onChangeEnd: (v) {
-            final next = (v * 1000).round();
-            setState(() => _previewTempMilli = next);
-            _commitPreview(
-              ctrl.updateActiveThreadOverrides(temperatureMilli: next),
-              () => _previewTempMilli == next,
-              () => _previewTempMilli = null,
-            );
-          },
+          setPreview: (v) => _previewTempMilli = v,
+          getPreview: () => _previewTempMilli,
+          commit: (v) => ctrl.updateActiveThreadOverrides(temperatureMilli: v),
         ),
-        InspectorSliderRow(
-          label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
-          displayValue: maxTok != null ? maxTok.toString() : defaultLabel,
-          value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
+        slider(
+          label: L10nKey.settingsAssistantsMaxTokens,
+          current: _previewMaxTok ?? thread?.maxOutputTokens,
+          fallback: 4096,
           min: 256,
           max: 32768,
           step: 256,
-          unset: maxTok == null,
-          unsetLabel: defaultLabel,
-          onChanged: (v) => setState(() => _previewMaxTok = v.round()),
-          onChangeEnd: (v) {
-            final next = v.round();
-            setState(() => _previewMaxTok = next);
-            _commitPreview(
-              ctrl.updateActiveThreadOverrides(maxOutputTokens: next),
-              () => _previewMaxTok == next,
-              () => _previewMaxTok = null,
-            );
-          },
+          scale: 1,
+          setPreview: (v) => _previewMaxTok = v,
+          getPreview: () => _previewMaxTok,
+          commit: (v) => ctrl.updateActiveThreadOverrides(maxOutputTokens: v),
         ),
-        InspectorSliderRow(
-          label: l10n.t(L10nKey.settingsAssistantsTopP),
-          displayValue: topPMilli != null
-              ? (topPMilli / 1000.0).toStringAsFixed(2)
-              : defaultLabel,
-          value: (topPMilli ?? 1000) / 1000.0,
+        slider(
+          label: L10nKey.settingsAssistantsTopP,
+          current: _previewTopPMilli ?? thread?.topPMilli,
+          fallback: 1000,
           min: 0.1,
           max: 1.0,
           step: 0.05,
-          unset: topPMilli == null,
-          unsetLabel: defaultLabel,
-          onChanged: (v) =>
-              setState(() => _previewTopPMilli = (v * 1000).round()),
-          onChangeEnd: (v) {
-            final next = (v * 1000).round();
-            setState(() => _previewTopPMilli = next);
-            _commitPreview(
-              ctrl.updateActiveThreadOverrides(topPMilli: next),
-              () => _previewTopPMilli == next,
-              () => _previewTopPMilli = null,
-            );
-          },
+          setPreview: (v) => _previewTopPMilli = v,
+          getPreview: () => _previewTopPMilli,
+          commit: (v) => ctrl.updateActiveThreadOverrides(topPMilli: v),
         ),
         if (thread?.hasAnyOverride == true)
           EngravedButton(
@@ -282,9 +286,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     FolioController ctrl,
   ) => BistreSpacing.steb(16, 10, 10, 10).pad(
     Row(
+      spacing: 8,
       children: [
         BistreUiIcon.sliders.glyph(15, theme.accentBrass),
-        const SizedBox(width: 8),
         InkText.label(
           l10n.t(L10nKey.chatInspectorTitle),
           color: theme.inkPrimary,
@@ -352,9 +356,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      const FolioDivider(),
-                      const SizedBox(height: 14),
+                      BistreSpacing.symV(14).pad(const FolioDivider()),
                     ],
                     if (thread != null && ctrl.projects.isNotEmpty) ...[
                       buildInspectorProjectDropdown(theme, l10n, ctrl, thread),
@@ -390,9 +392,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       },
                     ),
                     if (thread != null) ...[
-                      const SizedBox(height: 16),
-                      const FolioDivider(),
-                      const SizedBox(height: 16),
+                      BistreSpacing.symV(16).pad(const FolioDivider()),
                       InspectorUsageSpendSection(
                         totalInputTokens: totalIn,
                         totalOutputTokens: totalOut,
@@ -410,9 +410,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         onRemoveLimit: _removeChatLimit,
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    const FolioDivider(),
-                    const SizedBox(height: 8),
+                    BistreSpacing.only(t: 16, b: 8).pad(const FolioDivider()),
                     InspectorDisclosureSection(
                       label: l10n.t(L10nKey.chatInspectorGenerationParams),
                       badge: numericOverrides > 0
