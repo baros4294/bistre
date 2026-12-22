@@ -64,17 +64,15 @@ impl HotkeySpec {
     /// (GTK accelerator syntax, e.g. `<Control><Alt><Shift>b`).
     pub(crate) fn to_xdg_trigger(&self) -> String {
         let mut out = String::new();
-        if (self.mods & MOD_CTRL) != 0 {
-            out.push_str("<Control>");
-        }
-        if (self.mods & MOD_ALT) != 0 {
-            out.push_str("<Alt>");
-        }
-        if (self.mods & MOD_SHIFT) != 0 {
-            out.push_str("<Shift>");
-        }
-        if (self.mods & MOD_META) != 0 {
-            out.push_str("<Super>");
+        for (bit, tag) in [
+            (MOD_CTRL, "<Control>"),
+            (MOD_ALT, "<Alt>"),
+            (MOD_SHIFT, "<Shift>"),
+            (MOD_META, "<Super>"),
+        ] {
+            if (self.mods & bit) != 0 {
+                out.push_str(tag);
+            }
         }
         match self.key {
             HotkeyKey::Letter(c) => out.push(c.to_ascii_lowercase()),
@@ -106,20 +104,11 @@ impl HotkeySpec {
 
     /// Returns the X11 modifier bitmask (`Shift=1`, `Control=4`, `Mod1/Alt=8`, `Mod4/Super=64`).
     pub(crate) const fn x11_modifiers(&self) -> u16 {
-        let mut mask = 0_u16;
-        if (self.mods & MOD_SHIFT) != 0 {
-            mask |= 1 << 0;
-        }
-        if (self.mods & MOD_CTRL) != 0 {
-            mask |= 1 << 2;
-        }
-        if (self.mods & MOD_ALT) != 0 {
-            mask |= 1 << 3;
-        }
-        if (self.mods & MOD_META) != 0 {
-            mask |= 1 << 6;
-        }
-        mask
+        let shift = if (self.mods & MOD_SHIFT) != 0 { 1 } else { 0 };
+        let ctrl = if (self.mods & MOD_CTRL) != 0 { 4 } else { 0 };
+        let alt = if (self.mods & MOD_ALT) != 0 { 8 } else { 0 };
+        let meta = if (self.mods & MOD_META) != 0 { 64 } else { 0 };
+        shift | ctrl | alt | meta
     }
 }
 

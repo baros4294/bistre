@@ -22,8 +22,9 @@ use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::agent::bg_task_io::{
-    MAX_TAIL_BYTES, OutputAccumulator, compact_label, format_background_handle_output,
-    format_sync_shell_output, pump_pipe, read_confined_task_log, spill_overflow_log, tail_utf8,
+    MAX_TAIL_BYTES, OutputAccumulator, compact_label, drain_join_set,
+    format_background_handle_output, format_sync_shell_output, pump_pipe, read_confined_task_log,
+    spill_overflow_log, tail_utf8,
 };
 use crate::events::{emit, note_write};
 use crate::process_util::spawn_contained;
@@ -626,27 +627,7 @@ impl BackgroundTaskManager {
             &self.supervisors,
             "bg_task_supervisors",
         ));
-        let drained = tokio::time::timeout(timeout, async {
-            while supervisors.join_next().await.is_some() {}
-        })
-        .await
-        .is_ok();
-        if !drained {
-            tracing::warn!(
-                remaining = supervisors.len(),
-                "background task supervisors did not stop in time; aborting"
-            );
-            supervisors.abort_all();
-            if tokio::time::timeout(Duration::from_millis(100), async {
-                while supervisors.join_next().await.is_some() {}
-            })
-            .await
-            .is_err()
-            {
-                tracing::debug!("aborted background task supervisors did not yield promptly");
-            }
-        }
-        drained
+        drain_join_set(&mut supervisors, timeout, "background task supervisors").await
     }
 
     /// Lists persisted background tasks (with live in-memory output tails merged in).

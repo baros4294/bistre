@@ -187,28 +187,43 @@ pub(crate) fn format_task_list(tasks: &[BackgroundTaskRecord]) -> String {
     tasks
         .iter()
         .map(|t| {
-            format!(
-                "- {} [{}] {}{}",
-                t.id,
-                t.status.as_str(),
-                t.label,
-                if t.is_daemon { " (daemon)" } else { "" }
-            )
+            let suffix = if t.is_daemon { " (daemon)" } else { "" };
+            format!("- {} [{}] {}{suffix}", t.id, t.status.as_str(), t.label)
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 pub(crate) fn format_task_status(rec: &BackgroundTaskRecord) -> String {
+    let code = rec
+        .exit_code
+        .map_or_else(|| "-".to_owned(), |c| c.to_string());
     format!(
-        "Task {} ({})\nStatus: {}\nExit code: {}\n\n{}",
+        "Task {} ({})\nStatus: {}\nExit code: {code}\n\n{}",
         rec.id,
         rec.label,
         rec.status.as_str(),
-        rec.exit_code
-            .map_or_else(|| "-".to_owned(), |c| c.to_string()),
         rec.output_tail
     )
+}
+
+fn shell_output(
+    ok: bool,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        ok,
+        summary,
+        output_text,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        media_attachments: Vec::new(),
+    }
 }
 
 pub(crate) fn format_background_handle_output(
@@ -229,17 +244,7 @@ pub(crate) fn format_background_handle_output(
         msg.push_str("\n\nInitial output:\n");
         msg.push_str(live_tail.trim());
     }
-    ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok: true,
-        summary: format!("background: {clean_label}"),
-        output_text: msg,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+    shell_output(true, format!("background: {clean_label}"), msg, started)
 }
 
 pub(crate) fn format_sync_shell_output(
@@ -249,20 +254,33 @@ pub(crate) fn format_sync_shell_output(
 ) -> ToolExecutionOutput {
     let ok = rec.status == BackgroundTaskStatus::Completed;
     let code = rec.exit_code.unwrap_or(-1);
-    let out_text = if rec.output_tail.trim().is_empty() {
+    let out = if rec.output_tail.trim().is_empty() {
         format!("(exit code {code})")
     } else {
         rec.output_tail
     };
-    ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok,
-        summary: format!("shell ({code}): {clean_label}"),
-        output_text: out_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
+    shell_output(ok, format!("shell ({code}): {clean_label}"), out, started)
+}
+
+/// Drains `set` up to `timeout`, aborting and briefly awaiting stragglers on expiry.
+pub(crate) async fn drain_join_set(
+    set: &mut tokio::task::JoinSet<()>,
+    timeout: Duration,
+    label: &'static str,
+) -> bool {
+    let drain = async { while set.join_next().await.is_some() {} };
+    if tokio::time::timeout(timeout, drain).await.is_ok() {
+        return true;
     }
+    tracing::warn!(
+        remaining = set.len(),
+        "{label} did not stop in time; aborting"
+    );
+    if tokio::time::timeout(Duration::from_millis(100), set.shutdown())
+        .await
+        .is_err()
+    {
+        tracing::debug!("aborted {label} did not yield promptly");
+    }
+    false
 }

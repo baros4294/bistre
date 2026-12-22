@@ -376,53 +376,24 @@ impl InProcessEngine {
         stdio_grace: Option<std::time::Duration>,
     ) -> BistreResult<()> {
         self.live_voice.stop_all();
-        {
-            let guard = lock_or_recover(&self.cancellations, "cancellations");
-            for flag in guard.values() {
-                crate::providers::trigger_cancel(flag);
-            }
+        for flag in lock_or_recover(&self.cancellations, "cancellations").values() {
+            crate::providers::trigger_cancel(flag);
         }
         for wake in lock_or_recover(&self.wakers, "wakers").values() {
             wake.notify_one();
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
+        let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
         let (runs_clean, bg_clean, stdio_clean) = tokio::join!(
-            async {
-                let drained = tokio::time::timeout(run_drain_timeout, async {
-                    while runs.join_next().await.is_some() {}
-                })
-                .await
-                .is_ok();
-                if !drained {
-                    tracing::warn!(
-                        remaining = runs.len(),
-                        "runs did not stop in time; aborting"
-                    );
-                    runs.abort_all();
-                    if tokio::time::timeout(std::time::Duration::from_millis(100), async {
-                        while runs.join_next().await.is_some() {}
-                    })
-                    .await
-                    .is_err()
-                    {
-                        tracing::debug!("aborted runs did not yield promptly");
-                    }
-                }
-                drained
-            },
+            agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
             self.bg_tasks.kill_all_and_drain(run_drain_timeout),
-            async {
-                match stdio_grace {
-                    Some(grace) => crate::mcp_stdio::close_all_stdio_sessions_within(grace).await,
-                    None => crate::mcp_stdio::close_all_stdio_sessions().await,
-                }
-            },
+            crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
         let tail_bg_clean = self.bg_tasks.kill_all_and_drain(run_drain_timeout).await;
-        let clean = runs_clean && bg_clean && stdio_clean && tail_bg_clean;
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
-        self.storage.shutdown_with_clean(clean)?;
+        self.storage
+            .shutdown_with_clean(runs_clean && bg_clean && stdio_clean && tail_bg_clean)?;
         Ok(())
     }
 }

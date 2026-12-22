@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ProjectRecord, SearchHit,
@@ -255,4 +255,104 @@ fn split_mixed_terms_separates_latin_and_cjk_script_boundaries() {
         crate::search::split_mixed_terms("hello世界rust"),
         vec!["hello", "世界", "rust"]
     );
+}
+
+fn upsert_ws(store: &StorageHandle, id: &str, name: &str, root: &str, ts: i64) -> BistreResult<()> {
+    let (id, name, root) = (id.to_owned(), name.to_owned(), root.to_owned());
+    store.write(move |c| {
+        crate::project_repo::upsert_workspace_on(c, &id, &name, Some(&root), "", ts)
+    })
+}
+
+fn assert_scoped_fallback_bounds(
+    store: &StorageHandle,
+    t1_id: &str,
+    t_priv_id: &str,
+    t_mixed_priv_id: &str,
+    t_beta_id: &str,
+    t_no_ws_id: &str,
+) -> BistreResult<()> {
+    let cross = |tid: &str, root: Option<&str>| {
+        let q = crate::ScopedHistoryQuery {
+            thread_id: tid,
+            allow_cross_thread: true,
+            workspace_root: root,
+        };
+        store.search_nodes_scoped("alpha_token", &q, 20)
+    };
+    let hits = cross(t1_id, Some("/repo/alpha"))?;
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|h| {
+        ![t_priv_id, t_mixed_priv_id, t_beta_id, t_no_ws_id].contains(&h.thread_id.as_str())
+    }));
+
+    let priv_hits = cross(t_priv_id, Some("/repo/alpha"))?;
+    assert_eq!(priv_hits.len(), 3);
+    assert!(priv_hits.iter().any(|h| h.thread_id == t_priv_id));
+    assert!(priv_hits.iter().all(|h| h.thread_id != t_mixed_priv_id));
+
+    let blank_hits = cross(t1_id, Some("   "))?;
+    assert_eq!(blank_hits.len(), 4);
+    assert!(
+        blank_hits
+            .iter()
+            .all(|h| h.thread_id != t_priv_id && h.thread_id != t_mixed_priv_id)
+    );
+    Ok(())
+}
+
+#[test]
+fn scoped_history_scan_fallback_enforces_workspace_and_privacy() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("scoped_scan_fallback.db")?;
+    upsert_ws(&store, "ws_alpha", "Alpha WS", "/repo/alpha", 1)?;
+    upsert_ws(&store, "ws_beta", "Beta WS", "/repo/beta", 2)?;
+    let mk = |ws: Option<&str>, title: &str, topic: Option<&str>| {
+        store.create_thread(ws.map(str::to_owned), title, ThreadMode::Act, topic, None)
+    };
+    let t1 = mk(Some("ws_alpha"), "Work 1", None)?;
+    let t2 = mk(Some("ws_alpha"), "Work 2", None)?;
+    let t_priv = mk(Some("ws_alpha"), "Private", Some("private"))?;
+    let t_mixed_priv = mk(Some("ws_alpha"), "Mixed Private", Some("Private"))?;
+    let t_beta = mk(Some("ws_beta"), "Beta", None)?;
+    let t_no_ws = mk(None, "No WS", None)?;
+    for (tid, body) in [
+        (&t1.id, "alpha_token unique_one"),
+        (&t2.id, "alpha_token unique_two"),
+        (&t_priv.id, "alpha_token secret_private_payload"),
+        (&t_mixed_priv.id, "alpha_token mixed_private_payload"),
+        (&t_beta.id, "alpha_token beta_ws_payload"),
+        (&t_no_ws.id, "alpha_token no_ws_payload"),
+    ] {
+        add_node(&store, tid, NodeRole::Assistant, body)?;
+    }
+
+    // 1. Stale FTS fallback path
+    store.fts_stale.store(true, Ordering::Release);
+    assert_scoped_fallback_bounds(
+        &store,
+        &t1.id,
+        &t_priv.id,
+        &t_mixed_priv.id,
+        &t_beta.id,
+        &t_no_ws.id,
+    )?;
+
+    // 2. Corrupt FTS5 vtab fallback path (also persists search.fts_stale)
+    store.fts_stale.store(false, Ordering::Release);
+    store.write_tx(|tx| {
+        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert_scoped_fallback_bounds(
+        &store,
+        &t1.id,
+        &t_priv.id,
+        &t_mixed_priv.id,
+        &t_beta.id,
+        &t_no_ws.id,
+    )?;
+    assert!(store.fts_stale.load(Ordering::Acquire));
+    assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
+    Ok(())
 }

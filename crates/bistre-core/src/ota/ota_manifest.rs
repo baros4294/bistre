@@ -509,3 +509,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "ota_manifest_proptest.rs"]
+mod ota_manifest_proptest;

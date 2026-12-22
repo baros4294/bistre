@@ -209,29 +209,19 @@ impl StdioTransport {
         }
         let state = lock_or_recover(&self.shared.child_state, "mcp_stdio_child").take()?;
         let guard = KillOnDrop(Some(state.containment));
-        if !graceful {
-            drop(guard);
-            return None;
-        }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            drop(guard);
-            return None;
+        let runtime = match tokio::runtime::Handle::try_current() {
+            Ok(rt) if graceful => rt,
+            _ => return None,
         };
         let mut child = state.child;
         Some(runtime.spawn(async move {
-            let clean = match tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await {
-                Ok(Ok(_)) => true,
-                Ok(Err(err)) => {
-                    tracing::debug!(%err, "mcp stdio wait failed");
-                    false
-                }
-                Err(_) => {
-                    tracing::debug!("mcp stdio server ignored stdin close; killing");
-                    false
-                }
-            };
-            drop(guard);
-            clean
+            let _guard = guard;
+            let res = tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await;
+            if let Ok(Ok(_)) = res {
+                return true;
+            }
+            tracing::debug!(?res, "mcp stdio server did not exit cleanly; killing");
+            false
         }))
     }
 
@@ -429,8 +419,8 @@ async fn handle_stdout_line(
     }
 }
 
-async fn read_bounded_line(
-    stdout: &mut BufReader<tokio::process::ChildStdout>,
+async fn read_bounded_line<R: tokio::io::AsyncRead + Unpin>(
+    stdout: &mut BufReader<R>,
     out: &mut Vec<u8>,
 ) -> BistreResult<bool> {
     loop {
@@ -484,3 +474,7 @@ impl Drop for CancelOnDrop {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stdio_io_proptest.rs"]
+mod stdio_io_proptest;
