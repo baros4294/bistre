@@ -11655,6 +11655,13 @@
       "max_chars": 26,
       "placeholders": {}
     },
+    "subagent.conflict.discard_confirm": {
+      "message": "Press again to discard",
+      "context": "Armed second-press confirmation label for discarding a conflicted subagent worktree",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "subagent.conflict.files_changed": {
       "message": "Changed files ({count})",
       "context": "Header showing number of files changed in a subagent worktree",

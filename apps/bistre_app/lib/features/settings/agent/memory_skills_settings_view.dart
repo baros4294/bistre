@@ -248,6 +248,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     errorText: _cronErrors[0] == null
                         ? null
                         : l10n.t(_cronErrors[0]!),
+                    technical: true,
                     onChanged: (_) => _clearCronErr(0),
                     onSubmitted: () => unawaited(_addSchedule()),
                   );
@@ -405,22 +406,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                               ),
                             ),
                           ).exp,
-                          BistreSwitch(
-                            value: ctrl.catalog.isSkillEnabled(sk.name),
-                            semanticsLabel: l10n.t(
-                              L10nKey.skillsToggleSemantics,
-                              {'name': sk.name},
-                            ),
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            onChanged: (enabled) => unawaited(
-                              ctrl.setSkillEnabled(
-                                slug:
-                                    ctrl.catalog.skillStateFor(sk.name)?.slug ??
-                                    sk.name,
-                                enabled: enabled,
-                              ),
-                            ),
-                          ),
+                          buildSkillEnableSwitch(ctrl, l10n, sk.name),
                         ],
                       ),
                       DisclosureReveal(
