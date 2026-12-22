@@ -630,3 +630,99 @@ fn memory_fts_pinned_mapping_and_corrupt_fallback() -> TestResult {
     storage.shutdown()?;
     Ok(())
 }
+
+fn assert_scoped_fallback_bounds(
+    fx: &ScopedHistoryFixture,
+    t_mixed_priv_id: &str,
+    t_beta_id: &str,
+    t_no_ws_id: &str,
+) -> TestResult {
+    let cross = |tid: &str, root: Option<&str>| {
+        let q = ScopedHistoryQuery {
+            thread_id: tid,
+            allow_cross_thread: true,
+            workspace_root: root,
+        };
+        fx.storage.search_nodes_scoped("alpha_token", &q, 20)
+    };
+    let hits = cross(&fx.t1_id, Some("/repo/alpha"))?;
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|h| {
+        ![
+            fx.t_priv_id.as_str(),
+            t_mixed_priv_id,
+            t_beta_id,
+            t_no_ws_id,
+        ]
+        .contains(&h.thread_id.as_str())
+    }));
+
+    let priv_hits = cross(&fx.t_priv_id, Some("/repo/alpha"))?;
+    assert_eq!(priv_hits.len(), 3);
+    assert!(priv_hits.iter().any(|h| h.thread_id == fx.t_priv_id));
+    assert!(priv_hits.iter().all(|h| h.thread_id != t_mixed_priv_id));
+
+    let blank_hits = cross(&fx.t1_id, Some("   "))?;
+    assert_eq!(blank_hits.len(), 4);
+    assert!(
+        blank_hits
+            .iter()
+            .all(|h| h.thread_id != fx.t_priv_id && h.thread_id != t_mixed_priv_id)
+    );
+    Ok(())
+}
+
+#[test]
+fn scoped_history_scan_fallback_enforces_workspace_and_privacy() -> TestResult {
+    let dir = tempdir()?;
+    let fx = seed_scoped_history_fixture(dir.path())?;
+    let ws_beta = "ws_beta".to_owned();
+    fx.storage.write({
+        let id = ws_beta.clone();
+        move |c| {
+            crate::project_repo::upsert_workspace_on(c, &id, "Beta WS", Some("/repo/beta"), "", 2)
+        }
+    })?;
+    let t_beta = fx
+        .storage
+        .create_thread(Some(ws_beta), "Beta", ThreadMode::Act, None, None)?;
+    let t_mixed_priv = fx.storage.create_thread(
+        Some("ws_alpha".to_owned()),
+        "Mixed Private",
+        ThreadMode::Act,
+        Some("Private"),
+        None,
+    )?;
+    let t_no_ws = fx
+        .storage
+        .create_thread(None, "No WS", ThreadMode::Act, None, None)?;
+    for (tid, body) in [
+        (&t_beta.id, "alpha_token beta_ws_payload"),
+        (&t_mixed_priv.id, "alpha_token mixed_private_payload"),
+        (&t_no_ws.id, "alpha_token no_ws_payload"),
+    ] {
+        fx.storage.append_node(
+            tid.clone(),
+            None,
+            NodeRole::Assistant,
+            body.to_owned(),
+            None,
+        )?;
+    }
+
+    // 1. Stale FTS fallback path
+    fx.storage.fts_stale.store(true, Ordering::Release);
+    assert_scoped_fallback_bounds(&fx, &t_mixed_priv.id, &t_beta.id, &t_no_ws.id)?;
+
+    // 2. Corrupt FTS5 vtab fallback path
+    fx.storage.fts_stale.store(false, Ordering::Release);
+    fx.storage.write_tx(|tx| {
+        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
+    assert_scoped_fallback_bounds(&fx, &t_mixed_priv.id, &t_beta.id, &t_no_ws.id)?;
+
+    fx.storage.shutdown()?;
+    Ok(())
+}
