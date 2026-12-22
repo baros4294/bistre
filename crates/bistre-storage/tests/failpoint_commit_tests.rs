@@ -190,6 +190,7 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
 
 #[test]
 fn manual_continue_atomic_commit_unifies_run_status_and_wallet_settlement() -> TestResult {
+    let _fp = FailpointScope::new();
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("manual_continue.sqlite"))?;
     let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
