@@ -141,6 +141,19 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
   }
 }
 
+final RegExp _kAtTriggerRe = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$');
+
+/// Extracts an active leading `/` or trailing `@` trigger prefix and query from composer text.
+(String prefix, String query) parseComposerTrigger(String text) {
+  final trimmedStart = text.trimLeft();
+  if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
+    return ('/', trimmedStart.substring(1));
+  }
+  final match = _kAtTriggerRe.firstMatch(text);
+  if (match != null) return ('@', match.group(1) ?? '');
+  return ('', '');
+}
+
 Widget _triggerRow(
   BistreThemeData theme,
   ComposerTriggerItem item, {
