@@ -318,21 +318,25 @@ class _AnimatedColorPainter extends CustomPainter {
     required this.animation,
     required this.color,
     required this.paintFrame,
+    this.repaintKey,
   }) : super(repaint: animation);
 
   final Animation<double> animation;
   final Color color;
   final void Function(Canvas, Size, double, Color) paintFrame;
+  final Object? repaintKey;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
+    if (!size.isFinite || size.isEmpty) return;
     paintFrame(canvas, size, animation.value, color);
   }
 
   @override
   bool shouldRepaint(_AnimatedColorPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.animation != animation;
+      oldDelegate.color != color ||
+      oldDelegate.animation != animation ||
+      oldDelegate.repaintKey != repaintKey;
 }
 
 /// Calm breathing ink-nib cursor painted with direct color alpha (zero `saveLayer`) while streaming.
@@ -403,24 +407,16 @@ class FolioProgressBar extends StatefulWidget {
 
 class _FolioProgressBarState extends State<FolioProgressBar>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  double _from = 0, _to = 0;
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: BistreMotion.progressIndeterminate,
+    value: 1,
+  );
+  late double _from = _isIndeterminate ? 0.0 : widget.progress!.clamp(0.0, 1.0),
+      _to = _from;
   bool _reduceMotion = false;
 
   bool get _isIndeterminate => widget.progress == null || widget.progress! < 0;
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = _isIndeterminate ? 0.0 : widget.progress!.clamp(0.0, 1.0);
-    _from = initial;
-    _to = initial;
-    _controller = AnimationController(
-      vsync: this,
-      duration: BistreMotion.progressIndeterminate,
-      value: 1,
-    );
-  }
 
   @override
   void didChangeDependencies() {
@@ -433,9 +429,6 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     super.didUpdateWidget(oldWidget);
     _syncMotion(oldProgress: oldWidget.progress);
   }
-
-  double get _currentDeterminate =>
-      _from + (_to - _from) * BistreMotion.easeOut.transform(_controller.value);
 
   void _syncMotion({required double? oldProgress}) {
     _reduceMotion = BistreMotion.shouldReduceMotion(
@@ -452,16 +445,17 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       return;
     }
     final target = widget.progress!.clamp(0.0, 1.0);
-    final wasIndeterminate = oldProgress == null || oldProgress < 0;
-    if (_reduceMotion || wasIndeterminate) {
-      _controller.stop();
-      _from = target;
-      _to = target;
-      _controller.value = 1;
+    if (_reduceMotion || oldProgress == null || oldProgress < 0) {
+      _controller
+        ..stop()
+        ..value = 1;
+      _from = _to = target;
       return;
     }
     if ((target - _to).abs() > 0.0001) {
-      _from = _currentDeterminate;
+      _from =
+          _from +
+          (_to - _from) * BistreMotion.easeOut.transform(_controller.value);
       _to = target;
       _controller.duration = BistreMotion.progressStep;
       unawaited(_controller.forward(from: 0));
@@ -474,17 +468,38 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     super.dispose();
   }
 
+  void _paintBar(Canvas canvas, Size size, double t, Color c, bool isRtl) {
+    final double barW, left;
+    if (_isIndeterminate) {
+      barW = size.width * (_reduceMotion ? 0.35 : 0.30);
+      final x = _reduceMotion
+          ? (size.width - barW) * 0.5
+          : -barW + (size.width + barW) * t;
+      left = !_reduceMotion && isRtl ? size.width - barW - x : x;
+    } else {
+      final frac = (_from + (_to - _from) * BistreMotion.easeOut.transform(t))
+          .clamp(0.0, 1.0);
+      barW = size.width * frac;
+      left = isRtl ? size.width - barW : 0.0;
+    }
+    canvas
+      ..save()
+      ..clipRect(Offset.zero & size)
+      ..drawRect(Rect.fromLTWH(left, 0, barW, size.height), Paint()..color = c)
+      ..restore();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final fill = widget.color ?? theme.accentBrass;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final semanticValue = _isIndeterminate
+    final key = (_isIndeterminate, _reduceMotion, isRtl, _from, _to);
+    final pct = _isIndeterminate
         ? null
         : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
     return Semantics(
       label: widget.semanticsLabel,
-      value: semanticValue,
+      value: pct,
       child: SizedBox(
         height: widget.height,
         child: DecoratedBox(
@@ -493,17 +508,14 @@ class _FolioProgressBarState extends State<FolioProgressBar>
             border: Border.all(color: theme.borderControl),
           ),
           child: RepaintBoundary(
-            child: SizedBox.expand(
-              child: CustomPaint(
-                painter: _FolioProgressBarPainter(
-                  animation: _controller,
-                  fillColor: fill,
-                  isIndeterminate: _isIndeterminate,
-                  reduceMotion: _reduceMotion,
-                  isRtl: isRtl,
-                  from: _from,
-                  to: _to,
-                ),
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _AnimatedColorPainter(
+                animation: _controller,
+                color: widget.color ?? theme.accentBrass,
+                repaintKey: key,
+                paintFrame: (canvas, size, t, c) =>
+                    _paintBar(canvas, size, t, c, isRtl),
               ),
             ),
           ),
@@ -511,61 +523,4 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       ),
     );
   }
-}
-
-class _FolioProgressBarPainter extends CustomPainter {
-  _FolioProgressBarPainter({
-    required this.animation,
-    required this.fillColor,
-    required this.isIndeterminate,
-    required this.reduceMotion,
-    required this.isRtl,
-    required this.from,
-    required this.to,
-  }) : super(repaint: animation);
-
-  final Animation<double> animation;
-  final Color fillColor;
-  final bool isIndeterminate, reduceMotion, isRtl;
-  final double from, to;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.isFinite || size.isEmpty) return;
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    final paint = Paint()..color = fillColor;
-    if (isIndeterminate) {
-      if (reduceMotion) {
-        final barW = size.width * 0.35;
-        canvas.drawRect(
-          Rect.fromLTWH((size.width - barW) * 0.5, 0, barW, size.height),
-          paint,
-        );
-      } else {
-        final barW = size.width * 0.30;
-        final travel = -barW + (size.width + barW) * animation.value;
-        final left = isRtl ? size.width - barW - travel : travel;
-        canvas.drawRect(Rect.fromLTWH(left, 0, barW, size.height), paint);
-      }
-    } else {
-      final frac =
-          (from + (to - from) * BistreMotion.easeOut.transform(animation.value))
-              .clamp(0.0, 1.0);
-      final barW = size.width * frac;
-      final left = isRtl ? size.width - barW : 0.0;
-      canvas.drawRect(Rect.fromLTWH(left, 0, barW, size.height), paint);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_FolioProgressBarPainter oldDelegate) =>
-      oldDelegate.animation != animation ||
-      oldDelegate.fillColor != fillColor ||
-      oldDelegate.isIndeterminate != isIndeterminate ||
-      oldDelegate.reduceMotion != reduceMotion ||
-      oldDelegate.isRtl != isRtl ||
-      oldDelegate.from != from ||
-      oldDelegate.to != to;
 }

@@ -91,6 +91,12 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     final defaultErrorText =
         errorMessage ?? l10n.t(L10nKey.asyncPanelLoadFailed);
 
+    Widget withTopSlot(Widget slot, T data) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [slot, builder(context, data)],
+    );
+
     final (announcement, content) = switch (state) {
       AsyncPanelLoading<T>() => (
         loadingText,
@@ -103,32 +109,18 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       ),
       AsyncPanelRefreshing<T>(:final data) => (
         loadingText,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: _kProgressSlotHeight,
-              child: FolioProgressBar(
-                progress: null,
-                reduceMotionOverride: reduceMotionOverride,
-                semanticsLabel: loadingText,
-              ),
-            ),
-            builder(context, data),
-          ],
+        withTopSlot(
+          FolioProgressBar(
+            progress: null,
+            reduceMotionOverride: reduceMotionOverride,
+            semanticsLabel: loadingText,
+          ),
+          data,
         ),
       ),
       AsyncPanelReady<T>(:final data) => (
         '',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: _kProgressSlotHeight),
-            builder(context, data),
-          ],
-        ),
+        withTopSlot(const SizedBox(height: _kProgressSlotHeight), data),
       ),
       AsyncPanelEmpty<T>() => (emptyAnnouncement ?? '', emptyBuilder(context)),
       AsyncPanelError<T>(:final message) => (

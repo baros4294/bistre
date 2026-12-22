@@ -47,7 +47,7 @@ class FolioComposer extends StatefulWidget {
 
 class _FolioComposerState extends State<FolioComposer> {
   /// Phone: the tray of occasional controls under the field is open.
-  bool _trayOpen = false;
+  bool _trayOpen = false, _focused = false;
 
   final TextEditingController _textController = TextEditingController();
   final GlobalKey<ComposerPromptHostState> _promptHostKey =
@@ -67,7 +67,6 @@ class _FolioComposerState extends State<FolioComposer> {
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
-  bool _focused = false;
   String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 

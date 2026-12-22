@@ -274,18 +274,20 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     bool open,
   ) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final hasLiveStatus = widget.isStreaming && widget.liveStatusWidget != null;
     Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
       flex: flex,
       child: InkText.caption(text, color: color, singleLine: true),
     );
-    void toggle() => setState(() {
-      _userToggled = true;
-      _expanded = !open;
-    });
     final row = ActivityRowTap(
       semanticsLabel: label,
       expanded: open,
-      onPressed: _hasPendingApproval ? null : toggle,
+      onPressed: _hasPendingApproval
+          ? null
+          : () => setState(() {
+              _userToggled = true;
+              _expanded = !open;
+            }),
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
@@ -306,20 +308,19 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               const SizedBox(width: 6),
               if (widget.isStreaming)
                 BistreSpacing.only(e: 6).pad(
-                  SizedBox.square(
-                    dimension: 6,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: _hasPendingApproval
-                            ? theme.accentWax
-                            : theme.accentBrass,
-                        shape: BoxShape.circle,
-                      ),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: _hasPendingApproval
+                          ? theme.accentWax
+                          : theme.accentBrass,
+                      shape: BoxShape.circle,
                     ),
                   ),
                 ),
               metaText(label, color: theme.inkSecondary, flex: 2),
-              if (widget.isStreaming && widget.liveStatusWidget != null) ...[
+              if (hasLiveStatus) ...[
                 const SizedBox(width: 8),
                 widget.liveStatusWidget!.flexible,
               ] else if (durationLabel.isNotEmpty) ...[
@@ -337,10 +338,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
       ),
     );
-    if (!_hasPendingApproval ||
-        (widget.isStreaming && widget.liveStatusWidget != null)) {
-      return row;
-    }
+    if (!_hasPendingApproval || hasLiveStatus) return row;
     return Semantics(
       liveRegion: true,
       label: l10n.t(L10nKey.studioRunStatusWaitingApproval),
