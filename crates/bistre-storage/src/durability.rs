@@ -277,6 +277,7 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
     let mut word_enabled = true;
     for (table, expected) in [
         ("nodes_fts", 1_i64),
+        ("nodes_fts_cjk", 1),
         ("memory_entries_fts", 1),
         ("nodes_fts_tri", 0),
     ] {

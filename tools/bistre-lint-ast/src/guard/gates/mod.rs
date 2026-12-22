@@ -17,4 +17,6 @@ pub(crate) mod test_hygiene;
 pub(crate) mod test_pyramid;
 pub(crate) mod test_retry_gates;
 pub(crate) mod version_gates;
+#[cfg(test)]
+mod version_gates_tests;
 pub(crate) mod workflow_gates;

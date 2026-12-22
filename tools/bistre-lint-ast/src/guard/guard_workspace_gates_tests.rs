@@ -23,7 +23,6 @@ use crate::guard::gates::manifest_gates::{
 use crate::guard::gates::test_pyramid::{
     check_flutter_pyramid_and_shards, is_flutter_shard_entrypoint,
 };
-use crate::guard::gates::version_gates::check_toolchain_and_version_sync;
 use crate::guard::gates::workflow_gates::check_workflow_security;
 use crate::guard::policy_lock::{
     PolicyLockData, check_generated_file_headers, compiled_numeric_ratchets,
@@ -231,65 +230,6 @@ fn workflow_security_accepts_pinned_minimal_workflow_with_dependabot() -> Result
         findings.len(),
         0,
         "expected clean workflow, got: {findings:?}"
-    );
-
-    rm_dir(&tmp);
-    Ok(())
-}
-
-#[test]
-fn version_sync_detects_mismatched_toolchains_and_versions_and_accepts_prerelease()
--> Result<(), String> {
-    let tmp = make_tmp_dir("ver_sync")?;
-    atomic_write_bytes(
-        &tmp.join("rust-toolchain.toml"),
-        b"[toolchain]\nchannel = \"1.100.0\"\n",
-    )?;
-    atomic_write_bytes(
-        &tmp.join("crates/bistre-ffi/rust-toolchain.toml"),
-        b"[toolchain]\nchannel = \"1.99.0\"\n",
-    )?;
-    atomic_write_bytes(
-        &tmp.join("Cargo.toml"),
-        b"[workspace.package]\nversion = \"2.7.0-rc.1\"\n",
-    )?;
-    atomic_write_bytes(
-        &tmp.join("apps/bistre_app/pubspec.yaml"),
-        b"name: bistre_app\nversion: 2.6.0+1\n",
-    )?;
-    let mut findings = Vec::new();
-    check_toolchain_and_version_sync(&tmp, &mut findings);
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.file == "crates/bistre-ffi/rust-toolchain.toml")
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.rule == "version-sync" && f.file.contains("pubspec.yaml"))
-    );
-
-    // Sync pubspec and rust-toolchain to matching prerelease version.
-    atomic_write_bytes(
-        &tmp.join("crates/bistre-ffi/rust-toolchain.toml"),
-        b"[toolchain]\nchannel = \"1.100.0\"\n",
-    )?;
-    atomic_write_bytes(
-        &tmp.join("apps/bistre_app/pubspec.yaml"),
-        b"name: bistre_app\nversion: 2.7.0-rc.1+1\n",
-    )?;
-    let mut synced = Vec::new();
-    check_toolchain_and_version_sync(&tmp, &mut synced);
-    assert!(
-        !synced
-            .iter()
-            .any(|f| f.file == "crates/bistre-ffi/rust-toolchain.toml")
-    );
-    assert!(
-        !synced
-            .iter()
-            .any(|f| f.file == "apps/bistre_app/pubspec.yaml")
     );
 
     rm_dir(&tmp);

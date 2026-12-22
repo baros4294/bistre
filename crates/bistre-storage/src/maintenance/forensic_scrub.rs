@@ -50,7 +50,7 @@ pub(crate) fn scrub_fts5_for_forensic_delete(
     let tables: &[&str] = if fts_word_secure_delete {
         &["nodes_fts_tri"]
     } else {
-        &["nodes_fts", "nodes_fts_tri"]
+        &["nodes_fts", "nodes_fts_cjk", "nodes_fts_tri"]
     };
     for table in tables {
         if !fts_table_exists(conn, table)? {
