@@ -110,33 +110,29 @@ Widget buildRewindTurnRow(
       onTap: onTap,
       semanticsLabel: summary,
       selected: selected,
-      builder: (_, hovered, _) => Container(
-        padding: BistreSpacing.xy(10, 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? t.accentBrass.withValues(alpha: 0.14)
-              : (hovered ? t.bgElevated : t.bgSurface),
-          borderRadius: BistreRadius.control,
-          border: Border.all(
-            color: selected ? t.accentBrass : t.borderHairline,
+      builder: (_, hovered, _) => bistrePanel(
+        selected
+            ? t.accentBrass.withValues(alpha: 0.14)
+            : (hovered ? t.bgElevated : t.bgSurface),
+        radius: BistreRadius.control,
+        border: selected ? t.accentBrass : t.borderHairline,
+        child: BistreSpacing.xy(10, 8).pad(
+          Row(
+            spacing: 8,
+            children: [
+              BistreUiIcon.rewind.glyph(13, accent),
+              InkText.compact(
+                summary,
+                color: selected ? t.inkPrimary : t.inkSecondary,
+                singleLine: true,
+              ).exp,
+              if (count > 0)
+                InkText.caption(
+                  l.t(L10nKey.rewindFilesCount, {'count': '$count'}),
+                  color: accent,
+                ),
+            ],
           ),
-        ),
-        child: Row(
-          spacing: 8,
-          children: [
-            BistreUiIcon.rewind.glyph(13, accent),
-            InkText.compact(
-              summary,
-              color: selected ? t.inkPrimary : t.inkSecondary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ).exp,
-            if (count > 0)
-              InkText.caption(
-                l.t(L10nKey.rewindFilesCount, {'count': '$count'}),
-                color: accent,
-              ),
-          ],
         ),
       ),
     ),
