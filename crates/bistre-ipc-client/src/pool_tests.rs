@@ -47,3 +47,105 @@ async fn close_now_tears_down_active_conn_even_when_conn_mutex_is_held() {
         "close_now must close active_conn even under conn.try_lock() contention"
     );
 }
+
+#[cfg(unix)]
+async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
+    use crate::framing::read_ipc_frame;
+
+    let Ok((mut stream, _)) = listener.accept().await else {
+        return;
+    };
+    let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+        return;
+    };
+    let ack = DaemonRpcResponse {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: open_req.request_id,
+        payload: serde_json::Value::Bool(true),
+        error: None,
+    };
+    if write_ipc_frame(&mut stream, &ack).await.is_err() {
+        return;
+    }
+    let Ok(req1) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+        return;
+    };
+    let raw_unknown_resp = serde_json::json!({
+        "protocol_version": IPC_PROTOCOL_VERSION,
+        "request_id": req1.request_id,
+        "payload": null,
+        "error": { "key": "diag.future.feature", "detail_code": "future_code" }
+    });
+    if write_ipc_frame(&mut stream, &raw_unknown_resp)
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let Ok(req2) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+        return;
+    };
+    let ok_resp = DaemonRpcResponse {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: req2.request_id,
+        payload: serde_json::json!({ "ok": true }),
+        error: None,
+    };
+    if write_ipc_frame(&mut stream, &ok_resp).await.is_err() {
+        tracing::debug!("mock mux server write failed");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn mux_connection_survives_unknown_diagnostic_key_without_closing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let endpoint = format!("{}/mux-unknown-diag.sock", dir.path().display());
+    let listener = tokio::net::UnixListener::bind(&endpoint)?;
+    let server = tokio::spawn(serve_unknown_diag_then_ok(listener));
+
+    let pool = IpcMuxPool::new(endpoint);
+    let coordinator = RelaunchCoordinator::default();
+    let make_req = |request_id| DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id,
+        method: "health".to_owned(),
+        params: serde_json::Value::Null,
+    };
+    let resp1 = pool
+        .call(
+            make_req(1),
+            Duration::from_secs(2),
+            &coordinator,
+            None,
+            None,
+        )
+        .await
+        .map_err(|e| format!("first mux call failed: {e:?}"))?;
+    assert_eq!(
+        resp1.error.as_ref().map(|e| e.key),
+        Some(DiagnosticKey::Unknown)
+    );
+    assert_eq!(
+        resp1.error.as_ref().and_then(|e| e.detail_code.as_deref()),
+        Some("future_code")
+    );
+
+    let resp2 = pool
+        .call(
+            make_req(2),
+            Duration::from_secs(2),
+            &coordinator,
+            None,
+            None,
+        )
+        .await
+        .map_err(|e| format!("second mux call failed: {e:?}"))?;
+    assert!(resp2.error.is_none());
+    assert_eq!(resp2.payload, serde_json::json!({ "ok": true }));
+
+    pool.close_now();
+    server.abort();
+    Ok(())
+}

@@ -17,7 +17,7 @@ typedef _EvtDecoder = BistreEvent Function(
 /// Decodes JSON `EngineEvent` payloads into typed [BistreEvent] variants.
 BistreEvent decodeEngineEventJson(Map<String, Object?> m) {
   final kind = jsonStr(m, 'kind', 'unknown');
-  final seq = jsonOptInt(m, 'seq'), epoch = jsonOptInt(m, 'daemon_epoch');
+  final seq = jsonOptInt(m, 'event_seq'), epoch = jsonOptInt(m, 'daemon_epoch');
   final decode = _eventDecoders[kind];
   return decode != null
       ? decode(m, seq, epoch)

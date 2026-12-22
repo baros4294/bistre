@@ -100,6 +100,7 @@ fn serve_mock_daemon(
                     let cursor = if idx == 0 { 7 } else { 8 };
                     let frame = DaemonEventFrame {
                         protocol_version: IPC_PROTOCOL_VERSION,
+                        daemon_epoch: 1,
                         cursor,
                         event: Some(EngineEvent::DraftSaved {
                             thread_id: format!("t-{idx}"),
@@ -186,6 +187,7 @@ async fn supervisor_emits_disconnected_then_restores_with_cursor_replay_in_slow_
             endpoint: endpoint.clone(),
             data_dir: None,
             tx,
+            sequenced_tx: None,
             relaunch: None,
             coordinator: Arc::new(RelaunchCoordinator::default()),
             on_failover: None,
@@ -244,6 +246,7 @@ async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shut
             endpoint: endpoint.clone(),
             data_dir: None,
             tx,
+            sequenced_tx: None,
             relaunch: None,
             coordinator: Arc::new(RelaunchCoordinator::default()),
             on_failover: None,
@@ -282,5 +285,110 @@ async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shut
     shutdown_tx.send(true)?;
     tokio::time::timeout(Duration::from_secs(1), follower).await??;
     server2.abort();
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn serve_unknown_and_sequenced_frames(listener: tokio::net::UnixListener) {
+    let Ok((mut stream, _)) = listener.accept().await else {
+        return;
+    };
+    let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+        return;
+    };
+    if req.method != SUBSCRIBE_EVENTS {
+        return;
+    }
+    let frames = [
+        serde_json::json!({
+            "protocol_version": IPC_PROTOCOL_VERSION,
+            "daemon_epoch": 42,
+            "cursor": 10,
+            "event": { "kind": "future_event_variant", "foo": "bar" }
+        }),
+        serde_json::json!({
+            "protocol_version": IPC_PROTOCOL_VERSION,
+            "daemon_epoch": 42,
+            "cursor": 11,
+            "event": {
+                "kind": "subagent_mailbox_updated",
+                "thread_id": "t1",
+                "sub_run_id": "sub-1",
+                "seq": 3,
+                "sender": "parent",
+                "delivery_mode": "queued",
+                "consumed": false
+            }
+        }),
+        serde_json::json!({
+            "protocol_version": IPC_PROTOCOL_VERSION,
+            "daemon_epoch": 42,
+            "cursor": 11,
+            "event": {
+                "kind": "thinking_delta",
+                "thread_id": "t1",
+                "node_id": "n1",
+                "delta": "step"
+            }
+        }),
+    ];
+    for frame in frames {
+        if write_ipc_frame(&mut stream, &frame).await.is_err() {
+            return;
+        }
+    }
+    std::future::pending::<()>().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn forward_frames_survives_unknown_event_and_preserves_envelope_metadata() -> TestResult {
+    let dir = tempdir()?;
+    let endpoint = unique_socket(dir.path(), "unknown-event-envelope");
+    let listener = tokio::net::UnixListener::bind(&endpoint)?;
+    let server = tokio::spawn(serve_unknown_and_sequenced_frames(listener));
+
+    let first = subscribe_events(&endpoint, None).await?;
+    let (tx, mut rx) = broadcast::channel(16);
+    let (sequenced_tx, mut seq_rx) = broadcast::channel(16);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let follower = tokio::spawn(follow_events(
+        first,
+        FollowConfig {
+            endpoint: endpoint.clone(),
+            data_dir: None,
+            tx,
+            sequenced_tx: Some(sequenced_tx),
+            relaunch: None,
+            coordinator: Arc::new(RelaunchCoordinator::default()),
+            on_failover: None,
+            shutdown_rx,
+            reconnect_wake: None,
+            timings: fast_test_timings(),
+        },
+    ));
+
+    let first_seq = tokio::time::timeout(Duration::from_secs(2), seq_rx.recv()).await??;
+    assert_eq!(first_seq.daemon_epoch, Some(42));
+    assert_eq!(first_seq.event_seq, Some(11));
+    assert!(matches!(
+        first_seq.event,
+        EngineEvent::SubagentMailboxUpdated { seq: 3, .. }
+    ));
+
+    let second_seq = tokio::time::timeout(Duration::from_secs(2), seq_rx.recv()).await??;
+    assert_eq!(second_seq.daemon_epoch, Some(42));
+    assert_eq!(second_seq.event_seq, None);
+    assert!(matches!(
+        second_seq.event,
+        EngineEvent::ThinkingDelta { .. }
+    ));
+
+    let plain = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
+    assert!(matches!(plain, EngineEvent::SubagentMailboxUpdated { .. }));
+
+    shutdown_tx.send(true)?;
+    tokio::time::timeout(Duration::from_secs(1), follower).await??;
+    server.abort();
     Ok(())
 }

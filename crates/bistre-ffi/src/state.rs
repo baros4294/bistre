@@ -5,12 +5,57 @@ use std::sync::{Arc, LazyLock};
 
 #[cfg(feature = "in-process-engine")]
 use bistre_core::{EngineClient, InProcessEngine, VaultKey};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
+#[cfg(feature = "in-process-engine")]
+use bistre_protocol::EngineEvent;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
 use parking_lot::RwLock;
 use serde_json::Value;
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
 use serde_json::json;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{
+    broadcast::{
+        self,
+        error::{RecvError, TryRecvError},
+    },
+    watch,
+};
+
+/// Unified broadcast receiver carrying optional daemon envelope metadata (`daemon_epoch`,
+/// `event_seq`) on desktop IPC while adapting in-process streams with zero extra tasks.
+pub(crate) enum EventReceiver {
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    Sequenced(broadcast::Receiver<SequencedEngineEvent>),
+    #[cfg(feature = "in-process-engine")]
+    Plain(broadcast::Receiver<EngineEvent>),
+}
+
+impl EventReceiver {
+    pub(crate) async fn recv(&mut self) -> Result<SequencedEngineEvent, RecvError> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Sequenced(rx) => rx.recv().await,
+            #[cfg(feature = "in-process-engine")]
+            Self::Plain(rx) => rx.recv().await.map(|event| SequencedEngineEvent {
+                daemon_epoch: None,
+                event_seq: None,
+                event,
+            }),
+        }
+    }
+
+    pub(crate) fn try_recv(&mut self) -> Result<SequencedEngineEvent, TryRecvError> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Sequenced(rx) => rx.try_recv(),
+            #[cfg(feature = "in-process-engine")]
+            Self::Plain(rx) => rx.try_recv().map(|event| SequencedEngineEvent {
+                daemon_epoch: None,
+                event_seq: None,
+                event,
+            }),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) enum ActiveEngine {
@@ -110,12 +155,12 @@ impl ActiveEngine {
         }
     }
 
-    pub(crate) fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
+    pub(crate) fn subscribe_events(&self) -> EventReceiver {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
-            Self::Ipc(client) => client.subscribe_events(),
+            Self::Ipc(client) => EventReceiver::Sequenced(client.subscribe_sequenced_events()),
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess { client, .. } => client.subscribe_events(),
+            Self::InProcess { client, .. } => EventReceiver::Plain(client.subscribe_events()),
         }
     }
 
@@ -149,7 +194,7 @@ struct EngineState {
     shutdown_tx: Option<watch::Sender<bool>>,
     /// Pre-attached event receiver captured at `install_engine` to close the startup gap
     /// before Flutter invokes `subscribe_events` (`A-085`).
-    initial_rx: Option<broadcast::Receiver<EngineEvent>>,
+    initial_rx: Option<EventReceiver>,
 }
 
 static ENGINE: LazyLock<RwLock<EngineState>> =
@@ -192,8 +237,7 @@ pub(crate) fn current_in_process_client() -> Option<Arc<dyn EngineClient>> {
     }
 }
 
-pub(crate) fn current_event_stream()
--> Result<(broadcast::Receiver<EngineEvent>, watch::Receiver<bool>), String> {
+pub(crate) fn current_event_stream() -> Result<(EventReceiver, watch::Receiver<bool>), String> {
     let mut guard = ENGINE.write();
     let engine = guard
         .engine

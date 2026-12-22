@@ -38,7 +38,7 @@ const MAX_SCHEDULES: usize = 200;
 const MAX_MCP_SERVERS: usize = 100;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub(crate) struct SettingsBundleV2 {
     pub(crate) version: u32,
     pub(crate) settings: AppSettings,
@@ -56,7 +56,6 @@ pub(crate) struct SettingsBundleV2 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ExportedAssistant {
     #[serde(flatten)]
     pub(crate) record: AssistantRecord,
@@ -67,7 +66,7 @@ pub(crate) struct ExportedAssistant {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,
     pub(crate) tool_permissions: Option<Value>,
@@ -75,7 +74,6 @@ pub(crate) struct ExportedAgentSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ExportedAppSkill {
     pub(crate) slug: String,
     pub(crate) skill_md: String,
@@ -249,13 +247,8 @@ fn import_v2_bundle(
     value: Value,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|err| {
-        let msg = err.to_string();
-        if msg.contains("unknown field") {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_unknown_field")
-        } else {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json")
-        }
+    let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json")
     })?;
     if bundle.version != BUNDLE_VERSION {
         return Err(BistreError::with_detail(

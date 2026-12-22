@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/api.dart' as frb;
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/shell/controller/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 frb.EventFrame _jsonFrame(Map<String, Object?> payload, {int kind = 2}) =>
@@ -55,7 +56,7 @@ void main() {
     final unknown = BistreEvent.fromFrame(
       _jsonFrame({
         'kind': 'future_event',
-        'seq': 9,
+        'event_seq': 9,
         'daemon_epoch': 2,
       }, kind: 99),
     );
@@ -69,7 +70,7 @@ void main() {
         'kind': 'run_started',
         'thread_id': 't1',
         'node_id': 'n1',
-        'seq': 1,
+        'event_seq': 1,
         'daemon_epoch': 4,
       }),
     ) as RunStartedEvent;
@@ -369,5 +370,70 @@ void main() {
       }),
     ) as ContextStateInvalidatedEvent;
     expect((inv.threadId, inv.domain), ('t1', 'skills'));
+  });
+
+  test('decodeEngineEventJson isolates envelope event_seq from SubagentMailboxUpdated.seq and accepts concurrent subagents', () {
+    final subA = BistreEvent.fromFrame(
+      _jsonFrame({
+        'kind': 'subagent_mailbox_updated',
+        'thread_id': 't1',
+        'sub_run_id': 'sub-a',
+        'seq': 10,
+        'event_seq': 101,
+        'daemon_epoch': 5,
+        'sender': 'parent',
+        'delivery_mode': 'queued',
+        'consumed': false,
+      }),
+    ) as SubagentMailboxUpdatedEvent;
+    final subB = BistreEvent.fromFrame(
+      _jsonFrame({
+        'kind': 'subagent_mailbox_updated',
+        'thread_id': 't1',
+        'sub_run_id': 'sub-b',
+        'seq': 1,
+        'event_seq': 102,
+        'daemon_epoch': 5,
+        'sender': 'parent',
+        'delivery_mode': 'queued',
+        'consumed': false,
+      }),
+    ) as SubagentMailboxUpdatedEvent;
+    final dupSubA = BistreEvent.fromFrame(
+      _jsonFrame({
+        'kind': 'subagent_mailbox_updated',
+        'thread_id': 't1',
+        'sub_run_id': 'sub-a',
+        'seq': 10,
+        'event_seq': 101,
+        'daemon_epoch': 5,
+        'sender': 'parent',
+        'delivery_mode': 'queued',
+        'consumed': false,
+      }),
+    ) as SubagentMailboxUpdatedEvent;
+    final nextEpoch = BistreEvent.fromFrame(
+      _jsonFrame({
+        'kind': 'subagent_mailbox_updated',
+        'thread_id': 't1',
+        'sub_run_id': 'sub-c',
+        'seq': 1,
+        'event_seq': 1,
+        'daemon_epoch': 6,
+        'sender': 'parent',
+        'delivery_mode': 'queued',
+        'consumed': false,
+      }),
+    ) as SubagentMailboxUpdatedEvent;
+
+    expect((subA.seq, subA.eventSeq, subA.daemonEpoch), (10, 101, 5));
+    expect((subB.seq, subB.eventSeq, subB.daemonEpoch), (1, 102, 5));
+
+    final store = SessionStore(shouldPace: () => false);
+    expect(store.acceptEventWatermark(subA), isTrue);
+    expect(store.acceptEventWatermark(subB), isTrue);
+    expect(store.acceptEventWatermark(dupSubA), isFalse);
+    expect(store.acceptEventWatermark(nextEpoch), isTrue);
+    store.dispose();
   });
 }

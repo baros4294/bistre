@@ -136,18 +136,17 @@ impl From<Sha256Hex> for String {
     }
 }
 
-/// One installable file of a release.
+/// One installable file of a release. Unknown additive fields from newer releases are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct OtaAsset {
     pub(crate) url: String,
     pub(crate) sha256: Sha256Hex,
     pub(crate) size_bytes: NonZeroU64,
 }
 
-/// The signed release manifest.
+/// The signed release manifest. Unknown additive fields from newer releases are ignored while
+/// explicit `format`, strict semver, and signed expiry checks remain fail-closed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct OtaManifestV2 {
     pub(crate) format: u32,
     pub(crate) semver: String,
@@ -351,164 +350,8 @@ pub(crate) fn verify_release_dir(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const Z: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-
-    #[test]
-    fn a_v2_manifest_round_trips_and_picks_each_platform() -> BistreResult<()> {
-        let raw = format!(
-            r#"{{"format":2,"semver":"0.2.0","track":"track_b","release_notes":"","targets":{{"windows-x64":{{"url":"https://x.invalid/w.exe","sha256":"{Z}","size_bytes":5}}}}}}"#
-        );
-        let m = OtaManifestV2::parse(raw.as_bytes())?;
-        assert_eq!(
-            m.asset_for(Some(OtaTarget::WindowsX64))?.url,
-            "https://x.invalid/w.exe"
-        );
-        assert_eq!(
-            m.asset_for(Some(OtaTarget::LinuxX64)).err().map(|e| e.key),
-            Some(DiagnosticKey::OtaNoAssetForPlatform)
-        );
-        assert_eq!(
-            m.asset_for(None).err().map(|e| e.key),
-            Some(DiagnosticKey::OtaNoAssetForPlatform)
-        );
-        let again =
-            serde_json::to_vec(&m).map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-        assert_eq!(OtaManifestV2::parse(&again)?, m);
-        Ok(())
-    }
-
-    #[test]
-    fn the_v1_shape_and_malformed_fields_are_refused() {
-        let v1 = br#"{"semver":"0.2.0","track":"track_b","assets":[]}"#;
-        assert_eq!(
-            OtaManifestV2::parse(v1)
-                .err()
-                .map(|e| (e.key, e.detail_code)),
-            Some((
-                DiagnosticKey::OtaManifestUnsupported,
-                Some("format_missing".to_owned())
-            ))
-        );
-        let bad_digest = br#"{"format":2,"semver":"1.0.0","track":"track_b","targets":{"linux-x64":{"url":"https://x/a","sha256":"abc","size_bytes":1}}}"#;
-        assert_eq!(
-            OtaManifestV2::parse(bad_digest).err().map(|e| e.key),
-            Some(DiagnosticKey::OtaCheckFailed)
-        );
-        let zero_size = format!(
-            r#"{{"format":2,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":0}}}}}}"#
-        );
-        assert!(OtaManifestV2::parse(zero_size.as_bytes()).is_err());
-        let unknown = br#"{"format":2,"semver":"1.0.0","track":"track_b","targets":{},"download_url":"https://evil/x"}"#;
-        assert!(OtaManifestV2::parse(unknown).is_err());
-    }
-
-    #[test]
-    fn the_release_builder_lists_every_target_and_the_verifier_checks_each_file()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        for target in OtaTarget::ALL {
-            bistre_protocol::atomic_write_bytes(
-                &dir.path().join(target.asset_file_name("v0.3.0")),
-                b"payload",
-            )?;
-        }
-        bistre_protocol::atomic_write_bytes(
-            &dir.path().join("bistre-v0.3.0-engine.cdx.json"),
-            b"{}",
-        )?;
-        assert!(
-            build_release_manifest(dir.path(), "v0.3.0", "0.2.0", "owner/repo", "").is_err(),
-            "a tag other than the built version is refused"
-        );
-        let m = build_release_manifest(dir.path(), "v0.3.0", "0.3.0", "owner/repo", "notes")?;
-        assert_eq!(m.semver, "0.3.0");
-        assert_eq!(
-            m.targets.len(),
-            OtaTarget::ALL.len(),
-            "the SBOM is never an asset"
-        );
-        for target in OtaTarget::ALL {
-            assert_eq!(
-                serde_json::to_value(target)?,
-                target.name(),
-                "one name per target"
-            );
-        }
-        assert_eq!(
-            m.asset_for(Some(OtaTarget::LinuxX64))?.url,
-            "https://github.com/owner/repo/releases/download/v0.3.0/bistre-v0.3.0-linux-x64.AppImage"
-        );
-        // The verifier needs a valid signature first: a wrong one fails closed.
-        let bytes = serde_json::to_vec(&m)?;
-        assert!(verify_release_dir(dir.path(), &bytes, "not a signature", "RWQx").is_err());
-
-        std::fs::remove_file(
-            dir.path()
-                .join(OtaTarget::AndroidArm64.asset_file_name("v0.3.0")),
-        )?;
-        assert!(
-            build_release_manifest(dir.path(), "v0.3.0", "0.3.0", "owner/repo", "").is_err(),
-            "a release missing a platform is refused"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn each_target_names_the_file_it_installs() {
-        assert_eq!(
-            OtaTarget::WindowsX64.asset_file_name("v1.0.0"),
-            "bistre-v1.0.0-windows-x64-setup.exe"
-        );
-        assert_eq!(
-            OtaTarget::LinuxX64.asset_file_name("v1.0.0"),
-            "bistre-v1.0.0-linux-x64.AppImage"
-        );
-        assert_eq!(
-            OtaTarget::AndroidArm64.asset_file_name("v1.0.0"),
-            "bistre-v1.0.0-android-arm64.apk"
-        );
-    }
-
-    #[test]
-    fn a_target_this_build_does_not_know_is_skipped() -> Result<(), Box<dyn std::error::Error>> {
-        let asset = serde_json::json!({"url": "https://example.com/a", "sha256": "a".repeat(64), "size_bytes": 1});
-        let raw = serde_json::json!({
-            "format": MANIFEST_FORMAT, "semver": "9.0.0", "track": "track_b",
-            "targets": {"linux-x64-deb": asset, "plan9-x64": asset}
-        });
-        let m = OtaManifestV2::parse(&serde_json::to_vec(&raw)?)?;
-        assert_eq!(
-            m.targets.keys().copied().collect::<Vec<_>>(),
-            vec![OtaTarget::LinuxX64Deb]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn manifest_parses_rfc3339_expiry_and_enforces_freshness_and_strict_semver()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let raw = format!(
-            r#"{{"format":2,"semver":"1.2.3","track":"track_b","expires_at":"2030-06-15T12:00:00Z","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
-        );
-        let m = OtaManifestV2::parse(raw.as_bytes())?;
-        let exp = m.expires_at_unix_ms.ok_or("expected parsed expiry")?;
-        assert!(m.validate_freshness(exp - 1_000, true).is_ok());
-        assert_eq!(
-            m.validate_freshness(exp, true)
-                .err()
-                .and_then(|e| e.detail_code),
-            Some("ota_manifest_expired".to_owned())
-        );
-        let bad_ver = format!(
-            r#"{{"format":2,"semver":"1.2.3garbage","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
-        );
-        assert!(OtaManifestV2::parse(bad_ver.as_bytes()).is_err());
-        Ok(())
-    }
-}
+#[path = "ota_manifest_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "ota_manifest_proptest.rs"]

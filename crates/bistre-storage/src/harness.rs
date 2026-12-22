@@ -492,11 +492,12 @@ impl StorageHandle {
         while out.len() < capped {
             let rows = stmt
                 .query_map(params![scan_after, batch_size], |row| {
-                    let cursor_raw: i64 = row.get(0)?;
-                    let thread_id: Option<String> = row.get(1)?;
-                    let event_json: String = row.get(2)?;
-                    let created_at_ms: i64 = row.get(3)?;
-                    Ok((cursor_raw, thread_id, event_json, created_at_ms))
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get(3)?,
+                    ))
                 })
                 .map_err(map_sqlite_err)?;
 
@@ -507,6 +508,9 @@ impl StorageHandle {
                 scanned += 1;
                 scan_after = cursor_raw;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
+                    Ok(EngineEvent::Unknown) => {
+                        tracing::debug!(cursor = cursor_raw, "skip unknown engine_events_log row");
+                    }
                     Ok(event) => {
                         out.push(CursorEventRecord {
                             cursor: u64::try_from(cursor_raw).unwrap_or(0),
@@ -519,11 +523,7 @@ impl StorageHandle {
                         }
                     }
                     Err(err) => {
-                        tracing::warn!(
-                            cursor = cursor_raw,
-                            error = %err,
-                            "skipping corrupt engine_events_log row"
-                        );
+                        tracing::warn!(cursor = cursor_raw, error = %err, "skip corrupt log row");
                     }
                 }
             }

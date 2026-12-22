@@ -2,7 +2,9 @@
 //! IPC-only desktop transport (`bistre-ipc-client`) or opt-in `in-process-engine` (`bistre-core`),
 //! zero-copy streaming deltas, binary audio/checkpoint blobs, and Linux desktop helpers.
 
-use bistre_protocol::{DiagnosticKey, EngineEvent, ProviderDialect, StreamChunk};
+use bistre_protocol::{
+    DiagnosticKey, EngineEvent, ProviderDialect, SequencedEngineEvent, StreamChunk,
+};
 use flutter_rust_bridge::frb;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -156,7 +158,10 @@ pub async fn subscribe_events(sink: StreamSink<EventFrame>) -> Result<(), String
             item = rx.recv() => item,
         };
         match next {
-            Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+            Ok(SequencedEngineEvent {
+                event: EngineEvent::DeltaBatch { thread_id, chunks },
+                ..
+            }) => {
                 if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
                     break;
                 }
@@ -164,7 +169,10 @@ pub async fn subscribe_events(sink: StreamSink<EventFrame>) -> Result<(), String
                 let mut lagged = false;
                 loop {
                     match rx.try_recv() {
-                        Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+                        Ok(SequencedEngineEvent {
+                            event: EngineEvent::DeltaBatch { thread_id, chunks },
+                            ..
+                        }) => {
                             if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
                                 return Ok(());
                             }
@@ -462,13 +470,18 @@ fn buffer_deltas(
     })
 }
 
-fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
-    let frame = match event {
+pub(crate) fn encode_event_frame(sequenced: SequencedEngineEvent) -> Option<EventFrame> {
+    let SequencedEngineEvent {
+        daemon_epoch,
+        event_seq,
+        event,
+    } = sequenced;
+    match event {
         EngineEvent::ThinkingDelta {
             thread_id,
             node_id,
             delta,
-        } => EventFrame::thinking(thread_id, node_id, delta),
+        } => Some(EventFrame::thinking(thread_id, node_id, delta)),
         other => match serde_json::to_value(&other) {
             Ok(mut val) => {
                 if let Some(node) = val.get_mut("node") {
@@ -477,15 +490,26 @@ fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
                 if let Some(run) = val.get_mut("run") {
                     project_agent_run_json(run);
                 }
-                EventFrame::json(val.to_string())
+                if let Some(obj) = val.as_object_mut() {
+                    if let Some(seq) = event_seq {
+                        obj.insert("event_seq".to_owned(), json!(seq));
+                    }
+                    if let Some(epoch) = daemon_epoch {
+                        obj.insert("daemon_epoch".to_owned(), json!(epoch));
+                    }
+                }
+                Some(EventFrame::json(val.to_string()))
             }
             Err(err) => {
                 tracing::warn!(%err, "engine event serialization failed");
-                return true;
+                None
             }
         },
-    };
-    sink.add(frame).is_ok()
+    }
+}
+
+fn send_event(sequenced: SequencedEngineEvent, sink: &StreamSink<EventFrame>) -> bool {
+    encode_event_frame(sequenced).is_none_or(|frame| sink.add(frame).is_ok())
 }
 
 #[cfg(test)]
