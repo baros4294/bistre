@@ -44,10 +44,10 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     final target = extractCallTarget(node, prefixes);
     if (target == null) return;
 
+    hardcodedStrings.addAll(
+      ForbidHardcodedUiStringsRule.findViolations(target.typeName, args),
+    );
     if (target.ctorName == null) {
-      hardcodedStrings.addAll(
-        ForbidHardcodedUiStringsRule.findViolations(target.typeName, args),
-      );
       if (ForbidLayoutAnimationsRule.isForbiddenWidget(target.typeName)) {
         layoutAnimations.add(target.typeName);
       }
@@ -317,6 +317,30 @@ Widget buildGood(dynamic l10n) {
 }
 ''');
     expect(collector.hardcodedStrings, hasLength(6));
+  });
+
+  test('forbids hardcoded UI strings in named constructors, QuillInput.errorText, and TextSpan.semanticsLabel', () {
+    final collector = _analyze('''
+Widget buildBad(dynamic l10n, String ver) {
+  return Column(
+    children: [
+      InkText.caption('Leaked caption'),
+      EngravedButton.primary(label: 'Submit', onPressed: () {}),
+      QuillInput(errorText: 'Invalid input'),
+      QuillInput.multiline(placeholder: 'Write here', errorText: 'Too long'),
+      Text.rich(TextSpan(text: 'Visible', semanticsLabel: 'Spoken label')),
+      TextSpan(semanticsLabel: 'Only spoken'),
+      InkText.caption(l10n.t('ok.key')),
+      InkText.caption(' · '),
+      InkText.caption('v\$ver'),
+      QuillInput(errorText: l10n.t('err.key')),
+      TextSpan(text: l10n.t('ok.key'), semanticsLabel: l10n.t('ok.spoken')),
+    ],
+  );
+}
+''');
+    // Leaked caption, Submit, Invalid input, Write here, Too long, Visible, Spoken label, Only spoken = 8
+    expect(collector.hardcodedStrings, hasLength(8));
   });
 
   test('catches empty catches, catch (_) { return null; }, and expression-bodied .catchError((_) => null)', () {

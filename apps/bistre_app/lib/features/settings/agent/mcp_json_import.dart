@@ -51,6 +51,7 @@ ParsedMcpImportEntry? _parseEntry(
   required bool android,
   required int stamp,
   required int index,
+  required String fallbackName,
 }) {
   final url = (obj['url'] as String? ?? '').trim();
   final cmd = android ? '' : (obj['command'] as String? ?? '').trim();
@@ -66,7 +67,7 @@ ParsedMcpImportEntry? _parseEntry(
   return ParsedMcpImportEntry(
     server: EngineMcpServerConfig(
       id: 'mcp_imp_${stamp}_$index',
-      name: name.trim().isEmpty ? 'Imported MCP' : name.trim(),
+      name: name.trim().isEmpty ? fallbackName : name.trim(),
       transport: url.isNotEmpty ? 'http' : 'stdio',
       url: url,
       command: cmd,
@@ -85,6 +86,7 @@ ParsedMcpImportEntry? _parseEntry(
 List<ParsedMcpImportEntry> parseMcpJsonEntries(
   String rawJson, {
   bool? isAndroid,
+  required String fallbackName,
 }) {
   if (rawJson.length > kMaxMcpConfigBytes ||
       utf8.encode(rawJson).length > kMaxMcpConfigBytes) {
@@ -102,6 +104,7 @@ List<ParsedMcpImportEntry> parseMcpJsonEntries(
       android: android,
       stamp: stamp,
       index: imported.length,
+      fallbackName: fallbackName,
     );
     if (entry != null) imported.add(entry);
   }
