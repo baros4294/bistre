@@ -11679,10 +11679,10 @@
       "placeholders": {}
     },
     "subagent.conflict.discard_confirm": {
-      "message": "Nhấn lần nữa để hủy",
-      "context": "Second-press confirmation label before discarding a preserved subagent worktree and cleaning up stale worktrees",
+      "message": "Nhấn lại để hủy",
+      "context": "Armed second-press confirmation label for discarding a conflicted subagent worktree",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 36,
       "placeholders": {}
     },
     "subagent.conflict.files_changed": {

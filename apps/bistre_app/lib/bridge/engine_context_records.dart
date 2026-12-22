@@ -327,7 +327,6 @@ class UpdateDownloadProgress {
   bool get isDownloading => phase == 'downloading';
   bool get isVerifying => phase == 'verifying';
   bool get isReady => phase == 'ready';
-  bool get isFailed => phase == 'failed';
 
   double? get fraction =>
       totalBytes <= 0 ? null : (downloadedBytes / totalBytes).clamp(0.0, 1.0);

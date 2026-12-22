@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../gallery_diff.dart';
 import 'gallery_gateway.dart';
 import 'shell_harness.dart'
     show configureTestView, loadShellCatalogs, pumpFrames;
@@ -152,8 +153,22 @@ Future<void> capturePng(
   final golden = File('test/goldens/linux/$fileName');
   if (!golden.existsSync()) {
     _goldenProblems.add('no Linux baseline for $fileName');
-  } else if (!listEquals(golden.readAsBytesSync(), bytes)) {
-    _goldenProblems.add('$fileName differs from its Linux baseline');
+  } else {
+    final expectedBytes = golden.readAsBytesSync();
+    if (!listEquals(expectedBytes, bytes)) {
+      final diffFile = await tester.runAsync(
+        () => writeGalleryDiffPng(
+          outDir: outDir,
+          fileName: fileName,
+          expectedBytes: expectedBytes,
+          actualBytes: bytes,
+        ),
+      );
+      final diffNote = diffFile == null ? '' : ' (diff: ${diffFile.path})';
+      _goldenProblems.add('$fileName differs from its Linux baseline$diffNote');
+    } else {
+      clearStaleGalleryDiffPng(outDir, fileName);
+    }
   }
 }
 
