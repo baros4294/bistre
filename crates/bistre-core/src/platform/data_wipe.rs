@@ -25,7 +25,7 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
 /// Erases every file in the data folder when a request is pending (no silent entry cap), removes
 /// any Linux Secret Service keyring entry (`A-069`), and deletes the `erase-on-start` marker ONLY
 /// after verified completion (`A-026`). Returns whether an erase ran.
-pub(crate) fn run_pending(data_dir: &Path) -> BistreResult<bool> {
+pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
     let marker = data_dir.join(WIPE_MARKER);
     match std::fs::symlink_metadata(&marker) {
         Ok(_) => {}
