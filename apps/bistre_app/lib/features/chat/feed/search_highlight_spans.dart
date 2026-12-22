@@ -42,8 +42,29 @@ final class SearchHighlightCursor {
 
 typedef SearchMatchRange = ({int start, int end});
 
-List<SearchMatchRange> _scanRanges(String lowerText, Iterable<String> terms) {
-  final ranges = <SearchMatchRange>[];
+final RegExp _kSearchWhitespace = RegExp(r'\s+');
+
+typedef CompiledSearchQuery = ({List<String> exact, List<String> fallback});
+
+CompiledSearchQuery? compileSearchQuery(String query) {
+  final lower = query.trim().toLowerCase();
+  if (lower.isEmpty) return null;
+  final terms = lower
+      .split(_kSearchWhitespace)
+      .where((t) => t.isNotEmpty)
+      .toSet();
+  return (
+    exact: <String>[lower],
+    fallback: terms.length <= 1 ? const [] : terms.toList(growable: false),
+  );
+}
+
+int _countRanges(
+  String lowerText,
+  List<String> terms, [
+  List<SearchMatchRange>? out,
+]) {
+  var count = 0;
   for (var cursor = 0; cursor < lowerText.length;) {
     var bestStart = -1, bestLen = 0;
     for (final term in terms) {
@@ -57,28 +78,38 @@ List<SearchMatchRange> _scanRanges(String lowerText, Iterable<String> terms) {
       }
     }
     if (bestStart < 0) break;
-    ranges.add((start: bestStart, end: bestStart + bestLen));
+    out?.add((start: bestStart, end: bestStart + bestLen));
+    count++;
     cursor = bestStart + bestLen;
   }
-  return ranges;
+  return count;
 }
 
 /// Finds non-overlapping case-insensitive match ranges of [query] in [text].
 List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
-  final trimmed = query.trim();
-  if (trimmed.isEmpty || text.isEmpty) return const [];
-  final lowerText = text.toLowerCase(), lowerQuery = trimmed.toLowerCase();
-  final exact = _scanRanges(lowerText, [lowerQuery]);
-  if (exact.isNotEmpty) return exact;
-  final terms = lowerQuery
-      .split(RegExp(r'\s+'))
-      .where((t) => t.isNotEmpty)
-      .toSet();
-  return terms.length <= 1 ? const [] : _scanRanges(lowerText, terms);
+  final compiled = compileSearchQuery(query);
+  if (compiled == null || text.isEmpty) return const [];
+  final lowerText = text.toLowerCase();
+  final ranges = <SearchMatchRange>[];
+  _countRanges(lowerText, compiled.exact, ranges);
+  if (ranges.isNotEmpty || compiled.fallback.isEmpty) return ranges;
+  _countRanges(lowerText, compiled.fallback, ranges);
+  return ranges;
 }
 
-int countSearchMatches(String text, String query) =>
-    findSearchMatchRanges(text, query).length;
+int countCompiledSearchMatches(String text, CompiledSearchQuery compiled) {
+  if (text.isEmpty) return 0;
+  final lowerText = text.toLowerCase();
+  final exact = _countRanges(lowerText, compiled.exact);
+  return exact > 0 || compiled.fallback.isEmpty
+      ? exact
+      : _countRanges(lowerText, compiled.fallback);
+}
+
+int countSearchMatches(String text, String query) {
+  final compiled = compileSearchQuery(query);
+  return compiled == null ? 0 : countCompiledSearchMatches(text, compiled);
+}
 
 /// Splits [text] into plain and highlighted [InlineSpan]s using theme accent tokens.
 ({List<InlineSpan> spans, int matchCount}) splitHighlightedTextSpans(
@@ -106,25 +137,17 @@ int countSearchMatches(String text, String query) =>
     fontWeight: FontWeight.w600,
   );
   final spans = <InlineSpan>[];
+  void addSpan(int start, int end, TextStyle style) =>
+      spans.add(TextSpan(text: text.substring(start, end), style: style));
   var pos = 0;
   for (var i = 0; i < ranges.length; i++) {
     final r = ranges[i];
-    if (r.start > pos) {
-      spans.add(TextSpan(text: text.substring(pos, r.start), style: baseStyle));
-    }
-    spans.add(
-      TextSpan(
-        text: text.substring(r.start, r.end),
-        style: highlight.focusedOccurrenceIndex == startOccurrence + i
-            ? focused
-            : regular,
-      ),
-    );
+    if (r.start > pos) addSpan(pos, r.start, baseStyle);
+    final isFocused = highlight.focusedOccurrenceIndex == startOccurrence + i;
+    addSpan(r.start, r.end, isFocused ? focused : regular);
     pos = r.end;
   }
-  if (pos < text.length) {
-    spans.add(TextSpan(text: text.substring(pos), style: baseStyle));
-  }
+  if (pos < text.length) addSpan(pos, text.length, baseStyle);
   return (spans: spans, matchCount: ranges.length);
 }
 
@@ -152,6 +175,60 @@ class SearchHighlightScope extends InheritedWidget {
   @override
   bool updateShouldNotify(SearchHighlightScope oldWidget) =>
       cursor.spec != oldWidget.cursor.spec;
+}
+
+/// Scopes search-highlight rebuilds to a single message whose spec actually changed.
+class SearchHighlightListener extends StatefulWidget {
+  const SearchHighlightListener({
+    super.key,
+    required this.listenable,
+    required this.resolveSpec,
+    required this.child,
+  });
+
+  final Listenable listenable;
+  final SearchHighlightSpec? Function() resolveSpec;
+  final Widget child;
+
+  @override
+  State<SearchHighlightListener> createState() =>
+      _SearchHighlightListenerState();
+}
+
+class _SearchHighlightListenerState extends State<SearchHighlightListener> {
+  SearchHighlightSpec? _spec;
+
+  @override
+  void initState() {
+    super.initState();
+    _spec = widget.resolveSpec();
+    widget.listenable.addListener(_onChanged);
+  }
+
+  @override
+  void didUpdateWidget(SearchHighlightListener oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.listenable != widget.listenable) {
+      oldWidget.listenable.removeListener(_onChanged);
+      widget.listenable.addListener(_onChanged);
+    }
+    _spec = widget.resolveSpec();
+  }
+
+  void _onChanged() {
+    final next = widget.resolveSpec();
+    if (next != _spec) setState(() => _spec = next);
+  }
+
+  @override
+  void dispose() {
+    widget.listenable.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SearchHighlightScope.maybeWrap(spec: _spec, child: widget.child);
 }
 
 List<InlineSpan>? _highlightedSpans(
