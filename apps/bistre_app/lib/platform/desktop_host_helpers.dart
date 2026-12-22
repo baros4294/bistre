@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'crash_recorder.dart';
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
 
@@ -19,20 +20,29 @@ int _linuxWavQueued = 0;
 const int _kMaxLinuxQueuedWavChunks = 64;
 const MethodChannel _kPhoneUseChannel = MethodChannel('bistre/phone_use');
 
+Future<T> invokeHostMethod<T>(
+  MethodChannel channel,
+  String method, {
+  Object? args,
+  required T fallback,
+}) async {
+  try {
+    return await channel.invokeMethod<T>(method, args) ?? fallback;
+  } on PlatformException catch (e) {
+    debugPrint(
+      '[bistre] non-fatal $method: ${CrashRecorder.redactSecrets('$e')}',
+    );
+    return fallback;
+  } on MissingPluginException {
+    return fallback;
+  }
+}
+
 Future<bool> _invokeBool(
   MethodChannel channel,
   String method, [
   Object? args,
-]) async {
-  try {
-    return await channel.invokeMethod<bool>(method, args) ?? false;
-  } on PlatformException catch (e) {
-    debugPrint('[bistre] $method failed: ${e.code}');
-    return false;
-  } on MissingPluginException {
-    return false;
-  }
-}
+]) => invokeHostMethod<bool>(channel, method, args: args, fallback: false);
 
 Future<bool> playWavBytesImpl(
   MethodChannel channel,

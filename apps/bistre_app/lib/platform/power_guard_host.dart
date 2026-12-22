@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n_keys.g.dart';
+import 'desktop_host_helpers.dart';
 
 /// Live Android foreground-service and universal AOSP background-restriction state from `MainActivity`.
 class AndroidPowerState {
@@ -101,16 +102,9 @@ class BistrePowerGuardHost {
     String method,
     T fallback, [
     Map<String, Object?>? args,
-  ]) async {
-    if (!Platform.isAndroid) return fallback;
-    try {
-      return await channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException {
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
-  }
+  ]) => Platform.isAndroid
+      ? invokeHostMethod<T>(channel, method, args: args, fallback: fallback)
+      : Future<T>.value(fallback);
 
   static Future<Map<Object?, Object?>?> _invokeMap(
     MethodChannel channel,

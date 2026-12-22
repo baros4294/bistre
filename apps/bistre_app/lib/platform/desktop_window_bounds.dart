@@ -1,5 +1,17 @@
 import 'dart:convert';
 
+int? _optInt(Map<Object?, Object?> m, String k) => (m[k] as num?)?.toInt();
+
+T? _tryDecodeJson<T>(String raw, T? Function(Object?) parse) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  try {
+    return parse(jsonDecode(trimmed));
+  } on FormatException {
+    return null;
+  }
+}
+
 /// Persisted normal/maximized desktop window bounds.
 class DesktopWindowBounds {
   const DesktopWindowBounds({
@@ -25,10 +37,12 @@ class DesktopWindowBounds {
 
   static DesktopWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final x = (raw['x'] as num?)?.toInt();
-    final y = (raw['y'] as num?)?.toInt();
-    final w = (raw['width'] as num?)?.toInt();
-    final h = (raw['height'] as num?)?.toInt();
+    final (x, y, w, h) = (
+      _optInt(raw, 'x'),
+      _optInt(raw, 'y'),
+      _optInt(raw, 'width'),
+      _optInt(raw, 'height'),
+    );
     if (x == null ||
         y == null ||
         w == null ||
@@ -46,15 +60,8 @@ class DesktopWindowBounds {
     );
   }
 
-  static DesktopWindowBounds? tryParseJson(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    try {
-      return tryParseMap(jsonDecode(trimmed));
-    } on FormatException {
-      return null;
-    }
-  }
+  static DesktopWindowBounds? tryParseJson(String raw) =>
+      _tryDecodeJson(raw, tryParseMap);
 }
 
 /// Persisted floating Quick Ask mini-window bounds.
@@ -85,29 +92,25 @@ class QuickAskWindowBounds {
 
   static QuickAskWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final w = (raw['width'] as num?)?.toInt();
-    final h = (raw['height'] as num?)?.toInt();
-    if (w == null || h == null) return null;
-    if (w < minWidth || h < minHeight || w > maxWidth || h > maxHeight) {
+    final (w, h) = (_optInt(raw, 'width'), _optInt(raw, 'height'));
+    if (w == null ||
+        h == null ||
+        w < minWidth ||
+        h < minHeight ||
+        w > maxWidth ||
+        h > maxHeight) {
       return null;
     }
     return QuickAskWindowBounds(
-      x: (raw['x'] as num?)?.toInt(),
-      y: (raw['y'] as num?)?.toInt(),
+      x: _optInt(raw, 'x'),
+      y: _optInt(raw, 'y'),
       width: w,
       height: h,
     );
   }
 
-  static QuickAskWindowBounds? tryParseJson(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    try {
-      return tryParseMap(jsonDecode(trimmed));
-    } on FormatException {
-      return null;
-    }
-  }
+  static QuickAskWindowBounds? tryParseJson(String raw) =>
+      _tryDecodeJson(raw, tryParseMap);
 
   @override
   bool operator ==(Object other) =>

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
 import 'desktop_host.dart';
+import 'desktop_host_helpers.dart';
 
 /// Native desktop host bridge for the dedicated floating Quick Ask mini-window
 /// and Linux global hotkey status polling (`bistre/desktop_host`).
@@ -51,14 +52,12 @@ class BistreQuickAskHost {
       final ok = await hook(method, args);
       return ok is T ? ok as T : fallback;
     }
-    try {
-      return await _channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal quick_ask.$method: $e');
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
+    return invokeHostMethod<T>(
+      _channel,
+      method,
+      args: args,
+      fallback: fallback,
+    );
   }
 
   static void _emit<T>(Set<void Function(T)> listeners, T value) {
@@ -116,11 +115,12 @@ class BistreQuickAskHost {
       ? _invoke<bool>(method, args: args, fallback: false)
       : Future<bool>.value(false);
 
+  static Map<String, Object?> _tokenArgs(String? token) => {
+    if (token?.isNotEmpty ?? false) 'activationToken': token,
+  };
+
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
-      _invokeDesktop('showQuickAskWindow', <String, Object?>{
-        if (activationToken != null && activationToken.isNotEmpty)
-          'activationToken': activationToken,
-      });
+      _invokeDesktop('showQuickAskWindow', _tokenArgs(activationToken));
 
   static Future<bool> hideQuickAskWindow() =>
       _invokeDesktop('hideQuickAskWindow');
@@ -234,10 +234,7 @@ class BistreQuickAskHost {
     } else if (action == 'open' && Platform.isLinux) {
       await _invoke<bool>(
         'presentWindow',
-        args: {
-          if (activationToken?.isNotEmpty ?? false)
-            'activationToken': activationToken,
-        },
+        args: _tokenArgs(activationToken),
         fallback: false,
       );
     } else if (action == 'quit' && Platform.isLinux) {

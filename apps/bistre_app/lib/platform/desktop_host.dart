@@ -141,16 +141,7 @@ class BistreDesktopHost {
     String method, {
     Object? args,
     required T fallback,
-  }) async {
-    try {
-      return await _channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException catch (e) {
-      _logNonFatal(method, e);
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
-  }
+  }) => invokeHostMethod<T>(_channel, method, args: args, fallback: fallback);
 
   static Future<bool> _invokeBool(String method, [Object? args]) =>
       _invoke<bool>(method, args: args, fallback: false);
