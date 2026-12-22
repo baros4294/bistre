@@ -11,9 +11,12 @@ use serde::{Deserialize, Serialize};
 pub mod atomic_io;
 pub use atomic_io::{
     TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir,
-    restrict_file_permissions, unique_sibling_tmp,
+    is_transient_sharing_error, rename_with_sharing_retry_sync, restrict_file_permissions,
+    unique_sibling_tmp,
 };
 pub mod dialect;
+#[cfg(windows)]
+pub mod win32_acl;
 pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
@@ -450,6 +453,21 @@ impl NodeRole {
     }
 }
 
+/// Runtime health state of the node-local secret vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultState {
+    /// Vault key is loaded and verified; reads and writes succeed.
+    #[default]
+    Unlocked,
+    /// No vault key is currently available; sealed entries are unreadable and writes fail closed.
+    Locked,
+    /// Provided key does not match the vault check entry; existing vault is preserved intact.
+    KeyMismatch,
+    /// Vault JSON is malformed or contains an unsupported sealed format version.
+    Corrupt,
+}
+
 /// Live health and telemetry-free diagnostic snapshot of the Rust engine & SQLite WAL store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppHealthSnapshot {
@@ -460,6 +478,10 @@ pub struct AppHealthSnapshot {
     pub node_count: u64,
     pub active_runs: u32,
     pub status_key: DiagnosticKey,
+    #[serde(default)]
+    pub vault_state: VaultState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_detail: Option<String>,
 }
 
 /// A project: a named group of chats with a folder they work in and instructions every

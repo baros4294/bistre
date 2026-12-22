@@ -398,9 +398,8 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     );
   }
 
-  static String _takeSafe(ChunkedPendingQueue q, int paced) => q.takeExact(
-    StreamingFrameScheduler.safeUtf16Length(paced, q.length, q.codeUnitAt),
-  );
+  static String _takeSafe(ChunkedPendingQueue q, int paced) =>
+      q.takeExact(safeUtf16Length(paced, q.length, q.codeUnitAt));
 
   /// How many waiting UTF-16 units to reveal this frame, and the fractional carry: a steady
   /// [paceCharsPerSecond], plus an elastic share of anything beyond [elasticThreshold].

@@ -2,17 +2,21 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
-import 'package:bistre_app/design/overlays/overlay_focus_trap.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/quill_input_helpers.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
+import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -20,7 +24,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/design_fixtures.dart';
-import '../support/shell_fixtures.dart' show isNavRailVisible;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -31,53 +34,6 @@ Widget _focusBtn(FocusNode node, String label, VoidCallback onTap) =>
       onTap: onTap,
       builder: (_, _, _) => InkText(label),
     );
-
-Widget _navRailFocusHarness({
-  required FocusNode beforeFocus,
-  required FocusNode afterFocus,
-  bool revealOnFocus = false,
-  ValueChanged<bool>? onFocusChanged,
-}) => Shortcuts(
-  shortcuts: const <ShortcutActivator, Intent>{
-    SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
-  },
-  child: Actions(
-    actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
-    child: Column(
-      children: [
-        _focusBtn(beforeFocus, 'Before Rail', () {}),
-        MessageNavRail(
-          nodes: const <EngineNode>[
-            EngineNode(
-              id: 'n-0',
-              threadId: 't-1',
-              role: 'user',
-              content: 'First',
-              createdAtMs: 1,
-            ),
-            EngineNode(
-              id: 'n-1',
-              threadId: 't-1',
-              role: 'assistant',
-              content: 'Second',
-              createdAtMs: 2,
-            ),
-          ],
-          visible: false,
-          revealOnFocus: revealOnFocus,
-          reduceMotionOverride: true,
-          onFocusChanged: onFocusChanged,
-          onJumpTop: () {},
-          onJumpPrev: () {},
-          onJumpNext: () {},
-          onJumpLatest: () {},
-          onJumpToIndex: (_) {},
-        ),
-        _focusBtn(afterFocus, 'After Rail', () {}),
-      ],
-    ),
-  ),
-);
 
 void main() {
   testWidgets(
@@ -128,13 +84,15 @@ void main() {
       final rowFocus = FocusNode();
       final labeledCtrl = TextEditingController();
       final labeledFocus = FocusNode();
+      final barCtrl = TextEditingController();
+      final barFocus = FocusNode();
       addTearDown(() {
-        ctrl.dispose();
-        focus.dispose();
-        rowCtrl.dispose();
-        rowFocus.dispose();
-        labeledCtrl.dispose();
-        labeledFocus.dispose();
+        for (final c in [ctrl, rowCtrl, labeledCtrl, barCtrl]) {
+          c.dispose();
+        }
+        for (final f in [focus, rowFocus, labeledFocus, barFocus]) {
+          f.dispose();
+        }
       });
 
       await pumpFresh(
@@ -148,7 +106,7 @@ void main() {
               placeholder: 'أدخل المفتاح',
               semanticsLabel: 'مفتاح API',
               errorText: 'مفتاح غير صالح',
-              textDirection: TextDirection.ltr,
+              technical: true,
               onSubmitted: () {},
               trailing: const SizedBox(key: Key('ltr_trailing'), width: 24),
             ),
@@ -157,7 +115,7 @@ void main() {
               controller: rowCtrl,
               focusNode: rowFocus,
               placeholder: 'https://api.example.test',
-              textDirection: TextDirection.ltr,
+              technical: true,
             ),
             SettingsLabeledInput(
               inputKey: const Key('labeled_ltr'),
@@ -165,46 +123,53 @@ void main() {
               controller: labeledCtrl,
               focusNode: labeledFocus,
               placeholder: '0 9 * * *',
-              textDirection: TextDirection.ltr,
+              technical: true,
               onSubmitted: () {},
+            ),
+            SettingsInputActionBar(
+              controller: barCtrl,
+              focusNode: barFocus,
+              placeholder: '/v1/chat/completions',
+              actionLabel: 'حفظ',
+              technical: true,
+              onSubmit: () {},
             ),
           ],
         ),
         locale: 'ar',
       );
 
-      final editable = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byKey(const Key('ltr_input')),
-          matching: find.byType(EditableText),
-        ),
+      for (final scope in [
+        find.byKey(const Key('ltr_input')),
+        find.byType(SettingsInputRow),
+        find.byKey(const Key('labeled_ltr')),
+        find.byType(SettingsInputActionBar),
+      ]) {
+        final ed = tester.widget<EditableText>(
+          find.descendant(of: scope, matching: find.byType(EditableText)),
+        );
+        expect(ed.textDirection, TextDirection.ltr);
+        expect(ed.autocorrect, isFalse);
+        expect(ed.enableSuggestions, isFalse);
+      }
+      expect(
+        Directionality.of(tester.element(find.byType(QuillPlaceholder).first)),
+        TextDirection.rtl,
       );
-      expect(editable.textDirection, TextDirection.ltr);
-
-      final placeholderEl = tester.element(find.byType(QuillPlaceholder).first);
-      expect(Directionality.of(placeholderEl), TextDirection.rtl);
-
-      final trailingEl = tester.element(find.byKey(const Key('ltr_trailing')));
-      expect(Directionality.of(trailingEl), TextDirection.rtl);
-
-      final errorEl = tester.element(find.byType(QuillInlineError));
-      expect(Directionality.of(errorEl), TextDirection.rtl);
-
-      final rowEditable = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byType(SettingsInputRow),
-          matching: find.byType(EditableText),
+      expect(
+        Directionality.of(
+          tester.element(find.byKey(const Key('ltr_trailing'))),
         ),
+        TextDirection.rtl,
       );
-      expect(rowEditable.textDirection, TextDirection.ltr);
-
-      final labeledEditable = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byKey(const Key('labeled_ltr')),
-          matching: find.byType(EditableText),
-        ),
+      expect(
+        Directionality.of(tester.element(find.byType(QuillInlineError))),
+        TextDirection.rtl,
       );
-      expect(labeledEditable.textDirection, TextDirection.ltr);
+      expect(
+        Directionality.of(tester.element(find.byType(EngravedButton))),
+        TextDirection.rtl,
+      );
     },
   );
 
@@ -609,9 +574,49 @@ void main() {
         afterFocus.dispose();
       });
 
+      final nodes = <EngineNode>[
+        const EngineNode(
+          id: 'n-0',
+          threadId: 't-1',
+          role: 'user',
+          content: 'First',
+          createdAtMs: 1,
+        ),
+        const EngineNode(
+          id: 'n-1',
+          threadId: 't-1',
+          role: 'assistant',
+          content: 'Second',
+          createdAtMs: 2,
+        ),
+      ];
+
       await pumpThemed(
         tester,
-        _navRailFocusHarness(beforeFocus: beforeFocus, afterFocus: afterFocus),
+        Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
+            child: Column(
+              children: [
+                _focusBtn(beforeFocus, 'Before Rail', () {}),
+                MessageNavRail(
+                  nodes: nodes,
+                  visible: false,
+                  reduceMotionOverride: true,
+                  onJumpTop: () {},
+                  onJumpPrev: () {},
+                  onJumpNext: () {},
+                  onJumpLatest: () {},
+                  onJumpToIndex: (_) {},
+                ),
+                _focusBtn(afterFocus, 'After Rail', () {}),
+              ],
+            ),
+          ),
+        ),
         size: const Size(800, 600),
         settle: true,
       );
@@ -637,74 +642,79 @@ void main() {
   );
 
   testWidgets(
-    'MessageNavRail with revealOnFocus opens on Tab, keeps rail visible across Map Escape, and hides on blur',
+    'ComposerTriggerMenu and localized technical summaries isolate LTR runs in Arabic RTL',
     (tester) async {
-      final beforeFocus = FocusNode(debugLabel: 'before_rail');
-      final afterFocus = FocusNode(debugLabel: 'after_rail');
-      final focusEvents = <bool>[];
-      addTearDown(() {
-        beforeFocus.dispose();
-        afterFocus.dispose();
-      });
-
+      late BistreLocalizationController arL10n;
       await pumpFresh(
         tester,
-        _navRailFocusHarness(
-          beforeFocus: beforeFocus,
-          afterFocus: afterFocus,
-          revealOnFocus: true,
-          onFocusChanged: focusEvents.add,
+        Builder(
+          builder: (context) {
+            arL10n = BistreLocalizations.of(context);
+            return ComposerTriggerMenu(
+              title: 'الأوامر',
+              selectedIndex: 0,
+              reduceMotionOverride: true,
+              onSelect: (_) {},
+              onHoverIndex: (_) {},
+              items: const [
+                ComposerTriggerItem(
+                  token: '/rewind',
+                  label: '/rewind',
+                  description: 'العودة إلى نقطة سابقة',
+                  icon: BistreUiIcon.rewind,
+                ),
+                ComposerTriggerItem(
+                  token: '@file main.dart ',
+                  label: 'main.dart',
+                  description: '/workspace/bistre/apps',
+                  icon: BistreUiIcon.document,
+                  descriptionDirection: TextDirection.ltr,
+                ),
+              ],
+            );
+          },
         ),
-        size: const Size(800, 600),
-        settle: true,
+        locale: 'ar',
       );
-
-      final railExclude = tester.widget<ExcludeFocus>(
-        find
-            .descendant(
-              of: find.byType(MessageNavRail),
-              matching: find.byType(ExcludeFocus),
-            )
-            .first,
+      TextDirection? dirOf(String text) =>
+          tester.widget<Text>(find.text(text)).textDirection;
+      expect(dirOf('/rewind'), TextDirection.ltr);
+      expect(dirOf('العودة إلى نقطة سابقة'), isNull);
+      expect(dirOf('main.dart'), TextDirection.ltr);
+      expect(dirOf('/workspace/bistre/apps'), TextDirection.ltr);
+      final reqUrl = arL10n.t(L10nKey.settingsProviderRequestsGoTo, {
+        'url': arL10n.isolateLtr('https://api.example.test/v1/chat'),
+      });
+      final unreachable = arL10n.t(L10nKey.providerSetupErrorUnreachable, {
+        'provider': 'Ollama',
+        'host': arL10n.isolateLtr('127.0.0.1:11434'),
+      });
+      expect(reqUrl, contains('\u2066https://api.example.test/v1/chat\u2069'));
+      expect(unreachable, contains('\u2066127.0.0.1:11434\u2069'));
+      String headerFor(String tool, String argsJson) => consequenceHeaderLabel(
+        steps: [
+          ToolTimelineStep(
+            entry: ToolActivityEntry(
+              id: 't-$tool',
+              toolName: tool,
+              summary: '',
+              status: 'done',
+              argumentsJson: argsJson,
+            ),
+          ),
+        ],
+        totalDurationMs: 1000,
+        isStreaming: false,
+        l10n: arL10n,
       );
-      expect(railExclude.excluding, isFalse);
-      expect(isNavRailVisible(tester), isFalse);
-
-      beforeFocus.requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(isNavRailVisible(tester), isTrue);
-      expect(focusEvents.last, isTrue);
-
-      // Tab twice more to reach the Message Map trigger (3rd of 5 rail buttons).
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      final mapBtnFocus = FocusManager.instance.primaryFocus;
-      expect(mapBtnFocus, isNotNull);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreOverlayFocusTrap), findsOneWidget);
-      expect(isNavRailVisible(tester), isTrue);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreOverlayFocusTrap), findsNothing);
-      expect(isNavRailVisible(tester), isTrue);
-      expect(FocusManager.instance.primaryFocus, equals(mapBtnFocus));
-
-      // Tab past the remaining two rail buttons onto afterFocus.
-      for (var i = 0; i < 3; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pump();
+      for (final (tool, args, expected) in const [
+        ('edit_file', '{"path":"lib/main.dart"}', 'main.dart'),
+        ('shell', '{"command":"cargo test --locked"}', 'cargo test --locked'),
+        ('read_file', '{"path":"docs/DESIGN.md"}', 'DESIGN.md'),
+        ('mcp_lookup', '{"path":"src/app.rs"}', 'src/app.rs'),
+      ]) {
+        expect(headerFor(tool, args), contains('\u2066$expected\u2069'));
       }
-      await tester.pumpAndSettle();
-      expect(afterFocus.hasFocus, isTrue);
-      expect(isNavRailVisible(tester), isFalse);
-      expect(focusEvents.last, isFalse);
     },
   );
 }
