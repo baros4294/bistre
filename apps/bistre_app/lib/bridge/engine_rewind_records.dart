@@ -1,7 +1,5 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
+import 'engine_thread_records.dart' show frbRpcObj, frbRpcRaw;
 
 enum EngineRewindMode {
   codeAndConversation('code_and_conversation'),
@@ -112,33 +110,22 @@ abstract interface class EngineRewindGateway {
 }
 
 mixin FrbRewindRpcMixin {
-  Future<Object?> _rewindRaw(String method, List<Object?> params) async =>
-      jsonDecode(
-        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
-      );
-
-  Future<T> _rewindObj<T>(
-    String method,
-    List<Object?> params,
-    T Function(Map<String, Object?>) parse,
-  ) async => parse((await _rewindRaw(method, params))! as Map<String, Object?>);
-
   Future<String> rewindCheckpoint({
     required String workspaceRoot,
     required String checkpointId,
   }) async =>
-      (await _rewindRaw('rewind_checkpoint', [workspaceRoot, checkpointId]))!
+      (await frbRpcRaw('rewind_checkpoint', [workspaceRoot, checkpointId]))!
           as String;
 
   Future<EngineRewindPreview> previewRewind({
     required String threadId,
     required String workspaceRoot,
     required EngineRewindTarget target,
-  }) => _rewindObj('preview_rewind', [
+  }) => frbRpcObj('preview_rewind', EngineRewindPreview.fromJson, [
     threadId,
     workspaceRoot,
     target.toJson(),
-  ], EngineRewindPreview.fromJson);
+  ]);
 
   Future<EngineRewindResult> executeRewind({
     required String threadId,
@@ -147,12 +134,12 @@ mixin FrbRewindRpcMixin {
     required EngineRewindMode mode,
     List<String> overwriteConflictPaths = const [],
     List<String> skipPaths = const [],
-  }) => _rewindObj('execute_rewind', [
+  }) => frbRpcObj('execute_rewind', EngineRewindResult.fromJson, [
     threadId,
     workspaceRoot,
     target.toJson(),
     mode.wire,
     overwriteConflictPaths,
     skipPaths,
-  ], EngineRewindResult.fromJson);
+  ]);
 }

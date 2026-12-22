@@ -1600,6 +1600,7 @@ enum L10nKey {
   subagentConflictApply('subagent.conflict.apply'),
   subagentConflictContinueResolve('subagent.conflict.continue_resolve'),
   subagentConflictDiscard('subagent.conflict.discard'),
+  subagentConflictDiscardConfirm('subagent.conflict.discard_confirm'),
   subagentConflictFilesChanged('subagent.conflict.files_changed'),
   subagentConflictNoDiff('subagent.conflict.no_diff'),
   subagentConflictOpen('subagent.conflict.open'),
