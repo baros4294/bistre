@@ -78,13 +78,13 @@ impl SpendReservation {
     }
 
     /// Loads daily/thread spend limits, verifies pricing when capped, and reserves wallet spend.
+    /// Pass `Some(MoneyMicros::ZERO)` for `estimate` when unpriced requests are allowed.
     pub(crate) fn reserve_capped(
         storage: &Arc<StorageHandle>,
         thread_id: Option<&str>,
         provider_id: String,
         model: String,
         estimate: Option<MoneyMicros>,
-        allow_unpriced: bool,
         purpose: SpendPurpose,
     ) -> BistreResult<Self> {
         let settings = storage.load_settings().map_err(|err| {
@@ -101,7 +101,7 @@ impl SpendReservation {
         let capped = settings.wallet_daily_ceiling_micros.is_some() || chat_cap.is_some();
         let amount = match estimate {
             Some(cost) => cost,
-            None if capped && !allow_unpriced => {
+            None if capped => {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::WalletPriceUnknown,
                     "price_unknown",

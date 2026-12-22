@@ -373,13 +373,16 @@ fn reserve(
     if crate::net::is_loopback_url(&turn.provider.base_url) {
         return Ok(None);
     }
+    let estimate = estimate.or_else(|| {
+        crate::turn_context::unpriced_allowed(turn.services, turn.thread_id)
+            .then_some(MoneyMicros::ZERO)
+    });
     crate::wallet::SpendReservation::reserve_capped(
         turn.storage,
         Some(turn.thread_id),
         turn.provider.id.clone(),
         turn.model.to_owned(),
         estimate,
-        crate::turn_context::unpriced_allowed(turn.services, turn.thread_id),
         SpendPurpose::Chat,
     )
     .map(Some)

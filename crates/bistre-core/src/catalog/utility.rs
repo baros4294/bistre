@@ -291,7 +291,6 @@ impl InProcessEngine {
             provider.id.clone(),
             model.to_owned(),
             providers::estimate_cost_micros(provider, rates, &est_usage),
-            false,
             slot.purpose(),
         )
         .map(Some)

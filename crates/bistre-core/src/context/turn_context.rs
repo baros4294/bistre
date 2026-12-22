@@ -356,13 +356,14 @@ pub(crate) async fn reserve_paid_request(
         let scaled = cost.as_micros().saturating_mul(mult).saturating_add(999) / 1_000;
         MoneyMicros::from_micros(scaled)
     });
+    let estimate =
+        estimate.or_else(|| unpriced_allowed(services, thread_id).then_some(MoneyMicros::ZERO));
     let reservation = wallet::SpendReservation::reserve_capped(
         storage,
         Some(thread_id),
         provider.id.clone(),
         model.to_owned(),
         estimate,
-        unpriced_allowed(services, thread_id),
         purpose,
     )?;
     Ok((reservation, estimate_usage.input_tokens))
