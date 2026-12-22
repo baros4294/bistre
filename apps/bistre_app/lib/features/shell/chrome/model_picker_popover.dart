@@ -122,6 +122,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         key: ValueKey('model_picker_${menuId}_filter'),
         label: label,
         compact: true,
+        expanded: _openFilterMenu == menuId,
         trailing:
             (_openFilterMenu == menuId
                     ? BistreUiIcon.chevronUp

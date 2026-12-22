@@ -98,8 +98,7 @@ class ChatHeaderActions extends StatelessWidget {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
-      active: active ?? false,
-      toggled: active,
+      active: active,
       semanticsLabel: label,
       tooltip: sc == null
           ? null

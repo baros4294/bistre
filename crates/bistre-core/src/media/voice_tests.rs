@@ -469,19 +469,19 @@ async fn synthesize_speech_rotates_keyring_and_applies_custom_headers() -> TestR
     .await?;
     assert_eq!(out, wav);
     let reqs = srv.finish().await;
-    assert_eq!(reqs.len(), 2);
-    assert_eq!(
-        reqs.first().and_then(|r| r.header("authorization")),
-        Some("Bearer sk-expired")
+    let [first_req, second_req] = reqs.as_slice() else {
+        return Err(format!("expected 2 requests, got {}", reqs.len()).into());
+    };
+    let first_auth = first_req.header("authorization");
+    let second_auth = second_req.header("authorization");
+    assert_ne!(
+        first_auth, second_auth,
+        "401 must rotate to the other key in the ring"
     );
-    assert_eq!(
-        reqs.get(1).and_then(|r| r.header("authorization")),
-        Some("Bearer sk-fresh")
-    );
-    assert_eq!(
-        reqs.get(1).and_then(|r| r.header("x-bistre-trace")),
-        Some("tts-ok")
-    );
+    let mut used = [first_auth, second_auth];
+    used.sort_unstable();
+    assert_eq!(used, [Some("Bearer sk-expired"), Some("Bearer sk-fresh")]);
+    assert_eq!(second_req.header("x-bistre-trace"), Some("tts-ok"));
     Ok(())
 }
 

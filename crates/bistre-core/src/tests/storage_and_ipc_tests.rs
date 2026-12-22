@@ -225,6 +225,11 @@ async fn engine_lightweight_queries_and_lazy_checkpoints() -> TestResult {
         engine.get_checkpoint_blob(cp.id).await?.map(|b| b.len()),
         Some(2048)
     );
+    assert_eq!(engine.list_unread_done_summary().await?, Vec::new());
+    engine.storage.set_kv_meta(
+        format!("thread.last_viewed_rev:{}", thread.id),
+        "0".to_owned(),
+    )?;
     assert_eq!(engine.list_unread_done_summary().await?.len(), 1);
     Ok(())
 }

@@ -120,7 +120,7 @@ void main() {
       body: (i) => 'm$i',
     );
     await _open(t, gw3, layout: ShellLayout.desktop, (s) async {
-      await s.controller.loadAllEarlierNodes();
+      await s.controller.loadEarlierUntil(() => false);
       final before = s.controller.debugBranchIndexBuilds;
       for (final n in s.controller.visibleBranchNodes) {
         s.controller.branchInfoFor(n);
@@ -161,7 +161,7 @@ void main() {
       await s.controller.regenerateFromAssistantNode(before);
       await _settle(t);
       expect(
-        (s.controller.toastKey, s.controller.toastActionKey),
+        (s.controller.toastKey, s.controller.toast.value?.actionKey),
         (L10nKey.toastRegenerated, L10nKey.toastRegeneratedPrevious),
       );
       expect(lastReply().id, isNot(before.id));
