@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub mod atomic_io;
 pub use atomic_io::{
     TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir,
-    restrict_file_permissions, unique_sibling_tmp,
+    restrict_file_permissions, sync_parent_dir, unique_sibling_tmp,
 };
 pub mod dialect;
 pub use dialect::{

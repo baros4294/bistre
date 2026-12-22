@@ -15,11 +15,11 @@ use rusqlite::Connection;
 
 use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
 use crate::durability::{
-    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, map_sqlite_err,
-    open_readonly_connection, verify_db_integrity,
+    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, map_sqlite_err, verify_db_integrity,
 };
 use crate::harness_recovery::EventReplayRing;
 use crate::maintenance::backup::cleanup_orphaned_logs;
+use crate::read_pool::ReadPool;
 use crate::{StorageHandle, WriterMessage, now_unix_ms};
 
 pub(crate) const KV_CLEAN_SHUTDOWN_KEY: &str = "storage.clean_shutdown";
@@ -226,6 +226,7 @@ pub(crate) fn evaluate_startup_integrity(
 impl PostBootState {
     pub(crate) fn spawn(
         db_path: PathBuf,
+        read_pool: ReadPool,
         outcome: &StartupCheckOutcome,
         writer_tx: mpsc::SyncSender<WriterMessage>,
         event_ring: Arc<EventReplayRing>,
@@ -250,6 +251,7 @@ impl PostBootState {
                 run_post_boot_pass(
                     &worker_signal,
                     &db_path,
+                    &read_pool,
                     need_check,
                     &writer_tx,
                     &worker_shared,
@@ -301,6 +303,7 @@ fn is_cancelled(signal: &(Mutex<PostBootSignal>, Condvar)) -> bool {
 fn run_post_boot_pass(
     signal: &(Mutex<PostBootSignal>, Condvar),
     db_path: &Path,
+    read_pool: &ReadPool,
     need_deferred_integrity: bool,
     writer_tx: &mpsc::SyncSender<WriterMessage>,
     shared: &IntegrityShared,
@@ -326,10 +329,10 @@ fn run_post_boot_pass(
     if is_cancelled(signal) {
         return;
     }
-    let Ok(ro_conn) = open_readonly_connection(db_path).inspect_err(|err| {
+    let Ok(ro_conn) = read_pool.checkout().inspect_err(|err| {
         tracing::warn!(
             key = err.key.as_key(),
-            "post-boot maintenance could not open read-only connection"
+            "post-boot maintenance could not check out pooled reader"
         );
     }) else {
         return;

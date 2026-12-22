@@ -103,9 +103,8 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
 const WRITER_QUEUE_CAP: usize = 256;
 
 /// Startup flags passed into [`run_writer_loop`].
-#[derive(Clone, Copy)]
 pub(crate) struct WriterLoopFlags {
-    pub(crate) fts_secure_delete: bool,
+    pub(crate) fts_secure_delete: Arc<AtomicBool>,
     pub(crate) clean_shutdown_active: bool,
 }
 
@@ -167,7 +166,7 @@ pub(crate) fn run_writer_loop(
                     && let Err(err) = run_pending_forensic_scrub_with_quiesce(
                         conn,
                         db_path,
-                        fts_secure_delete,
+                        fts_secure_delete.load(Ordering::Acquire),
                         Some(read_pool),
                         Some(has_pre_migration_backups),
                     )
@@ -202,7 +201,7 @@ pub(crate) fn run_writer_loop(
                         if let Err(err) = run_pending_forensic_scrub_with_quiesce(
                             conn,
                             db_path,
-                            fts_secure_delete,
+                            fts_secure_delete.load(Ordering::Acquire),
                             None,
                             Some(has_pre_migration_backups),
                         ) {
@@ -328,7 +327,7 @@ impl StorageHandle {
     pub fn flush_forensic_scrub(&self) -> BistreResult<()> {
         let db_path = self.db_path.clone();
         let read_pool = self.read_pool.clone();
-        let fts_secure_delete = self.fts_secure_delete;
+        let fts_secure_delete = self.fts_secure_delete.load(Ordering::Acquire);
         let deadline = Arc::clone(&self.forensic_scrub_deadline);
         let has_pre_mig = Arc::clone(&self.has_pre_migration_backups);
         self.write(move |conn| {

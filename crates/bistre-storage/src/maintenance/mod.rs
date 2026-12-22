@@ -42,14 +42,29 @@ impl StorageHandle {
         vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
     }
 
-    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
-    /// atomically replaces the live SQLite database from `src_path`.
-    pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+    /// Stages, validates, and migrates `src_path` into a private sibling temp file without
+    /// modifying live state, applying optional `kv_overrides` before sealing.
+    pub fn stage_restore_database(
+        &self,
+        src_path: &Path,
+        kv_overrides: &[(&str, &str)],
+    ) -> BistreResult<restore::StagedDatabaseRestore> {
+        if self.writer_poisoned.load(Ordering::Acquire) {
+            return Err(crate::writer_poisoned_error());
+        }
+        restore::stage_and_validate_backup_with_kv(src_path, &self.db_path, kv_overrides)
+    }
+
+    /// Commits a previously staged database restore onto the live database, updating all
+    /// writer-derived invariants (`latest_cursor`, `fts_stale`, `fts_secure_delete`).
+    pub fn commit_staged_restore(
+        &self,
+        staged: restore::StagedDatabaseRestore,
+    ) -> BistreResult<RestoreDatabaseResult> {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
         self.post_boot.cancel_and_join();
-        let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
         *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
@@ -57,13 +72,28 @@ impl StorageHandle {
         let scrub_deadline = Arc::clone(&self.forensic_scrub_deadline);
         let swapped = self.write_conn_slot(move |writer_conn| {
             *lock_or_recover(&scrub_deadline, "forensic_scrub_deadline") = None;
-            restore::swap_live_database(writer_conn, &db_path, staged)
+            restore::swap_live_database(writer_conn, &db_path, staged.staged)
         })?;
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.fts_secure_delete
+            .store(swapped.fts_secure_delete, Ordering::Release);
+        self.has_pre_migration_backups
+            .store(true, Ordering::Release);
         self.event_ring.clear();
         Ok(restore::build_restore_result(&swapped))
+    }
+
+    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
+    /// atomically replaces the live SQLite database from `src_path`.
+    pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+        if self.writer_poisoned.load(Ordering::Acquire) {
+            return Err(crate::writer_poisoned_error());
+        }
+        self.post_boot.cancel_and_join();
+        let staged = self.stage_restore_database(src_path, &[])?;
+        self.commit_staged_restore(staged)
     }
 
     /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and

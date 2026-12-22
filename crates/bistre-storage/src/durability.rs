@@ -250,7 +250,7 @@ pub(crate) fn finalize_forensic_delete(
     checkpoint_truncate_checked_with_pool(conn, 8, read_pool)?;
     let should_prune = has_pre_migration_backups.is_none_or(|flag| flag.load(Ordering::Acquire));
     if should_prune {
-        crate::backup::prune_pre_migration_backups(db_path, 0);
+        crate::backup::prune_all_forensic_backups(db_path);
         if let Some(flag) = has_pre_migration_backups {
             flag.store(false, Ordering::Release);
         }

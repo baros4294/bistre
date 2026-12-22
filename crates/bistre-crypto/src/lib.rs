@@ -243,25 +243,80 @@ fn reject_reserved(key: &str) -> BistreResult<()> {
     Ok(())
 }
 
+/// Opaque sealed snapshot of a [`LocalSecretVault`] map for transactional rollback.
+#[derive(Debug, Clone)]
+pub struct VaultSnapshot(BTreeMap<String, String>);
+
 impl LocalSecretVault {
+    fn seal_entry(&self, key: &str, secret: &[u8]) -> BistreResult<String> {
+        match &self.protection {
+            #[cfg(windows)]
+            VaultProtection::Dpapi => Ok(hex::encode(protect_bytes(secret)?)),
+            VaultProtection::Sealed(vault_key) => sealed::seal(vault_key, key, secret),
+            VaultProtection::Unavailable => Err(BistreError::with_detail(
+                DiagnosticKey::CryptoVaultUnavailable,
+                "no_vault_key",
+            )),
+        }
+    }
+
+    /// Verifies that the vault has an active write protection backend and can read its backing map.
+    pub fn ensure_writable(&self) -> BistreResult<()> {
+        if matches!(self.protection, VaultProtection::Unavailable) {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::CryptoVaultUnavailable,
+                "no_vault_key",
+            ));
+        }
+        let _guard = self.lock();
+        self.read_map().map(|_| ())
+    }
+
+    /// Captures the current sealed vault map for rollback if a later multi-store commit step fails.
+    pub fn snapshot_raw(&self) -> BistreResult<VaultSnapshot> {
+        let _guard = self.lock();
+        Ok(VaultSnapshot(self.read_map()?))
+    }
+
+    /// Atomically restores the sealed vault map captured by [`Self::snapshot_raw`].
+    pub fn restore_snapshot(&self, snapshot: &VaultSnapshot) -> BistreResult<()> {
+        let _guard = self.lock();
+        self.write_map(&snapshot.0)
+    }
+
     /// Stores `secret` under `key` using the active platform protection backend.
     pub fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()> {
-        reject_reserved(key)?;
+        self.put_batch(&[(key, secret)])
+    }
+
+    /// Atomically seals and commits all `(key, secret)` entries in a single vault map write.
+    pub fn put_batch(&self, entries: &[(&str, &[u8])]) -> BistreResult<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        for (key, _) in entries {
+            reject_reserved(key)?;
+        }
         let _guard = self.lock();
-        let value = match &self.protection {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => hex::encode(protect_bytes(secret)?),
-            VaultProtection::Sealed(vault_key) => sealed::seal(vault_key, key, secret)?,
-            VaultProtection::Unavailable => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    "no_vault_key",
-                ));
-            }
-        };
         let mut map = self.read_map()?;
-        map.insert(key.to_owned(), value);
+        for (key, secret) in entries {
+            let value = self.seal_entry(key, secret)?;
+            map.insert((*key).to_owned(), value);
+        }
         self.write_map(&map)
+    }
+
+    /// Lists all non-reserved vault keys matching any prefix in `prefixes`.
+    pub fn list_keys_with_prefixes(&self, prefixes: &[&str]) -> BistreResult<Vec<String>> {
+        let _guard = self.lock();
+        let map = self.read_map()?;
+        Ok(map
+            .keys()
+            .filter(|k| {
+                !k.starts_with(RESERVED_PREFIX) && prefixes.iter().any(|p| k.starts_with(p))
+            })
+            .cloned()
+            .collect())
     }
 
     /// Reads and unprotects `key` from the local vault.
@@ -436,132 +491,4 @@ fn unprotect_bytes(cipher: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    // Official minisign-verify 0.3.0 RFC test vector (payload = b"test").
-    const TEST_PK: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
-    const TEST_SIG: &str = "untrusted comment: signature from minisign secret key\n\
-RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\n\
-trusted comment: timestamp:1633700835\tfile:test\tprehashed\n\
-wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==";
-
-    #[test]
-    fn minisign_valid_signature_succeeds() {
-        let res = verify_minisign_bytes(TEST_PK, b"test", TEST_SIG);
-        assert!(res.is_ok());
-    }
-
-    #[test]
-    fn minisign_tampered_payload_fails() {
-        let res = verify_minisign_bytes(TEST_PK, b"tampered", TEST_SIG);
-        assert_eq!(
-            res.err().map(|e| e.key),
-            Some(DiagnosticKey::CryptoSignatureInvalid)
-        );
-    }
-
-    #[test]
-    fn minisign_wrong_key_fails() {
-        let wrong_pk = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO4";
-        let res = verify_minisign_bytes(wrong_pk, b"test", TEST_SIG);
-        assert_eq!(
-            res.err().map(|e| e.key),
-            Some(DiagnosticKey::CryptoSignatureInvalid)
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn local_secret_vault_persists_and_encrypts_on_windows() -> TestResult {
-        let dir = tempdir()?;
-
-        let secret = b"sk-test-local-vault-secret-987654";
-        let vault = LocalSecretVault::open(dir.path(), None)?;
-
-        assert!(vault.put("provider:openai", secret).is_ok());
-        assert!(vault.contains("provider:openai")?);
-
-        // Reopen fresh handle to verify durability across restarts.
-        let reopened = LocalSecretVault::open(dir.path(), None)?;
-        let decrypted = reopened.get("provider:openai")?;
-        assert_eq!(
-            decrypted.as_deref().map(Vec::as_slice),
-            Some(secret.as_slice())
-        );
-
-        let raw = std::fs::read_to_string(dir.path().join("bistre_vault.dpapi.json"))?;
-        {
-            assert!(!raw.contains("sk-test-local-vault-secret-987654"));
-            assert!(!raw.contains(&hex::encode(secret)));
-        }
-
-        assert!(reopened.delete("provider:openai").is_ok());
-        assert_eq!(reopened.get("provider:openai")?, None);
-        Ok(())
-    }
-
-    fn sealed_vault(dir: &Path, key: &[u8; 32]) -> Result<LocalSecretVault, BistreError> {
-        LocalSecretVault::open(dir, Some(VaultKey::from_slice(key)?))
-    }
-
-    #[test]
-    fn sealed_vault_encrypts_at_rest_and_survives_reopen() -> TestResult {
-        let dir = tempdir()?;
-        let secret = b"sk-test-sealed-secret-112233";
-        let vault = sealed_vault(dir.path(), &[7_u8; 32])?;
-        vault.put("provider:openai", secret)?;
-
-        let raw = std::fs::read_to_string(dir.path().join("bistre_vault.local.json"));
-        assert!(raw.as_ref().is_ok_and(|r| !r.contains(&hex::encode(secret))
-            && !r.contains("sk-sealed-secret")
-            && r.contains(sealed::SEALED_PREFIX)));
-
-        let reopened = sealed_vault(dir.path(), &[7_u8; 32])?;
-        let got = reopened.get("provider:openai")?;
-        assert_eq!(got.as_deref().map(Vec::as_slice), Some(secret.as_slice()));
-        assert!(vault.put(KEY_CHECK_ENTRY, b"x").is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn plaintext_entries_from_older_versions_are_encrypted_on_open() -> TestResult {
-        let dir = tempdir()?;
-        let secret = b"sk-test-legacy-plaintext-445566";
-        let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(secret));
-        assert!(
-            bistre_protocol::atomic_io::atomic_write_bytes(
-                &dir.path().join("bistre_vault.local.json"),
-                legacy.as_bytes()
-            )
-            .is_ok()
-        );
-
-        let vault = sealed_vault(dir.path(), &[9_u8; 32])?;
-        let got = vault.get("provider:openai")?;
-        assert_eq!(got.as_deref().map(Vec::as_slice), Some(secret.as_slice()));
-        let raw = std::fs::read_to_string(dir.path().join("bistre_vault.local.json"));
-        assert!(raw.is_ok_and(|r| !r.contains(&hex::encode(secret))));
-        Ok(())
-    }
-
-    #[test]
-    fn a_changed_key_sets_the_old_vault_aside_instead_of_failing() -> TestResult {
-        let dir = tempdir()?;
-        sealed_vault(dir.path(), &[1_u8; 32])?.put("provider:openai", b"sk-old")?;
-
-        let second = sealed_vault(dir.path(), &[2_u8; 32])?;
-        assert_eq!(second.get("provider:openai")?, None);
-        let set_aside = std::fs::read_dir(dir.path()).map(|entries| {
-            entries
-                .flatten()
-                .any(|e| e.file_name().to_string_lossy().contains(".key-mismatch-"))
-        });
-        assert!(set_aside.is_ok_and(|found| found));
-        second.put("provider:openai", b"sk-new")?;
-        Ok(())
-    }
-}
+mod tests;

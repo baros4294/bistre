@@ -80,6 +80,7 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use maintenance::post_boot::{IntegrityFaultListener, StartupIntegrityMode};
+pub use maintenance::restore::StagedDatabaseRestore;
 pub use migrations::scoped_search::ScopedHistoryQuery;
 pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
@@ -151,8 +152,8 @@ pub struct StorageHandle {
     post_boot: post_boot::PostBootState,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
-    /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
-    fts_secure_delete: bool,
+    /// Whether `nodes_fts` accepted `secure-delete = 1` at open or latest restore.
+    fts_secure_delete: Arc<AtomicBool>,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
@@ -209,14 +210,14 @@ impl StorageHandle {
         // Rebuild any stale FTS5 index BEFORE enabling `secure-delete = 1` so the rebuild never
         // resets `secure-delete` back to default (`R2-S5`).
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
-        let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
+        let fts_secure_delete = Arc::new(AtomicBool::new(enable_fts5_secure_delete(&writer_conn)?));
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
         // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
         forensic_scrub::run_pending_forensic_scrub_with_quiesce(
             &writer_conn,
             &db_path,
-            fts_secure_delete,
+            fts_secure_delete.load(Ordering::Acquire),
             None,
             Some(&has_pre_migration_backups),
         )?;
@@ -226,7 +227,7 @@ impl StorageHandle {
 
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
         let loop_flags = forensic_scrub::WriterLoopFlags {
-            fts_secure_delete,
+            fts_secure_delete: Arc::clone(&fts_secure_delete),
             clean_shutdown_active: startup.clean_shutdown_active,
         };
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
@@ -242,6 +243,7 @@ impl StorageHandle {
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
         let post_boot = post_boot::PostBootState::spawn(
             db_path.clone(),
+            read_pool.clone(),
             &startup,
             writer_tx.clone(),
             Arc::clone(&event_ring),

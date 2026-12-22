@@ -43,17 +43,37 @@ pub(crate) fn check_schema_version(conn: &Connection) -> BistreResult<Option<u32
 /// [`CURRENT_SCHEMA_VERSION`] in one atomic `BEGIN IMMEDIATE` transaction with a single
 /// `PRAGMA integrity_check` before committing `CURRENT_SCHEMA_VERSION` (`D3-01`, `D3-02`, `R2-S10`).
 pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
+    run_migrations_with_mode(conn, db_path, false)
+}
+
+/// Runs Expand-Contract migrations on a private staged database copy without acquiring a
+/// `.migrate.lock` file or writing `.pre-v*.bak` snapshots.
+pub(crate) fn run_migrations_staged(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
+    run_migrations_with_mode(conn, db_path, true)
+}
+
+fn run_migrations_with_mode(
+    conn: &mut Connection,
+    db_path: &Path,
+    staged: bool,
+) -> BistreResult<bool> {
     if check_schema_version(conn)?.is_none() {
         return Ok(false);
     }
-    // Serialize pre-migration backup + migration steps via an advisory lock file (`D3-01`).
-    let _mig_lock = crate::backup::acquire_migration_lock(db_path)?;
+    let _mig_lock = if staged {
+        None
+    } else {
+        // Serialize pre-migration backup + migration steps via an advisory lock file (`D3-01`).
+        Some(crate::backup::acquire_migration_lock(db_path)?)
+    };
     let Some(v) = check_schema_version(conn)? else {
         return Ok(false);
     };
 
-    // Create pre-migration snapshot strictly OUTSIDE any SQLite transaction (`D3-01`).
-    crate::backup::backup_before_migration_unlocked(conn, db_path, v)?;
+    if !staged {
+        // Create pre-migration snapshot strictly OUTSIDE any SQLite transaction (`D3-01`).
+        crate::backup::backup_before_migration_unlocked(conn, db_path, v)?;
+    }
 
     let tx = durability::immediate_tx(conn)?;
     let tx_v: u32 = tx
@@ -71,8 +91,10 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
         .map_err(map_sqlite_err)?;
     tx.commit().map_err(map_sqlite_err)?;
 
-    // Bound pre-migration backup retention after verified migration (`D3-04`, `A-121`).
-    crate::backup::prune_pre_migration_backups(db_path, 1);
+    if !staged {
+        // Bound pre-migration backup retention after verified migration (`D3-04`, `A-121`).
+        crate::backup::prune_pre_migration_backups(db_path, 1);
+    }
     Ok(true)
 }
 

@@ -3,17 +3,20 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
-    restrict_file_permissions, unique_sibling_tmp,
+    restrict_file_permissions, sync_parent_dir, unique_sibling_tmp,
 };
-use rusqlite::{Connection, OpenFlags, backup::Backup};
+use rusqlite::{
+    Connection, OpenFlags,
+    backup::{Backup, StepResult},
+};
 
 use crate::durability::{
-    STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix, classify_storage_error,
-    map_sqlite_err,
+    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix,
+    classify_storage_error, map_sqlite_err, open_readonly_connection,
 };
 
 /// Maximum orphaned `task_logs/` files removed in a single bounded maintenance pass (`D3-04`).
@@ -44,15 +47,36 @@ pub(crate) fn acquire_migration_lock(db_path: &Path) -> BistreResult<std::fs::Fi
 const BACKUP_PAGES_PER_STEP: i32 = 256;
 /// Brief pause between backup steps when concurrent writers contend on the source WAL.
 const BACKUP_STEP_PAUSE: Duration = Duration::from_millis(5);
+/// Maximum contention/non-progress retries permitted during one online backup.
+pub(crate) const MAX_BACKUP_BUSY_RETRIES: u32 = 200;
+/// Maximum wall-clock duration permitted for one online backup before returning `StorageBusy`.
+pub(crate) const MAX_BACKUP_WALL_TIME: Duration = Duration::from_secs(30);
 
 /// Writes an atomic, WAL-consistent SQLite backup snapshot outside any transaction using
 /// SQLite's online `rusqlite::backup::Backup` API. Natively supports non-UTF-8 destination paths
-/// (`A-171`), enforces `0o600` permissions (`A-049`), and unlinks partial outputs on failure
-/// including `SQLITE_FULL` / `ENOSPC` (`D3-04`).
+/// (`A-171`), enforces `0o600` permissions (`A-049`), runs `PRAGMA quick_check` before rename,
+/// fsyncs the destination directory, and unlinks partial outputs on failure including
+/// `SQLITE_FULL` / `ENOSPC` (`D3-04`).
 pub(crate) fn vacuum_into_atomic(
     conn: &Connection,
     dest: &Path,
     err_key: DiagnosticKey,
+) -> BistreResult<()> {
+    vacuum_into_atomic_with_budget(
+        conn,
+        dest,
+        err_key,
+        MAX_BACKUP_BUSY_RETRIES,
+        MAX_BACKUP_WALL_TIME,
+    )
+}
+
+pub(crate) fn vacuum_into_atomic_with_budget(
+    conn: &Connection,
+    dest: &Path,
+    err_key: DiagnosticKey,
+    max_busy_retries: u32,
+    max_duration: Duration,
 ) -> BistreResult<()> {
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
@@ -62,27 +86,61 @@ pub(crate) fn vacuum_into_atomic(
     let tmp = unique_sibling_tmp(dest);
     let mut tmp_guard = TempFileGuard::new(tmp.clone());
 
-    if let Err(err) = run_online_backup(conn, &tmp, err_key) {
+    if let Err(err) =
+        run_online_backup_with_budget(conn, &tmp, err_key, max_busy_retries, max_duration)
+    {
         remove_sqlite_sidecars(&tmp);
         return Err(err);
     }
 
-    restrict_file_permissions(&tmp)
-        .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&tmp)
-        .and_then(|f| f.sync_all())
-        .map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
-    std::fs::rename(&tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
+    finalize_backup_temp_file(&tmp, dest, err_key)?;
     tmp_guard.disarm();
     Ok(())
 }
 
-fn run_online_backup(
+/// Verifies `PRAGMA quick_check`, enforces `0o600`, `sync_all`, atomic rename, and parent-dir
+/// `fsync` on a staged backup file.
+pub(crate) fn finalize_backup_temp_file(
+    tmp: &Path,
+    dest: &Path,
+    err_key: DiagnosticKey,
+) -> BistreResult<()> {
+    if let Err(err) = verify_backup_quick_check(tmp) {
+        remove_sqlite_sidecars(tmp);
+        return Err(err);
+    }
+    restrict_file_permissions(tmp)
+        .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(tmp)
+        .and_then(|f| f.sync_all())
+        .map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
+    std::fs::rename(tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
+    sync_parent_dir(dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_dir_sync"))?;
+    Ok(())
+}
+
+fn verify_backup_quick_check(tmp_path: &Path) -> BistreResult<()> {
+    let ro = open_readonly_connection(tmp_path)?;
+    let status: String = ro
+        .pragma_query_value(None, "quick_check", |r| r.get(0))
+        .map_err(map_sqlite_err)?;
+    if !status.eq_ignore_ascii_case("ok") {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::StorageIoError,
+            format!("{STORAGE_DETAIL_CORRUPT}_quick_check"),
+        ));
+    }
+    Ok(())
+}
+
+fn run_online_backup_with_budget(
     src_conn: &Connection,
     tmp_path: &Path,
     err_key: DiagnosticKey,
+    max_busy_retries: u32,
+    max_duration: Duration,
 ) -> BistreResult<()> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
@@ -94,9 +152,50 @@ fn run_online_backup(
         .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
     let backup = Backup::new(src_conn, &mut dst_conn)
         .map_err(|err| map_backup_sqlite_err(err, err_key, "backup_init"))?;
-    backup
-        .run_to_completion(BACKUP_PAGES_PER_STEP, BACKUP_STEP_PAUSE, None)
-        .map_err(|err| map_backup_sqlite_err(err, err_key, "backup_step"))?;
+    let start = Instant::now();
+    let mut busy_retries = 0_u32;
+    let mut prev_remaining: Option<i32> = None;
+    loop {
+        if start.elapsed() >= max_duration {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::StorageBusy,
+                "backup_timeout",
+            ));
+        }
+        match backup.step(BACKUP_PAGES_PER_STEP) {
+            Ok(StepResult::Done) => break,
+            Ok(_) => {
+                let remaining = backup.progress().remaining;
+                if prev_remaining.is_some_and(|prev| remaining >= prev) {
+                    busy_retries = busy_retries.saturating_add(1);
+                    if busy_retries > max_busy_retries {
+                        return Err(BistreError::with_detail(
+                            DiagnosticKey::StorageBusy,
+                            "backup_busy",
+                        ));
+                    }
+                }
+                prev_remaining = Some(remaining);
+                std::thread::park_timeout(BACKUP_STEP_PAUSE);
+            }
+            Err(rusqlite::Error::SqliteFailure(ffi_err, _))
+                if matches!(
+                    ffi_err.code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                ) =>
+            {
+                busy_retries = busy_retries.saturating_add(1);
+                if busy_retries > max_busy_retries || start.elapsed() >= max_duration {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::StorageBusy,
+                        "backup_busy",
+                    ));
+                }
+                std::thread::park_timeout(BACKUP_STEP_PAUSE);
+            }
+            Err(err) => return Err(map_backup_sqlite_err(err, err_key, "backup_step")),
+        }
+    }
     drop(backup);
     drop(dst_conn);
     Ok(())
@@ -187,6 +286,38 @@ pub(crate) fn backup_before_migration_unlocked(
 /// Removes sibling `<db_name>.pre-v*.bak` backups beyond `keep_latest` (`D3-04`, `A-121`).
 pub(crate) fn prune_pre_migration_backups(db_path: &Path, keep_latest: usize) {
     prune_numbered_backups(db_path, ".pre-v", keep_latest);
+}
+
+/// Removes all retained pre-migration (`.pre-v*.bak`), pre-restore (`.pre-restore-*.bak`),
+/// and orphaned temp-migration (`.tmp.*.pre-v*.bak` / `.<db_name>.*.tmp.pre-v*.bak`) plaintext
+/// database copies during forensic deletion.
+pub(crate) fn prune_all_forensic_backups(db_path: &Path) {
+    prune_pre_migration_backups(db_path, 0);
+    prune_numbered_backups(db_path, ".pre-restore-", 0);
+    let Some(parent) = db_path.parent() else {
+        return;
+    };
+    let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let sibling_tmp_prefix = format!(".{db_name}.");
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let is_leaked_tmp_bak = Path::new(name_str)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"))
+            && ((name_str.starts_with(".tmp.") && name_str.contains(".pre-v"))
+                || (name_str.starts_with(&sibling_tmp_prefix) && name_str.contains(".tmp.pre-v")));
+        if is_leaked_tmp_bak {
+            remove_file_if_exists(&entry.path(), "forensic_leaked_backup");
+        }
+    }
 }
 
 /// Removes sibling `<db_name><infix><number>.bak` backups beyond `keep_latest`.

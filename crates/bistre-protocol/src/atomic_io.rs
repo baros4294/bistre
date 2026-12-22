@@ -73,6 +73,22 @@ pub fn restrict_file_permissions(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Flushes the parent directory entry of `path` to stable storage on Unix after an atomic rename.
+#[cfg(unix)]
+pub fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::File::open(parent)?.sync_all()
+}
+
+/// No-op directory sync on non-Unix platforms (Windows NTFS rename handles directory metadata).
+#[cfg(not(unix))]
+pub fn sync_parent_dir(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io::Result<()> {
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
@@ -104,6 +120,7 @@ fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io:
 
     std::fs::rename(&tmp, dest)?;
     guard.disarm();
+    sync_parent_dir(dest)?;
     Ok(())
 }
 
@@ -136,6 +153,7 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+        sync_parent_dir(&dest)?;
         Ok(())
     }
 }

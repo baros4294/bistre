@@ -370,19 +370,22 @@ async fn pull_with_backend(
         ));
     }
     let plaintext = decrypt_snapshot(passphrase, &ciphertext)?;
+
+    // Preserve this device's sync endpoint/device_id and advance its synced revision
+    // inside the staged DB before live swap so failed pulls never clobber local identity.
+    local_cfg.last_synced_revision = manifest.revision;
+    local_cfg.last_synced_at_ms = crate::turn_context::utc_now_unix_ms();
+    local_cfg.last_synced_hash = manifest.content_hash.clone();
+    let encoded_cfg = serde_json::to_string(&local_cfg)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sync_cfg_encode"))?;
     let restore = unpack_sync_archive(
         data_dir,
         storage,
         vault,
         plaintext.as_slice(),
         local_cfg.include_providers,
+        &[(KV_SYNC_CONFIG_KEY, encoded_cfg.as_str())],
     )?;
-
-    // Preserve this device's sync endpoint/device_id and advance its synced revision.
-    local_cfg.last_synced_revision = manifest.revision;
-    local_cfg.last_synced_at_ms = crate::turn_context::utc_now_unix_ms();
-    local_cfg.last_synced_hash = manifest.content_hash.clone();
-    save_stored_config(storage, &local_cfg)?;
 
     Ok(SyncPullResult { manifest, restore })
 }

@@ -293,6 +293,17 @@ fn swap_rename_failure_rolls_back_and_keeps_writer_operational()
     };
     assert_eq!(err.key, DiagnosticKey::StorageIoError);
     assert_eq!(err.detail_code.as_deref(), Some("restore_swap_rename"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&db_path)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "rolled-back database must retain 0o600 mode");
+    }
+    let tmp_leftovers: Vec<_> = std::fs::read_dir(dir.path())?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(tmp_leftovers.is_empty());
 
     // Writer remains operational and original threads are intact after rollback.
     storage.create_thread(None, "After Rollback", ThreadMode::Act, None, None)?;
@@ -381,5 +392,159 @@ fn swap_and_rollback_failure_poisons_writer_and_fails_closed()
     drop(quiesce_drop);
     assert!(drop_swap_res.is_err());
     drop(drop_storage);
+    Ok(())
+}
+
+#[test]
+fn older_schema_restore_leaves_zero_temp_leaks_and_forensic_delete_prunes_all_backups()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Secret Thread", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "classified payload".to_owned(),
+        None,
+    )?;
+
+    let older_backup = dir.path().join("older.sqlite3");
+    storage.backup_database(&older_backup)?;
+    let conn = Connection::open(&older_backup)?;
+    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+    drop(conn);
+
+    storage.restore_database(&older_backup)?;
+    let leaked: Vec<String> = std::fs::read_dir(dir.path())?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            name.contains(".tmp.") && (name.contains(".pre-v") || name.ends_with(".migrate.lock"))
+        })
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "older-schema restore must not leak temp backup/lock files: {leaked:?}"
+    );
+
+    // Seed synthetic legacy leaked backups alongside the real .pre-restore-*.bak created above.
+    let pre_v = dir.path().join("bistre.sqlite.pre-v21.bak");
+    let tmp_pre_v = dir.path().join(".tmp.123.pre-v21.bak");
+    bistre_protocol::atomic_write_bytes(&pre_v, b"stale-pre-v")?;
+    bistre_protocol::atomic_write_bytes(&tmp_pre_v, b"stale-tmp-pre-v")?;
+
+    storage.delete_thread(thread.id)?;
+    storage.flush_forensic_scrub()?;
+
+    let remaining_baks: Vec<String> = std::fs::read_dir(dir.path())?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"))
+        })
+        .collect();
+    assert!(
+        remaining_baks.is_empty(),
+        "forensic delete must prune all .pre-v, .tmp.*.pre-v, and .pre-restore backups: {remaining_baks:?}"
+    );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn restore_with_stale_fts_preserves_secure_delete_and_updates_handle()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "FTS Restore", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id,
+        None,
+        NodeRole::User,
+        "searchable alpha token".to_owned(),
+        None,
+    )?;
+
+    let stale_backup = dir.path().join("stale_fts.sqlite3");
+    storage.backup_database(&stale_backup)?;
+    {
+        let conn = Connection::open(&stale_backup)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('search.fts_stale', '1')",
+            [],
+        )?;
+        conn.execute(
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 0)",
+            [],
+        )?;
+    }
+
+    storage.fts_secure_delete.store(false, Ordering::Release);
+    storage.restore_database(&stale_backup)?;
+
+    assert!(
+        storage.fts_secure_delete.load(Ordering::Acquire),
+        "StorageHandle.fts_secure_delete must be updated to true after restore"
+    );
+    let conn = storage.open_reader()?;
+    let sd: i64 = conn.query_row(
+        "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(
+        sd, 1,
+        "nodes_fts must retain secure-delete = 1 after rebuilding stale index"
+    );
+    drop(conn);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn backup_rejects_corrupted_temp_file_and_bounds_retries_under_contention()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    storage.create_thread(None, "Backup Target", ThreadMode::Act, None, None)?;
+
+    // 1. Corrupted temp file must be rejected by quick_check before rename without touching dest.
+    let dest = dir.path().join("dest.sqlite3");
+    bistre_protocol::atomic_write_bytes(&dest, b"original-good-dest")?;
+    let bad_tmp = dir.path().join(".dest.sqlite3.bad.tmp");
+    bistre_protocol::atomic_write_bytes(&bad_tmp, &[0xFF_u8; 4096])?;
+    let Err(corrupt_err) =
+        backup::finalize_backup_temp_file(&bad_tmp, &dest, DiagnosticKey::ExportFailed)
+    else {
+        return Err("corrupted backup temp file must fail quick_check".into());
+    };
+    assert_eq!(
+        classify_storage_error(&corrupt_err),
+        StorageErrorKind::StorageCorrupt
+    );
+    assert_eq!(std::fs::read(&dest)?, b"original-good-dest");
+
+    // 2. Zero wall-clock budget returns StorageBusy immediately instead of looping unboundedly.
+    let reader = storage.open_reader()?;
+    let busy_dest = dir.path().join("busy.sqlite3");
+    let Err(busy_err) = backup::vacuum_into_atomic_with_budget(
+        &reader,
+        &busy_dest,
+        DiagnosticKey::ExportFailed,
+        0,
+        std::time::Duration::ZERO,
+    ) else {
+        return Err("expired backup budget must return StorageBusy".into());
+    };
+    assert_eq!(busy_err.key, DiagnosticKey::StorageBusy);
+    assert!(std::fs::symlink_metadata(&busy_dest).is_err());
+    drop(reader);
+    storage.shutdown()?;
     Ok(())
 }

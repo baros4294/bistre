@@ -410,3 +410,48 @@ fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> Test
     reopened.shutdown()?;
     Ok(())
 }
+
+/// Post-boot maintenance checks out a `PooledReader` so `ReadPool::quiesce()` and
+/// `wal_checkpoint(TRUNCATE)` coordinate cleanly without failing with `StorageBusy`.
+#[test]
+fn post_boot_uses_pooled_reader_and_allows_concurrent_quiesce_and_wal_truncate() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("post_boot_pool.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    // Trigger unclean recovery so deferred post-boot runs verify_db_integrity.
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.set_kv_meta("dirty.pool".to_owned(), "1".to_owned())?;
+        drop(storage);
+    }
+
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        storage.startup_integrity_mode(),
+        StartupIntegrityMode::UncleanQuickCheck
+    );
+    let quiesce = storage.quiesce_read_pool();
+    let bg = Arc::clone(&storage);
+    let handle = std::thread::spawn(move || {
+        bg.flush_post_boot_maintenance();
+    });
+    // While quiesced, post-boot must block on ReadPool::checkout() rather than bypassing the pool.
+    std::thread::park_timeout(Duration::from_millis(60));
+    assert!(
+        !storage.bootstrap_integrity_verified(),
+        "post-boot must wait for ReadPool::quiesce instead of opening an unpooled connection"
+    );
+    drop(quiesce);
+    assert!(handle.join().is_ok());
+    assert!(storage.bootstrap_integrity_verified());
+
+    // Subsequent WAL truncation succeeds cleanly without StorageBusy.
+    let stats = storage.reclaim_storage()?;
+    assert_eq!(stats.busy, 0);
+    storage.shutdown()?;
+    Ok(())
+}
