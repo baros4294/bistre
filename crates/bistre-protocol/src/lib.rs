@@ -41,6 +41,7 @@ mod rpc_meta;
 mod search_filter;
 mod settings;
 pub mod spend;
+pub mod stage_handoff;
 mod subagent;
 mod sync;
 mod text_utils;
