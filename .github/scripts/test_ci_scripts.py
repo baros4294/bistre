@@ -667,6 +667,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("statuses: write", policy_wf)
         for prefix in (".githooks/*", "tools/bistre_i18n/*", "tools/cli_ui/*"):
             self.assertIn(prefix, policy_wf)
+        self.assertIn('head_repo="$(jq -r \'.head.repo.full_name // ""\' <<<"$pr_json")"', policy_wf)
+        self.assertIn('pr_author="$(jq -r \'.user.login // ""\' <<<"$pr_json")"', policy_wf)
+        self.assertIn('if [ "$is_same_repo" != "true" ] || [ "$pr_author" = "dependabot[bot]" ]; then', policy_wf)
+        self.assertIn('Same-repo PR: protected surfaces verified by immutable CI', policy_wf)
         self.assertIn('gh api "repos/${REPO}/statuses/${HEAD_SHA}"', policy_wf)
         self.assertIn('context="bistre/policy-gate"', policy_wf)
 

@@ -6,15 +6,16 @@ use crate::Finding;
 use crate::guard::fs_util::{lazy_re, line_number_at};
 use crate::guard::gates::dart_scanner::match_dart_balanced_paren;
 use crate::guard::gates::test_hygiene::push_raw;
-use crate::guard::policy_lock::MIN_FLUTTER_TEST_ASSERTIONS_PER_100_SLOC;
+use crate::guard::policy_lock::{
+    MAX_SINGLE_TEST_ASSERTIONS, MAX_SINGLE_TEST_SLOC, MIN_FLUTTER_TEST_ASSERTIONS_PER_100_SLOC,
+    MIN_SINGLE_TEST_ASSERTIONS,
+};
 use crate::guard::sloc::{
     collect_dart_assertion_helper_names, collect_rust_assertion_helper_names,
     count_assertion_helper_calls, count_assertions_in_test_source, count_executable_sloc,
 };
 use crate::guard::source_scanner::extract_rust_test_blocks;
 
-const MAX_SINGLE_TEST_SLOC: usize = 100;
-const MAX_SINGLE_TEST_ASSERTIONS: usize = 20;
 const MIN_SLOC_FOR_DENSITY: usize = 60;
 
 const DENSITY_EXEMPT_TESTS: &[&str] = &[
@@ -36,15 +37,18 @@ pub(crate) fn check_rust_single_test_bounds(
     for block in extract_rust_test_blocks(content) {
         let sloc = count_executable_sloc(&block.body, true, false);
         let asserts = count_assertions_in_test_source(&block.body, true)
-            + count_assertion_helper_calls(&block.body, &helpers);
-        if !block.should_panic && asserts == 0 {
+            + count_assertion_helper_calls(&block.body, &helpers, true);
+        if !block.should_panic && asserts < MIN_SINGLE_TEST_ASSERTIONS {
             push_raw(
                 raw_hits,
                 rel,
                 "test-bounds",
                 block.start_line,
-                format!("`#[test] fn {}` has 0 assertions.", block.name),
-                "Add meaningful assertions verifying observable behavior.",
+                format!(
+                    "`#[test] fn {}` has {asserts} assertions (< {MIN_SINGLE_TEST_ASSERTIONS} floor).",
+                    block.name
+                ),
+                "Add meaningful behavioral assertions (>= 1 non-commented assertion per test).",
             );
         }
         if sloc > MAX_SINGLE_TEST_SLOC {
@@ -54,10 +58,10 @@ pub(crate) fn check_rust_single_test_bounds(
                 "test-bounds",
                 block.start_line,
                 format!(
-                    "`#[test] fn {}` is {sloc} SLOC (> {MAX_SINGLE_TEST_SLOC} cap).",
+                    "`#[test] fn {}` is {sloc} executable SLOC (> {MAX_SINGLE_TEST_SLOC} cap).",
                     block.name
                 ),
-                "Split large test functions into focused single-behavior tests (<= 100 SLOC).",
+                "Split large test functions into focused single-behavior tests (<= 100 executable SLOC).",
             );
         }
         if asserts > MAX_SINGLE_TEST_ASSERTIONS {
@@ -96,15 +100,17 @@ pub(crate) fn check_dart_single_test_bounds(
         let start_line = line_number_at(content, m.start());
         let sloc = count_executable_sloc(call_text, false, false);
         let asserts = count_assertions_in_test_source(call_text, false)
-            + count_assertion_helper_calls(call_text, &helpers);
-        if asserts == 0 {
+            + count_assertion_helper_calls(call_text, &helpers, false);
+        if asserts < MIN_SINGLE_TEST_ASSERTIONS {
             push_raw(
                 raw_hits,
                 rel,
                 "test-bounds",
                 start_line,
-                "Dart test block has 0 assertions.".to_owned(),
-                "Add behavioral assertions to every test block.",
+                format!(
+                    "Dart test block has {asserts} assertions (< {MIN_SINGLE_TEST_ASSERTIONS} floor)."
+                ),
+                "Add meaningful behavioral assertions (>= 1 non-commented assertion per test).",
             );
         }
         if sloc > MAX_SINGLE_TEST_SLOC {
@@ -113,7 +119,9 @@ pub(crate) fn check_dart_single_test_bounds(
                 rel,
                 "test-bounds",
                 start_line,
-                format!("Dart test block is {sloc} SLOC (> {MAX_SINGLE_TEST_SLOC} cap)."),
+                format!(
+                    "Dart test block is {sloc} executable SLOC (> {MAX_SINGLE_TEST_SLOC} cap)."
+                ),
                 "Split oversized test blocks into focused <= 100-SLOC test cases.",
             );
         }
@@ -148,7 +156,9 @@ pub(crate) fn check_flutter_assertion_density(
     {
         return;
     }
-    let asserts = count_assertions_in_test_source(content, false);
+    let helpers = collect_dart_assertion_helper_names(content);
+    let asserts = count_assertions_in_test_source(content, false)
+        + count_assertion_helper_calls(content, &helpers, false);
     if asserts * 100 < sloc * MIN_FLUTTER_TEST_ASSERTIONS_PER_100_SLOC {
         let tenths = (asserts * 1000) / sloc;
         push_raw(
