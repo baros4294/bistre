@@ -281,3 +281,45 @@ fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn memory_access_scope_allows_and_scoped_upsert_permit_global_and_own_project() -> TestResult {
+    let scope_b = crate::MemoryAccessScope::new("thread-b", Some(" project-beta "));
+    let unassigned = crate::MemoryAccessScope::new("thread-c", Some("   "));
+
+    assert!(scope_b.allows("global", "default"));
+    assert!(scope_b.allows("thread", "thread-b"));
+    assert!(!scope_b.allows("thread", "thread-a"));
+    assert!(scope_b.allows("project", "project-beta"));
+    assert!(!scope_b.allows("project", "project-alpha"));
+    assert!(!scope_b.allows("unknown", "thread-b"));
+    assert!(unassigned.allows("global", "default"));
+    assert!(!unassigned.allows("project", "project-beta"));
+    assert!(!unassigned.allows("project", ""));
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_allow.sqlite"))?;
+    let mk = |scope: &str, scope_id: &str, key: &str, content: &str| MemoryEntryRecord {
+        id: String::new(),
+        scope: scope.into(),
+        scope_id: scope_id.into(),
+        key: key.into(),
+        content: content.into(),
+        source_thread_id: None,
+        pinned: false,
+        updated_at_ms: 0,
+    };
+
+    let global_entry =
+        storage.upsert_memory_entry_scoped(&scope_b, mk("global", "default", "g_ok", "global"))?;
+    let project_entry = storage
+        .upsert_memory_entry_scoped(&scope_b, mk("project", "project-beta", "p_ok", "project"))?;
+    assert_eq!(global_entry.scope, "global");
+    assert_eq!(project_entry.scope, "project");
+    assert_eq!(project_entry.scope_id, "project-beta");
+
+    storage.delete_memory_entry_scoped(global_entry.id, &scope_b)?;
+    storage.delete_memory_entry_scoped(project_entry.id, &scope_b)?;
+    assert_eq!(storage.list_memory_entries(None)?, Vec::new());
+    Ok(())
+}
