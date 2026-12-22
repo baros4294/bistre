@@ -52,14 +52,12 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
-  final TextEditingController _textController = TextEditingController();
-  final GlobalKey<ComposerPromptHostState> _promptHostKey =
-      GlobalKey<ComposerPromptHostState>();
-  late final ContentInsertionConfiguration _contentInsertion =
-      ContentInsertionConfiguration(
-        allowedMimeTypes: kComposerInsertedImageMimeTypes,
-        onContentInserted: _onKeyboardContentInserted,
-      );
+  final _textController = TextEditingController();
+  final _promptHostKey = GlobalKey<ComposerPromptHostState>();
+  late final _contentInsertion = ContentInsertionConfiguration(
+    allowedMimeTypes: kComposerInsertedImageMimeTypes,
+    onContentInserted: _onKeyboardContentInserted,
+  );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '';
