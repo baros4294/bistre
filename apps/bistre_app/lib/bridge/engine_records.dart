@@ -4,7 +4,7 @@ import 'engine_thread_records.dart';
 
 export 'engine_prompt_record.dart'
     show EnginePromptGateway, EnginePromptTemplate, FrbPromptRpcMixin;
-export 'engine_settings_record.dart' show EngineSettings;
+export 'engine_settings_record.dart';
 export 'engine_thread_records.dart';
 
 class EngineThreadGoal {

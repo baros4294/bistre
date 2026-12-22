@@ -322,9 +322,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   /// `/rewind`: removes the last message the user sent with everything after it.
   Future<void> rewindLastTurn() async {
     final tid = threadStore.activeThread?.id;
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = lastVisibleByRole('user');
     if (tid == null || lastUser == null) return;
     await _mutateBranch(
       tid,
@@ -346,10 +344,12 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }
 
   /// Regenerates [assistantNode]; a non-empty [guidance] is the direction the new reply
-  /// follows (`/guide`).
+  /// follows (`/guide`), and optional [providerId]/[modelId] override that single run only.
   Future<void> regenerateFromAssistantNode(
     EngineNode assistantNode, {
     String guidance = '',
+    String? providerId,
+    String? modelId,
   }) async {
     final tid = threadStore.activeThread?.id;
     final parentUserId = assistantNode.parentId;
@@ -358,14 +358,20 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
+    final guided =
+        guidance.isNotEmpty ||
+        (providerId?.trim().isNotEmpty ?? false) ||
+        (modelId?.trim().isNotEmpty ?? false);
     await _startThreadRun<void>(tid, null, () async {
-      await (guidance.isEmpty
-          ? gateway.regenerateReply(threadId: tid, userNodeId: parentUserId)
-          : gateway.regenerateReplyGuided(
+      await (guided
+          ? gateway.regenerateReplyGuided(
               threadId: tid,
               userNodeId: parentUserId,
               guidance: guidance,
-            ));
+              providerId: providerId,
+              modelId: modelId,
+            )
+          : gateway.regenerateReply(threadId: tid, userNodeId: parentUserId));
       if (session.disposed) return;
       showToast(
         L10nKey.toastRegenerated,
@@ -435,9 +441,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   /// whose price is unknown under a spending cap, then retries the last message.
   Future<void> allowUnpricedOnceAndRetry() async {
     final tid = threadStore.activeThread?.id;
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = lastVisibleByRole('user');
     if (tid == null || lastUser == null) return;
     await _startThreadRun<void>(tid, null, () async {
       await gateway.allowUnpricedOnce(tid);
@@ -471,9 +475,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
       session.toolActivitiesByThread[threadStore.activeThread?.id] ??
       const <ToolActivityEntry>[];
 
-  static Object? _decodeKv(String? raw) =>
-      raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
-
   Future<void> loadAgentWorkspaceConfig() =>
       loadAgentWorkspaceConfigIntoStore(this);
 
@@ -495,11 +496,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         gateway.getKvMeta('thread_reply_prefill:$threadId'),
       ).wait;
       if (isStale()) return 0;
-      final pins = switch (_decodeKv(rawPins)) {
-        final List<Object?> items =>
-          items.whereType<String>().where((s) => s.isNotEmpty).toSet(),
-        _ => <String>{},
-      };
+      final pins = decodeKvStringList(rawPins)?.toSet() ?? <String>{};
       final pinnedNodes = pins.isEmpty
           ? const <EngineNode>[]
           : await gateway.listPinnedNodes(threadId);
@@ -512,20 +509,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
     }, 0);
-  }
-
-  void setReplyPrefill(String text) {
-    if (threadStore.replyPrefill == text) return;
-    threadStore.replyPrefill = text;
-    final tid = threadStore.activeThread?.id;
-    if (tid != null) {
-      unawaited(
-        gateway
-            .setKvMeta('thread_reply_prefill:$tid', text)
-            .catchError((Object e) => noteNonFatal('save_reply_prefill', e)),
-      );
-    }
-    notify(StoreMask.thread);
   }
 
   Future<void> togglePinNode(String nodeId) async {

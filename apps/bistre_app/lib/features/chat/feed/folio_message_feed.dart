@@ -617,8 +617,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               listenable: _bottomOverlayListenable,
               builder: (context, _) {
                 final voiceActive = FloatingVoicePill.shows(ctrl);
-                final canJump = visibleNodes.isNotEmpty;
-                final showJump = _showJumpToLatest.value && canJump;
+                final showJump =
+                    _showJumpToLatest.value && visibleNodes.isNotEmpty;
                 if (!showJump && !voiceActive) return const SizedBox.shrink();
                 return BistreSpacing.steb(16, 0, 16, BistreSpacing.s12)
                     .pad(
@@ -671,6 +671,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     }
 
     final activeProv = ctrl.activeProvider;
+    final assistantName =
+        ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
+    final saveTitle = l10n.t(L10nKey.chatCodeSave);
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
@@ -701,9 +704,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 child: RepaintBoundary(
                   child: StreamingPassageCard(
                     controller: ctrl,
-                    assistantName:
-                        ctrl.activeAssistant?.name ??
-                        l10n.t(L10nKey.shellRoleAssistant),
+                    assistantName: assistantName,
                     provider: activeProv,
                     modelId: ctrl.activeModelId,
                     committedSteps: grouped.trailingLiveSteps,
@@ -775,38 +776,29 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 ),
               );
             }
-            if (node.role == 'compaction_summary') {
-              return ReadingColumn(
-                key: revealKey,
-                child: CompactionSummaryCard(node: node, ctrl: ctrl),
-              );
-            }
-
-            if (node.role == 'user') {
-              if (node.usageMeta?.goalCheck ?? false) {
-                return ReadingColumn(
-                  key: revealKey,
-                  child: const GoalCheckNote(),
-                );
-              }
-              if (node.usageMeta?.bgTaskWakeup ?? false) {
-                return ReadingColumn(
-                  key: revealKey,
-                  child: const BackgroundTaskWakeupNote(),
-                );
-              }
-            }
+            final specialChild = switch (node.role) {
+              'compaction_summary' => CompactionSummaryCard(
+                node: node,
+                ctrl: ctrl,
+              ),
+              'user' when node.usageMeta?.goalCheck ?? false =>
+                const GoalCheckNote(),
+              'user' when node.usageMeta?.bgTaskWakeup ?? false =>
+                const BackgroundTaskWakeupNote(),
+              _ => null,
+            };
+            if (specialChild != null)
+              return ReadingColumn(key: revealKey, child: specialChild);
             final idle = !ctrl.isStreaming;
             final isAst = node.role == 'assistant';
             final hasBody = node.content.trim().isNotEmpty;
+            VoidCallback? when(bool cond, Future<void> Function() fn) =>
+                cond ? () => unawaited(fn()) : null;
             VoidCallback? whenIdle(Future<void> Function() fn) =>
-                idle ? () => unawaited(fn()) : null;
+                when(idle, fn);
             final branchInfo = ctrl.branchInfoFor(node);
             final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
-            final nodeSources = isAst
-                ? ctrl.groundingFor(node.id)
-                : const <EngineGroundingSource>[];
             return ReadingColumn(
               key: revealKey,
               child: KeyedSubtree(
@@ -829,9 +821,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           attachmentPath: ctrl.sentAttachmentPath,
                           userName: ctrl.settings.userDisplayName.trim(),
                           userAvatarPath: ctrl.profileAvatarPath,
-                          assistantName:
-                              ctrl.activeAssistant?.name ??
-                              l10n.t(L10nKey.shellRoleAssistant),
+                          assistantName: assistantName,
                           activeProvider: activeProv,
                           layoutMode: ctrl.layoutMode,
                           showTokenMetrics: ctrl.showTokenMetrics,
@@ -844,25 +834,22 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                               // No hover on touch: the newest turns show their actions.
                               isTouchPlatform && index + 2 >= itemCount,
                           onCopy: () => unawaited(ctrl.copyText(node.content)),
-                          onCopyPlain: hasBody
-                              ? () => unawaited(
-                                  ctrl.copyText(
-                                    markdownToPlainText(node.content),
-                                  ),
-                                )
-                              : null,
+                          onCopyPlain: when(
+                            hasBody,
+                            () => ctrl.copyText(
+                              markdownToPlainText(node.content),
+                            ),
+                          ),
                           onBranchNewChat: whenIdle(
                             () => ctrl.branchIntoNewChat(node.id),
                           ),
-                          onSaveAsSkill: isAst && hasBody
-                              ? () => unawaited(ctrl.saveReplyAsSkill(node))
-                              : null,
-                          onCopyCode: ctrl.copyCode,
-                          onSaveCode: (c, l) => ctrl.saveCodeBlock(
-                            c,
-                            l,
-                            saveTitle: l10n.t(L10nKey.chatCodeSave),
+                          onSaveAsSkill: when(
+                            isAst && hasBody,
+                            () => ctrl.saveReplyAsSkill(node),
                           ),
+                          onCopyCode: ctrl.copyCode,
+                          onSaveCode: (c, l) =>
+                              ctrl.saveCodeBlock(c, l, saveTitle: saveTitle),
                           onReply: () => widget.onReplyToPassage(node.content),
                           onQuoteThinking: widget.onReplyToPassage,
                           onToggleContextPin: whenIdle(
@@ -873,22 +860,24 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                               unawaited(ctrl.togglePinNode(node.id)),
                           onInspectTurnDetails: () =>
                               ctrl.openTurnDetails(node),
-                          onTranslate: hasBody
-                              ? whenIdle(() => ctrl.translateMessage(node))
-                              : null,
-                          sources: nodeSources,
+                          onTranslate: when(
+                            hasBody && idle,
+                            () => ctrl.translateMessage(node),
+                          ),
+                          sources: isAst
+                              ? ctrl.groundingFor(node.id)
+                              : const <EngineGroundingSource>[],
                           onOpenLink: ctrl.openLink,
                           turnGroup: turnGroup,
                           onRewindCheckpoint: rewindCheckpoint,
                           isSpeaking: ctrl.speakingNodeId == node.id,
-                          onSpeak: isAst
-                              ? () => unawaited(
-                                  ctrl.speakAssistantMessage(
-                                    node.id,
-                                    node.content,
-                                  ),
-                                )
-                              : null,
+                          onSpeak: when(
+                            isAst,
+                            () => ctrl.speakAssistantMessage(
+                              node.id,
+                              node.content,
+                            ),
+                          ),
                           onEditResend: node.role == 'user' && idle
                               ? (e) => ctrl.editUserMessageAndResend(node.id, e)
                               : null,
@@ -899,14 +888,23 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           onToggleExcluded: whenIdle(
                             () => ctrl.toggleNodeExcluded(node.id),
                           ),
+                          controller: ctrl,
                           onRegenerate: whenIdle(
                             () => isAst
                                 ? ctrl.regenerateFromAssistantNode(node)
                                 : ctrl.regenerateFromUserNode(node),
                           ),
-                          onContinue: isAst && node.isIncomplete
-                              ? whenIdle(() => ctrl.continueTurn(node))
+                          onRegenerateWithModel: isAst && idle
+                              ? (p, m) => ctrl.regenerateFromAssistantNode(
+                                  node,
+                                  providerId: p,
+                                  modelId: m,
+                                )
                               : null,
+                          onContinue: when(
+                            isAst && node.isIncomplete && idle,
+                            () => ctrl.continueTurn(node),
+                          ),
                           onDelete: whenIdle(
                             () => ctrl.deleteMessageNode(node.id),
                           ),

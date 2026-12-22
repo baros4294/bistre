@@ -280,15 +280,15 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
       runNonFatal('provider_overrides_load', () async {
-        final raw = await gateway.getKvMeta('provider.overrides:$providerId');
-        if (raw == null || raw.trim().isEmpty) return ('', '');
-        return switch (jsonDecode(raw)) {
-          final Map<String, Object?> m => (
-            m['headers_json'] as String? ?? '',
-            m['body_json'] as String? ?? '',
-          ),
-          _ => ('', ''),
-        };
+        final m = decodeKvJsonMap(
+          await gateway.getKvMeta('provider.overrides:$providerId'),
+        );
+        return m == null
+            ? ('', '')
+            : (
+                m['headers_json'] as String? ?? '',
+                m['body_json'] as String? ?? '',
+              );
       }, ('', ''));
 
   Future<void> saveProviderOverrides({

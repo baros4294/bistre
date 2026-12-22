@@ -123,19 +123,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
       for (final spec in ShortcutActionSpec.defaults)
         spec.id: spec.defaultCombo,
     };
-    final raw = prefs.settings.customShortcutsJson.trim();
-    if (raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, Object?>) {
-          for (final kv in decoded.entries) {
-            if (kv.value is String && (kv.value! as String).trim().isNotEmpty) {
-              result[kv.key] = (kv.value! as String).trim();
-            }
-          }
+    if (tryDecodeJsonMap(prefs.settings.customShortcutsJson) case final m?) {
+      for (final kv in m.entries) {
+        if (kv.value is String && (kv.value! as String).trim().isNotEmpty) {
+          result[kv.key] = (kv.value! as String).trim();
         }
-      } on FormatException {
-        // Fallback safely to defaults.
       }
     }
     return result;

@@ -141,19 +141,16 @@ mixin FolioLibraryMixin on FolioControllerBase {
   });
 
   List<PromptPreset> _parsePresets(String? raw) {
-    if (raw == null || raw.isEmpty) return const <PromptPreset>[];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const <PromptPreset>[];
-      return <PromptPreset>[
-        for (final item in decoded.take(kMaxPromptPresets))
-          if (item case {'name': final String name, 'text': final String text})
-            PromptPreset(name: name, text: text),
-      ];
-    } on FormatException catch (e) {
-      noteNonFatal('prompt_presets_parse', e);
-      return const <PromptPreset>[];
-    }
+    final decoded = tryDecodeJson(
+      raw,
+      (e) => noteNonFatal('prompt_presets_parse', e),
+    );
+    if (decoded is! List) return const <PromptPreset>[];
+    return <PromptPreset>[
+      for (final item in decoded.take(kMaxPromptPresets))
+        if (item case {'name': final String name, 'text': final String text})
+          PromptPreset(name: name, text: text),
+    ];
   }
 
   /// Installs a skill from a GitHub link or a folder, `SKILL.md`, or zip path.
@@ -423,5 +420,19 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);
+  }
+
+  void setReplyPrefill(String text) {
+    if (threadStore.replyPrefill == text) return;
+    threadStore.replyPrefill = text;
+    final tid = threadStore.activeThread?.id;
+    if (tid != null) {
+      unawaited(
+        gateway
+            .setKvMeta('thread_reply_prefill:$tid', text)
+            .catchError((Object e) => noteNonFatal('save_reply_prefill', e)),
+      );
+    }
+    notify(StoreMask.thread);
   }
 }

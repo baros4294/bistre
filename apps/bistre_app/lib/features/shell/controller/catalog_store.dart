@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../bridge/bistre_engine.dart';
@@ -74,14 +72,8 @@ class CatalogStore extends ChangeNotifier {
     String? raw,
     void Function(Object error) onError,
   ) {
-    if (raw == null) return;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) {
-        defaultModels = DefaultModelsConfig.fromJson(decoded);
-      }
-    } on FormatException catch (e) {
-      onError(e);
+    if (tryDecodeJsonMap(raw, onError) case final m?) {
+      defaultModels = DefaultModelsConfig.fromJson(m);
     }
   }
 

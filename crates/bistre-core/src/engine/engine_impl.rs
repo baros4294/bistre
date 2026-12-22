@@ -105,7 +105,7 @@ impl InProcessEngine {
             self.revoke_approvals();
             Ok(imported)
         };
-        self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new()).await;
+        self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new(), None, None).await;
         self.pending_update_version() -> Option<String> => {
             let dir = self.data_dir.clone();
             crate::off_worker::blocking(move || Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))).await
@@ -288,41 +288,6 @@ impl InProcessEngine {
         })
     }
 
-    /// Regenerate whose reply follows `guidance` (at most `MAX_REPLY_GUIDANCE_CHARS`), sent
-    /// with this reply's instructions only; empty guidance is a plain Regenerate.
-    pub fn regenerate_reply_guided(
-        &self,
-        thread_id: String,
-        user_node_id: String,
-        guidance: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let guidance = guidance.trim();
-            if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "guidance_length",
-                ));
-            }
-            let mut turn = self.prepare_thread_turn(&thread_id)?;
-            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            if !guidance.is_empty() {
-                turn.system_prompt
-                    .push_str("\n\n[Direction for this reply]\n");
-                turn.system_prompt.push_str(guidance);
-            }
-            self.stop_previous_run(&thread_id).await;
-            self.spawn_prepared_stream(
-                turn,
-                user_node_id,
-                crate::agent::RunApprovalPolicy::INTERACTIVE,
-                None,
-            )
-        })
-    }
-
     /// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
     /// Carries forward partial text or bounded planning notes when the prior turn stopped after thinking.
     pub fn continue_turn(
@@ -331,7 +296,7 @@ impl InProcessEngine {
         assistant_node_id: String,
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
-            let turn = self.prepare_thread_turn(&thread_id)?;
+            let turn = self.prepare_thread_turn(&thread_id, (None, None))?;
             let target = self
                 .storage
                 .get_node(&thread_id, &assistant_node_id)?

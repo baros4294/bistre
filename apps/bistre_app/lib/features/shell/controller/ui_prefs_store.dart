@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
@@ -153,14 +152,8 @@ class UiPrefsStore extends ChangeNotifier {
   }
 
   void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
-    if (raw == null || raw.trim().isEmpty) return;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) {
-        uiPrefs = UiDisplayPrefs.fromJson(decoded);
-      }
-    } on FormatException catch (e) {
-      onError(e);
+    if (tryDecodeJsonMap(raw, onError) case final m?) {
+      uiPrefs = UiDisplayPrefs.fromJson(m);
     }
   }
 

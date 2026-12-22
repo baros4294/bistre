@@ -76,9 +76,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
       );
     }
     if (!ctrl.disposed && ctrl.lastDiagnosticKey == null) {
-      final lastUser = ctrl.visibleBranchNodes.reversed
-          .where((n) => n.role == 'user')
-          .firstOrNull;
+      final lastUser = ctrl.lastVisibleByRole('user');
       if (lastUser != null) {
         await ctrl.regenerateFromUserNode(lastUser);
       }

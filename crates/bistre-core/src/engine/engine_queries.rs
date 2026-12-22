@@ -13,14 +13,16 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::{
-    AssistantRecord, BackgroundTaskRecord, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
-    GenerationParams, NodeRecord, ProviderProfile, SearchHit, SearchNodesFilter, ThreadSummary,
+    AppSettings, AssistantRecord, BackgroundTaskRecord, BistreError, BistreResult, BootSnapshot,
+    DiagnosticKey, GenerationParams, NodeRecord, ProviderProfile, SearchHit, SearchNodesFilter,
+    ThreadSummary,
 };
 use bistre_storage::StorageHandle;
 pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry};
 use tokio::sync::Notify;
 
 use crate::credentials::KeyRing;
+use crate::engine::engine_impl::MAX_REPLY_GUIDANCE_CHARS;
 use crate::engine_runs::StreamServices;
 use crate::off_worker::{blocking, off_worker};
 use crate::power::{PowerCoordinator, PowerLeasePolicy};
@@ -149,11 +151,16 @@ pub(crate) struct PreparedTurn {
 
 impl InProcessEngine {
     /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
-    pub(crate) fn prepare_thread_turn(&self, thread_id: &str) -> BistreResult<PreparedTurn> {
+    /// Optional `(provider_id, model_id)` overrides apply to this run only without mutating `ThreadSummary`.
+    pub(crate) fn prepare_thread_turn(
+        &self,
+        thread_id: &str,
+        overrides: (Option<&str>, Option<&str>),
+    ) -> BistreResult<PreparedTurn> {
         let settings = self.storage.load_settings()?;
         let (thread, assistant) = get_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, api_key, model, gen_params) =
-            self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
+            self.resolve_execution_target(&settings, &thread, assistant.as_ref(), overrides)?;
         self.enforce_wallet_shield(&settings, &provider)?;
         let base_prompt = thread
             .system_prompt_override
@@ -172,6 +179,65 @@ impl InProcessEngine {
             system_prompt,
             gen_params,
             stateless_default: settings.provider_stateless_default,
+        })
+    }
+
+    fn enforce_wallet_shield(
+        &self,
+        settings: &AppSettings,
+        provider: &ProviderProfile,
+    ) -> BistreResult<()> {
+        if crate::net::is_loopback_url(&provider.base_url) {
+            return Ok(());
+        }
+        let Some(ceiling) = settings.wallet_daily_ceiling_micros else {
+            return Ok(());
+        };
+        if self
+            .storage
+            .sum_wallet_spend_since_micros(crate::utc_day_start_unix_ms())?
+            >= ceiling
+        {
+            return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
+        }
+        Ok(())
+    }
+
+    /// Regenerate whose reply follows `guidance` (at most `MAX_REPLY_GUIDANCE_CHARS`), with
+    /// optional single-run `provider_id` / `model_id` overrides that leave `ThreadSummary` untouched.
+    pub fn regenerate_reply_guided(
+        &self,
+        thread_id: String,
+        user_node_id: String,
+        guidance: String,
+        provider_id: Option<String>,
+        model_id: Option<String>,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move {
+            let guidance = guidance.trim();
+            if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "guidance_length",
+                ));
+            }
+            let mut turn = self
+                .prepare_thread_turn(&thread_id, (provider_id.as_deref(), model_id.as_deref()))?;
+            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            }
+            if !guidance.is_empty() {
+                turn.system_prompt
+                    .push_str("\n\n[Direction for this reply]\n");
+                turn.system_prompt.push_str(guidance);
+            }
+            self.stop_previous_run(&thread_id).await;
+            self.spawn_prepared_stream(
+                turn,
+                user_node_id,
+                crate::agent::RunApprovalPolicy::INTERACTIVE,
+                None,
+            )
         })
     }
 

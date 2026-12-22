@@ -146,6 +146,8 @@ abstract interface class EngineThreadGateway {
     required String threadId,
     required String userNodeId,
     required String guidance,
+    String? providerId,
+    String? modelId,
   });
   Future<EngineNode> editUserNodeAndStream({
     required String threadId,
@@ -462,14 +464,3 @@ abstract interface class BistreEngineGateway
         EngineCatalogGateway,
         EngineMediaGateway,
         EnginePrefsGateway {}
-
-String normalizeApprovalDecision(String raw) =>
-    switch (raw.trim().toLowerCase()) {
-      'approve_once' || 'once' || 'allow' => 'approve_once',
-      'approve_for_thread' ||
-      'thread' ||
-      'chat' ||
-      'allow_chat' => 'approve_for_thread',
-      'stop' => 'stop',
-      _ => 'deny',
-    };

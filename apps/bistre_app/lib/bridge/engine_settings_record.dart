@@ -1,4 +1,35 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show listEquals;
+
+import 'api.dart' as frb;
+
+Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async =>
+    jsonDecode(
+      await frb.rpcCall(
+        method: m,
+        paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
+      ),
+    );
+
+Future<bool> frbRpcBool(String m, [List<Object?> p = const []]) async =>
+    (await frbRpcJson(m, p))! as bool;
+Future<int> frbRpcInt(String m, [List<Object?> p = const []]) async =>
+    ((await frbRpcJson(m, p))! as num).toInt();
+Future<String> frbRpcStr(String m, [List<Object?> p = const []]) async =>
+    (await frbRpcJson(m, p))! as String;
+
+Future<T> frbRpcObj<T>(
+  String m,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> p = const [],
+]) async => parse((await frbRpcJson(m, p))! as Map<String, Object?>);
+
+Future<List<T>> frbRpcList<T>(
+  String m,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> p = const [],
+]) async => jsonMapList(await frbRpcJson(m, p), parse);
 
 int jsonInt(Map<String, Object?> m, String k, [int fallback = 0]) =>
     (m[k] as num?)?.toInt() ?? fallback;

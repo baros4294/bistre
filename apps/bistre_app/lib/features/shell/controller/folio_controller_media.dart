@@ -114,9 +114,8 @@ mixin FolioMediaMixin on FolioControllerBase {
     if (catalog.modelsByProvider.containsKey(providerId)) return false;
     return runNonFatal('cached_models_load', () async {
       final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
-      if (raw == null || raw.trim().isEmpty) return false;
-      final dec = jsonDecode(raw);
-      if (dec is! Map<String, Object?> ||
+      final dec = decodeKvJsonMap(raw);
+      if (dec == null ||
           dec['v'] != _kCachedModelsFormatVersion ||
           dec['models'] is! List<Object?>)
         return false;

@@ -190,7 +190,7 @@ impl InProcessEngine {
         let (thread, assistant) =
             crate::engine::engine_queries::get_thread_and_assistant(&self.storage, tid)?;
         let (provider, keys, model, _) =
-            self.resolve_execution_target(settings, &thread, assistant.as_ref())?;
+            self.resolve_execution_target(settings, &thread, assistant.as_ref(), (None, None))?;
         let adv = load_provider_advanced(&self.storage, &provider.id);
         Ok((adv.speaking(&provider), keys, model, adv))
     }

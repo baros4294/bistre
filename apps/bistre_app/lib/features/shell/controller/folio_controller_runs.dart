@@ -63,9 +63,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Try again on an interrupted reply: asks for the reply to the last message once more.
   Future<void> retryInterruptedRun() async {
     final run = interruptedRun;
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = lastVisibleByRole('user');
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
     notify(StoreMask.sessionComposer);

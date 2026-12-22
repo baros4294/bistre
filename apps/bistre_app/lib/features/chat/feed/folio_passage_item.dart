@@ -63,6 +63,8 @@ class PassageItem extends StatefulWidget {
     required this.onToggleContextPin,
     required this.onEditResend,
     required this.onRegenerate,
+    this.controller,
+    this.onRegenerateWithModel,
     this.onContinue,
     required this.onDelete,
     required this.onBranchDelta,
@@ -86,6 +88,8 @@ class PassageItem extends StatefulWidget {
   final String Function(EngineNodeAttachment)? attachmentPath;
   final String userName, userAvatarPath, assistantName;
   final EngineProvider? activeProvider;
+  final FolioController? controller;
+  final void Function(String providerId, String modelId)? onRegenerateWithModel;
   final FolioLayoutMode layoutMode;
   final UiDisplayPrefs prefs;
   final BranchSlotInfo? branchInfo;
@@ -126,6 +130,17 @@ class _PassageItemState extends State<PassageItem>
   bool _regenerateArmed = false;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
+  final FolioOverlayController _modelPickerCtrl = FolioOverlayController();
+  final LayerLink _modelPickerLink = LayerLink();
+  final GlobalKey _modelPickerKey = GlobalKey();
+
+  bool get _canRegenerateWithModel =>
+      widget.controller != null && widget.onRegenerateWithModel != null;
+
+  void _handleRegenerateWithModel(String providerId, String modelId) {
+    if (_regenerateArmed) setState(() => _regenerateArmed = false);
+    widget.onRegenerateWithModel?.call(providerId, modelId);
+  }
 
   @override
   void dispose() {
@@ -467,6 +482,9 @@ class _PassageItemState extends State<PassageItem>
                 l10n: l10n,
                 isAssistant: isAssistant,
                 onStartEdit: _startEdit,
+                onRegenerateWithModel: _canRegenerateWithModel
+                    ? _modelPickerCtrl.show
+                    : null,
               ),
         child: isTouchPlatform
             ? GestureDetector(
@@ -715,32 +733,12 @@ class _PassageItemState extends State<PassageItem>
     bool alignStart = false,
   }) => pad.pad(alignStart ? bar.align(AlignmentDirectional.centerStart) : bar);
 
-  Widget? _actionBtn(
-    BistreUiIcon icon,
-    L10nKey key,
-    VoidCallback? onPressed, {
-    double size = 13,
-    bool active = false,
-    bool? expanded,
-    Color? color,
-  }) => onPressed == null
-      ? null
-      : BistreIconButton(
-          icon: icon,
-          size: size,
-          dimension: 28,
-          active: active,
-          expanded: expanded,
-          color: color,
-          semanticsLabel: BistreLocalizations.of(context).t(key),
-          onPressed: onPressed,
-        );
-
   Widget _buildActionBar(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
   ) {
+    final btn = passageActionBuilder(l10n);
     final branch = widget.branchInfo;
     // Controls appear when needed (DESIGN §1.1): hidden visually at rest on pointer
     // devices while remaining in the semantics tree, revealed on hover or focus-within.
@@ -776,13 +774,13 @@ class _PassageItemState extends State<PassageItem>
             const SizedBox(width: 6),
           ],
           if (!isAssistant && widget.onEditResend != null && !_editing)
-            ?_actionBtn(
+            ?btn(
               BistreUiIcon.edit,
               L10nKey.chatActionEdit,
               _startEdit,
               size: 14,
             ),
-          ?_actionBtn(
+          ?btn(
             copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
             copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
@@ -790,7 +788,7 @@ class _PassageItemState extends State<PassageItem>
             active: copiedFeedback,
             color: copiedFeedback ? theme.accentBrass : null,
           ),
-          ?_actionBtn(
+          ?btn(
             widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
             widget.isSpeaking
                 ? L10nKey.chatActionStop
@@ -801,7 +799,7 @@ class _PassageItemState extends State<PassageItem>
             color: widget.isSpeaking ? theme.accentWax : null,
           ),
           if (widget.onRegenerate case final regenerate?)
-            ?_actionBtn(
+            ?btn(
               _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
               _regenerateArmed
                   ? L10nKey.chatActionRegenerateConfirm
@@ -819,8 +817,27 @@ class _PassageItemState extends State<PassageItem>
               active: _regenerateArmed,
               color: _regenerateArmed ? theme.accentWax : null,
             ),
-          if (_moreActionsOpen) ..._buildMoreActions(theme, isAssistant),
-          ?_actionBtn(
+          if (isAssistant && _canRegenerateWithModel)
+            regenerateWithModelTrigger(
+              controller: widget.controller!,
+              overlayController: _modelPickerCtrl,
+              link: _modelPickerLink,
+              anchorKey: _modelPickerKey,
+              onModelSelected: _handleRegenerateWithModel,
+            ),
+          if (_moreActionsOpen)
+            ...buildPassageMoreActions(
+              l10n,
+              w: widget,
+              theme: theme,
+              isAssistant: isAssistant,
+              editing: _editing,
+              onStartEdit: _startEdit,
+              onRegenerateWithModel: _canRegenerateWithModel
+                  ? _modelPickerCtrl.show
+                  : null,
+            ),
+          ?btn(
             _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
             L10nKey.chatActionMore,
             () => setState(() => _moreActionsOpen = !_moreActionsOpen),
@@ -840,73 +857,4 @@ class _PassageItemState extends State<PassageItem>
       child: bar,
     );
   }
-
-  List<Widget> _buildMoreActions(
-    BistreThemeData theme,
-    bool isAssistant,
-  ) => <Widget>[
-    if (isAssistant)
-      ?_actionBtn(
-        BistreUiIcon.reply,
-        L10nKey.chatActionReply,
-        widget.onReply,
-        size: 14,
-      ),
-    if (!_editing) ...[
-      ?_actionBtn(
-        widget.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        widget.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
-        widget.onTogglePinReply,
-        color: widget.isPinnedReply ? theme.accentBrass : theme.inkMuted,
-      ),
-      ?_actionBtn(
-        BistreUiIcon.branchTree,
-        L10nKey.chatPinContextStart,
-        widget.onToggleContextPin,
-        color: widget.isPinnedContextStart ? theme.accentBrass : theme.inkMuted,
-      ),
-      if (isAssistant && widget.onEditReply != null)
-        ?_actionBtn(BistreUiIcon.edit, L10nKey.chatActionEditReply, _startEdit),
-      ?_actionBtn(
-        widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-        widget.isExcluded
-            ? L10nKey.chatActionIncludeContext
-            : L10nKey.chatActionExcludeContext,
-        widget.onToggleExcluded,
-        active: widget.isExcluded,
-      ),
-      ?_actionBtn(
-        BistreUiIcon.globe,
-        L10nKey.chatActionTranslate,
-        widget.onTranslate,
-      ),
-      if (isAssistant)
-        ?_actionBtn(
-          BistreUiIcon.bookOpen,
-          L10nKey.chatActionSaveSkill,
-          widget.onSaveAsSkill,
-        ),
-      ?_actionBtn(
-        BistreUiIcon.newChat,
-        L10nKey.chatActionBranchNewChat,
-        widget.onBranchNewChat,
-      ),
-      ?_actionBtn(
-        BistreUiIcon.trash,
-        L10nKey.chatActionDelete,
-        widget.onDelete,
-        size: 14,
-      ),
-    ],
-    ?_actionBtn(
-      BistreUiIcon.info,
-      L10nKey.chatTurnDetails,
-      widget.onInspectTurnDetails,
-    ),
-    ?_actionBtn(
-      BistreUiIcon.document,
-      L10nKey.chatActionCopyPlain,
-      widget.onCopyPlain,
-    ),
-  ];
 }

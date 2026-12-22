@@ -148,6 +148,8 @@ macro_rules! with_engine_rpc_table {
                 thread_id: String,
                 user_node_id: String,
                 guidance: String,
+                provider_id: Option<String>,
+                model_id: Option<String>,
             ) -> String;
             Work Mutating fn continue_turn(
                 thread_id: String,

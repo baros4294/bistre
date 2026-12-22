@@ -76,3 +76,21 @@ class EngineWalletSpendBreakdown {
     );
   }
 }
+
+/// Mixin implementing wallet spend query and export RPCs on [FrbBistreEngineGateway].
+mixin FrbSpendRpcMixin {
+  Future<int> getWalletDailySpendMicros() =>
+      frbRpcInt('wallet_daily_spend_micros');
+  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime s) =>
+      frbRpcList('wallet_usage_by_purpose', EnginePurposeUsage.fromJson, [
+        s.toUtc().millisecondsSinceEpoch,
+      ]);
+  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? s) =>
+      frbRpcObj('wallet_spend_breakdown', EngineWalletSpendBreakdown.fromJson, [
+        s?.toUtc().millisecondsSinceEpoch ?? 0,
+      ]);
+  Future<String> exportWalletLedger(DateTime? s, String format) => frbRpcStr(
+    'export_wallet_ledger',
+    [s?.toUtc().millisecondsSinceEpoch ?? 0, format],
+  );
+}

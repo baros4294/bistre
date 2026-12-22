@@ -132,9 +132,6 @@ Future<void> persistToolPermission(
 
 const _kShellAllowlistKey = 'agent.shell_prefix_allowlist';
 
-Object? _decodeJson(String? raw) =>
-    raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
-
 /// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
 Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
     ctrl.nonFatalVoid('agent_workspace_config_load', () async {
@@ -150,14 +147,14 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
       ts.workspaceRootPath = root ?? '';
       ctrl.catalog.webSearchEndpoint = search ?? '';
       ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
-      if (_decodeJson(perms) case final Map<String, Object?> m) {
+      if (decodeKvJsonMap(perms) case final m?) {
         ts.toolPermissions = {
           for (final e in m.entries)
             if (e.value is String) e.key: e.value! as String,
         };
       }
       ts.shellPrefixAllowlist = parseShellPrefixAllowlist(allow);
-      if (_decodeJson(mcp) case final List<Object?> s) {
+      if (decodeKvJson(mcp) case final List<Object?> s) {
         ctrl.catalog.mcpServers = [
           for (final x in s.whereType<Map<String, Object?>>())
             EngineMcpServerConfig.fromJson(x),
@@ -171,7 +168,7 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
 
 /// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
 Map<String, List<String>> parseShellPrefixAllowlist(String? raw) =>
-    switch (_decodeJson(raw)) {
+    switch (decodeKvJson(raw)) {
       final Map<String, Object?> d => {
         for (final e in d.entries)
           if (e.key.trim().isNotEmpty && e.value is List<Object?>)

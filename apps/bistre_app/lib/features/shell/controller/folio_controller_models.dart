@@ -230,19 +230,28 @@ final Set<String> kVolatilePortableMetaKeys =
 /// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
-  if (raw == null) return null;
-  final decoded = _tryDecodeJson(raw);
+  final decoded = tryDecodeJson(raw);
   final scrubbed = decoded == null ? null : _scrubPortableMetaValue(decoded);
   return scrubbed == null ? null : jsonEncode(scrubbed);
 }
 
-Object? _tryDecodeJson(String raw) {
+Object? tryDecodeJson(String? raw, [void Function(Object error)? onError]) {
+  if (raw == null || raw.trim().isEmpty) return null;
   try {
     return jsonDecode(raw);
-  } on FormatException {
+  } on FormatException catch (e) {
+    onError?.call(e);
     return null;
   }
 }
+
+Map<String, Object?>? tryDecodeJsonMap(
+  String? raw, [
+  void Function(Object error)? onError,
+]) => switch (tryDecodeJson(raw, onError)) {
+  final Map<String, Object?> m => m,
+  _ => null,
+};
 
 Object? _scrubPortableMetaValue(Object? value) {
   if (value is! Map<String, dynamic>) return value;
@@ -265,7 +274,7 @@ Object? _scrubPortableMetaValue(Object? value) {
 /// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
-  final decoded = _tryDecodeJson(content);
+  final decoded = tryDecodeJson(content);
   if (decoded is! Map<String, dynamic>) return content;
   final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
   final threads = copy['threads'];

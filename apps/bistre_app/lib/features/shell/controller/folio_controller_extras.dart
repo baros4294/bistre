@@ -383,16 +383,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
           outputText: text,
           imageBase64: image,
         );
-    Map<String, Object?> parsed;
-    try {
-      final decoded = jsonDecode(event.actionJson);
-      parsed = decoded is Map<String, Object?>
-          ? decoded
-          : const <String, Object?>{};
-    } on FormatException {
+    final decoded = tryDecodeJson(event.actionJson);
+    if (decoded == null) {
       await reply(false, tKey(L10nKey.hostActionMalformedPayload));
       return;
     }
+    final parsed = decoded is Map<String, Object?>
+        ? decoded
+        : const <String, Object?>{};
     if (parsed['action'] == 'termux_shell') {
       final res = await BistrePowerGuardHost.runTermuxShell(
         command: parsed['command'] as String? ?? '',

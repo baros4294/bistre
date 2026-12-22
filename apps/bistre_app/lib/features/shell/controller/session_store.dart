@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
@@ -524,13 +523,8 @@ const List<String> _approvalTargetKeys = <String>[
 /// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
 /// arguments name no target or are not a JSON object.
 String approvalSummary(String toolName, String argumentsJson) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(argumentsJson);
-  } on FormatException {
-    return toolName;
-  }
-  if (decoded is! Map<String, Object?>) return toolName;
+  final decoded = tryDecodeJsonMap(argumentsJson);
+  if (decoded == null) return toolName;
   for (final key in _approvalTargetKeys) {
     final value = decoded[key];
     if (value is String && value.trim().isNotEmpty) {
