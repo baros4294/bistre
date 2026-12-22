@@ -106,6 +106,8 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("prompts_crud.sqlite");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;
+    let initial_count = storage.list_prompt_templates(None, true)?.len();
+    assert_eq!(storage.count_prompt_templates()?, initial_count);
 
     let created = storage.save_prompt_template(PromptTemplateRecord {
         id: String::new(),
@@ -164,6 +166,7 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
 
     let hidden = storage.set_prompt_template_hidden(created.id.clone(), true)?;
     assert!(hidden.is_hidden);
+    assert_eq!(storage.count_prompt_templates()?, initial_count + 1);
     let visible = storage.list_prompt_templates(Some(PromptScope::User), false)?;
     assert!(!visible.iter().any(|p| p.id == created.id));
     let with_hidden = storage.list_prompt_templates(Some(PromptScope::User), true)?;
@@ -175,6 +178,7 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
 
     // Custom prompts can be deleted cleanly.
     storage.delete_prompt_template(created.id.clone())?;
+    assert_eq!(storage.count_prompt_templates()?, initial_count);
     let after_delete = storage.list_prompt_templates(Some(PromptScope::User), true)?;
     assert!(!after_delete.iter().any(|p| p.id == created.id));
     storage.shutdown()?;

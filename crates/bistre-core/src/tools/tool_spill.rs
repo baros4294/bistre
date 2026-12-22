@@ -374,6 +374,19 @@ pub(crate) fn gc_thread_blobs(data_dir: &Path, thread_id: &str) -> u32 {
     removed
 }
 
+/// Runs [`gc_thread_blobs`] on Tokio's blocking pool so directory scans never block async workers.
+pub(crate) async fn gc_thread_blobs_off_worker(
+    data_dir: std::path::PathBuf,
+    thread_id: String,
+) -> BistreResult<()> {
+    crate::off_worker::blocking(move || {
+        let removed = gc_thread_blobs(&data_dir, &thread_id);
+        tracing::debug!(%thread_id, removed, "thread blob gc completed");
+        Ok(())
+    })
+    .await
+}
+
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
 /// so forked threads retain readable `blob:` handles (`A-058`).
 pub(crate) fn copy_thread_blobs_for_fork(

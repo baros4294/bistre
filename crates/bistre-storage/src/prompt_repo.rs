@@ -35,14 +35,19 @@ fn encode_tags(tags: &[String]) -> BistreResult<String> {
     })
 }
 
+const PROMPT_COUNT_SQL: &str = "SELECT COUNT(*) FROM prompt_templates";
+const PROMPT_BUILTIN_SQL: &str = "SELECT is_builtin FROM prompt_templates WHERE id = ?1";
+const PROMPT_HIDE_SQL: &str =
+    "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1";
+
+fn invalid_prompt(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
 fn query_is_builtin(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<Option<i64>> {
-    tx.query_row(
-        "SELECT is_builtin FROM prompt_templates WHERE id = ?1",
-        params![id],
-        |r| r.get(0),
-    )
-    .optional()
-    .map_err(map_sqlite_err)
+    tx.query_row(PROMPT_BUILTIN_SQL, params![id], |r| r.get(0))
+        .optional()
+        .map_err(map_sqlite_err)
 }
 
 fn select_prompt(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<PromptTemplateRecord> {
@@ -51,15 +56,20 @@ fn select_prompt(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<Promp
 }
 
 impl StorageHandle {
+    /// Returns the total number of stored prompt templates without reading template bodies.
+    pub fn count_prompt_templates(&self) -> BistreResult<usize> {
+        let n: i64 = crate::query_one(&*self.open_reader()?, PROMPT_COUNT_SQL, [], |r| r.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
     /// Lists prompt templates, optionally filtered by `scope` and visibility (`include_hidden`).
     pub fn list_prompt_templates(
         &self,
         scope: Option<PromptScope>,
         include_hidden: bool,
     ) -> BistreResult<Vec<PromptTemplateRecord>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE (?1 IS NULL OR scope = ?1) AND (?2 = 1 OR is_hidden = 0) ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
             params![scope.map(PromptScope::as_str), i64::from(include_hidden)],
             read_prompt_template,
@@ -73,15 +83,14 @@ impl StorageHandle {
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
         if record.id.trim().is_empty() {
-            record.id = Uuid::now_v7().to_string();
-            record.is_builtin = false;
+            (record.id, record.is_builtin) = (Uuid::now_v7().to_string(), false);
         }
         record.updated_at_ms = now;
         let tags_json = encode_tags(&record.tags)?;
         self.write(move |conn| {
             let tx = immediate_tx(conn)?;
             if query_is_builtin(&tx, &record.id)? == Some(1) {
-                return Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "builtin_prompt_read_only"));
+                return Err(invalid_prompt("builtin_prompt_read_only"));
             }
             let created_ms = if record.created_at_ms > 0 { record.created_at_ms } else { now };
             let usage_i64 = i64::try_from(record.usage_count).unwrap_or(i64::MAX);
@@ -101,12 +110,7 @@ impl StorageHandle {
             let tx = immediate_tx(conn)?;
             match query_is_builtin(&tx, &id)? {
                 None => return Err(BistreError::new(DiagnosticKey::StorageNotFound)),
-                Some(1) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "builtin_prompt_cannot_delete",
-                    ));
-                }
+                Some(1) => return Err(invalid_prompt("builtin_prompt_cannot_delete")),
                 Some(_) => {}
             }
             tx.execute("DELETE FROM prompt_templates WHERE id = ?1", params![id])
@@ -125,10 +129,7 @@ impl StorageHandle {
         self.write(move |conn| {
             let tx = immediate_tx(conn)?;
             let updated = tx
-                .execute(
-                    "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1",
-                    params![id, i64::from(is_hidden), now],
-                )
+                .execute(PROMPT_HIDE_SQL, params![id, i64::from(is_hidden), now])
                 .map_err(map_sqlite_err)?;
             if updated == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
