@@ -53,18 +53,23 @@ pub(crate) struct ChildCapabilities {
     pub(crate) spawn_depth: u32,
 }
 
+const READ_ONLY_TOOLS: &[&str] = &["fs_list", "glob", "grep", "read"];
+const WRITE_EXTRA_TOOLS: &[&str] = &["edit", "write", "fs_multi_edit", "shell"];
+
+fn owned_tools(slices: &[&[&str]]) -> Vec<String> {
+    slices
+        .iter()
+        .flat_map(|s| s.iter().map(|&n| n.to_owned()))
+        .collect()
+}
+
 /// Built-in read-only `explore` profile (`max_steps = 10`, direct workspace).
 pub(crate) fn builtin_explore() -> SubagentProfile {
     SubagentProfile {
         name: "explore".to_owned(),
         access: SubagentAccess::ReadOnly,
         isolation: SubagentIsolation::DirectWorkspace,
-        tools: vec![
-            "fs_list".to_owned(),
-            "glob".to_owned(),
-            "grep".to_owned(),
-            "read".to_owned(),
-        ],
+        tools: owned_tools(&[READ_ONLY_TOOLS]),
         model: None,
         max_steps: 10,
         blind_verifier: false,
@@ -78,22 +83,13 @@ pub(crate) fn builtin_explore() -> SubagentProfile {
 pub(crate) fn builtin_verifier() -> SubagentProfile {
     SubagentProfile {
         name: "verifier".to_owned(),
-        access: SubagentAccess::ReadOnly,
-        isolation: SubagentIsolation::DirectWorkspace,
-        tools: vec![
-            "fs_list".to_owned(),
-            "glob".to_owned(),
-            "grep".to_owned(),
-            "read".to_owned(),
-        ],
-        model: None,
-        max_steps: 10,
         blind_verifier: true,
         system_prompt:
             "You are an independent read-only verifier. Inspect ONLY the claimed defect \
             or security issue against the named files without assuming any proposed fix is right. \
             Report confirmed or refuted with exact file paths and line numbers."
                 .to_owned(),
+        ..builtin_explore()
     }
 }
 
@@ -103,24 +99,14 @@ pub(crate) fn builtin_worker() -> SubagentProfile {
         name: "worker".to_owned(),
         access: SubagentAccess::ReadWrite,
         isolation: SubagentIsolation::Worktree,
-        tools: vec![
-            "fs_list".to_owned(),
-            "glob".to_owned(),
-            "grep".to_owned(),
-            "read".to_owned(),
-            "edit".to_owned(),
-            "write".to_owned(),
-            "fs_multi_edit".to_owned(),
-            "shell".to_owned(),
-        ],
-        model: None,
+        tools: owned_tools(&[READ_ONLY_TOOLS, WRITE_EXTRA_TOOLS]),
         max_steps: 25,
-        blind_verifier: false,
         system_prompt:
             "You are an isolated worker subagent running in your own workspace worktree. \
             Implement the requested change carefully, run targeted tests or checks if allowed, and \
             report a concise factual summary of edits and verification results."
                 .to_owned(),
+        ..builtin_explore()
     }
 }
 
@@ -203,22 +189,10 @@ fn parse_custom_profile_markdown(slug: &str, raw: &str) -> SubagentProfile {
         }
         return profile;
     };
-    let mut frontmatter = Vec::new();
-    let mut body_lines = Vec::new();
-    let mut in_body = false;
-    for line in rest.lines() {
-        if !in_body && line.trim() == "---" {
-            in_body = true;
-            continue;
-        }
-        if in_body {
-            body_lines.push(line);
-        } else {
-            frontmatter.push(line);
-        }
-    }
+    let mut lines = rest.lines();
+    let frontmatter: Vec<&str> = lines.by_ref().take_while(|l| l.trim() != "---").collect();
     apply_profile_frontmatter(&mut profile, &frontmatter);
-    let body = body_lines.join("\n").trim().to_owned();
+    let body = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
     if !body.is_empty() {
         profile.system_prompt = body;
     }
@@ -234,18 +208,18 @@ fn apply_profile_frontmatter(profile: &mut SubagentProfile, lines: &[&str]) {
         let val = v.trim().trim_matches('"').trim_matches('\'');
         match key.as_str() {
             "access" => {
-                if val.eq_ignore_ascii_case("read_write") {
-                    profile.access = SubagentAccess::ReadWrite;
+                profile.access = if val.eq_ignore_ascii_case("read_write") {
+                    SubagentAccess::ReadWrite
                 } else {
-                    profile.access = SubagentAccess::ReadOnly;
-                }
+                    SubagentAccess::ReadOnly
+                };
             }
             "isolation" => {
-                if val.eq_ignore_ascii_case("worktree") {
-                    profile.isolation = SubagentIsolation::Worktree;
+                profile.isolation = if val.eq_ignore_ascii_case("worktree") {
+                    SubagentIsolation::Worktree
                 } else {
-                    profile.isolation = SubagentIsolation::DirectWorkspace;
-                }
+                    SubagentIsolation::DirectWorkspace
+                };
             }
             "tools" => {
                 let parsed: Vec<String> = val
@@ -318,33 +292,32 @@ pub(crate) fn attenuate_capabilities(
 /// defect/security claim and target file paths.
 #[must_use]
 pub(crate) fn sanitize_blind_verifier_prompt(claim: &str, target_paths: &[String]) -> String {
-    let mut cleaned_lines = Vec::new();
-    for line in claim.lines() {
-        let lower = line.trim().to_ascii_lowercase();
-        if lower.starts_with("proposed fix:")
-            || lower.starts_with("solution:")
-            || lower.starts_with("patch:")
-            || lower.starts_with("diff --git")
-            || lower.starts_with("```diff")
-            || lower.starts_with("payload:")
-        {
-            break;
+    const HINT_PREFIXES: &[&str] = &[
+        "proposed fix:",
+        "solution:",
+        "patch:",
+        "diff --git",
+        "```diff",
+        "payload:",
+    ];
+    let claim_body = claim
+        .lines()
+        .take_while(|line| {
+            let lower = line.trim().to_ascii_lowercase();
+            !HINT_PREFIXES.iter().any(|p| lower.starts_with(p))
+        })
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out = format!("Claim to verify independently:\n{}", claim_body.trim());
+    if !target_paths.is_empty() {
+        out.push_str("\n\nTarget files:");
+        for path in target_paths {
+            out.push_str("\n- ");
+            out.push_str(path.trim());
         }
-        cleaned_lines.push(line.trim_end());
     }
-    let claim_body = cleaned_lines.join("\n").trim().to_owned();
-    if target_paths.is_empty() {
-        format!("Claim to verify independently:\n{claim_body}")
-    } else {
-        format!(
-            "Claim to verify independently:\n{claim_body}\n\nTarget files:\n{}",
-            target_paths
-                .iter()
-                .map(|p| format!("- {}", p.trim()))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    }
+    out
 }
 
 #[cfg(test)]

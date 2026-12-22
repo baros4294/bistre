@@ -16,15 +16,15 @@ const MAX_OVERLAY_DEPTH: u8 = 12;
 /// Directories pruned BEFORE descending during overlay copy (`A-028`, `A-078`).
 const PRUNED_OVERLAY_DIRS: &[&str] = &[
     ".git",
+    ".ssh",
+    ".aws",
+    ".kube",
+    ".docker",
     "target",
     "build",
     "node_modules",
     ".dart_tool",
     ".bistre-dev",
-    ".ssh",
-    ".aws",
-    ".kube",
-    ".docker",
 ];
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -41,12 +41,8 @@ pub(super) async fn collect_git_dirty_paths(
     cmd.args(["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
     match run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await {
         Ok(out) if out.status.success() => Some(parse_git_status_porcelain_z(&out.stdout)),
-        Ok(out) => {
-            tracing::debug!(code = ?out.status.code(), "git status non-zero; falling back");
-            None
-        }
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "git status failed; falling back");
+        other => {
+            tracing::debug!(?other, "git status unavailable; falling back to tree walk");
             None
         }
     }
@@ -63,18 +59,16 @@ pub(super) fn parse_git_status_porcelain_z(stdout: &[u8]) -> GitDirtyPaths {
             continue;
         }
         let is_rename = *x == b'R' || *y == b'R';
-        let is_copy = *x == b'C' || *y == b'C';
-        let orig_token = if is_rename || is_copy {
-            tokens.next()
-        } else {
-            None
-        };
+        let orig_token = (is_rename || *x == b'C' || *y == b'C')
+            .then(|| tokens.next())
+            .flatten();
         if let Ok(rel) = std::str::from_utf8(rest) {
-            if *y == b'D' || (*x == b'D' && *y == b' ') {
-                dirty.remove.push(PathBuf::from(rel));
+            let target = if *y == b'D' || (*x == b'D' && *y == b' ') {
+                &mut dirty.remove
             } else {
-                dirty.copy.push(PathBuf::from(rel));
-            }
+                &mut dirty.copy
+            };
+            target.push(PathBuf::from(rel));
         }
         if is_rename
             && let Some(orig) = orig_token
@@ -86,14 +80,21 @@ pub(super) fn parse_git_status_porcelain_z(stdout: &[u8]) -> GitDirtyPaths {
     dirty
 }
 
-fn is_allowed_overlay_rel_path(rel: &Path) -> bool {
+fn is_allowed_overlay_path(src_root: Option<&Path>, rel: &Path) -> bool {
     let mut normal_count = 0_usize;
+    let mut cur = src_root.map(Path::to_path_buf);
     for comp in rel.components() {
         match comp {
             Component::Normal(part) => {
                 normal_count = normal_count.saturating_add(1);
                 if PRUNED_OVERLAY_DIRS.contains(&part.to_string_lossy().as_ref()) {
                     return false;
+                }
+                if let Some(path) = cur.as_mut() {
+                    path.push(part);
+                    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+                        return false;
+                    }
                 }
             }
             Component::CurDir => {}
@@ -103,20 +104,6 @@ fn is_allowed_overlay_rel_path(rel: &Path) -> bool {
     normal_count > 0
         && normal_count.saturating_sub(1) <= usize::from(MAX_OVERLAY_DEPTH)
         && !is_forbidden_secret_path(&rel.to_string_lossy().replace('\\', "/"))
-}
-
-fn has_symlink_ancestor(root: &Path, rel: &Path) -> bool {
-    let mut cur = root.to_path_buf();
-    let Some(parent) = rel.parent() else {
-        return false;
-    };
-    parent.components().any(|comp| match comp {
-        Component::Normal(part) => {
-            cur.push(part);
-            std::fs::symlink_metadata(&cur).is_ok_and(|m| m.is_symlink())
-        }
-        _ => false,
-    })
 }
 
 fn copy_regular_file(
@@ -152,15 +139,11 @@ pub(super) fn overlay_git_dirty_paths(
     copied_bytes: &mut u64,
 ) -> BistreResult<()> {
     for rel in &dirty.remove {
-        if !is_allowed_overlay_rel_path(rel) {
+        if !is_allowed_overlay_path(None, rel) {
             continue;
         }
-        let missing = matches!(
-            std::fs::symlink_metadata(src.join(rel)),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound
-        );
         let to = dst.join(rel);
-        if missing
+        if matches!(std::fs::symlink_metadata(src.join(rel)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
             && let Ok(meta) = std::fs::symlink_metadata(&to)
             && !meta.is_dir()
             && let Err(err) = std::fs::remove_file(&to)
@@ -173,12 +156,11 @@ pub(super) fn overlay_git_dirty_paths(
         if *copied_bytes >= MAX_OVERLAY_BYTES {
             break;
         }
-        if !is_allowed_overlay_rel_path(rel) || has_symlink_ancestor(src, rel) {
+        if !is_allowed_overlay_path(Some(src), rel) {
             continue;
         }
         let from = src.join(rel);
         if let Ok(meta) = std::fs::symlink_metadata(&from)
-            && !meta.is_symlink()
             && meta.is_file()
         {
             copy_regular_file(&from, &dst.join(rel), meta.len(), copied_bytes, false)?;
@@ -187,7 +169,7 @@ pub(super) fn overlay_git_dirty_paths(
     Ok(())
 }
 
-pub(super) fn overlay_dirty_tree(
+pub(crate) fn overlay_dirty_tree(
     src: &Path,
     dst: &Path,
     root: &Path,
@@ -215,14 +197,13 @@ pub(super) fn overlay_dirty_tree(
         let Ok(meta) = std::fs::symlink_metadata(&from) else {
             continue;
         };
-        if meta.is_symlink() {
-            continue;
-        }
-        let to = dst.join(&name);
-        if meta.is_dir() {
-            overlay_dirty_tree(&from, &to, root, copied_bytes, depth.saturating_add(1))?;
-        } else if meta.is_file() {
-            copy_regular_file(&from, &to, meta.len(), copied_bytes, true)?;
+        if !meta.is_symlink() {
+            let to = dst.join(&name);
+            if meta.is_dir() {
+                overlay_dirty_tree(&from, &to, root, copied_bytes, depth.saturating_add(1))?;
+            } else if meta.is_file() {
+                copy_regular_file(&from, &to, meta.len(), copied_bytes, true)?;
+            }
         }
     }
     Ok(())

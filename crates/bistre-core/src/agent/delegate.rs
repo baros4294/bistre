@@ -213,62 +213,53 @@ pub(crate) async fn run_helpers(
             let tools_base = tools.clone();
             let writer_sem = writer_semaphore.clone();
             async move {
-                let _writer_permit = match acquire_writer_permit(writer_sem, ctx.cancel_flag).await
-                {
-                    Ok(permit) => permit,
-                    Err(err) => {
-                        let res = Err(err);
-                        finish_helper_run_record(
-                            storage,
-                            events_tx,
-                            sub_rid.as_deref(),
-                            &res,
-                            ctx.cancel_flag.load(Ordering::SeqCst),
-                            MoneyMicros::ZERO,
-                        );
-                        return res;
-                    }
-                };
-                let mut child_tools = tools_base;
-                let mut wt_state = None;
-                if use_worktree
-                    && let Some(repo_root) = child_tools.workspace_root.as_deref()
-                    && let Some(srid) = sub_rid.as_deref()
-                    && let Ok(state) = crate::agent::subagent::worktree::prepare_overlay_worktree(
-                        repo_root,
-                        &services.data_dir,
-                        srid,
-                    )
-                    .await
-                {
-                    let wt_pb = std::path::PathBuf::from(&state.worktree_path);
-                    child_tools.workspace_root = Some(wt_pb.clone());
-                    child_tools.workspace_roots = vec![wt_pb];
-                    wt_state = Some(state);
-                }
-                let helper = Helper {
-                    storage,
-                    services,
-                    events_tx,
-                    ctx,
-                    tools: &child_tools,
-                    thread_id,
-                    run_id,
-                    sub_run_id: sub_rid.as_deref(),
-                    child_run_id: Uuid::now_v7().to_string(),
-                    index: index + 1,
-                };
-                let res = helper.run(task).await;
-                if let Some(state) = wt_state {
-                    crate::agent::subagent::worktree::finalize_subagent_worktree(
-                        storage,
-                        sub_rid.as_deref(),
-                        &state,
-                        res.is_ok(),
-                    )
-                    .await;
-                }
-                let final_cost = helper.accumulated_cost();
+                let (res, final_cost) =
+                    match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
+                        Ok(_writer_permit) => {
+                            let mut child_tools = tools_base;
+                            let mut wt_state = None;
+                            if use_worktree
+                                && let Some(repo_root) = child_tools.workspace_root.as_deref()
+                                && let Some(srid) = sub_rid.as_deref()
+                                && let Ok(state) =
+                                    crate::agent::subagent::worktree::prepare_overlay_worktree(
+                                        repo_root,
+                                        &services.data_dir,
+                                        srid,
+                                    )
+                                    .await
+                            {
+                                let wt_pb = std::path::PathBuf::from(&state.worktree_path);
+                                child_tools.workspace_root = Some(wt_pb.clone());
+                                child_tools.workspace_roots = vec![wt_pb];
+                                wt_state = Some(state);
+                            }
+                            let helper = Helper {
+                                storage,
+                                services,
+                                events_tx,
+                                ctx,
+                                tools: &child_tools,
+                                thread_id,
+                                run_id,
+                                sub_run_id: sub_rid.as_deref(),
+                                child_run_id: Uuid::now_v7().to_string(),
+                                index: index + 1,
+                            };
+                            let res = helper.run(task).await;
+                            if let Some(state) = wt_state {
+                                crate::agent::subagent::worktree::finalize_subagent_worktree(
+                                    storage,
+                                    sub_rid.as_deref(),
+                                    &state,
+                                    res.is_ok(),
+                                )
+                                .await;
+                            }
+                            (res, helper.accumulated_cost())
+                        }
+                        Err(err) => (Err(err), MoneyMicros::ZERO),
+                    };
                 finish_helper_run_record(
                     storage,
                     events_tx,

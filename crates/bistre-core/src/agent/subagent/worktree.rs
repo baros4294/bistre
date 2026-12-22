@@ -17,7 +17,7 @@ use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bou
 /// Directory under `<data_dir>` holding subagent worktrees (disjoint from `cron-worktrees/`).
 pub(crate) const SUBAGENT_WORKTREES_DIR: &str = "subagent-worktrees";
 /// Timeout for one git operation inside worktree lifecycle.
-pub(super) const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Persistent state for one isolated subagent worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +42,7 @@ pub(crate) enum WorktreeApplyOutcome {
     NoChanges,
 }
 
-pub(super) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
+pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
     let mut cmd = no_window_command(git_exe);
     #[cfg(windows)]
     cmd.args(["-c", "core.longpaths=true"]);
@@ -78,6 +78,7 @@ pub(crate) async fn prepare_overlay_worktree(
         crate::off_worker::blocking(move || prepare_worktree_parent_sync(&src_c, &parent_c))
             .await?;
 
+    let mut base_commit_sha = None;
     if is_git_repo && let Some(git_exe) = resolve_trusted_system_exe("git") {
         let mut add = git_cmd(&git_exe, source_root);
         add.args(["worktree", "add", "--detach"])
@@ -100,41 +101,28 @@ pub(crate) async fn prepare_overlay_worktree(
                 }
             })
             .await?;
-            let base_sha = commit_overlay_base(&git_exe, &target_dir).await?;
-            return Ok(SubagentWorktreeState {
-                sub_run_id: sub_run_id.to_owned(),
-                source_root: source_root.display().to_string(),
-                worktree_path: target_dir.display().to_string(),
-                base_commit_sha: Some(base_sha),
-                used_git_worktree: true,
-            });
+            base_commit_sha = Some(commit_overlay_base(&git_exe, &target_dir).await?);
         }
     }
-
-    let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
-    crate::off_worker::blocking(move || {
-        let mut copied = 0_u64;
-        overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut copied, 0)
-    })
-    .await?;
+    let used_git_worktree = base_commit_sha.is_some();
+    if !used_git_worktree {
+        let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
+        crate::off_worker::blocking(move || overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut 0, 0))
+            .await?;
+    }
     Ok(SubagentWorktreeState {
         sub_run_id: sub_run_id.to_owned(),
         source_root: source_root.display().to_string(),
         worktree_path: target_dir.display().to_string(),
-        base_commit_sha: None,
-        used_git_worktree: false,
+        base_commit_sha,
+        used_git_worktree,
     })
 }
 
 async fn run_git_best_effort(cmd: tokio::process::Command, label: &str) {
     match run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await {
-        Ok(out) if !out.status.success() => {
-            tracing::debug!(code = ?out.status.code(), label, "git subcommand exited non-zero");
-        }
-        Ok(_) => {}
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), label, "git subcommand failed");
-        }
+        Ok(out) if out.status.success() => {}
+        other => tracing::debug!(?other, label, "git subcommand did not succeed"),
     }
 }
 
@@ -208,32 +196,22 @@ pub(crate) async fn apply_worktree_diff(
     .await?;
 
     // Check first so overlapping edits fail closed with zero conflict markers left in workspace.
-    let mut check = git_cmd(&git_exe, src);
-    check.args(["apply", "--check", "--3way"]).arg(&patch_file);
-    let check_out = run_bounded(check, GIT_WORKTREE_TIMEOUT)
-        .await
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "worktree_apply_check")
-        })?;
-    if !check_out.status.success() {
-        let reason = String::from_utf8_lossy(&check_out.stderr).trim().to_owned();
-        return Ok(WorktreeApplyOutcome::ConflictPreserved {
-            unified_diff,
-            reason,
-        });
-    }
-
-    let mut apply = git_cmd(&git_exe, src);
-    apply.args(["apply", "--3way"]).arg(&patch_file);
-    let apply_out = run_bounded(apply, GIT_WORKTREE_TIMEOUT)
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_apply"))?;
-    if !apply_out.status.success() {
-        let reason = String::from_utf8_lossy(&apply_out.stderr).trim().to_owned();
-        return Ok(WorktreeApplyOutcome::ConflictPreserved {
-            unified_diff,
-            reason,
-        });
+    for (args, err_detail) in [
+        (&["apply", "--check", "--3way"][..], "worktree_apply_check"),
+        (&["apply", "--3way"][..], "worktree_apply"),
+    ] {
+        let mut cmd = git_cmd(&git_exe, src);
+        cmd.args(args).arg(&patch_file);
+        let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
+            .await
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, err_detail))?;
+        if !out.status.success() {
+            let reason = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Ok(WorktreeApplyOutcome::ConflictPreserved {
+                unified_diff,
+                reason,
+            });
+        }
     }
     Ok(WorktreeApplyOutcome::Clean { unified_diff })
 }
@@ -278,14 +256,6 @@ pub(crate) async fn cleanup_subagent_worktree(
     Ok(())
 }
 
-/// Discards a preserved conflict worktree cleanly and removes its directory.
-pub(crate) async fn discard_subagent_worktree(
-    source_root: &Path,
-    worktree_path: &Path,
-) -> BistreResult<()> {
-    cleanup_subagent_worktree(source_root, worktree_path).await
-}
-
 /// Bounded GC: prunes ONLY expired `Completed`, `Failed`, or `Interrupted` worktrees under
 /// `subagent-worktrees/`; NEVER touches active, `Stopped`, `ConflictPreserved`, or `cron-worktrees/`.
 pub(crate) async fn gc_expired_subagent_worktrees(
@@ -325,19 +295,13 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
     let mut pruned = 0_u32;
     for entry in entries.flatten().take(128) {
         let path = entry.path();
-        if protected.contains(&path.display().to_string()) {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        let Ok(modified) = meta.modified() else {
-            continue;
-        };
-        let Ok(age) = now.duration_since(modified) else {
-            continue;
-        };
-        if age >= max_age && std::fs::remove_dir_all(&path).is_ok() {
+        if !protected.contains(&path.display().to_string())
+            && let Ok(meta) = entry.metadata()
+            && let Ok(modified) = meta.modified()
+            && let Ok(age) = now.duration_since(modified)
+            && age >= max_age
+            && std::fs::remove_dir_all(&path).is_ok()
+        {
             pruned = pruned.saturating_add(1);
         }
     }
@@ -353,38 +317,37 @@ pub(crate) async fn finalize_subagent_worktree(
 ) {
     let src_root = Path::new(&state.source_root);
     let wt_path = Path::new(&state.worktree_path);
-    if !worker_ok {
-        if let Err(err) = cleanup_subagent_worktree(src_root, wt_path).await {
-            tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-        }
-        return;
-    }
-    match apply_worktree_diff(state).await {
-        Ok(WorktreeApplyOutcome::ConflictPreserved { .. }) => {
-            if let Some(srid) = sub_run_id
-                && let Err(err) = storage.update_agent_run(
-                    srid.to_owned(),
-                    AgentRunUpdate {
-                        status: Some(RunStatus::ConflictPreserved),
-                        ..AgentRunUpdate::default()
-                    },
-                )
-            {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    sub_run_id = srid,
-                    "failed to mark conflict_preserved"
-                );
+    let should_cleanup = if worker_ok {
+        match apply_worktree_diff(state).await {
+            Ok(WorktreeApplyOutcome::ConflictPreserved { .. }) => {
+                if let Some(srid) = sub_run_id
+                    && let Err(err) = storage.update_agent_run(
+                        srid.to_owned(),
+                        AgentRunUpdate {
+                            status: Some(RunStatus::ConflictPreserved),
+                            ..AgentRunUpdate::default()
+                        },
+                    )
+                {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        sub_run_id = srid,
+                        "failed to mark conflict_preserved"
+                    );
+                }
+                false
+            }
+            Ok(_) => true,
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
+                false
             }
         }
-        Ok(_) => {
-            if let Err(err) = cleanup_subagent_worktree(src_root, wt_path).await {
-                tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-            }
-        }
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-        }
+    } else {
+        true
+    };
+    if should_cleanup && let Err(err) = cleanup_subagent_worktree(src_root, wt_path).await {
+        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
     }
 }
 
