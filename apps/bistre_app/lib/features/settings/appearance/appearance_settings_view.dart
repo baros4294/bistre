@@ -67,7 +67,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   @override
   Listenable get listenedController => widget.controller;
   @override
-  void onListenedControllerChanged() => _onControllerChanged();
+  void onListenedControllerChanged() {
+    if (!mounted) return;
+    _syncFieldsFromSettings();
+    _syncTarget();
+  }
 
   @override
   void initState() {
@@ -105,12 +109,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   void _clearHexInvalid() =>
       _hexInvalid ? setState(() => _hexInvalid = false) : null;
-
-  void _onControllerChanged() {
-    if (!mounted) return;
-    _syncFieldsFromSettings();
-    _syncTarget();
-  }
 
   void _syncTarget({bool fromInit = false}) {
     syncSubTabTarget(fromInit: fromInit);
@@ -498,6 +496,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                           : null,
                       maxLines: 1,
                       submitOnEnter: false,
+                      textDirection: TextDirection.ltr,
                       onChanged: (_) => _clearHexInvalid(),
                       onSubmitted: _applyCustomHex,
                     ).constrain(maxWidth: textScaledWidth(context, 148)),

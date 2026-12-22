@@ -181,10 +181,10 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     final prefs = ctrl.uiPrefs;
     final Widget body;
     if (isUser && !prefs.renderUserMarkdown) {
-      body = Directionality(
-        textDirection:
-            contentDirection(node.content) ?? Directionality.of(context),
-        child: InkText.compact(node.content, color: theme.inkPrimary),
+      body = InkText.compact(
+        node.content,
+        color: theme.inkPrimary,
+        textDirection: contentDirection(node.content),
       );
     } else if (!isUser && node.content.trim().isEmpty) {
       body = const SizedBox.shrink();
