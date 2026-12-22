@@ -69,13 +69,9 @@ pub(super) fn commit_staged_attachments(
 ) -> BistreResult<Vec<CommittedAttachment>> {
     let mut committed = Vec::with_capacity(staged.len());
     for (clean_rel, staged_file) in staged {
-        match commit_one_attachment(data_dir, stage_dir, clean_rel, staged_file) {
-            Ok(entry) => committed.push(entry),
-            Err(err) => {
-                rollback_attachments(&committed);
-                return Err(err);
-            }
-        }
+        let entry = commit_one_attachment(data_dir, stage_dir, clean_rel, staged_file)
+            .inspect_err(|_| rollback_attachments(&committed))?;
+        committed.push(entry);
     }
     Ok(committed)
 }

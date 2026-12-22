@@ -138,24 +138,17 @@ pub(crate) fn unpack_sync_archive(
     };
 
     // Phase 2: Commit staged stores with rollback to pre-commit snapshots on failure.
-    let prior_vault = if staged_secrets.is_empty() {
-        None
-    } else {
-        Some(vault.snapshot_raw()?)
-    };
+    let prior_vault = (!staged_secrets.is_empty())
+        .then(|| vault.snapshot_raw())
+        .transpose()?;
     let mut report = storage.commit_staged_restore(staged_db)?;
 
     let committed_attachments =
-        match commit_staged_attachments(data_dir, &stage_dir, &staged_attachments) {
-            Ok(committed) => committed,
-            Err(err) => {
-                rollback_database(storage, &report.safety_backup_path);
-                return Err(err);
-            }
-        };
+        commit_staged_attachments(data_dir, &stage_dir, &staged_attachments)
+            .inspect_err(|_| rollback_database(storage, &report.safety_backup_path))?;
 
     if !staged_secrets.is_empty() {
-        let batch: Vec<(&str, &[u8])> = staged_secrets
+        let batch: Vec<_> = staged_secrets
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_slice()))
             .collect();
@@ -196,19 +189,16 @@ fn write_referenced_attachments(
     opts: zip::write::SimpleFileOptions,
 ) -> BistreResult<()> {
     let snap = storage.collect_live_storage_refs()?;
-    let mut rel_paths = BTreeSet::new();
-    for rel in snap.attachment_rel_paths {
-        if let Some(clean) = sanitize_attachment_rel_path(&rel) {
-            rel_paths.insert(clean);
-        }
-    }
-    for meta in &snap.node_meta_jsons {
-        for att in parse_node_attachments(Some(meta.as_str())) {
-            if let Some(clean) = sanitize_attachment_rel_path(&att.blob_rel_path) {
-                rel_paths.insert(clean);
-            }
-        }
-    }
+    let rel_paths: BTreeSet<String> = snap
+        .attachment_rel_paths
+        .into_iter()
+        .chain(snap.node_meta_jsons.iter().flat_map(|meta| {
+            parse_node_attachments(Some(meta.as_str()))
+                .into_iter()
+                .map(|att| att.blob_rel_path)
+        }))
+        .filter_map(|rel| sanitize_attachment_rel_path(&rel))
+        .collect();
 
     let mut total_bytes = 0_u64;
     for rel in rel_paths.into_iter().take(MAX_ARCHIVE_ENTRIES - 4) {
@@ -321,10 +311,7 @@ fn extract_entry_to_file(
 
 fn rollback_database(storage: &StorageHandle, safety_backup_path: &str) {
     if let Err(err) = storage.restore_database(Path::new(safety_backup_path)) {
-        tracing::error!(
-            key = err.key.as_key(),
-            "failed to roll back database from pre-restore safety snapshot"
-        );
+        tracing::error!(key = err.key.as_key(), "sync database rollback failed");
     }
 }
 
