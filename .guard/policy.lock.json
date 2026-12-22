@@ -145,7 +145,7 @@
     ".githooks/pre-commit": "a4c013c1d17b937353dbbfb61572217debe8ff5118d2890eefa7847650c748e7",
     ".githooks/pre-push": "a67965542e0a4dad30ce57259a1ef292dfaf702f30afaefde881263fc66cb328",
     ".github/codeql/codeql-config.yml": "0b92cbfae51066ea6bf6cad98b64ddcc6890e4f110e3b2a9d5014815e306b0ce",
-    "analysis_options.yaml": "5185749ea8320029a21766dea6c931024026d440b3ba7b50c8e934e2b308667f",
+    "analysis_options.yaml": "0b300e3d48449283471c25eb0df08819336d801ba308668fd1e11042fc521f53",
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
