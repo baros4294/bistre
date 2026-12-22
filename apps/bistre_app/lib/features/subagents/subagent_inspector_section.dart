@@ -159,17 +159,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     }
   }
 
-  List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
+  Iterable<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
     final subId = resolveSubRunId(run);
-    final rows = widget.controller.session.toolActivitiesByThread[run.threadId];
-    if (rows == null) return const [];
-    return rows
+    return (widget.controller.session.toolActivitiesByThread[run.threadId] ??
+            const [])
         .where(
           (e) =>
               e.status == 'awaiting_approval' &&
               (e.runId == run.id || e.runId == subId),
-        )
-        .toList(growable: false);
+        );
   }
 
   @override
@@ -352,6 +350,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         borderColor: theme.statusWarn,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
           children: [
             InkText.caption(
               l10n.t(L10nKey.subagentApprovalBanner, {
@@ -360,7 +359,6 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
               }),
               color: theme.inkPrimary,
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -406,7 +404,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         compact: true,
         onPressed: () => _openDrawer(run),
       ),
-      subagentStopContinueButton(
+      subagentToggleRunButton(
         l10n,
         run,
         busy: busy,

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import 'subagent_live_drawer_suite.dart';
+import 'subagent_overlays_suite.dart';
 
 EngineAgentRun _subRun({
   required String id,
@@ -330,6 +331,13 @@ void main() {
 
     await t.tap(find.text(l10n.t(L10nKey.subagentConflictDiscard)));
     await pumpFrames(t, 4);
+    expect(discarded, 0);
+    final confirmFinder = find.text(
+      l10n.t(L10nKey.subagentConflictDiscardConfirm),
+    );
+    expect(confirmFinder, findsOneWidget);
+    await t.tap(confirmFinder);
+    await pumpFrames(t, 4);
     expect(discarded, 1);
 
     await t.tap(find.text(l10n.t(L10nKey.subagentConflictApply)));
@@ -480,4 +488,5 @@ void main() {
   );
 
   registerSubagentLiveDrawerTests();
+  registerSubagentOverlayTests();
 }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -244,10 +245,12 @@ class ToolDiffViewer extends StatefulWidget {
     required this.diffText,
     this.callId = '',
     this.maxHeight = 260,
+    this.horizontalScroll = false,
   });
 
   final String diffText, callId;
   final double maxHeight;
+  final bool horizontalScroll;
 
   @override
   State<ToolDiffViewer> createState() => _ToolDiffViewerState();
@@ -308,22 +311,39 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                 // Diffs are source code: always left-to-right, even in RTL chats.
                 child: Directionality(
                   textDirection: TextDirection.ltr,
-                  child: ListView.builder(
-                    padding: const EdgeInsetsDirectional.all(8),
-                    itemExtent: rowExtent,
-                    addAutomaticKeepAlives: false,
-                    addRepaintBoundaries: false,
-                    itemCount: itemCount,
-                    itemBuilder: (_, index) {
-                      if (split) {
-                        final row = splitRows[index];
-                        return row.header
-                            ? _diffLine(row.left ?? '', theme)
-                            : _splitDiffRowView(row, theme);
-                      }
-                      return _diffLine(unifiedLines[index], theme);
-                    },
-                  ),
+                  child: !split && widget.horizontalScroll
+                      ? SingleChildScrollView(
+                          child: FocusableHorizontalScroller(
+                            fadeColor: theme.bgCanvas,
+                            padding: const EdgeInsets.all(8),
+                            borderRadius: BistreRadius.control,
+                            child: IntrinsicWidth(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final line in unifiedLines)
+                                    _diffLine(line, theme, unwrapped: true),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsetsDirectional.all(8),
+                          itemExtent: rowExtent,
+                          addAutomaticKeepAlives: false,
+                          addRepaintBoundaries: false,
+                          itemCount: itemCount,
+                          itemBuilder: (_, index) {
+                            if (split) {
+                              final row = splitRows[index];
+                              return row.header
+                                  ? _diffLine(row.left ?? '', theme)
+                                  : _splitDiffRowView(row, theme);
+                            }
+                            return _diffLine(unifiedLines[index], theme);
+                          },
+                        ),
                 ),
               ),
             ),
@@ -347,7 +367,7 @@ Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
   );
 }
 
-Widget _diffLine(String line, BistreThemeData theme) {
+Widget _diffLine(String line, BistreThemeData theme, {bool unwrapped = false}) {
   final isAdd = line.startsWith('+') && !line.startsWith('+++');
   final isDel = line.startsWith('-') && !line.startsWith('---');
   final isHunk = line.startsWith('@@');
@@ -370,7 +390,8 @@ Widget _diffLine(String line, BistreThemeData theme) {
         line,
         role: InkTextRole.codeBlock,
         color: fg,
-        singleLine: true,
+        singleLine: !unwrapped,
+        softWrap: unwrapped ? false : null,
       ).align(AlignmentDirectional.centerStart),
     ),
   );
