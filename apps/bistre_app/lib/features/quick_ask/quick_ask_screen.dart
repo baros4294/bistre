@@ -273,7 +273,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           builder: (context, hovered, focused) => bistrePanel(
             hovered ? theme.hoverTint : theme.bgCanvas.withValues(alpha: 0.6),
             radius: BistreRadius.control,
-            border: focused ? theme.accentBrass : theme.borderHairline,
+            border: focused ? theme.accentBrass : theme.borderControl,
             child: (const EdgeInsets.symmetric(horizontal: 8, vertical: 5)).pad(
               Row(
                 mainAxisSize: MainAxisSize.min,
