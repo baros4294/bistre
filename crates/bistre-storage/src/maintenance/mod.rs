@@ -78,4 +78,14 @@ impl StorageHandle {
             durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
         })
     }
+
+    /// Lightweight WAL-only checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)`) for bounded lifecycle
+    /// hooks such as Android FGS `onTimeout`. Skips `flush_forensic_scrub()` and `PRAGMA optimize`
+    /// so pending WAL frames flush quickly without detaching heavy maintenance work.
+    pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
+        let read_pool = self.read_pool.clone();
+        self.write(move |conn| {
+            durability::checkpoint_truncate_checked_with_pool(conn, 4, Some(&read_pool))
+        })
+    }
 }
