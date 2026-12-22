@@ -8,6 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 import 'bistre_engine_gateway.dart';
+import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
@@ -16,6 +17,7 @@ import 'engine_sync_records.dart';
 import 'frb_generated.dart';
 
 export 'bistre_engine_gateway.dart';
+export 'engine_catalog_rpc.dart';
 export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
@@ -32,6 +34,7 @@ class FrbBistreEngineGateway
     with
         FrbSyncRpcMixin,
         FrbPromptRpcMixin,
+        FrbModelCatalogRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
         FrbSubagentRpcMixin
@@ -184,16 +187,7 @@ class FrbBistreEngineGateway
   Future<List<String>> getProviderApiKeys(String id) =>
       _strList('get_provider_api_keys', [id]);
   @override
-  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(String p, String m) =>
-      _optObj('lookup_model_catalog_info', EngineModelCatalogInfo.fromJson, [
-        p,
-        m,
-      ]);
-  @override
   Future<void> deleteProvider(String p) => _void('delete_provider', [p]);
-  @override
-  Future<List<EngineProviderModel>> fetchProviderModels(String p) =>
-      _list('fetch_provider_models', EngineProviderModel.fromJson, [p]);
   @override
   Future<List<EngineAssistant>> listAssistants() =>
       _list('list_assistants', EngineAssistant.fromJson);

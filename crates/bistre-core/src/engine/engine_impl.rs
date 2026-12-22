@@ -8,7 +8,6 @@ use crate::events::emit;
 use crate::goal::ThreadGoal;
 use crate::mcp_registry::McpRegistryPage;
 use crate::off_worker::off_worker;
-use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
 use crate::storage_files;
 use crate::{
@@ -43,6 +42,8 @@ impl InProcessEngine {
     async_methods! {
         self.get_provider_api_keys(provider_id: String) -> Vec<String> => self.get_provider_api_keys_inner(&provider_id);
         self.lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo> => self.lookup_model_catalog_info_inner(&provider_id, &model_id).await;
+        self.resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo> => self.resolve_provider_model_catalog_inner(&provider_id, &model_ids);
+        self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => self.fetch_provider_models_inner(provider_id).await;
         self.delete_provider(provider_id: String) -> () => self.delete_provider_inner(provider_id).await;
         self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
@@ -265,27 +266,6 @@ impl InProcessEngine {
             self.storage.save_settings(settings)?;
         }
         Ok(())
-    }
-
-    pub fn fetch_provider_models(
-        &self,
-        provider_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<ProviderModelInfo>>> {
-        Box::pin(async move {
-            let hydrated = self.require_hydrated_provider(&provider_id)?;
-            let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
-            let profile = adv.speaking(&hydrated);
-            let keys = self.load_key_ring(&provider_id)?;
-            let http = self.http_client()?;
-            fetch_models_with_auth(
-                &http,
-                &profile,
-                &keys,
-                adv.auth_mode,
-                adv.allow_insecure_http,
-            )
-            .await
-        })
     }
 
     /// Regenerate whose reply follows `guidance` (at most `MAX_REPLY_GUIDANCE_CHARS`), sent

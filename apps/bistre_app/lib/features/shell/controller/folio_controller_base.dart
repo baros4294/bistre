@@ -407,6 +407,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<bool> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();
   Future<void> refreshPrices();
+  Future<void> refreshPricesAndCatalogs();
+  Future<void> recordRecentModel(String providerId, String modelId);
+  Future<void> clearProviderModelCache(String providerId);
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,

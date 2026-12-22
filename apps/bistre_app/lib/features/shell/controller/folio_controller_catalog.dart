@@ -224,6 +224,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       if (session.disposed) return false;
       threadStore.upsertThread(updated);
       session.clearDiagnosticFor(active.id);
+      unawaited(recordRecentModel(providerId, cleanModel));
       showToast(L10nKey.toastSettingsSaved);
       notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
@@ -235,6 +236,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       );
     }
     await _patchActiveModel(providerId, cleanModel);
+    unawaited(recordRecentModel(providerId, cleanModel));
     final assistant = activeAssistant;
     final hasOverride =
         active != null &&
@@ -256,10 +258,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     await gateway.deleteProvider(providerId);
     catalog.providers = await gateway.listProviders();
     replaceSettings(await gateway.loadSettings());
-    catalog.modelsByProvider.remove(providerId);
-    await gateway
-        .setKvMeta('provider.cached_models:$providerId', '')
-        .catchError((Object e) => noteNonFatal('cached_models_clear', e));
+    await clearProviderModelCache(providerId);
     showToast(L10nKey.toastProviderDeleted);
     notify(StoreMask.provider | StoreMask.prefs);
   });

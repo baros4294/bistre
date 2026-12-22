@@ -1,3 +1,4 @@
+pub(crate) mod engine_catalog;
 pub(crate) mod projects;
 pub(crate) mod prompts;
 pub(crate) mod registry;

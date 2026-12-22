@@ -14,10 +14,9 @@ export 'fake_context.dart' show scheduleSimulatedReply;
 typedef _Gw = RecordingStubGateway;
 typedef _Pt = EnginePromptTemplate;
 
-Future<List<T>> _empty<T>(_Gw gw, String m) =>
-    gw.gated<List<T>>(m, () => const []);
+Future<List<T>> _empty<T>(_Gw g, String m) => g.gated(m, () => const []);
 Future<T> Function(_Gw, String) _c<T>(T v) =>
-    (g, m) => g.gated<T>(m, () => v);
+    (g, m) => g.gated(m, () => v);
 
 final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
@@ -43,6 +42,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': _c(kDefaultModels),
   'lookupModelCatalogInfo': _c<EngineModelCatalogInfo?>(kDefaultCatalogInfo),
+  'resolveProviderModelCatalog': _c(const <String, EngineModelCatalogInfo>{}),
   'modelContextTokens': _c<int?>(128000),
   'powerGuardStatus': _c(const EnginePowerGuardStatus()),
   'checkForUpdates': _c(kDefaultUpdateCheck),

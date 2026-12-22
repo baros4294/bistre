@@ -44,6 +44,7 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) settings: AppSettings,
     pub(crate) ui_prefs: Option<Value>,
     pub(crate) default_models: Option<Value>,
+    pub(crate) favorite_models: Option<Value>,
     pub(crate) history_message_limit: Option<String>,
     pub(crate) media_options: Option<Value>,
     pub(crate) assistants: Vec<ExportedAssistant>,
@@ -171,6 +172,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         settings,
         ui_prefs: read_json_kv(storage, "settings.ui_prefs")?,
         default_models: read_json_kv(storage, "settings.default_models")?,
+        favorite_models: read_json_kv(storage, "settings.favorite_models")?,
         history_message_limit: storage.get_kv_meta("settings.history_message_limit")?,
         media_options: read_json_kv(storage, "settings.media_options")?,
         assistants,
@@ -308,6 +310,11 @@ fn import_v2_bundle(
         &mut kv_sets,
         "settings.default_models",
         bundle.default_models.as_ref(),
+    )?;
+    push_optional_json_kv(
+        &mut kv_sets,
+        "settings.favorite_models",
+        bundle.favorite_models.as_ref(),
     )?;
     if let Some(limit) = bundle.history_message_limit {
         kv_sets.push(("settings.history_message_limit".to_owned(), limit));
@@ -447,6 +454,8 @@ pub(crate) fn reset_user_settings(
     data_dir: &Path,
 ) -> BistreResult<AppSettings> {
     let reset = storage.reset_user_settings_tables()?;
+    storage.delete_kv_meta("settings.favorite_models".to_owned())?;
+    storage.delete_kv_meta("settings.recent_models".to_owned())?;
     crate::skill_install::clear_all_app_skills(data_dir)?;
     Ok(reset)
 }

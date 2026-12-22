@@ -15,13 +15,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
+import 'model_picker_metadata.dart';
 import 'model_picker_unconfigured_footer.dart';
-
-typedef _ModelOption = ({
-  EngineProvider provider,
-  String modelId,
-  String vendorGroup,
-});
 
 /// Cross-provider searchable model picker popover for ready providers, with inline refresh
 /// and a collapsed disclosure footer for unconfigured providers.
@@ -51,13 +46,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
   String _cachedOptionsKey = '';
   bool _unconfiguredOpen = false;
-  List<_ModelOption> _cachedOptions = const [];
-  FuzzySearchIndex<_ModelOption>? _cachedIndex;
+  List<ModelPickerOption> _cachedOptions = const [];
+  FuzzySearchIndex<ModelPickerOption>? _cachedIndex;
 
   @override
   void initState() {
     super.initState();
     unawaited(widget.controller.loadCachedModelsForProviders());
+    unawaited(widget.controller.loadModelPickerPrefs());
   }
 
   @override
@@ -67,7 +63,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     super.dispose();
   }
 
-  List<_ModelOption> _ensureOptionsAndIndex(FolioController ctrl) {
+  List<ModelPickerOption> _ensureOptionsAndIndex(FolioController ctrl) {
     final keyBuf = StringBuffer();
     final ready = [
       for (final p in ctrl.providers)
@@ -76,35 +72,56 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     for (final (p, loaded) in ready) {
       keyBuf
         ..write('${p.id}:${p.defaultModel}:${loaded.length}:')
-        ..writeAll(loaded.map((m) => m.id), ',')
+        ..writeAll(
+          loaded.map((m) => '${m.id}=${modelCatalogSignature(m.catalog)}'),
+          ',',
+        )
         ..write('|');
     }
     final sig = keyBuf.toString();
     if (_cachedIndex != null && _cachedOptionsKey == sig) return _cachedOptions;
-    final out = <_ModelOption>[
+    final out = <ModelPickerOption>[
       for (final (p, loaded) in ready)
-        for (final id
-            in loaded.isNotEmpty
-                ? loaded.map((m) => m.id)
-                : [if (p.defaultModel.trim().isNotEmpty) p.defaultModel.trim()])
+        if (loaded.isNotEmpty)
+          for (final m in loaded)
+            (
+              provider: p,
+              modelId: m.id,
+              vendorGroup: m.id.contains('/')
+                  ? m.id.split('/').first.trim()
+                  : '',
+              catalog: m.catalog,
+            )
+        else if (p.defaultModel.trim().isNotEmpty)
           (
             provider: p,
-            modelId: id,
-            vendorGroup: id.contains('/') ? id.split('/').first.trim() : '',
+            modelId: p.defaultModel.trim(),
+            vendorGroup: p.defaultModel.contains('/')
+                ? p.defaultModel.split('/').first.trim()
+                : '',
+            catalog: null,
           ),
     ];
     _cachedOptions = out;
     _cachedOptionsKey = sig;
-    _cachedIndex = FuzzySearchIndex<_ModelOption>(
+    _cachedIndex = FuzzySearchIndex<ModelPickerOption>(
       out,
-      fieldsOf: (o) => <String>[o.modelId, o.provider.name, o.vendorGroup],
+      fieldsOf: (o) => <String>[
+        o.modelId,
+        o.provider.name,
+        o.vendorGroup,
+        ...capabilitySearchTokens(o.catalog),
+      ],
     );
     return out;
   }
 
-  void _selectOption(_ModelOption opt) {
+  void _selectOption(ModelPickerOption opt) {
     widget.onDismiss();
     if (widget.onModelSelected case final onSelected?) {
+      unawaited(
+        widget.controller.recordRecentModel(opt.provider.id, opt.modelId),
+      );
       onSelected(opt.provider.id, opt.modelId);
       return;
     }
@@ -212,16 +229,20 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           (_providerFilter.isEmpty || o.provider.id == _providerFilter) &&
           (vendorLower.isEmpty || o.vendorGroup.toLowerCase() == vendorLower),
     );
-    bool isActive(_ModelOption o) =>
+    bool isActive(ModelPickerOption o) =>
         o.provider.id == activeProvId && o.modelId == activeModelId;
-    final filtered = query.isEmpty
-        ? [
-            for (final o in matched)
-              if (isActive(o)) o,
-            for (final o in matched)
-              if (!isActive(o)) o,
-          ]
-        : matched;
+    final listItems = buildGroupedModelPickerItems(
+      matched: matched,
+      query: query,
+      favorites: ctrl.catalog.favoriteModels,
+      recents: ctrl.catalog.recentModels,
+      isActive: isActive,
+      l10n: l10n,
+    );
+    final firstOption = listItems
+        .whereType<ModelPickerOptionItem>()
+        .firstOrNull
+        ?.option;
     final hasActiveFilter =
         _queryCtrl.text.isNotEmpty ||
         _providerFilter.isNotEmpty ||
@@ -269,7 +290,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 compact: true,
                 submitOnEnter: false,
                 onSubmitted: () {
-                  if (filtered.isNotEmpty) _selectOption(filtered.first);
+                  if (firstOption != null) _selectOption(firstOption);
                 },
                 onChanged: (_) => setState(() {}),
               ).exp,
@@ -352,7 +373,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ),
           const SizedBox(height: BistreSpacing.s8),
         ],
-        if (filtered.isEmpty)
+        if (listItems.isEmpty)
           BistreLiveStatus.text(
             query.isEmpty
                 ? tr(L10nKey.providerStatusNotConnected)
@@ -366,24 +387,43 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ScrollEdgeFade(
             fadeColor: theme.bgElevated,
             child: ListView.separated(
-              shrinkWrap: filtered.length <= 6,
+              shrinkWrap: listItems.length <= 6,
               padding: EdgeInsetsDirectional.zero,
-              itemCount: filtered.length,
+              itemCount: listItems.length,
               separatorBuilder: (_, _) => const SizedBox(height: 4),
               itemBuilder: (_, i) {
-                final opt = filtered[i];
-                return buildModelPickerOptionRow(
-                  theme,
-                  l10n,
-                  provider: opt.provider,
-                  modelId: opt.modelId,
-                  selected: isActive(opt),
-                  showProviderBadge: providerNames.length > 1,
-                  storesReplies:
-                      providerMayStoreReplies(opt.provider) &&
-                      opt.provider.useServerStateCache,
-                  onSelect: () => _selectOption(opt),
-                );
+                return switch (listItems[i]) {
+                  ModelPickerSectionItem(:final title, :final sectionKey) =>
+                    buildModelPickerSectionHeader(
+                      theme,
+                      title,
+                      key: ValueKey('model_picker_section_$sectionKey'),
+                    ),
+                  ModelPickerOptionItem(:final option) =>
+                    buildModelPickerOptionRow(
+                      theme,
+                      l10n,
+                      provider: option.provider,
+                      modelId: option.modelId,
+                      selected: isActive(option),
+                      showProviderBadge: providerNames.length > 1,
+                      storesReplies:
+                          providerMayStoreReplies(option.provider) &&
+                          option.provider.useServerStateCache,
+                      catalog: option.catalog,
+                      isFavorite: ctrl.catalog.isFavoriteModel(
+                        option.provider.id,
+                        option.modelId,
+                      ),
+                      onToggleFavorite: () => unawaited(
+                        ctrl.toggleFavoriteModel(
+                          option.provider.id,
+                          option.modelId,
+                        ),
+                      ),
+                      onSelect: () => _selectOption(option),
+                    ),
+                };
               },
             ),
           ).constrain(maxHeight: 280).flexible,

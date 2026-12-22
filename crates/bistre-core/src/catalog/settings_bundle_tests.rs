@@ -244,3 +244,28 @@ fn v2_import_rejects_unknown_agent_field() -> Result<(), Box<dyn std::error::Err
     assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
     Ok(())
 }
+
+#[test]
+fn v2_export_and_import_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error>> {
+    let src_dir = tempfile::tempdir()?;
+    let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
+    let favs = serde_json::json!([
+        {"provider_id": "openai", "model_id": "test-chat-model"},
+        {"provider_id": "anthropic", "model_id": "test-reasoning-model"}
+    ]);
+    src.set_kv_meta("settings.favorite_models".to_owned(), favs.to_string())?;
+
+    let exported = export_settings_json(&src)?;
+    let parsed: Value = serde_json::from_str(&exported)?;
+    assert_eq!(parsed.get("favorite_models"), Some(&favs));
+
+    let dst_dir = tempfile::tempdir()?;
+    let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
+    import_settings_json(&dst, &exported, true)?;
+    let restored_raw = dst
+        .get_kv_meta("settings.favorite_models")?
+        .ok_or("missing favorite_models after import")?;
+    let restored: Value = serde_json::from_str(&restored_raw)?;
+    assert_eq!(restored, favs);
+    Ok(())
+}

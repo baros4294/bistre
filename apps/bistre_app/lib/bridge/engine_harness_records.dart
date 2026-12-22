@@ -345,6 +345,34 @@ class EngineModelCatalogInfo {
       readsPdf: m['reads_pdf'] as bool?,
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (contextWindow != null) 'context_window': contextWindow,
+    if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
+    if (inputPerMtokMicros != null) 'input_per_mtok_micros': inputPerMtokMicros,
+    if (outputPerMtokMicros != null)
+      'output_per_mtok_micros': outputPerMtokMicros,
+    if (cachedInputPerMtokMicros != null)
+      'cached_input_per_mtok_micros': cachedInputPerMtokMicros,
+    if (cacheWritePerMtokMicros != null)
+      'cache_write_per_mtok_micros': cacheWritePerMtokMicros,
+    if (cacheWrite1hPerMtokMicros != null)
+      'cache_write_1h_per_mtok_micros': cacheWrite1hPerMtokMicros,
+    if (reasoning != null) 'reasoning': reasoning,
+    if (effortLevels.isNotEmpty) 'effort_levels': effortLevels,
+    'writes_text': writesText,
+    if (writesImages) 'writes_images': writesImages,
+    if (writesVideo) 'writes_video': writesVideo,
+    if (writesAudio) 'writes_audio': writesAudio,
+    if (defaultVoice != null) 'default_voice': defaultVoice,
+    if (aspectRatios.isNotEmpty) 'aspect_ratios': aspectRatios,
+    if (resolutions.isNotEmpty) 'resolutions': resolutions,
+    if (durationsS.isNotEmpty) 'durations_s': durationsS,
+    if (readsImages != null) 'reads_images': readsImages,
+    if (readsAudio != null) 'reads_audio': readsAudio,
+    if (readsVideo != null) 'reads_video': readsVideo,
+    if (readsPdf != null) 'reads_pdf': readsPdf,
+  };
 }
 
 class EngineAttachmentInput {

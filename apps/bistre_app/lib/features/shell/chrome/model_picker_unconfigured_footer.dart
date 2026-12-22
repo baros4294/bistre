@@ -9,6 +9,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
+import 'model_picker_metadata.dart';
 
 Widget _tile(
   BistreThemeData theme,
@@ -111,16 +112,24 @@ Widget _modelBadge(String label, Color color) => bistrePanel(
   ).pad(InkText.caption(label, color: color, singleLine: true)),
 );
 
-/// Selectable ready-model row inside [ModelPickerPopover].
-Widget buildModelPickerOptionRow(
+/// Compact section header (`Favorites`, `Recent`, `All models`) inside [ModelPickerPopover].
+Widget buildModelPickerSectionHeader(
+  BistreThemeData theme,
+  String title, {
+  Key? key,
+}) => Padding(
+  key: key,
+  padding: BistreSpacing.only(s: 6, e: 6, t: 6, b: 2),
+  child: InkText.caption(title, color: theme.inkMuted, singleLine: true),
+);
+
+List<Widget> _optionBadges(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required EngineProvider provider,
-  required String modelId,
-  required bool selected,
   required bool showProviderBadge,
   required bool storesReplies,
-  required VoidCallback onSelect,
+  required EngineModelCatalogInfo? catalog,
 }) {
   final showName =
       showProviderBadge &&
@@ -131,14 +140,44 @@ Widget buildModelPickerOptionRow(
             providerName: provider.name,
           ) ==
           null;
-  final badges = [
+  return [
     if (showName) _modelBadge(provider.name, theme.inkSecondary),
     if (provider.isLocal)
       _modelBadge(l10n.t(L10nKey.chatModelLocal), theme.statusOk),
     if (storesReplies)
       _modelBadge(l10n.t(L10nKey.chatModelStored), theme.statusWarn),
+    ...buildModelCapabilityBadges(theme, l10n, catalog, _modelBadge),
   ];
-  final hasBadges = badges.isNotEmpty;
+}
+
+/// Selectable ready-model row inside [ModelPickerPopover].
+Widget buildModelPickerOptionRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineProvider provider,
+  required String modelId,
+  required bool selected,
+  required bool showProviderBadge,
+  required bool storesReplies,
+  required VoidCallback onSelect,
+  EngineModelCatalogInfo? catalog,
+  bool isFavorite = false,
+  VoidCallback? onToggleFavorite,
+}) {
+  final metaParts = <String>[
+    ?formatModelContextWindow(catalog?.contextWindow),
+    ?formatModelTokenPricing(catalog, isLocal: provider.isLocal),
+  ];
+  final metaText = metaParts.isEmpty ? null : metaParts.join(' · ');
+  final badges = _optionBadges(
+    theme,
+    l10n,
+    provider: provider,
+    showProviderBadge: showProviderBadge,
+    storesReplies: storesReplies,
+    catalog: catalog,
+  );
+  final hasSecondLine = metaText != null || badges.isNotEmpty;
   final label = showProviderBadge
       ? l10n.t(L10nKey.shellModelOnProvider, {
           'model': l10n.isolate(modelId),
@@ -150,12 +189,12 @@ Widget buildModelPickerOptionRow(
     label,
     onSelect,
     Row(
-      crossAxisAlignment: hasBadges
+      crossAxisAlignment: hasSecondLine
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       spacing: 8,
       children: [
-        BistreSpacing.only(t: hasBadges ? 2.5 : 0)
+        BistreSpacing.only(t: hasSecondLine ? 2.5 : 0)
             .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,14 +206,35 @@ Widget buildModelPickerOptionRow(
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            if (hasBadges)
+            if (metaText != null)
+              BistreSpacing.only(t: 2).pad(
+                InkText.caption(
+                  metaText,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                ),
+              ),
+            if (badges.isNotEmpty)
               BistreSpacing.only(t: 3)
                   .pad(Wrap(spacing: 5, runSpacing: 4, children: badges)),
           ],
         ).exp,
         if (selected)
-          BistreSpacing.only(t: hasBadges ? 3.5 : 0)
+          BistreSpacing.only(t: hasSecondLine ? 3.5 : 0)
               .pad(const BistreIcon.accent(BistreUiIcon.check, size: 13)),
+        if (onToggleFavorite != null)
+          BistreIconButton(
+            key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
+            icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            size: 13,
+            dimension: 26,
+            color: isFavorite ? theme.accentBrass : theme.inkMuted,
+            semanticsLabel: l10n.t(
+              isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
+              {'model': l10n.isolate(modelId)},
+            ),
+            onPressed: onToggleFavorite,
+          ),
       ],
     ),
     selected: selected,

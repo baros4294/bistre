@@ -53,6 +53,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn clear_provider_api_key(provider_id: String) -> ProviderProfile;
             Reply Idempotent fn get_provider_api_keys(provider_id: String) -> Vec<String>;
             Work Idempotent fn lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo>;
+            Work Idempotent fn resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo>;
             Reply Mutating fn create_provider(
                 name: String,
                 dialect: ProviderDialect,

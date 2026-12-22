@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
-    ModelCatalogInfo, NodeRecord, NodeRole, StorageFileEntry,
+    NodeRecord, NodeRole, StorageFileEntry,
 };
 
 use crate::events::{emit, note_write};
@@ -26,87 +26,6 @@ impl InProcessEngine {
     ) -> BistreResult<Vec<String>> {
         let ring = self.load_key_ring(provider_id)?;
         Ok(ring.all_keys())
-    }
-
-    /// The catalog's entry for `model_id` as `provider_id` serves it.
-    pub(crate) async fn lookup_model_catalog_info_inner(
-        &self,
-        provider_id: &str,
-        model_id: &str,
-    ) -> BistreResult<Option<ModelCatalogInfo>> {
-        let clean = model_id.trim();
-        if clean.is_empty() {
-            return Ok(None);
-        }
-        let scope = self.catalog_scope(provider_id)?;
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
-        let raw_rates = self.pricing.rates_for(&scope, clean).await;
-        let rates = adv.resolve_rates(clean, raw_rates);
-        let out_override = adv.output_modalities(clean, rates.clone());
-        let snap = self.pricing.snapshot();
-        let extras = snap.extras(clean).cloned().unwrap_or_default();
-        let default_voice = snap.voice(clean).map(ToOwned::to_owned);
-        if rates.is_none() && out_override.is_none() {
-            return Ok(None);
-        }
-        let has_rates = rates.is_some();
-        let r = rates.unwrap_or_default();
-        let out = out_override.or(r.output_modalities);
-        let writes_text = out.is_none_or(|m| m.contains(crate::registry::Modality::Text));
-        let writes_images = out.is_some_and(|m| m.contains(crate::registry::Modality::Image));
-        let writes_video = out.is_some_and(|m| m.contains(crate::registry::Modality::Video));
-        let writes_audio = out.is_some_and(|m| m.contains(crate::registry::Modality::Audio));
-        // A model that writes no text has no token prices to fill in.
-        Ok(Some(ModelCatalogInfo {
-            context_window: has_rates.then_some(r.context_tokens).flatten(),
-            max_output_tokens: has_rates.then_some(r.max_output_tokens).flatten(),
-            input_per_mtok_micros: (has_rates && writes_text).then_some(r.input_per_mtok),
-            output_per_mtok_micros: (has_rates && writes_text).then_some(r.output_per_mtok),
-            cached_input_per_mtok_micros: has_rates.then_some(r.cached_input_per_mtok).flatten(),
-            cache_write_per_mtok_micros: has_rates.then_some(r.cache_write_per_mtok).flatten(),
-            cache_write_1h_per_mtok_micros: has_rates
-                .then_some(r.cache_write_1h_per_mtok)
-                .flatten(),
-            reasoning: has_rates.then_some(r.reasoning).flatten(),
-            effort_levels: r.effort_levels.map_or_else(Vec::new, |set| {
-                set.levels().map(|l| l.as_str().to_owned()).collect()
-            }),
-            writes_text,
-            writes_images,
-            writes_video,
-            writes_audio,
-            default_voice,
-            aspect_ratios: extras.aspect_ratios,
-            resolutions: extras.resolutions,
-            durations_s: extras.durations_s,
-            reads_images: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::Image)),
-            reads_audio: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::Audio)),
-            reads_video: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::Video)),
-            reads_pdf: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::File)),
-        }))
-    }
-
-    /// The catalog scope of a saved provider; an unknown id is an error.
-    pub(crate) fn catalog_scope(
-        &self,
-        provider_id: &str,
-    ) -> BistreResult<crate::registry::CatalogScope> {
-        self.storage
-            .list_providers()?
-            .iter()
-            .find(|p| p.id == provider_id)
-            .map(crate::registry::CatalogScope::of)
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "provider_missing")
-            })
     }
 
     pub(crate) fn send_with_attachments_inner(
