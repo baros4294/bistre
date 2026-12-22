@@ -280,12 +280,9 @@ fn output(
 }
 
 fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> {
-    let canon_root = if rel.is_empty() || rel == "." {
-        verify_no_reparse_ancestors(root, "")?
-    } else {
-        verify_no_reparse_ancestors(root, rel)?
-    };
-    let entries = if rel.is_empty() || rel == "." {
+    let is_root = rel.is_empty() || rel == ".";
+    let canon_root = verify_no_reparse_ancestors(root, if is_root { "" } else { rel })?;
+    let entries = if is_root {
         dir.entries()
     } else {
         dir.read_dir(rel)
@@ -299,7 +296,7 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
             continue;
         };
         let name = entry.file_name().to_string_lossy().into_owned();
-        let child = if rel.is_empty() || rel == "." {
+        let child = if is_root {
             name.clone()
         } else {
             format!("{}/{name}", rel.trim_end_matches(['/', '\\']))
@@ -318,19 +315,19 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
             is_path_reparse_or_symlink(&canon_root.join(&child)),
             Ok(false)
         );
-        rows.push(if is_reparse || kind.is_symlink() {
-            format!("{name}\t(link)")
-        } else if kind.is_dir() {
-            format!("{name}/")
-        } else if kind.is_file() {
-            let size = entry
-                .metadata()
-                .map(|m| m.len())
-                .map_err(|_| err(DiagnosticKey::InternalError, "entry_metadata"))?;
-            format!("{name}\t{size} bytes")
-        } else {
-            format!("{name}\t(link)")
-        });
+        rows.push(
+            if is_reparse || kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                format!("{name}\t(link)")
+            } else if kind.is_dir() {
+                format!("{name}/")
+            } else {
+                let size = entry
+                    .metadata()
+                    .map(|m| m.len())
+                    .map_err(|_| err(DiagnosticKey::InternalError, "entry_metadata"))?;
+                format!("{name}\t{size} bytes")
+            },
+        );
     }
     rows.sort_unstable();
     let shown = rows.len();
@@ -378,6 +375,43 @@ fn apply_edits(before: &str, edits: &[Value]) -> BistreResult<String> {
     Ok(text)
 }
 
+fn save_checkpoint(
+    storage: &StorageHandle,
+    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
+    rel: &str,
+    before_digest: String,
+    after_digest: String,
+    bytes: Vec<u8>,
+) -> BistreResult<bistre_protocol::WorkspaceCheckpointRecord> {
+    storage.save_workspace_checkpoint(
+        thread_id.to_owned(),
+        run_id.map(str::to_owned),
+        node_id.map(str::to_owned),
+        rel.to_owned(),
+        before_digest,
+        after_digest,
+        bytes,
+    )
+}
+
+fn require_regular_file(
+    dir: &Dir,
+    rel: &str,
+    not_found_detail: &str,
+    not_file_detail: &str,
+) -> BistreResult<()> {
+    let meta = dir
+        .symlink_metadata(rel)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
+    if meta.is_symlink() || !meta.is_file() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            not_file_detail,
+        ));
+    }
+    Ok(())
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit workspace root, dir handle, thread/run ids, and before/after payloads for atomic checkpointed write."
@@ -386,7 +420,7 @@ fn write_with_checkpoint(
     storage: &StorageHandle,
     root: &Path,
     dir: &Dir,
-    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
+    ids: (&str, Option<&str>, Option<&str>),
     tool_name: &str,
     rel: &str,
     before: Option<&str>,
@@ -398,11 +432,10 @@ fn write_with_checkpoint(
         None => (ABSENT_FILE_DIGEST.to_owned(), ""),
     };
     let diff = compute_unified_diff(before_text, after);
-    let cp = storage.save_workspace_checkpoint(
-        thread_id.to_owned(),
-        run_id.map(str::to_owned),
-        node_id.map(str::to_owned),
-        rel.to_owned(),
+    let cp = save_checkpoint(
+        storage,
+        ids,
+        rel,
         before_digest,
         bytes_blake3(after.as_bytes()),
         before_text.as_bytes().to_vec(),
@@ -423,35 +456,28 @@ fn move_file(
     storage: &StorageHandle,
     root: &Path,
     dir: &Dir,
-    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
+    ids: (&str, Option<&str>, Option<&str>),
     from: &str,
     to: &str,
 ) -> BistreResult<ToolExecutionOutput> {
-    let from_meta = dir
-        .symlink_metadata(from)
-        .map_err(|_| err(DiagnosticKey::StorageNotFound, "move_not_a_file"))?;
-    if from_meta.is_symlink() || !from_meta.is_file() {
-        return Err(err(DiagnosticKey::InvalidInput, "move_not_a_file"));
-    }
+    require_regular_file(dir, from, "move_not_a_file", "move_not_a_file")?;
     let bytes = read_workspace_file_confined(root, from, MAX_READ_FILE_BYTES, "move_not_a_file")?;
     let canon_root = verify_no_reparse_ancestors(root, to)?;
     verify_workspace_target_writable(root, to)?;
     ensure_target_absent(dir, to)?;
     let digest = bytes_blake3(&bytes);
-    let source_cp = storage.save_workspace_checkpoint(
-        thread_id.to_owned(),
-        run_id.map(str::to_owned),
-        node_id.map(str::to_owned),
-        from.to_owned(),
+    let source_cp = save_checkpoint(
+        storage,
+        ids,
+        from,
         digest.clone(),
         ABSENT_FILE_DIGEST.to_owned(),
         bytes,
     )?;
-    storage.save_workspace_checkpoint(
-        thread_id.to_owned(),
-        run_id.map(str::to_owned),
-        node_id.map(str::to_owned),
-        to.to_owned(),
+    save_checkpoint(
+        storage,
+        ids,
+        to,
         ABSENT_FILE_DIGEST.to_owned(),
         digest,
         Vec::new(),
@@ -470,24 +496,15 @@ fn delete_file(
     storage: &StorageHandle,
     root: &Path,
     dir: &Dir,
-    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
+    ids: (&str, Option<&str>, Option<&str>),
     rel: &str,
 ) -> BistreResult<ToolExecutionOutput> {
-    let meta = dir.symlink_metadata(rel).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageNotFound, "delete_not_found")
-    })?;
-    if meta.is_symlink() || !meta.is_file() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "delete_not_a_file",
-        ));
-    }
+    require_regular_file(dir, rel, "delete_not_found", "delete_not_a_file")?;
     let bytes = read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "file_read")?;
-    let cp = storage.save_workspace_checkpoint(
-        thread_id.to_owned(),
-        run_id.map(str::to_owned),
-        node_id.map(str::to_owned),
-        rel.to_owned(),
+    let cp = save_checkpoint(
+        storage,
+        ids,
+        rel,
         bytes_blake3(&bytes),
         ABSENT_FILE_DIGEST.to_owned(),
         bytes,
@@ -504,311 +521,5 @@ fn delete_file(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tools::tool_rewind_checkpoint;
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    /// The temp root, its database, the workspace folder, and a thread id.
-    type Setup = (
-        tempfile::TempDir,
-        std::sync::Arc<StorageHandle>,
-        PathBuf,
-        String,
-    );
-
-    fn setup() -> Result<Setup, Box<dyn std::error::Error>> {
-        let tmp = tempfile::tempdir()?;
-        let storage = StorageHandle::open(tmp.path().join("db.sqlite3"))?;
-        let thread =
-            storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Act, None, None)?;
-        let ws = tmp.path().join("ws");
-        std::fs::create_dir_all(ws.join("src"))?;
-        bistre_protocol::atomic_write_bytes(&ws.join("src/a.txt"), b"one\ntwo\nthree\n")?;
-        bistre_protocol::atomic_write_bytes(&ws.join(".env"), b"SECRET=1")?;
-        Ok((tmp, storage, ws, thread.id))
-    }
-
-    fn call(
-        storage: &StorageHandle,
-        ledger: &ReadLedger,
-        ws: &Path,
-        thread: &str,
-        name: &str,
-        args: &Value,
-    ) -> BistreResult<ToolExecutionOutput> {
-        run(
-            storage,
-            ledger,
-            &[ws.to_path_buf()],
-            (thread, Some("run"), None),
-            name,
-            args,
-        )
-    }
-
-    #[test]
-    fn fs_list_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
-        let (_tmp, storage, ws, thread) = setup()?;
-        let ledger = ReadLedger::default();
-        let top = call(&storage, &ledger, &ws, &thread, "fs_list", &json!({}))?;
-        assert_eq!(top.output_text, "src/");
-        let src = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_list",
-            &json!({ "path": "src" }),
-        )?;
-        assert_eq!(src.output_text, "a.txt\t14 bytes");
-        let escape = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_list",
-            &json!({ "path": ".." }),
-        );
-        assert!(escape.is_err());
-        Ok(())
-    }
-
-    /// A file past the read cap is never loaded: deleting or moving it is refused and the
-    /// file stays; a multi-edit result carries its own tool name.
-    #[test]
-    fn fs_tools_refuse_files_past_the_read_cap() -> TestResult {
-        let (_tmp, storage, ws, thread) = setup()?;
-        let ledger = ReadLedger::default();
-        let big = std::fs::File::create(ws.join("big.bin"))?;
-        big.set_len(MAX_READ_FILE_BYTES + 1)?;
-        drop(big);
-        for (name, args) in [
-            ("fs_delete", json!({ "path": "big.bin" })),
-            ("fs_move", json!({ "from": "big.bin", "to": "moved.bin" })),
-        ] {
-            let refused = call(&storage, &ledger, &ws, &thread, name, &args);
-            assert_eq!(
-                refused.err().and_then(|e| e.detail_code).as_deref(),
-                Some("file_too_large"),
-                "{name}"
-            );
-        }
-        assert!(std::fs::symlink_metadata(ws.join("big.bin")).is_ok());
-        assert!(std::fs::symlink_metadata(ws.join("moved.bin")).is_err());
-
-        let edited = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_multi_edit",
-            &json!({ "path": "src/a.txt", "edits": [{ "target": "two", "replacement": "2" }] }),
-        )?;
-        assert_eq!(edited.tool_name, "fs_multi_edit");
-        Ok(())
-    }
-
-    #[test]
-    fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
-        let (_tmp, storage, ws, thread) = setup()?;
-        let ledger = ReadLedger::default();
-        let made = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_write",
-            &json!({ "path": "new/b.txt", "content": "hello\n" }),
-        )?;
-        assert_eq!(std::fs::read_to_string(ws.join("new/b.txt"))?, "hello\n");
-        let cp = made.checkpoint_id.ok_or("checkpoint")?;
-        tool_rewind_checkpoint(&storage, &ws, &cp)?;
-        assert!(std::fs::symlink_metadata(ws.join("new/b.txt")).is_err());
-
-        let blind = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_write",
-            &json!({ "path": "src/a.txt", "content": "gone\n" }),
-        );
-        assert_eq!(
-            blind.err().and_then(|e| e.detail_code).as_deref(),
-            Some("read_before_overwrite")
-        );
-        assert_eq!(
-            std::fs::read_to_string(ws.join("src/a.txt"))?,
-            "one\ntwo\nthree\n"
-        );
-
-        ledger.record(
-            &thread,
-            "src/a.txt",
-            &crate::tools::file_digest(&ws, "src/a.txt")?,
-        );
-        let replaced = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_write",
-            &json!({ "path": "src/a.txt", "content": "new\n" }),
-        )?;
-        assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "new\n");
-        tool_rewind_checkpoint(&storage, &ws, &replaced.checkpoint_id.ok_or("checkpoint")?)?;
-        assert_eq!(
-            std::fs::read_to_string(ws.join("src/a.txt"))?,
-            "one\ntwo\nthree\n"
-        );
-
-        let secret = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_write",
-            &json!({ "path": ".env", "content": "x" }),
-        );
-        assert!(secret.is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn fs_multi_edit_applies_all_edits_or_none() -> TestResult {
-        let (_tmp, storage, ws, thread) = setup()?;
-        let ledger = ReadLedger::default();
-        let failed = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_multi_edit",
-            &json!({
-                "path": "src/a.txt",
-                "edits": [
-                    { "target": "one", "replacement": "1" },
-                    { "target": "missing", "replacement": "x" }
-                ]
-            }),
-        );
-        assert!(
-            failed
-                .err()
-                .and_then(|e| e.detail_code)
-                .is_some_and(|d| d.starts_with("edit=1;"))
-        );
-        assert_eq!(
-            std::fs::read_to_string(ws.join("src/a.txt"))?,
-            "one\ntwo\nthree\n"
-        );
-        call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_multi_edit",
-            &json!({
-                "path": "src/a.txt",
-                "edits": [
-                    { "target": "one", "replacement": "1" },
-                    { "target": "three", "replacement": "3" }
-                ]
-            }),
-        )?;
-        assert_eq!(
-            std::fs::read_to_string(ws.join("src/a.txt"))?,
-            "1\ntwo\n3\n"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn fs_move_never_replaces_and_fs_delete_rewinds() -> TestResult {
-        let (_tmp, storage, ws, thread) = setup()?;
-        let ledger = ReadLedger::default();
-        bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"keep")?;
-        let clash = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_move",
-            &json!({ "from": "src/a.txt", "to": "src/b.txt" }),
-        );
-        assert_eq!(
-            clash.err().and_then(|e| e.detail_code).as_deref(),
-            Some("move_target_exists")
-        );
-        assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
-
-        let moved = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_move",
-            &json!({ "from": "src/a.txt", "to": "docs/a.txt" }),
-        )?;
-        assert!(std::fs::symlink_metadata(ws.join("src/a.txt")).is_err());
-        assert_eq!(
-            std::fs::read_to_string(ws.join("docs/a.txt"))?,
-            "one\ntwo\nthree\n"
-        );
-        tool_rewind_checkpoint(&storage, &ws, &moved.checkpoint_id.ok_or("checkpoint")?)?;
-        assert_eq!(
-            std::fs::read_to_string(ws.join("src/a.txt"))?,
-            "one\ntwo\nthree\n"
-        );
-
-        let folder = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_delete",
-            &json!({ "path": "src" }),
-        );
-        assert_eq!(
-            folder.err().and_then(|e| e.detail_code).as_deref(),
-            Some("delete_not_a_file")
-        );
-        let deleted = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_delete",
-            &json!({ "path": "src/b.txt" }),
-        )?;
-        assert!(std::fs::symlink_metadata(ws.join("src/b.txt")).is_err());
-        tool_rewind_checkpoint(&storage, &ws, &deleted.checkpoint_id.ok_or("checkpoint")?)?;
-        assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
-        Ok(())
-    }
-
-    #[test]
-    fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
-        let (_tmp, storage, ws, thread) = setup()?;
-        let ledger = ReadLedger::default();
-        let made = call(
-            &storage,
-            &ledger,
-            &ws,
-            &thread,
-            "fs_write",
-            &json!({ "path": "c.txt", "content": "first" }),
-        )?;
-        bistre_protocol::atomic_write_bytes(&ws.join("c.txt"), b"the user changed this")?;
-        let rewind =
-            tool_rewind_checkpoint(&storage, &ws, &made.checkpoint_id.ok_or("checkpoint")?);
-        assert!(rewind.is_err());
-        assert_eq!(
-            std::fs::read_to_string(ws.join("c.txt"))?,
-            "the user changed this"
-        );
-        Ok(())
-    }
-}
+#[path = "fs_tools_tests.rs"]
+mod tests;

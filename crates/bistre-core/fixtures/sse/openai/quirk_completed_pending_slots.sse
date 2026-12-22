@@ -1,0 +1,12 @@
+data: {"type":"response.created","response":{"id":"resp_q_1"}}
+
+data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_repair","name":"shell"}}
+
+data: {"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"cmd\":\"ls\",}"}
+
+data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_2","call_id":"call_prim","name":"shell"}}
+
+data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"\"not-an-object\""}
+
+data: {"type":"response.completed","response":{"id":"resp_q_1","output":[]}}
+
