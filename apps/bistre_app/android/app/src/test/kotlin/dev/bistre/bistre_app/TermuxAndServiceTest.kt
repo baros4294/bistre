@@ -43,6 +43,7 @@ class TermuxAndServiceTest {
     private lateinit var origWalFlush: (Long) -> Boolean
     private lateinit var origCancelRuns: (Long) -> Int
     private lateinit var origRecoveryScheduler: (Context) -> Unit
+    private lateinit var origTermuxSyncBack: (Context, SafWorkspaceMirror.TermuxStageSession) -> SafWorkspaceMirror.SyncReport
 
     @Before
     fun setUp() {
@@ -50,6 +51,7 @@ class TermuxAndServiceTest {
         origWalFlush = BistreAgentService.walFlushHook
         origCancelRuns = BistreAgentService.cancelRunsHook
         origRecoveryScheduler = BistreAgentService.recoverySchedulerHook
+        origTermuxSyncBack = TermuxBridge.syncBackFromTermuxHook
         MainActivity.setActivePowerChannelForTest(null)
         TermuxBridge.clearPendingForTest()
     }
@@ -59,6 +61,7 @@ class TermuxAndServiceTest {
         BistreAgentService.walFlushHook = origWalFlush
         BistreAgentService.cancelRunsHook = origCancelRuns
         BistreAgentService.recoverySchedulerHook = origRecoveryScheduler
+        TermuxBridge.syncBackFromTermuxHook = origTermuxSyncBack
         MainActivity.setActivePowerChannelForTest(null)
         TermuxBridge.clearPendingForTest()
     }
@@ -108,8 +111,74 @@ class TermuxAndServiceTest {
             )
         }
         receiver.onReceive(app, okIntent)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(true, delivered.get()?.get("ok"))
         assertEquals("hello from termux", delivered.get()?.get("outputText"))
+    }
+
+    @Test
+    fun termuxFinishWithStageSyncMarshalsNullStageCallbackToMainHandler() {
+        val callbackRanOnMain = AtomicBoolean(false)
+        val delivered = AtomicReference<Map<String, Any?>>()
+        val worker = Thread {
+            TermuxBridge.finishWithStageSync(
+                appCtx = app,
+                stageSession = null,
+                ok = true,
+                outputText = "unstaged output",
+            ) { payload ->
+                callbackRanOnMain.set(Looper.myLooper() == Looper.getMainLooper())
+                delivered.set(payload)
+            }
+        }
+        worker.start()
+        worker.join(3_000L)
+
+        // Not delivered synchronously on the worker thread; queued on mainHandler.
+        assertEquals(null, delivered.get())
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Null-stage callback must execute on main looper", callbackRanOnMain.get())
+        assertEquals(true, delivered.get()?.get("ok"))
+        assertEquals("unstaged output", delivered.get()?.get("outputText"))
+    }
+
+    @Test
+    fun termuxFinishWithStageSyncCatchesSyncBackExceptionAndDeliversErrorOnMainHandler() {
+        val syncAttempted = CountDownLatch(1)
+        val callbackRanOnMain = AtomicBoolean(false)
+        val delivered = AtomicReference<Map<String, Any?>>()
+        TermuxBridge.syncBackFromTermuxHook = { _, _ ->
+            syncAttempted.countDown()
+            throw IllegalStateException("disk full during sync")
+        }
+        val fakeSession = SafWorkspaceMirror.TermuxStageSession(
+            sourceDir = app.cacheDir,
+            stagedDir = app.cacheDir,
+            baselineHashes = emptyMap(),
+        )
+
+        TermuxBridge.finishWithStageSync(
+            appCtx = app,
+            stageSession = fakeSession,
+            ok = true,
+            outputText = "cmd ok",
+        ) { payload ->
+            callbackRanOnMain.set(Looper.myLooper() == Looper.getMainLooper())
+            delivered.set(payload)
+        }
+
+        assertTrue(syncAttempted.await(3, TimeUnit.SECONDS))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (delivered.get() == null && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue("Error payload must be delivered on mainHandler", callbackRanOnMain.get())
+        assertEquals(false, delivered.get()?.get("ok"))
+        val output = delivered.get()?.get("outputText") as? String
+        assertNotNull(output)
+        assertTrue(output!!.contains("cmd ok"))
+        assertTrue(output.contains("disk full during sync"))
     }
 
     @Test
@@ -202,12 +271,16 @@ class TermuxAndServiceTest {
     }
 
     @Test
-    fun actionStopTriggersDirectRunCancelHookAndStopsService() {
-        val cancelCalled = CountDownLatch(1)
+    fun actionStopAwaitsBoundedRunCancelHookOffMainThreadBeforeStoppingService() {
+        val cancelStarted = CountDownLatch(1)
+        val allowCancelFinish = CountDownLatch(1)
+        val ranOffMainThread = AtomicBoolean(false)
+        val observedTimeoutMs = AtomicLong(0L)
         BistreAgentService.cancelRunsHook = { timeoutMs ->
-            if (timeoutMs in 1L..BistreAgentService.RUN_CANCEL_TIMEOUT_MS) {
-                cancelCalled.countDown()
-            }
+            observedTimeoutMs.set(timeoutMs)
+            ranOffMainThread.set(Looper.myLooper() != Looper.getMainLooper())
+            cancelStarted.countDown()
+            allowCancelFinish.await(3, TimeUnit.SECONDS)
             1
         }
         val stopIntent = Intent(app, BistreAgentService::class.java).apply {
@@ -216,8 +289,24 @@ class TermuxAndServiceTest {
         val controller = Robolectric.buildService(BistreAgentService::class.java, stopIntent)
             .create()
             .startCommand(0, 7)
-        assertTrue(cancelCalled.await(3, TimeUnit.SECONDS))
-        assertTrue(Shadows.shadowOf(controller.get()).isStoppedBySelf)
+        val service = controller.get()
+
+        assertTrue("Cancel hook must start", cancelStarted.await(3, TimeUnit.SECONDS))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(
+            "Service must NOT stopSelf while bounded run cancellation is still in progress",
+            Shadows.shadowOf(service).isStoppedBySelf,
+        )
+
+        allowCancelFinish.countDown()
+        service.lastStopFinishThread?.join(3_000L)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Cancel hook must run off the main thread", ranOffMainThread.get())
+        assertTrue(
+            "Cancel timeout must be bounded <= 1500 ms",
+            observedTimeoutMs.get() in 1L..BistreAgentService.RUN_CANCEL_TIMEOUT_MS,
+        )
+        assertTrue("Service must stopSelf after cancel hook completes", Shadows.shadowOf(service).isStoppedBySelf)
     }
 
     @Test
