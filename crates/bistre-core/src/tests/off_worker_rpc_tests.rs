@@ -469,3 +469,84 @@ fn delete_threads_batch_offloads_to_blocking_pool_and_queries_live_attachments_o
     );
     Ok(())
 }
+
+#[test]
+fn replay_events_after_offloads_ring_miss_to_blocking_pool() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    {
+        let seeded = open_test_engine(dir.path())?;
+        for i in 0..5_u32 {
+            seeded.storage.append_engine_event_log(
+                None,
+                &bistre_protocol::EngineEvent::DiagnosticRaised {
+                    key: DiagnosticKey::ProviderStreamInterrupted,
+                    detail_code: Some(format!("persisted_{i}")),
+                },
+            )?;
+        }
+    }
+    // Reopen so the in-memory replay ring is empty while SQLite has persisted rows.
+    let engine = open_test_engine(dir.path())?;
+    let replayed = assert_runs_on_blocking_pool(|| engine.replay_events_after(0, 200))??;
+    assert_eq!(replayed.len(), 5);
+    assert_eq!(replayed.first().map(|r| r.cursor), Some(1));
+    assert_eq!(replayed.last().map(|r| r.cursor), Some(5));
+    Ok(())
+}
+
+#[test]
+fn two_worker_runtime_avoids_stalls_during_ring_miss_replay() -> TestResult {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    rt.block_on(async {
+        let dir_one = tempfile::tempdir()?;
+        let dir_two = tempfile::tempdir()?;
+        for dir in [dir_one.path(), dir_two.path()] {
+            let seeded = open_test_engine(dir)?;
+            for i in 0..400_u32 {
+                seeded.storage.append_engine_event_log(
+                    None,
+                    &bistre_protocol::EngineEvent::DiagnosticRaised {
+                        key: DiagnosticKey::ProviderStreamInterrupted,
+                        detail_code: Some(format!("miss_{i}")),
+                    },
+                )?;
+            }
+        }
+        let eng_one = open_test_engine(dir_one.path())?;
+        let eng_two = open_test_engine(dir_two.path())?;
+
+        let (max_lag_ms, wall) =
+            measure_async_timer_lag("replay_events_after_ring_miss", || async {
+                let mut handles = Vec::new();
+                for eng in [
+                    Arc::clone(&eng_one),
+                    Arc::clone(&eng_two),
+                    Arc::clone(&eng_one),
+                    Arc::clone(&eng_two),
+                ] {
+                    handles.push(tokio::spawn(async move {
+                        for _ in 0..25_u32 {
+                            let records = eng.replay_events_after(0, 400).await?;
+                            assert_eq!(records.len(), 400);
+                        }
+                        Ok::<(), bistre_protocol::BistreError>(())
+                    }));
+                }
+                for h in handles {
+                    h.await??;
+                }
+                Ok(())
+            })
+            .await?;
+
+        let wall_ms = wall.as_secs_f64() * 1000.0;
+        assert!(
+            max_lag_ms < (wall_ms * 0.5).max(40.0),
+            "ring-miss replay_events_after stalled async workers: max_lag={max_lag_ms:.2}ms wall={wall_ms:.1}ms"
+        );
+        Ok(())
+    })
+}

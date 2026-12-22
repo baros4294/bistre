@@ -372,17 +372,49 @@ const REPLAY_PAGE: u32 = 200;
 /// runs stand now (the app reloads its chats from storage anyway).
 pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
 
-/// Events whose stream is the content itself and that are never logged: they never move the
-/// cursor, so they cost no storage read.
-const fn is_streamed_only(event: &EngineEvent) -> bool {
+/// Events that may be persisted to `engine_events_log` via `emit_logged` or storage commits.
+/// All other variants are streamed-only and never advance the log cursor.
+const fn may_be_persisted(event: &EngineEvent) -> bool {
     matches!(
         event,
-        EngineEvent::DeltaBatch { .. }
-            | EngineEvent::ThinkingDelta { .. }
-            | EngineEvent::ToolExecutionUpdated { .. }
-            | EngineEvent::LiveVoiceAudio { .. }
-            | EngineEvent::LiveVoiceTranscript { .. }
+        EngineEvent::RunStarted { .. }
+            | EngineEvent::RunFinished { .. }
+            | EngineEvent::RunStateChanged { .. }
+            | EngineEvent::ToolApprovalRequested { .. }
+            | EngineEvent::SteeringQueueChanged { .. }
+            | EngineEvent::NodeCommitted { .. }
+            | EngineEvent::DiagnosticRaised { .. }
+            | EngineEvent::GoalUpdated { .. }
     )
+}
+
+async fn deliver_live_event<W>(
+    engine: &dyn EngineClient,
+    writer: &mut W,
+    cursor: &mut u64,
+    event: EngineEvent,
+) -> BistreResult<()>
+where
+    W: AsyncWrite + Unpin + Send,
+{
+    if !may_be_persisted(&event) || engine.latest_event_cursor().await? <= *cursor {
+        return send(writer, *cursor, Some(event)).await;
+    }
+    // R2-E3: advance `cursor` strictly to each delivered event's own log
+    // cursor instead of jumping to `engine.latest_event_cursor()`.
+    let logged = engine.replay_events_after(*cursor, REPLAY_PAGE).await?;
+    let mut matched = false;
+    for record in logged {
+        if !matched && record.event == event {
+            matched = true;
+        }
+        *cursor = record.cursor;
+        send(writer, *cursor, Some(record.event)).await?;
+    }
+    if !matched {
+        send(writer, *cursor, Some(event)).await?;
+    }
+    Ok(())
 }
 
 /// Streams events to one app: replays what was logged after `after`, says where the live
@@ -433,42 +465,7 @@ where
         tokio::select! {
             recv = rx.recv() => match recv {
                 Ok(event) => {
-                    if is_streamed_only(&event) {
-                        send(&mut writer, cursor, Some(event)).await?;
-                    } else {
-                        // R2-E3: advance `cursor` strictly to each delivered event's own log
-                        // cursor instead of jumping to `engine.latest_event_cursor()`.
-                        let logged = engine.replay_events_after(cursor, REPLAY_PAGE).await?;
-                        if logged.is_empty() {
-                            send(&mut writer, cursor, Some(event)).await?;
-                        } else {
-                            let encode_event = |ev: &EngineEvent| match serde_json::to_string(ev) {
-                                Ok(s) => Some(s),
-                                Err(err) => {
-                                    tracing::trace!(
-                                        error = %err,
-                                        "event serialization skipped for cursor match"
-                                    );
-                                    None
-                                }
-                            };
-                            let ev_json = encode_event(&event);
-                            let mut matched = false;
-                            for record in logged {
-                                if !matched
-                                    && ev_json.is_some()
-                                    && encode_event(&record.event) == ev_json
-                                {
-                                    matched = true;
-                                }
-                                cursor = record.cursor;
-                                send(&mut writer, cursor, Some(record.event)).await?;
-                            }
-                            if !matched {
-                                send(&mut writer, cursor, Some(event)).await?;
-                            }
-                        }
-                    }
+                    deliver_live_event(engine, &mut writer, &mut cursor, event).await?;
                 }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "event stream fell behind; replaying the log");

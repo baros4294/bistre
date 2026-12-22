@@ -515,3 +515,184 @@ async fn transcribe_dictation_audio_ipc_uses_compact_base64_wire_payload() -> Te
     mock_server.abort();
     Ok(())
 }
+
+async fn open_raw_event_stream(
+    engine: Arc<InProcessEngine>,
+) -> Result<
+    (
+        tokio::task::JoinHandle<()>,
+        tokio::io::DuplexStream,
+        bistre_protocol::DaemonEventFrame,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
+    use bistre_protocol::{DaemonEventFrame, DaemonRpcRequest, IPC_PROTOCOL_VERSION};
+
+    let (mut client, server) = tokio::io::duplex(256 * 1024);
+    let apps = Arc::new(AttachedApps::default());
+    let server_task = tokio::spawn(async move {
+        serve_ipc_connection(engine.as_ref(), server, &apps).await;
+    });
+    let req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 1,
+        method: SUBSCRIBE_EVENTS.to_owned(),
+        params: serde_json::json!([null]),
+    };
+    write_ipc_frame(&mut client, &req).await?;
+    let initial: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+    assert!(initial.event.is_none());
+    Ok((server_task, client, initial))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_events_skips_unlogged_replay_and_deduplicates_persisted_events() -> TestResult {
+    use bistre_ipc_client::framing::read_ipc_frame;
+    use bistre_protocol::{DaemonEventFrame, NodeRole, PowerGuardStatus};
+
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let thread = engine
+        .create_thread(None, "StreamTest".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let (server_task, mut client, initial) = open_raw_event_stream(Arc::clone(&engine)).await?;
+    let base_cursor = initial.cursor;
+
+    // 1. Unlogged events arrive with an unchanged cursor.
+    let draft_ev = EngineEvent::DraftSaved {
+        thread_id: thread.id.clone(),
+        updated_at_ms: 42,
+    };
+    let power_ev = EngineEvent::PowerStatusChanged {
+        status: PowerGuardStatus::default(),
+    };
+    let voice_ev = EngineEvent::LiveVoiceState {
+        session_id: "sess-1".to_owned(),
+        state: "connected".to_owned(),
+        detail: None,
+    };
+    for ev in [draft_ev.clone(), power_ev.clone(), voice_ev.clone()] {
+        crate::events::emit(&engine.events_tx, ev.clone());
+        let frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+        assert_eq!(frame.cursor, base_cursor);
+        assert_eq!(frame.event, Some(ev));
+    }
+
+    // 2. Mixed-mode NodeCommitted: unlogged append_node keeps cursor unchanged.
+    let unlogged_node = engine
+        .append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "unlogged".to_owned(),
+            None,
+        )
+        .await?;
+    let frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+    assert_eq!(frame.cursor, base_cursor);
+    assert_eq!(
+        frame.event,
+        Some(EngineEvent::NodeCommitted {
+            node: unlogged_node.clone(),
+        })
+    );
+
+    // 3. Mixed-mode NodeCommitted: logged emission advances cursor and delivers once.
+    let logged_node_ev = EngineEvent::NodeCommitted {
+        node: unlogged_node,
+    };
+    crate::events::emit_logged(
+        &engine.storage,
+        &engine.events_tx,
+        Some(thread.id.clone()),
+        logged_node_ev.clone(),
+    );
+    let logged_frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+    assert!(logged_frame.cursor > base_cursor);
+    assert_eq!(logged_frame.event, Some(logged_node_ev));
+
+    // 4. Persisted DiagnosticRaised advances cursor and is deduplicated (followed directly by sentinel).
+    log_diagnostic(&engine, "dedup_check");
+    crate::events::emit(&engine.events_tx, draft_ev.clone());
+    let diag_frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+    assert!(diag_frame.cursor > logged_frame.cursor);
+    assert_eq!(
+        diag_frame.event,
+        Some(EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::ProviderStreamInterrupted,
+            detail_code: Some("dedup_check".to_owned()),
+        })
+    );
+    let sentinel_frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+    assert_eq!(sentinel_frame.cursor, diag_frame.cursor);
+    assert_eq!(sentinel_frame.event, Some(draft_ev));
+
+    drop(client);
+    server_task.await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_events_live_throughput_probe() -> TestResult {
+    use bistre_ipc_client::framing::read_ipc_frame;
+    use bistre_protocol::DaemonEventFrame;
+    use std::io::Write as _;
+
+    let dir = tempfile::tempdir()?;
+    {
+        let seed_engine = test_engine(dir.path())?;
+        for i in 0..400_u32 {
+            seed_engine.storage.append_engine_event_log(
+                None,
+                &EngineEvent::DiagnosticRaised {
+                    key: DiagnosticKey::ProviderStreamInterrupted,
+                    detail_code: Some(format!("seed_{i}")),
+                },
+            )?;
+        }
+    }
+    // Reopen so the in-memory replay ring is empty while SQLite has persisted rows.
+    let engine = test_engine(dir.path())?;
+    let (server_task, mut client, initial) = open_raw_event_stream(Arc::clone(&engine)).await?;
+
+    let unlogged_count: usize = 200;
+    let t0 = std::time::Instant::now();
+    for i in 0..unlogged_count {
+        let ev = EngineEvent::DraftSaved {
+            thread_id: "t-bench".to_owned(),
+            updated_at_ms: i64::try_from(i)?,
+        };
+        crate::events::emit(&engine.events_tx, ev);
+        let frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+        assert_eq!(frame.cursor, initial.cursor);
+    }
+    let unlogged_elapsed = t0.elapsed();
+
+    let logged_count: usize = 50;
+    let t1 = std::time::Instant::now();
+    for i in 0..logged_count {
+        log_diagnostic(&engine, &format!("live_{i}"));
+        let frame: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+        assert!(frame.cursor > initial.cursor);
+    }
+    let logged_elapsed = t1.elapsed();
+
+    let mut out = std::io::stdout().lock();
+    if writeln!(
+        out,
+        "[STREAM_EVENTS_BENCH] unlogged={unlogged_count} in {:.2}ms ({:.0} ev/s) | logged={logged_count} in {:.2}ms ({:.0} ev/s)",
+        unlogged_elapsed.as_secs_f64() * 1000.0,
+        f64::from(u32::try_from(unlogged_count)?) / unlogged_elapsed.as_secs_f64().max(1e-6),
+        logged_elapsed.as_secs_f64() * 1000.0,
+        f64::from(u32::try_from(logged_count)?) / logged_elapsed.as_secs_f64().max(1e-6),
+    )
+    .is_err()
+    {
+        tracing::debug!("bench stdout closed");
+    }
+
+    drop(client);
+    server_task.await?;
+    Ok(())
+}

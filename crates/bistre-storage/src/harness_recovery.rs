@@ -67,49 +67,28 @@ pub(crate) fn write_agent_run_update(
     touch_buffers: bool,
     clear_chunks: bool,
 ) -> BistreResult<()> {
-    if touch_buffers {
-        tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = ?5, partial_thinking_buffer = ?6, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
-            params![
-                updated.status.as_str(),
-                i64::from(updated.step_index),
-                updated.retry_after_ms,
-                updated.updated_at_ms,
-                &updated.partial_text_buffer,
-                &updated.partial_thinking_buffer,
-                updated.cost_micros.as_micros(),
-                &updated.error_key,
-                &updated.worktree_path,
-                i64::from(updated.spawn_depth),
-                &updated.sub_run_id,
-                &updated.worktree_owner,
-                &updated.held_by,
-                &updated.stop_reason,
-                &updated.id
-            ],
-        )
-        .map_err(map_sqlite_err)?;
-    } else {
-        tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, cost_micros = ?5, error_key = ?6, worktree_path = ?7, updated_at_ms = ?4, spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10, held_by = ?11, stop_reason = ?12 WHERE id = ?13",
-            params![
-                updated.status.as_str(),
-                i64::from(updated.step_index),
-                updated.retry_after_ms,
-                updated.updated_at_ms,
-                updated.cost_micros.as_micros(),
-                &updated.error_key,
-                &updated.worktree_path,
-                i64::from(updated.spawn_depth),
-                &updated.sub_run_id,
-                &updated.worktree_owner,
-                &updated.held_by,
-                &updated.stop_reason,
-                &updated.id
-            ],
-        )
-        .map_err(map_sqlite_err)?;
-    }
+    tx.execute(
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
+        params![
+            updated.status.as_str(),
+            i64::from(updated.step_index),
+            updated.retry_after_ms,
+            updated.updated_at_ms,
+            &updated.partial_text_buffer,
+            &updated.partial_thinking_buffer,
+            updated.cost_micros.as_micros(),
+            &updated.error_key,
+            &updated.worktree_path,
+            i64::from(updated.spawn_depth),
+            &updated.sub_run_id,
+            &updated.worktree_owner,
+            &updated.held_by,
+            &updated.stop_reason,
+            &updated.id,
+            i64::from(touch_buffers),
+        ],
+    )
+    .map_err(map_sqlite_err)?;
     if clear_chunks {
         tx.execute(
             "DELETE FROM agent_run_chunks WHERE run_id = ?1",
@@ -279,21 +258,27 @@ impl StorageHandle {
         })
     }
 
-    /// Replays live events strictly newer than `after_cursor` without ever emitting
-    /// content-stripped audit records as live state transitions (`A-034`).
-    ///
-    /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
-    /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
-    /// events and emits a single `events_resync_required` signal so callers reload authoritative state.
-    pub fn replay_live_events_after(
+    /// Serves full unstripped live events from the bounded in-memory ring buffer when
+    /// `after_cursor` is covered, or returns `None` on ring miss so async callers can offload
+    /// [`Self::replay_persisted_events_after`] to a blocking worker.
+    #[must_use]
+    pub fn try_replay_live_events_from_ring(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> Option<Vec<CursorEventRecord>> {
+        let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
+        self.event_ring.read_after(after_cursor, capped)
+    }
+
+    /// Synchronous SQLite fallback for [`Self::replay_live_events_after`] when the in-memory
+    /// ring misses (e.g., after daemon restart). Omits stripped content-bearing events and
+    /// emits a single `events_resync_required` signal so callers reload authoritative state.
+    pub fn replay_persisted_events_after(
         &self,
         after_cursor: u64,
         limit: u32,
     ) -> BistreResult<Vec<CursorEventRecord>> {
-        let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
-        if let Some(full) = self.event_ring.read_after(after_cursor, capped) {
-            return Ok(full);
-        }
         let persisted = self.read_engine_events_after(after_cursor, limit)?;
         let mut out = Vec::with_capacity(persisted.len());
         let mut skipped_max_cursor: Option<u64> = None;
@@ -317,6 +302,24 @@ impl StorageHandle {
             });
         }
         Ok(out)
+    }
+
+    /// Replays live events strictly newer than `after_cursor` without ever emitting
+    /// content-stripped audit records as live state transitions (`A-034`).
+    ///
+    /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
+    /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
+    /// events and emits a single `events_resync_required` signal so callers reload authoritative state.
+    pub fn replay_live_events_after(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> BistreResult<Vec<CursorEventRecord>> {
+        self.try_replay_live_events_from_ring(after_cursor, limit)
+            .map_or_else(
+                || self.replay_persisted_events_after(after_cursor, limit),
+                Ok,
+            )
     }
 }
 
