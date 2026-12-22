@@ -548,3 +548,74 @@ fn backup_rejects_corrupted_temp_file_and_bounds_retries_under_contention()
     storage.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn backup_progress_and_stall_budget_enforce_exact_retry_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut retries = 0_u32;
+    backup::record_backup_stall(&mut retries, 1)?;
+    assert_eq!(retries, 1);
+    let Err(err) = backup::record_backup_stall(&mut retries, 1) else {
+        return Err("second stall must exceed max_busy_retries=1".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageBusy);
+
+    let mut prev = None;
+    let mut progress_retries = 0_u32;
+    backup::check_backup_progress(&mut prev, 10, &mut progress_retries, 0)?;
+    backup::check_backup_progress(&mut prev, 5, &mut progress_retries, 0)?;
+    assert_eq!(progress_retries, 0);
+    assert_eq!(prev, Some(5));
+
+    let Err(eq_err) = backup::check_backup_progress(&mut prev, 5, &mut progress_retries, 0) else {
+        return Err("unchanged remaining pages must count as a stall".into());
+    };
+    assert_eq!(eq_err.key, DiagnosticKey::StorageBusy);
+
+    let mut reset_retries = 0_u32;
+    let mut reset_prev = Some(5);
+    let Err(gt_err) = backup::check_backup_progress(&mut reset_prev, 8, &mut reset_retries, 0)
+    else {
+        return Err("increased remaining pages must count as a stall".into());
+    };
+    assert_eq!(gt_err.key, DiagnosticKey::StorageBusy);
+    Ok(())
+}
+
+#[test]
+fn live_migration_prunes_older_pre_migration_backups_to_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    storage.shutdown()?;
+
+    let conn = Connection::open(&db_path)?;
+    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+    drop(conn);
+
+    let old_v1 = dir.path().join("bistre.sqlite.pre-v1.bak");
+    let old_v2 = dir.path().join("bistre.sqlite.pre-v2.bak");
+    bistre_protocol::atomic_write_bytes(&old_v1, b"old-v1")?;
+    bistre_protocol::atomic_write_bytes(&old_v2, b"old-v2")?;
+
+    let reopened = StorageHandle::open(&db_path)?;
+    reopened.shutdown()?;
+
+    assert!(
+        std::fs::symlink_metadata(&old_v1).is_err(),
+        "live migration must prune older .pre-v1.bak"
+    );
+    assert!(
+        std::fs::symlink_metadata(&old_v2).is_err(),
+        "live migration must prune older .pre-v2.bak"
+    );
+    let latest = dir
+        .path()
+        .join(format!("bistre.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"));
+    assert!(
+        std::fs::symlink_metadata(&latest).is_ok(),
+        "live migration must retain the latest pre-migration backup"
+    );
+    Ok(())
+}

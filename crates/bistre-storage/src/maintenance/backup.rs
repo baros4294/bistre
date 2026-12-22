@@ -135,6 +135,33 @@ fn verify_backup_quick_check(tmp_path: &Path) -> BistreResult<()> {
     Ok(())
 }
 
+pub(crate) fn record_backup_stall(
+    busy_retries: &mut u32,
+    max_busy_retries: u32,
+) -> BistreResult<()> {
+    *busy_retries = busy_retries.saturating_add(1);
+    if *busy_retries > max_busy_retries {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::StorageBusy,
+            "backup_busy",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_backup_progress(
+    prev_remaining: &mut Option<i32>,
+    remaining: i32,
+    busy_retries: &mut u32,
+    max_busy_retries: u32,
+) -> BistreResult<()> {
+    if prev_remaining.is_some_and(|prev| remaining >= prev) {
+        record_backup_stall(busy_retries, max_busy_retries)?;
+    }
+    *prev_remaining = Some(remaining);
+    Ok(())
+}
+
 fn run_online_backup_with_budget(
     src_conn: &Connection,
     tmp_path: &Path,
@@ -165,17 +192,12 @@ fn run_online_backup_with_budget(
         match backup.step(BACKUP_PAGES_PER_STEP) {
             Ok(StepResult::Done) => break,
             Ok(_) => {
-                let remaining = backup.progress().remaining;
-                if prev_remaining.is_some_and(|prev| remaining >= prev) {
-                    busy_retries = busy_retries.saturating_add(1);
-                    if busy_retries > max_busy_retries {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::StorageBusy,
-                            "backup_busy",
-                        ));
-                    }
-                }
-                prev_remaining = Some(remaining);
+                check_backup_progress(
+                    &mut prev_remaining,
+                    backup.progress().remaining,
+                    &mut busy_retries,
+                    max_busy_retries,
+                )?;
                 std::thread::park_timeout(BACKUP_STEP_PAUSE);
             }
             Err(rusqlite::Error::SqliteFailure(ffi_err, _))
@@ -184,13 +206,7 @@ fn run_online_backup_with_budget(
                     rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
                 ) =>
             {
-                busy_retries = busy_retries.saturating_add(1);
-                if busy_retries > max_busy_retries || start.elapsed() >= max_duration {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::StorageBusy,
-                        "backup_busy",
-                    ));
-                }
+                record_backup_stall(&mut busy_retries, max_busy_retries)?;
                 std::thread::park_timeout(BACKUP_STEP_PAUSE);
             }
             Err(err) => return Err(map_backup_sqlite_err(err, err_key, "backup_step")),
