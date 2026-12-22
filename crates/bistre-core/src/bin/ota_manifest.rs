@@ -1,9 +1,6 @@
-//! Release tool for the OTA manifest v2 (Spec 10): written and checked with the same
-//! types the app reads.
+//! Release tool for the OTA manifest v2 (Spec 10): written with the same types the app reads.
 //!
 //! - `build <dist> <tag> <repo> [notes_file]`: writes `<dist>/manifest.json`.
-//! - `verify <dist> <pubkey_b64>`: verifies `<dist>/manifest.json(.minisig)`, parses it with
-//!   the app's parser, and checks every listed file's digest and size. Fails closed.
 
 use std::process::ExitCode;
 
