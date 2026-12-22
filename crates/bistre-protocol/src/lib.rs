@@ -456,6 +456,21 @@ impl NodeRole {
     }
 }
 
+/// Runtime health state of the node-local secret vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultState {
+    /// Vault key is loaded and verified; reads and writes succeed.
+    #[default]
+    Unlocked,
+    /// No vault key is currently available; sealed entries are unreadable and writes fail closed.
+    Locked,
+    /// Provided key does not match the vault check entry; existing vault is preserved intact.
+    KeyMismatch,
+    /// Vault JSON is malformed or contains an unsupported sealed format version.
+    Corrupt,
+}
+
 /// Live health and telemetry-free diagnostic snapshot of the Rust engine & SQLite WAL store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppHealthSnapshot {
@@ -466,6 +481,10 @@ pub struct AppHealthSnapshot {
     pub node_count: u64,
     pub active_runs: u32,
     pub status_key: DiagnosticKey,
+    #[serde(default)]
+    pub vault_state: VaultState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_detail: Option<String>,
 }
 
 /// A project: a named group of chats with a folder they work in and instructions every
