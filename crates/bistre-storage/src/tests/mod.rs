@@ -1,6 +1,7 @@
 mod batch_import_tests;
 mod core_tests;
 mod durability_tests;
+mod export_tests;
 mod grounding_query_tests;
 mod pool_and_v16_tests;
 mod post_boot_tests;

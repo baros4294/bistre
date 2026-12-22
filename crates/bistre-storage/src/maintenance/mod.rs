@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, format_exported_thread_json,
-    format_thread_html, format_thread_markdown, lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, RestoreDatabaseResult,
+    format_exported_thread_json, format_thread_html, format_thread_markdown, lock_or_recover,
 };
 
 use crate::durability::{self, map_sqlite_err};
@@ -37,7 +37,14 @@ impl StorageHandle {
             None => self.list_nodes(&thread.id)?,
         };
         if format.eq_ignore_ascii_case("html") {
-            return Ok(format_thread_html(&thread, nodes));
+            let locale = match self.load_settings() {
+                Ok(settings) => HtmlExportLocale::from_locale(&settings.locale),
+                Err(err) => {
+                    tracing::warn!(%err, "failed to load settings for HTML export; defaulting to en");
+                    HtmlExportLocale::from_locale("en")
+                }
+            };
+            return Ok(format_thread_html(&thread, nodes, &locale));
         }
         Ok(format_thread_markdown(&thread, nodes))
     }
@@ -109,6 +116,16 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
             let _quiesce = read_pool.quiesce();
             durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
+        })
+    }
+
+    /// Lightweight WAL-only checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)`) for bounded lifecycle
+    /// hooks such as Android FGS `onTimeout`. Skips `flush_forensic_scrub()` and `PRAGMA optimize`
+    /// so pending WAL frames flush quickly without detaching heavy maintenance work.
+    pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
+        let read_pool = self.read_pool.clone();
+        self.write(move |conn| {
+            durability::checkpoint_truncate_checked_with_pool(conn, 4, Some(&read_pool))
         })
     }
 }

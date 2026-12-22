@@ -1,7 +1,10 @@
 //! Pure portable metadata sanitization and branch-aware thread export formatting
 //! (v2 portable JSON, Markdown, and self-contained print-ready HTML5).
 
-use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ThreadSummary};
+use crate::{
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, NodeRole,
+    ThreadSummary, escape_html,
+};
 
 /// Volatile/provider-opaque metadata keys stripped during portable export/import (`A-070`, `A-127`).
 const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
@@ -17,7 +20,7 @@ const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
     "provider_response_id",
 ];
 
-const HTML_STYLES: &str = ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1.25rem;background:#faf7f2;color:#261c15;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif;font-size:15px;line-height:1.65}main.transcript{max-width:820px;margin:0 auto}header.doc-header{border-bottom:1px solid #dfd4c6;padding-bottom:1rem;margin-bottom:1.5rem}header.doc-header h1{margin:0 0 .35rem;font-size:1.6rem;line-height:1.25;color:#1f1610}.doc-meta{font-size:.85rem;color:#6b5a4d;display:flex;flex-wrap:wrap;gap:.75rem}article.message{background:#fffdf9;border:1px solid #e6dccf;border-radius:10px;padding:1rem 1.2rem;margin-bottom:1rem}article.message.role-user{background:#f5eee4;border-color:#dfd1bf}article.message.role-system,article.message.role-summary{background:#f6f3ee;border-style:dashed}header.msg-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem .75rem;margin-bottom:.6rem;font-size:.82rem;color:#6b5a4d}.role{font-weight:700;color:#8b5014}article.message.role-user .role{color:#3d2c1e}.model,time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem}.model{background:#efe6da;color:#4b3828;padding:.1rem .45rem;border-radius:4px}time{margin-left:auto}.msg-body{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}@media print{@page{margin:16mm}body{background:#fff;color:#000;padding:0;font-size:11pt;line-height:1.5}main.transcript{max-width:none}article.message,article.message.role-user,article.message.role-system,article.message.role-summary{background:#fff;border-color:#ccc;box-shadow:none;break-inside:avoid-page}header.msg-header{break-after:avoid;color:#333}.role{color:#000}.model{background:#f2f2f2;color:#222;border:1px solid #d0d0d0}}";
+const HTML_STYLES: &str = ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1.25rem;background:#faf7f2;color:#261c15;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif;font-size:15px;line-height:1.65}main.transcript{max-width:820px;margin:0 auto}header.doc-header{border-bottom:1px solid #dfd4c6;padding-bottom:1rem;margin-bottom:1.5rem}header.doc-header h1{margin:0 0 .35rem;font-size:1.6rem;line-height:1.25;color:#1f1610}.doc-meta{font-size:.85rem;color:#6b5a4d;display:flex;flex-wrap:wrap;gap:.75rem}article.message{background:#fffdf9;border:1px solid #e6dccf;border-radius:10px;padding:1rem 1.2rem;margin-bottom:1rem}article.message.role-user{background:#f5eee4;border-color:#dfd1bf}article.message.role-system,article.message.role-summary{background:#f6f3ee;border-style:dashed}header.msg-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem .75rem;margin-bottom:.6rem;font-size:.82rem;color:#6b5a4d}.role{margin:0;font-size:inherit;font-weight:700;color:#8b5014}article.message.role-user .role{color:#3d2c1e}.model,time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem}.model{background:#efe6da;color:#4b3828;padding:.1rem .45rem;border-radius:4px}time{margin-inline-start:auto}.msg-body{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}@media print{@page{margin:16mm}body{background:#fff;color:#000;padding:0;font-size:11pt;line-height:1.5}main.transcript{max-width:none}article.message,article.message.role-user,article.message.role-system,article.message.role-summary{background:#fff;border-color:#ccc;box-shadow:none;break-inside:avoid-page}header.msg-header{break-after:avoid;color:#333}.role{color:#000}.model{background:#f2f2f2;color:#222;border:1px solid #d0d0d0}}";
 
 fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Value>, depth: u8) {
     for volatile in VOLATILE_PORTABLE_META_KEYS {
@@ -102,22 +105,15 @@ pub fn format_exported_thread_json(
         .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))
 }
 
-struct Turn([&'static str; 2], Option<String>, Option<String>, String);
+struct Turn(NodeRole, Option<String>, Option<String>, String);
 
 fn collect_turns(thread: &ThreadSummary, nodes: Vec<NodeRecord>) -> Vec<Turn> {
     nodes
         .into_iter()
         .filter(|n| !(n.role == NodeRole::Assistant && n.content.trim().is_empty()))
         .map(|n| {
-            let role = match n.role {
-                NodeRole::User => ["You", "user"],
-                NodeRole::Assistant => ["Assistant", "assistant"],
-                NodeRole::System => ["System", "system"],
-                NodeRole::Tool => ["Tool", "tool"],
-                NodeRole::CompactionSummary => ["Summary", "summary"],
-            };
             Turn(
-                role,
+                n.role,
                 extract_model_id(&n, thread),
                 format_utc_iso(n.created_at_ms),
                 n.content.trim().to_owned(),
@@ -129,9 +125,10 @@ fn collect_turns(thread: &ThreadSummary, nodes: Vec<NodeRecord>) -> Vec<Turn> {
 /// Formats a conversation thread and its resolved branch nodes as Markdown.
 #[must_use]
 pub fn format_thread_markdown(t: &ThreadSummary, nodes: Vec<NodeRecord>) -> String {
+    let en = HtmlExportLocale::from_locale("en");
     let mut md = format!("# {}\n\n", t.title);
-    for Turn([label, _], model, ts, body) in collect_turns(t, nodes) {
-        md.extend(["## ", label]);
+    for Turn(role, model, ts, body) in collect_turns(t, nodes) {
+        md.extend(["## ", en.role_label(role)]);
         for part in [model.as_deref(), ts.as_deref()].into_iter().flatten() {
             md.extend([" · ", part]);
         }
@@ -142,10 +139,15 @@ pub fn format_thread_markdown(t: &ThreadSummary, nodes: Vec<NodeRecord>) -> Stri
 
 /// Formats a conversation thread and its resolved branch nodes as self-contained HTML5.
 #[must_use]
-pub fn format_thread_html(t: &ThreadSummary, nodes: Vec<NodeRecord>) -> String {
-    let title = escape_html(&t.title);
+pub fn format_thread_html(
+    t: &ThreadSummary,
+    nodes: Vec<NodeRecord>,
+    locale: &HtmlExportLocale,
+) -> String {
+    let title = escape_html(trim_non_empty(Some(&t.title)).unwrap_or(&locale.untitled_title));
+    let (lang, dir) = (escape_html(&locale.lang), escape_html(locale.dir));
     let mut html = format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>{HTML_STYLES}</style>\n</head>\n<body>\n<main class=\"transcript\">\n<header class=\"doc-header\">\n<h1>{title}</h1>\n"
+        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>{HTML_STYLES}</style>\n</head>\n<body>\n<main class=\"transcript\">\n<header class=\"doc-header\">\n<h1>{title}</h1>\n"
     );
     let (doc_model, doc_ts) = (
         trim_non_empty(t.model_id_override.as_deref()),
@@ -157,13 +159,14 @@ pub fn format_thread_html(t: &ThreadSummary, nodes: Vec<NodeRecord>) -> String {
         html.push_str("</div>\n");
     }
     html.push_str("</header>\n");
-    for Turn([label, slug], model, ts, body) in collect_turns(t, nodes) {
+    for Turn(role, model, ts, body) in collect_turns(t, nodes) {
+        let label = escape_html(locale.role_label(role));
         html.extend([
             "<article class=\"message role-",
-            slug,
-            "\">\n<header class=\"msg-header\">\n<span class=\"role\">",
-            label,
-            "</span>",
+            HtmlExportLocale::role_slug(role),
+            "\">\n<header class=\"msg-header\">\n<h2 class=\"role\">",
+            &label,
+            "</h2>",
         ]);
         append_meta_html(&mut html, model.as_deref(), ts.as_deref());
         html.extend([
@@ -219,19 +222,4 @@ fn format_utc_iso(ms: i64) -> Option<String> {
         let year = yoe + era * 400 + i64::from(month <= 2);
         format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
     })
-}
-
-fn escape_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
-    out
 }

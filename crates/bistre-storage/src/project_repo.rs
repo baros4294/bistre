@@ -6,9 +6,10 @@ use std::path::Path;
 use bistre_protocol::{relativize_under_data_dir, resolve_under_data_dir};
 use rusqlite::Connection;
 
+use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, ProjectRecord, StorageHandle,
-    Uuid, map_sqlite_err, now_unix_ms, params,
+    Uuid, now_unix_ms, params,
 };
 
 pub(crate) fn upsert_workspace_on(
@@ -19,15 +20,12 @@ pub(crate) fn upsert_workspace_on(
     instructions: &str,
     created_at_ms: i64,
 ) -> BistreResult<()> {
-    conn.execute(
-        "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name,
-             root_path = excluded.root_path, instructions = excluded.instructions",
+    exec_cached(
+        conn,
+        "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name = excluded.name, root_path = excluded.root_path, instructions = excluded.instructions",
         params![id, name, root_path, instructions, created_at_ms],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 fn read_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> {
@@ -125,12 +123,12 @@ impl StorageHandle {
             ));
         }
         self.write_tx(move |tx| {
-            crate::thread_repo::exec_cached(
+            exec_cached(
                 tx,
                 "UPDATE threads SET workspace_id = ?1 WHERE workspace_id = ?2",
                 params![DEFAULT_WORKSPACE_ID, project_id],
             )?;
-            crate::thread_repo::exec_cached(
+            exec_cached(
                 tx,
                 "DELETE FROM workspaces WHERE id = ?1",
                 params![project_id],
@@ -147,16 +145,14 @@ impl StorageHandle {
     ) -> BistreResult<()> {
         let target = project_id.unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
         self.write_tx(move |tx| {
-            let known: bool = crate::query_one(
+            if !crate::durability::query_exists(
                 tx,
                 "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
-                params![target],
-                |row| row.get(0),
-            )?;
-            if !known {
+                &target,
+            )? {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            if crate::thread_repo::exec_cached(
+            if exec_cached(
                 tx,
                 "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
                 params![target, thread_id],

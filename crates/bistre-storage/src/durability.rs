@@ -234,6 +234,7 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
     let mut word_enabled = true;
     for (table, expected) in [
         ("nodes_fts", 1_i64),
+        ("nodes_fts_cjk", 1),
         ("memory_entries_fts", 1),
         ("nodes_fts_tri", 0),
     ] {
@@ -260,15 +261,6 @@ pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<b
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         table,
     )
-}
-
-/// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`, retrying with bounded backoff
-/// if a concurrent reader snapshot blocks truncation (`D4-05`).
-pub(crate) fn checkpoint_truncate_checked(
-    conn: &Connection,
-    max_retries: u32,
-) -> BistreResult<CheckpointStats> {
-    checkpoint_truncate_checked_with_pool(conn, max_retries, None)
 }
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`. When `busy != 0` and a
