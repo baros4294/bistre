@@ -212,22 +212,44 @@ fn validate_cargo_args(argv: &[&str]) -> Option<String> {
 }
 
 fn validate_go_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED: &[&str] = &[
-        "-exec",
-        "--exec",
-        "-toolexec",
-        "--toolexec",
-        "-overlay",
-        "--overlay",
-        "-modfile",
-        "--modfile",
-    ];
     let sub = *argv.first()?;
-    let safe_sub = matches!(
-        sub,
-        "test" | "vet" | "build" | "list" | "doc" | "version" | "fmt"
-    );
-    (safe_sub && !has_blocked_flag(argv, BLOCKED, &[])).then(|| format!("go {sub}"))
+    let (bools, vals) = match sub {
+        "test" => (
+            "v json short race cover n x work failfast a trimpath benchmem fullpath",
+            "count run skip timeout tags p parallel cpu bench benchtime covermode list",
+        ),
+        "vet" | "build" => ("v n x work race a trimpath json", "tags p"),
+        "list" => (
+            "json m u versions deps e compiled test export find n x v work a",
+            "f tags p",
+        ),
+        "doc" => ("all c cmd short src u", ""),
+        "version" => ("m v", ""),
+        "fmt" => ("n x", ""),
+        _ => return None,
+    };
+    let mut iter = argv.get(1..)?.iter();
+    while let Some(arg) = iter.next() {
+        if let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) {
+            let mut kv = flag.splitn(2, '=');
+            let (name, val) = (kv.next().unwrap_or(""), kv.next());
+            let ok = if bools.split_ascii_whitespace().any(|f| f == name) {
+                matches!(val, None | Some("true" | "false"))
+            } else if vals.split_ascii_whitespace().any(|f| f == name) {
+                val.is_some_and(|v| !v.is_empty())
+                    || (val.is_none() && iter.next().is_some_and(|v| !v.starts_with('-')))
+            } else {
+                let v = val.or_else(|| iter.next().copied());
+                name == "mod"
+                    && !matches!(sub, "doc" | "version")
+                    && matches!(v, Some("readonly" | "vendor"))
+            };
+            if !ok {
+                return None;
+            }
+        }
+    }
+    Some(format!("go {sub}"))
 }
 
 fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {

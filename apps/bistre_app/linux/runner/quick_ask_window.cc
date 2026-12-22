@@ -116,21 +116,6 @@ void qa_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_da
       }
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
-  } else if (g_strcmp0(method, "getQuickAskBounds") == 0) {
-    gint w = kQuickAskDefaultWidth;
-    gint h = kQuickAskDefaultHeight;
-    gtk_window_get_size(qa->window, &w, &h);
-    g_autoptr(FlValue) map = fl_value_new_map();
-    // Respect Wayland coordinate limits: omit x/y on Wayland so (0, 0) is never saved.
-    if (!qa_is_wayland(qa->window)) {
-      gint x = 0, y = 0;
-      gtk_window_get_position(qa->window, &x, &y);
-      fl_value_set_string_take(map, "x", fl_value_new_int(x));
-      fl_value_set_string_take(map, "y", fl_value_new_int(y));
-    }
-    fl_value_set_string_take(map, "width", fl_value_new_int(w));
-    fl_value_set_string_take(map, "height", fl_value_new_int(h));
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(map));
   } else if (has_map && g_strcmp0(method, "setQuickAskBounds") == 0) {
     FlValue* wv = fl_value_lookup_string(args, "width");
     FlValue* hv = fl_value_lookup_string(args, "height");

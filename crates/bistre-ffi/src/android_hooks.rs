@@ -47,7 +47,7 @@ pub fn flush_wal_checkpoint_bounded(timeout_ms: u64) -> bool {
                     "failed to mark active runs sleep_paused before WAL flush"
                 );
             }
-            let flushed = match engine.storage().reclaim_storage() {
+            let flushed = match engine.storage().checkpoint_wal_lightweight() {
                 Ok(_) => true,
                 Err(err) => {
                     tracing::warn!(
@@ -115,11 +115,15 @@ pub fn cancel_active_runs_bounded(timeout_ms: u64) -> u32 {
     }
 }
 
-fn cancel_active_runs_blocking(client: &dyn bistre_core::EngineClient) -> u32 {
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+fn build_cancel_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_io()
         .enable_time()
         .build()
-    {
+}
+
+fn cancel_active_runs_blocking(client: &dyn bistre_core::EngineClient) -> u32 {
+    let runtime = match build_cancel_runtime() {
         Ok(rt) => rt,
         Err(err) => {
             tracing::warn!(%err, "failed to create bounded runtime for run cancellation");

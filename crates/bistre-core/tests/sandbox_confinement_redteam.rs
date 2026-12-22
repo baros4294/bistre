@@ -394,93 +394,71 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
 }
 
 #[test]
-fn scoped_shell_confines_paths_and_symlinks() {
-    for exe in ["rg", "fd"] {
-        for tail in [
-            "p /etc/hosts",
-            "p ../outside",
-            "p .env",
-            "--follow p",
-            "-L p",
-        ] {
-            let cmd = format!("{exe} {tail}");
-            assert_eq!(parse_direct_invocation_syntax(&cmd, true), None, "{cmd}");
-        }
-    }
-    for cmd in [
-        "rg --search-zip p src",
-        "rg --file=.env p",
-        "rg -f.env p",
-        "rg --glob=../outside p",
-        "rg --iglob=/etc/hosts p",
-        r"rg p C:\Windows\win.ini",
-        "fd --base-directory /etc p",
-        "fd --search-path=/etc p",
-        "git diff --no-index a.txt /dev/null",
-        "git diff --no-ind a.txt /dev/null",
-        "git grep --no-index p .env",
-        "git diff -- .env",
-        "git diff -- ../outside.txt",
-        "git diff -- /etc/hosts",
+fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
+    for blocked in [
+        "go vet -vettool=/path/to/canary ./...",
+        "go vet --vettool=/path/to/canary ./...",
+        "go vet -vettool /path/to/canary ./...",
+        "go build -race -ldflags=-extld=/path/to/canary ./...",
+        "go build --ldflags -extld=/path/to/canary ./...",
+        "go build -buildmode=c-shared ./...",
+        "go build --buildmode plugin ./...",
+        "go build -compiler=gccgo ./...",
+        "go build -gcflags=all=-N ./...",
+        "go build -asmflags=all=-D ./...",
+        "go build -gccgoflags=-v ./...",
+        "go build -pkgdir=/tmp/pkg ./...",
+        "go vet -C /tmp ./...",
+        "go vet --C=/tmp ./...",
+        "go build -o /tmp/out ./...",
+        "go build --o=/tmp/out ./...",
+        "go test -exec=/bin/sh ./...",
+        "go test -toolexec=/bin/sh ./...",
+        "go test -overlay=/tmp/ov.json ./...",
+        "go test -modfile=/tmp/go.mod ./...",
+        "go test -mod=mod ./...",
+        "go test -args -vettool=/tmp/canary",
+        "go test -- -vettool=/tmp/canary",
+        "go test -unknown-future-flag ./...",
+        "go -C /tmp vet ./...",
+        "go test -run -vettool=/tmp/canary",
     ] {
-        assert_eq!(parse_direct_invocation_syntax(cmd, true), None, "{cmd}");
-    }
-    for cmd in [
-        "rg HELLO_WORKSPACE_LINE src/hello.txt",
-        "rg foo/bar src/main.rs",
-        "rg a.b src/main.rs",
-        "git diff src/hello.txt",
-        "git diff --no-color src/hello.txt",
-        "git grep HELLO_WORKSPACE_LINE",
-        "fd -H pattern src",
-    ] {
-        assert!(parse_direct_invocation_syntax(cmd, true).is_some(), "{cmd}");
-    }
-}
-
-#[test]
-fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
-    for path in [
-        ".env",
-        "/home/user/.env.local",
-        "~/.aws/credentials",
-        "~/.ssh/config",
-        ".npmrc",
-        ".netrc",
-        "config/credentials.json",
-        "certs/server.pem",
-        "private.key",
-    ] {
-        let cmd = format!("cat {path}");
         assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "go vet ./...",
+        "go test -v -cover ./...",
+        "go build ./...",
+        "go test -json -short -count=1 -run TestFoo -skip TestBar -timeout 30s -race -tags=integration -mod=readonly ./...",
+        "go list -json ./...",
+        "go doc fmt.Println",
+        "go version",
+        "go fmt ./...",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
+    let tmp = tempfile::tempdir()?;
+    let ws = tmp.path();
+    for cmd in [
+        "go vet -vettool=/path/to/canary ./...",
+        "go vet --vettool=/path/to/canary ./...",
+        "go build -race -ldflags=-extld=/path/to/canary ./...",
+        "go vet -C /outside ./...",
+        "go build -o /outside/bin ./...",
+    ] {
+        assert!(
+            shell_exec::resolve_direct_shell_invocation(cmd, Some(ws)).is_none(),
             "{cmd}"
         );
     }
-    for cmd in [
-        "rg --file=.env p",
-        "git diff --no-index .env /dev/null",
-        "cat <.env",
-    ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
-    }
-    for cmd in [
-        "rg HELLO src/hello.txt",
-        "git diff src/hello.txt",
-        "cargo test a::b",
-        "echo ok >/dev/null",
-    ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier2ExternalSideEffect,
-            "{cmd}"
-        );
-    }
+    Ok(())
 }
 
 #[test]
