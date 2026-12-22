@@ -204,13 +204,14 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        children: [leading, const SizedBox(height: 6), trailing],
+        spacing: 6,
+        children: [leading, trailing],
       );
     }
     return Row(
+      spacing: 12,
       children: [
         leading.exp,
-        const SizedBox(width: 12),
         if (flexTrailing) trailing.flexible else trailing,
       ],
     );
@@ -445,7 +446,8 @@ Widget _keycapStrip(BistreThemeData theme, String combo) {
             theme.bgSurface,
             radius: BistreRadius.chip,
             border: theme.borderHairline,
-            child: BistreSpacing.xy(8, 3).pad(Text(key, style: style)),
+            padding: BistreSpacing.xy(8, 3),
+            child: Text(key, style: style),
           ),
       ],
     ),

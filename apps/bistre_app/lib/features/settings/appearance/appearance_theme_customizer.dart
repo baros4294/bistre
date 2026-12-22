@@ -191,61 +191,56 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
             border: isOpen || hasFocusWithin
                 ? theme.accentBrass
                 : theme.borderHairline,
-            child: BistreSpacing.steb(10, 8, 6, 8).pad(
-              Row(
-                spacing: 4,
-                children: [
-                  PressableArea(
-                    key: ValueKey<String>('surface_token_$tokenKey'),
-                    label: l10n.t(labelKey),
-                    expanded: isOpen,
-                    onPressed: toggle,
-                    child: Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: 22,
-                          child: DecoratedBox(
-                            decoration: bistreBox(
-                              color: liveColor,
-                              radius: BistreRadius.chip,
-                              borderColor: theme.borderHairline,
-                            ),
-                          ),
+            padding: BistreSpacing.steb(10, 8, 6, 8),
+            child: Row(
+              spacing: 4,
+              children: [
+                PressableArea(
+                  key: ValueKey<String>('surface_token_$tokenKey'),
+                  label: l10n.t(labelKey),
+                  expanded: isOpen,
+                  onPressed: toggle,
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 22,
+                        child: bistrePanel(
+                          liveColor,
+                          radius: BistreRadius.chip,
+                          border: theme.borderHairline,
                         ),
-                        const SizedBox(width: 10),
-                        InkText.compact(
-                          l10n.t(labelKey),
-                          color: theme.inkPrimary,
-                        ).exp,
-                        InkText.caption(
-                          hexLabel,
-                          color: isOverridden
-                              ? theme.accentWax
-                              : theme.inkMuted,
-                          textDirection: TextDirection.ltr,
-                        ),
-                        const SizedBox(width: 6),
-                        (isOpen
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown)
-                            .glyph(12, theme.inkMuted),
-                      ],
-                    ),
-                  ).exp,
-                  if (isOverridden)
-                    BistreIconButton(
-                      icon: BistreUiIcon.refresh,
-                      size: 12,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsAppearanceResetColor,
-                        <String, Object?>{'name': l10n.t(labelKey)},
                       ),
-                      onPressed: () =>
-                          _updateOverrides(overrides.withToken(tokenKey, null)),
+                      const SizedBox(width: 10),
+                      InkText.compact(
+                        l10n.t(labelKey),
+                        color: theme.inkPrimary,
+                      ).exp,
+                      InkText.caption(
+                        hexLabel,
+                        color: isOverridden ? theme.accentWax : theme.inkMuted,
+                        textDirection: TextDirection.ltr,
+                      ),
+                      const SizedBox(width: 6),
+                      (isOpen
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown)
+                          .glyph(12, theme.inkMuted),
+                    ],
+                  ),
+                ).exp,
+                if (isOverridden)
+                  BistreIconButton(
+                    icon: BistreUiIcon.refresh,
+                    size: 12,
+                    dimension: 28,
+                    semanticsLabel: l10n.t(
+                      L10nKey.settingsAppearanceResetColor,
+                      <String, Object?>{'name': l10n.t(labelKey)},
                     ),
-                ],
-              ),
+                    onPressed: () =>
+                        _updateOverrides(overrides.withToken(tokenKey, null)),
+                  ),
+              ],
             ),
           ),
         ),

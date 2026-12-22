@@ -21,8 +21,7 @@ sealed class ModelPickerListItem {
 
 final class ModelPickerSectionItem extends ModelPickerListItem {
   const ModelPickerSectionItem(this.title, this.sectionKey);
-  final String title;
-  final String sectionKey;
+  final String title, sectionKey;
 }
 
 final class ModelPickerOptionItem extends ModelPickerListItem {
@@ -36,28 +35,21 @@ String? formatModelContextWindow(int? tokens) {
   if (tokens == null || tokens <= 0) return null;
   if (tokens >= 1000000) {
     final tenths = (tokens + 50000) ~/ 100000;
-    final whole = tenths ~/ 10;
-    final frac = tenths % 10;
-    return frac == 0 ? '${whole}M' : '$whole.${frac}M';
+    return tenths % 10 == 0
+        ? '${tenths ~/ 10}M'
+        : '${tenths ~/ 10}.${tenths % 10}M';
   }
-  if (tokens >= 1000) {
-    return '${(tokens + 500) ~/ 1000}k';
-  }
-  return '$tokens';
+  return tokens >= 1000 ? '${(tokens + 500) ~/ 1000}k' : '$tokens';
 }
 
 String _formatMicrosUsd(int micros) {
-  final dollars = micros ~/ 1000000;
-  final rem = micros % 1000000;
+  final dollars = micros ~/ 1000000, rem = micros % 1000000;
   if (rem == 0) return '\$$dollars';
   if (rem % 10000 == 0) {
-    final cents = (rem ~/ 10000).toString().padLeft(2, '0');
-    return '\$$dollars.$cents';
+    return '\$$dollars.${(rem ~/ 10000).toString().padLeft(2, '0')}';
   }
-  final millis = (rem + 500) ~/ 1000;
-  final padded = millis.toString().padLeft(3, '0');
-  final trimmed = padded.endsWith('0') ? padded.substring(0, 2) : padded;
-  return '\$$dollars.$trimmed';
+  final padded = ((rem + 500) ~/ 1000).toString().padLeft(3, '0');
+  return '\$$dollars.${padded.endsWith('0') ? padded.substring(0, 2) : padded}';
 }
 
 /// Formats compact input/output pricing per million tokens (`$2.50 / $10`),
@@ -67,65 +59,71 @@ String? formatModelTokenPricing(
   required bool isLocal,
 }) {
   if (catalog == null || !catalog.writesText) return null;
-  final inp = catalog.inputPerMtokMicros;
-  final out = catalog.outputPerMtokMicros;
-  if (inp == null && out == null) return null;
-  final inVal = inp ?? 0;
-  final outVal = out ?? 0;
+  final inVal = catalog.inputPerMtokMicros ?? 0;
+  final outVal = catalog.outputPerMtokMicros ?? 0;
   if (inVal <= 0 && outVal <= 0) return null;
-  if (isLocal && inVal <= 0 && outVal <= 0) return null;
   return '${_formatMicrosUsd(inVal)} / ${_formatMicrosUsd(outVal)}';
 }
 
 /// Searchable capability keywords indexed by [FuzzySearchIndex] for a model.
-List<String> capabilitySearchTokens(EngineModelCatalogInfo? catalog) {
-  if (catalog == null) return const [];
-  return <String>[
-    if (catalog.readsImages == true) ...const ['vision', 'image'],
-    if (catalog.reasoning == true) ...const ['reasoning', 'thinking'],
-    if (catalog.readsPdf == true) ...const ['pdf', 'document'],
-    if (catalog.writesImages) ...const ['image', 'image-output'],
-    if (catalog.writesAudio || catalog.readsAudio == true) ...const [
-      'audio',
-      'speech',
-      'voice',
-    ],
-    if (catalog.writesVideo || catalog.readsVideo == true) 'video',
-  ];
-}
+List<String> capabilitySearchTokens(EngineModelCatalogInfo? c) => c == null
+    ? const []
+    : <String>[
+        if (c.readsImages == true) ...const ['vision', 'image'],
+        if (c.reasoning == true) ...const ['reasoning', 'thinking'],
+        if (c.readsPdf == true) ...const ['pdf', 'document'],
+        if (c.writesImages) ...const ['image', 'image-output'],
+        if (c.writesAudio || c.readsAudio == true) ...const [
+          'audio',
+          'speech',
+          'voice',
+        ],
+        if (c.writesVideo || c.readsVideo == true) 'video',
+      ];
 
 /// Builds compact capability badges from [catalog] metadata.
 List<Widget> buildModelCapabilityBadges(
   BistreThemeData theme,
   BistreLocalizationController l10n,
-  EngineModelCatalogInfo? catalog,
-  Widget Function(String label, Color color) badgeBuilder,
-) {
-  if (catalog == null) return const [];
-  return <Widget>[
-    if (catalog.readsImages == true)
-      badgeBuilder(l10n.t(L10nKey.chatModelCapVision), theme.accentBrass),
-    if (catalog.reasoning == true)
-      badgeBuilder(l10n.t(L10nKey.chatModelCapReasoning), theme.accentBrass),
-    if (catalog.readsPdf == true)
-      badgeBuilder(l10n.t(L10nKey.chatModelCapPdf), theme.inkSecondary),
-    if (catalog.writesImages)
-      badgeBuilder(l10n.t(L10nKey.chatModelCapImage), theme.statusOk),
-    if (catalog.writesAudio || catalog.readsAudio == true)
-      badgeBuilder(l10n.t(L10nKey.chatModelCapAudio), theme.inkSecondary),
-    if (catalog.writesVideo || catalog.readsVideo == true)
-      badgeBuilder(l10n.t(L10nKey.chatModelCapVideo), theme.inkSecondary),
-  ];
-}
+  EngineModelCatalogInfo? c,
+  Widget Function(String label, Color color) badge,
+) => c == null
+    ? const []
+    : [
+        for (final (on, key, color) in <(bool, L10nKey, Color)>[
+          (
+            c.readsImages == true,
+            L10nKey.chatModelCapVision,
+            theme.accentBrass,
+          ),
+          (
+            c.reasoning == true,
+            L10nKey.chatModelCapReasoning,
+            theme.accentBrass,
+          ),
+          (c.readsPdf == true, L10nKey.chatModelCapPdf, theme.inkSecondary),
+          (c.writesImages, L10nKey.chatModelCapImage, theme.statusOk),
+          (
+            c.writesAudio || c.readsAudio == true,
+            L10nKey.chatModelCapAudio,
+            theme.inkSecondary,
+          ),
+          (
+            c.writesVideo || c.readsVideo == true,
+            L10nKey.chatModelCapVideo,
+            theme.inkSecondary,
+          ),
+        ])
+          if (on) badge(l10n.t(key), color),
+      ];
 
 /// Compact deterministic signature of [catalog] for options-index cache invalidation.
-String modelCatalogSignature(EngineModelCatalogInfo? c) {
-  if (c == null) return '-';
-  return '${c.contextWindow ?? ''}:${c.inputPerMtokMicros ?? ''}:'
-      '${c.outputPerMtokMicros ?? ''}:${c.reasoning ?? ''}:'
-      '${c.readsImages ?? ''}:${c.readsPdf ?? ''}:'
-      '${c.writesImages}:${c.writesAudio}:${c.writesVideo}';
-}
+String modelCatalogSignature(EngineModelCatalogInfo? c) => c == null
+    ? '-'
+    : '${c.contextWindow ?? ''}:${c.inputPerMtokMicros ?? ''}:'
+          '${c.outputPerMtokMicros ?? ''}:${c.reasoning ?? ''}:'
+          '${c.readsImages ?? ''}:${c.readsPdf ?? ''}:'
+          '${c.writesImages}:${c.writesAudio}:${c.writesVideo}';
 
 /// Groups [matched] options into `Favorites`, `Recent` (up to [kMaxRecentModels]
 /// non-favorite models in MRU order), and `All models` when [query] is empty.
@@ -137,59 +135,41 @@ List<ModelPickerListItem> buildGroupedModelPickerItems({
   required bool Function(ModelPickerOption) isActive,
   required BistreLocalizationController l10n,
 }) {
-  if (query.isNotEmpty) {
+  if (query.isNotEmpty)
     return [for (final o in matched) ModelPickerOptionItem(o)];
-  }
   String refKey(String pid, String mid) => '$pid\u0000$mid';
-  final byKey = <String, ModelPickerOption>{
-    for (final o in matched) refKey(o.provider.id, o.modelId): o,
-  };
-  final favKeys = <String>{};
-  final favItems = <ModelPickerOption>[];
-  for (final ref in favorites) {
-    final k = refKey(ref.providerId, ref.modelId);
-    final opt = byKey[k];
-    if (opt != null && favKeys.add(k)) favItems.add(opt);
-  }
-  final recKeys = <String>{};
-  final recItems = <ModelPickerOption>[];
-  for (final ref in recents) {
-    if (recItems.length >= kMaxRecentModels) break;
-    final k = refKey(ref.providerId, ref.modelId);
-    if (favKeys.contains(k)) continue;
-    final opt = byKey[k];
-    if (opt != null && recKeys.add(k)) recItems.add(opt);
-  }
+  final byKey = {for (final o in matched) refKey(o.provider.id, o.modelId): o};
+  final claimed = <String>{};
+  List<ModelPickerOption> takeRefs(List<CatalogModelRef> refs, [int? limit]) =>
+      [
+        for (final r in refs)
+          if (byKey[refKey(r.providerId, r.modelId)] case final opt?
+              when claimed.add(refKey(r.providerId, r.modelId)))
+            opt,
+      ].take(limit ?? refs.length).toList(growable: false);
+
+  final favItems = takeRefs(favorites);
+  final recItems = takeRefs(recents, kMaxRecentModels);
   final rest = [
     for (final o in matched)
-      if (!favKeys.contains(refKey(o.provider.id, o.modelId)) &&
-          !recKeys.contains(refKey(o.provider.id, o.modelId)))
-        o,
+      if (!claimed.contains(refKey(o.provider.id, o.modelId))) o,
   ];
   final orderedRest = [
-    for (final o in rest)
-      if (isActive(o)) o,
-    for (final o in rest)
-      if (!isActive(o)) o,
+    ...rest.where(isActive),
+    ...rest.where((o) => !isActive(o)),
   ];
   if (favItems.isEmpty && recItems.isEmpty) {
     return [for (final o in orderedRest) ModelPickerOptionItem(o)];
   }
-  return <ModelPickerListItem>[
-    if (favItems.isNotEmpty) ...[
-      ModelPickerSectionItem(
-        l10n.t(L10nKey.chatModelSectionFavorites),
-        'favorites',
-      ),
-      for (final o in favItems) ModelPickerOptionItem(o),
-    ],
-    if (recItems.isNotEmpty) ...[
-      ModelPickerSectionItem(l10n.t(L10nKey.chatModelSectionRecent), 'recent'),
-      for (final o in recItems) ModelPickerOptionItem(o),
-    ],
-    if (orderedRest.isNotEmpty) ...[
-      ModelPickerSectionItem(l10n.t(L10nKey.chatModelSectionAll), 'all'),
-      for (final o in orderedRest) ModelPickerOptionItem(o),
-    ],
+  return [
+    for (final (key, id, items) in [
+      (L10nKey.chatModelSectionFavorites, 'favorites', favItems),
+      (L10nKey.chatModelSectionRecent, 'recent', recItems),
+      (L10nKey.chatModelSectionAll, 'all', orderedRest),
+    ])
+      if (items.isNotEmpty) ...[
+        ModelPickerSectionItem(l10n.t(key), id),
+        for (final o in items) ModelPickerOptionItem(o),
+      ],
   ];
 }

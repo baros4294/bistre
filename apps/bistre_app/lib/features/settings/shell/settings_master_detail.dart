@@ -72,23 +72,19 @@ class SettingsOptionTile extends StatelessWidget {
       builder: (_, hovered) => bistrePanel(
         selected || highlighted || hovered ? theme.hoverTint : null,
         radius: BistreRadius.control,
-        child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
-          Row(
-            children: [
-              if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
-              InkText(
-                label,
-                role: compact
-                    ? InkTextRole.captionMeta
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-                maxLines: compact ? 1 : null,
-                overflow: compact ? TextOverflow.ellipsis : null,
-              ).exp,
-              if (selected)
-                const BistreIcon.accent(BistreUiIcon.check, size: 13),
-            ],
-          ),
+        padding: compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7),
+        child: Row(
+          children: [
+            if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
+            InkText(
+              label,
+              role: compact ? InkTextRole.captionMeta : InkTextRole.bodyCompact,
+              color: selected ? theme.inkPrimary : theme.inkSecondary,
+              maxLines: compact ? 1 : null,
+              overflow: compact ? TextOverflow.ellipsis : null,
+            ).exp,
+            if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
+          ],
         ),
       ).constrain(minHeight: minHeight ?? minTapTarget),
     );

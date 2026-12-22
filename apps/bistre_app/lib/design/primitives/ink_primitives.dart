@@ -90,18 +90,17 @@ class FolioSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: switch (tone) {
-          FolioTone.canvas => theme.bgCanvas,
-          FolioTone.surface => theme.bgSurface,
-          FolioTone.elevated => theme.bgElevated,
-        },
-        borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
-        border: bordered ? Border.all(color: theme.borderHairline) : null,
-        boxShadow: boxShadow,
-      ),
-      child: padding.pad(child),
+    return bistrePanel(
+      switch (tone) {
+        FolioTone.canvas => theme.bgCanvas,
+        FolioTone.surface => theme.bgSurface,
+        FolioTone.elevated => theme.bgElevated,
+      },
+      radius: customBorderRadius ?? BorderRadius.circular(borderRadius),
+      border: bordered ? theme.borderHairline : null,
+      boxShadow: boxShadow,
+      padding: padding,
+      child: child,
     );
   }
 }
@@ -408,20 +407,17 @@ class WaxSealBadge extends StatelessWidget {
         theme.bgSurface,
         radius: BorderRadius.circular(999),
         border: accent,
-        child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CustomPaint(
-                size: const Size.square(10),
-                painter: SealGlyphPainter(color: accent, status: status),
-              ),
-              const SizedBox(width: BistreSpacing.s8),
-              Flexible(
-                child: InkText.caption(label, color: accent, singleLine: true),
-              ),
-            ],
-          ),
+        padding: BistreSpacing.xy(BistreSpacing.s12, 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: BistreSpacing.s8,
+          children: [
+            CustomPaint(
+              size: const Size.square(10),
+              painter: SealGlyphPainter(color: accent, status: status),
+            ),
+            InkText.caption(label, color: accent, singleLine: true).flexible,
+          ],
         ),
       ),
     );
@@ -673,12 +669,13 @@ class _QuillInputState extends State<QuillInput>
             ? theme.statusErr
             : (_focused ? theme.accentBrass : theme.borderControl),
         borderWidth: _focused ? 1.8 : 1,
-        child: BistreSpacing.only(
+        padding: BistreSpacing.only(
           s: BistreSpacing.s12,
           e: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
           t: vPad,
           b: vPad,
-        ).pad(surface),
+        ),
+        child: surface,
       );
     } else if (_focused && widget.showFocusBorder) {
       surface = buildQuillFramelessFocusBorder(surface, theme.accentBrass);

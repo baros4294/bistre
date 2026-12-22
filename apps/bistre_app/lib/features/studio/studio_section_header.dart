@@ -14,18 +14,16 @@ Widget _studioCountBadge(
 ) => bistrePanel(
   theme.bgCanvas,
   radius: BistreRadius.full,
-  child: BistreSpacing.xy(
-    horizontalPad,
-    1,
-  ).pad(InkText.caption('$count', color: theme.inkSecondary)),
+  padding: BistreSpacing.xy(horizontalPad, 1),
+  child: InkText.caption('$count', color: theme.inkSecondary),
 );
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
+      spacing: 6,
       children: [
         InkText.caption(title, color: theme.inkMuted, isHeader: true),
-        const SizedBox(width: 6),
         _studioCountBadge(theme, count, 6),
       ],
     );

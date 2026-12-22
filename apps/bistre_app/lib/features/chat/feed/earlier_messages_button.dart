@@ -39,33 +39,32 @@ class PassageBranchPager extends StatelessWidget {
       theme.bgSurface,
       radius: BistreRadius.full,
       border: theme.borderHairline,
-      child: BistreSpacing.xy(3, 1).pad(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            navBtn(
-              BistreUiIcon.chevronStart,
-              L10nKey.chatBranchPrev,
-              -1,
-              index > 0,
+      padding: BistreSpacing.xy(3, 1),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          navBtn(
+            BistreUiIcon.chevronStart,
+            L10nKey.chatBranchPrev,
+            -1,
+            index > 0,
+          ),
+          BistreSpacing.sym(3).pad(
+            InkText.caption(
+              l10n.t(L10nKey.chatBranchIndicator, {
+                'current': index + 1,
+                'total': total,
+              }),
+              color: theme.accentBrass,
             ),
-            BistreSpacing.sym(3).pad(
-              InkText.caption(
-                l10n.t(L10nKey.chatBranchIndicator, {
-                  'current': index + 1,
-                  'total': total,
-                }),
-                color: theme.accentBrass,
-              ),
-            ),
-            navBtn(
-              BistreUiIcon.chevronEnd,
-              L10nKey.chatBranchNext,
-              1,
-              index + 1 < total,
-            ),
-          ],
-        ),
+          ),
+          navBtn(
+            BistreUiIcon.chevronEnd,
+            L10nKey.chatBranchNext,
+            1,
+            index + 1 < total,
+          ),
+        ],
       ),
     );
   }

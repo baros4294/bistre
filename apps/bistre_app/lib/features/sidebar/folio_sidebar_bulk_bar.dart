@@ -242,15 +242,14 @@ Widget _bulkChipButton(
           ? theme.statusErr
           : theme.borderHairline,
       borderWidth: focused ? 1.4 : 1,
-      child: BistreSpacing.steb(8, 5, 8, 5).pad(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            if (icon != null) BistreIcon(icon, size: 12, color: fg),
-            InkText.caption(label, color: fg),
-          ],
-        ),
+      padding: BistreSpacing.steb(8, 5, 8, 5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: [
+          if (icon != null) BistreIcon(icon, size: 12, color: fg),
+          InkText.caption(label, color: fg),
+        ],
       ),
     ),
   );
@@ -340,23 +339,22 @@ Widget _projectPickerRow(
           ? theme.borderHairline
           : theme.hoverTint.withValues(alpha: 0),
       borderWidth: focused ? 1.4 : 1,
-      child: BistreSpacing.steb(10, 6, 10, 6)
+      child: BistreSpacing.xy(10, 6)
           .pad(
             Row(
+              spacing: 8,
               children: [
                 icon.glyph(
                   14,
                   selected ? theme.accentBrass : theme.inkSecondary,
                 ),
-                const SizedBox(width: 8),
                 InkText(
                   label,
                   role: selected
                       ? InkTextRole.labelStrong
                       : InkTextRole.bodyCompact,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ).exp,
                 if (selected)
                   const BistreIcon.accent(BistreUiIcon.check, size: 13),

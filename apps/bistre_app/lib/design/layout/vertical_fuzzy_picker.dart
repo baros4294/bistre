@@ -133,74 +133,73 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         theme.bgElevated,
         radius: BorderRadius.circular(10),
         border: theme.borderHairline,
-        child: (const EdgeInsetsDirectional.all(BistreSpacing.s8)).pad(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.showSearch) ...[
-                Row(
-                  spacing: 4,
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showSearch) ...[
+              Row(
+                spacing: 4,
+                children: [
+                  QuillInput(
+                    key: widget.searchFieldKey,
+                    controller: _searchCtrl,
+                    focusNode: _searchFocus,
+                    placeholder: widget.searchPlaceholder,
+                    semanticsLabel: widget.searchPlaceholder.isNotEmpty
+                        ? widget.searchPlaceholder
+                        : l10n.t(L10nKey.settingsSearchPlaceholder),
+                    maxLines: 1,
+                    compact: true,
+                    submitOnEnter: false,
+                    onChanged: (_) => setState(() => _highlightedIndex = 0),
+                    onSubmitted: () {
+                      if (filtered.isNotEmpty) {
+                        widget.onSelected(filtered[safeIdx]);
+                      }
+                    },
+                  ).exp,
+                  if (_searchCtrl.text.isNotEmpty)
+                    bistreCloseButton(
+                      l10n.t(L10nKey.settingsClearSearch),
+                      () => setState(() {
+                        _searchCtrl.clear();
+                        _highlightedIndex = 0;
+                      }),
+                      size: 12,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+            if (filtered.isEmpty)
+              BistreLiveStatus.text(
+                l10n.t(L10nKey.commonNoMatches),
+                padding: BistreSpacing.xy(8, 10),
+                debounce: BistreLiveStatus.defaultDebounce,
+              )
+            else
+              ScrollEdgeFade.singleChild(
+                controller: _scrollCtrl,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    QuillInput(
-                      key: widget.searchFieldKey,
-                      controller: _searchCtrl,
-                      focusNode: _searchFocus,
-                      placeholder: widget.searchPlaceholder,
-                      semanticsLabel: widget.searchPlaceholder.isNotEmpty
-                          ? widget.searchPlaceholder
-                          : l10n.t(L10nKey.settingsSearchPlaceholder),
-                      maxLines: 1,
-                      compact: true,
-                      submitOnEnter: false,
-                      onChanged: (_) => setState(() => _highlightedIndex = 0),
-                      onSubmitted: () {
-                        if (filtered.isNotEmpty) {
-                          widget.onSelected(filtered[safeIdx]);
-                        }
-                      },
-                    ).exp,
-                    if (_searchCtrl.text.isNotEmpty)
-                      bistreCloseButton(
-                        l10n.t(L10nKey.settingsClearSearch),
-                        () => setState(() {
-                          _searchCtrl.clear();
-                          _highlightedIndex = 0;
-                        }),
-                        size: 12,
+                    for (var index = 0; index < filtered.length; index++)
+                      Padding(
+                        key: _itemKeys.putIfAbsent(index, GlobalKey.new),
+                        padding: BistreSpacing.only(t: index == 0 ? 0 : 2),
+                        child: _buildItemRow(
+                          theme,
+                          filtered[index],
+                          index == safeIdx,
+                        ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 6),
-              ],
-              if (filtered.isEmpty)
-                BistreLiveStatus.text(
-                  l10n.t(L10nKey.commonNoMatches),
-                  padding: BistreSpacing.xy(8, 10),
-                  debounce: BistreLiveStatus.defaultDebounce,
-                )
-              else
-                ScrollEdgeFade.singleChild(
-                  controller: _scrollCtrl,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var index = 0; index < filtered.length; index++)
-                        Padding(
-                          key: _itemKeys.putIfAbsent(index, GlobalKey.new),
-                          padding: BistreSpacing.only(t: index == 0 ? 0 : 2),
-                          child: _buildItemRow(
-                            theme,
-                            filtered[index],
-                            index == safeIdx,
-                          ),
-                        ),
-                    ],
-                  ),
-                ).constrain(maxHeight: widget.maxHeight),
-            ],
-          ),
+              ).constrain(maxHeight: widget.maxHeight),
+          ],
         ),
       ),
     );
@@ -220,46 +219,42 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       label: label,
       selected: selected,
       onPressed: () => widget.onSelected(item),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentWax.withValues(alpha: 0.12)
-              : highlighted
-              ? theme.hoverTint
-              : null,
-          borderRadius: BorderRadius.circular(7),
-          border: highlighted
-              ? Border.all(color: theme.accentBrass, width: 2)
-              : selected
-              ? Border.all(color: theme.accentWax)
-              : null,
-        ),
-        child: BistreSpacing.xy(10, 7).pad(
-          Row(
-            children: [
-              if (leading != null) ...[leading, const SizedBox(width: 8)],
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText(
-                    label,
-                    role: selected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: selected ? theme.accentWax : theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                  if (subtitle.isNotEmpty)
-                    InkText.caption(subtitle, singleLine: true),
-                ],
-              ).exp,
-              if (selected) ...[
-                const SizedBox(width: 6),
-                BistreUiIcon.check.glyph(13, theme.accentWax),
+      child: bistrePanel(
+        selected
+            ? theme.accentWax.withValues(alpha: 0.12)
+            : highlighted
+            ? theme.hoverTint
+            : null,
+        radius: BorderRadius.circular(7),
+        border: highlighted
+            ? theme.accentBrass
+            : (selected ? theme.accentWax : null),
+        borderWidth: highlighted ? 2 : 1,
+        padding: BistreSpacing.xy(10, 7),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading, const SizedBox(width: 8)],
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkText(
+                  label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: selected ? theme.accentWax : theme.inkPrimary,
+                  singleLine: true,
+                ),
+                if (subtitle.isNotEmpty)
+                  InkText.caption(subtitle, singleLine: true),
               ],
+            ).exp,
+            if (selected) ...[
+              const SizedBox(width: 6),
+              BistreUiIcon.check.glyph(13, theme.accentWax),
             ],
-          ),
+          ],
         ),
       ),
     );

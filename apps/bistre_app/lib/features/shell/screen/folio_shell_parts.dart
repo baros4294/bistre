@@ -77,24 +77,23 @@ class CompactTabBadge extends StatelessWidget {
                 ? theme.accentBrass
                 : theme.borderHairline,
             borderWidth: focused ? 1.8 : 1,
-            child: BistreSpacing.sym(6).pad(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 4,
-                children: [
-                  if (active)
-                    StreamingPulseDot(
-                      color: theme.accentBrass,
-                      size: 6,
-                      reduceMotionOverride: reduceMotionOverride,
-                    ),
-                  InkText.label(
-                    count.toString(),
-                    color: active ? theme.accentBrass : theme.inkPrimary,
+            padding: BistreSpacing.sym(6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 4,
+              children: [
+                if (active)
+                  StreamingPulseDot(
+                    color: theme.accentBrass,
+                    size: 6,
+                    reduceMotionOverride: reduceMotionOverride,
                   ),
-                ],
-              ),
+                InkText.label(
+                  count.toString(),
+                  color: active ? theme.accentBrass : theme.inkPrimary,
+                ),
+              ],
             ),
           ).constrain(minWidth: 32, minHeight: 32),
         ),
@@ -124,26 +123,24 @@ class HeaderPressable extends StatelessWidget {
   final MouseCursor cursor;
 
   @override
-  Widget build(BuildContext context) {
-    return HoverHint(
-      message: onPressed != null ? semanticsLabel : '',
-      child: BistreInteractive(
-        focusNode: focusNode,
-        semanticsLabel: semanticsLabel,
-        expanded: expanded,
-        enabled: onPressed != null,
-        cursor: onPressed != null ? cursor : MouseCursor.defer,
-        focusBorderRadius: BistreRadius.r6,
-        onTap: onPressed,
-        builder: (_, _, _) => Align(
-          alignment: AlignmentDirectional.centerStart,
-          widthFactor: 1,
-          heightFactor: 1,
-          child: child,
-        ).constrain(minHeight: 24),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => HoverHint(
+    message: onPressed != null ? semanticsLabel : '',
+    child: BistreInteractive(
+      focusNode: focusNode,
+      semanticsLabel: semanticsLabel,
+      expanded: expanded,
+      enabled: onPressed != null,
+      cursor: onPressed != null ? cursor : MouseCursor.defer,
+      focusBorderRadius: BistreRadius.r6,
+      onTap: onPressed,
+      builder: (_, _, _) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: child,
+      ).constrain(minHeight: 24),
+    ),
+  );
 }
 
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),

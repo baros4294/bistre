@@ -193,16 +193,13 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       compact: true,
       expanded: exp,
       trailing: widget.isActiveApproval && h != null
-          ? DecoratedBox(
-              decoration: BoxDecoration(
-                color: t.bgSurface,
-                borderRadius: BistreRadius.chip,
-                border: Border.all(color: t.borderHairline, width: 0.75),
-              ),
-              child: BistreSpacing.xy(
-                4,
-                1,
-              ).pad(InkText.caption(h, color: t.inkMuted)),
+          ? bistrePanel(
+              t.bgSurface,
+              radius: BistreRadius.chip,
+              border: t.borderHairline,
+              borderWidth: 0.75,
+              padding: BistreSpacing.xy(4, 1),
+              child: InkText.caption(h, color: t.inkMuted),
             )
           : null,
       onPressed: _busy ? null : tap,

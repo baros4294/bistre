@@ -316,11 +316,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     Color statusColor,
   ) => Row(
     children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-      ),
+      bistreDot(statusColor, 8),
       const SizedBox(width: 8),
       InkText.label(profileLabel, singleLine: true).exp,
       const SizedBox(width: 6),

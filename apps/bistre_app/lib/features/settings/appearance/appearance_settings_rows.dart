@@ -50,17 +50,9 @@ class AccentSwatchPill extends StatelessWidget {
           padding: BistreSpacing.steb(10, 6, 10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 7,
             children: [
-              SizedBox.square(
-                dimension: 12,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: swatch,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 7),
+              bistreDot(swatch, 12),
               InkText.caption(
                 label,
                 singleLine: true,
@@ -104,12 +96,11 @@ class AppearancePreviewCard extends StatelessWidget {
             theme.bgSurface,
             radius: BistreRadius.control,
             border: theme.borderHairline,
-            child: BistreSpacing.sym(12, 9).pad(
-              InkText(
-                _kPreviewCode,
-                role: InkTextRole.codeBlock,
-                color: theme.inkPrimary,
-              ),
+            padding: BistreSpacing.sym(12, 9),
+            child: InkText(
+              _kPreviewCode,
+              role: InkTextRole.codeBlock,
+              color: theme.inkPrimary,
             ),
           ),
         ],
@@ -156,6 +147,7 @@ class AppearanceFontPickerList extends StatelessWidget {
     final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
         SettingsInputActionBar(
           controller: filterCtrl,
@@ -166,7 +158,6 @@ class AppearanceFontPickerList extends StatelessWidget {
           onSubmit: () {},
           onAction: onBrowse,
         ),
-        const SizedBox(height: 8),
         SizedBox(
           height: math.min(
             204.0,
@@ -305,6 +296,7 @@ Widget _themePreviewCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 6,
                 children: [
                   ClipRRect(
                     borderRadius: BistreRadius.chip,
@@ -322,21 +314,19 @@ Widget _themePreviewCard(
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.center,
+                                spacing: 5,
                                 children: [
                                   InkText.label(
                                     sampleAa,
                                     color: preview.inkPrimary,
                                     singleLine: true,
                                   ),
-                                  const SizedBox(height: 5),
                                   SizedBox(
                                     width: 40,
                                     height: 4,
-                                    child: DecoratedBox(
-                                      decoration: bistreBox(
-                                        color: preview.accentWax,
-                                        radius: BistreRadius.full,
-                                      ),
+                                    child: bistrePanel(
+                                      preview.accentWax,
+                                      radius: BistreRadius.full,
                                     ),
                                   ),
                                 ],
@@ -347,7 +337,6 @@ Widget _themePreviewCard(
                       ).constrain(minHeight: 56),
                     ),
                   ),
-                  const SizedBox(height: 6),
                   BistreSpacing.sym(2).pad(
                     InkText.caption(
                       label,

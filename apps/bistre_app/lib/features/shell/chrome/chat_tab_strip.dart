@@ -161,52 +161,49 @@ class _ChatTab extends StatelessWidget {
                   ? theme.accentBrass
                   : (selected ? theme.borderHairline : null),
               borderWidth: hasFocusWithin ? 2 : 1,
-              child: BistreSpacing.steb(10, 2, 2, 2).pad(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    BistreInteractive(
-                      focusNode: focusNode,
-                      selected: selected,
-                      showDefaultFocusRing: false,
-                      semanticsLabel: thread.title,
-                      onTap: onSelect,
-                      builder: (_, _, _) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 6,
-                        children: [
-                          if (streaming)
-                            StreamingPulseDot(
-                              color: theme.accentBrass,
-                              reduceMotionOverride: reduceMotionOverride,
-                              semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
+              padding: BistreSpacing.steb(10, 2, 2, 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  BistreInteractive(
+                    focusNode: focusNode,
+                    selected: selected,
+                    showDefaultFocusRing: false,
+                    semanticsLabel: thread.title,
+                    onTap: onSelect,
+                    builder: (_, _, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        if (streaming)
+                          StreamingPulseDot(
+                            color: theme.accentBrass,
+                            reduceMotionOverride: reduceMotionOverride,
+                            semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
+                          ),
+                        ExcludeSemantics(
+                          child: OwnDirection(
+                            text: thread.title,
+                            child: InkText.caption(
+                              thread.title,
+                              color: selected
+                                  ? theme.inkPrimary
+                                  : theme.inkSecondary,
+                              singleLine: true,
                             ),
-                          ExcludeSemantics(
-                            child: OwnDirection(
-                              text: thread.title,
-                              child: InkText.caption(
-                                thread.title,
-                                color: selected
-                                    ? theme.inkPrimary
-                                    : theme.inkSecondary,
-                                singleLine: true,
-                              ),
-                            ),
-                          ).constrain(maxWidth: 200),
-                        ],
-                      ).constrain(minHeight: 24),
-                    ),
-                    bistreCloseButton(
-                      l10n.t(L10nKey.shellCloseTabNamed, {
-                        'title': thread.title,
-                      }),
-                      onClose,
-                      size: 11,
-                      dimension: 24,
-                    ),
-                  ],
-                ),
+                          ),
+                        ).constrain(maxWidth: 200),
+                      ],
+                    ).constrain(minHeight: 24),
+                  ),
+                  bistreCloseButton(
+                    l10n.t(L10nKey.shellCloseTabNamed, {'title': thread.title}),
+                    onClose,
+                    size: 11,
+                    dimension: 24,
+                  ),
+                ],
               ),
             ),
           ),

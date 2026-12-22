@@ -99,28 +99,27 @@ class InspectorDisclosureSection extends StatelessWidget {
           builder: (_, hovered, _) => bistrePanel(
             hovered ? theme.hoverTint : null,
             radius: BistreRadius.control,
-            child: BistreSpacing.xy(4, 8).pad(
-              Row(
-                children: [
-                  InkText.label(
-                    label,
-                    color: theme.inkPrimary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ).exp,
-                  if (badge != null) ...[
-                    const SizedBox(width: 8),
-                    InkText.caption(
-                      badge!,
-                      color: theme.accentBrass,
-                      maxLines: 1,
-                    ),
-                  ],
-                  const SizedBox(width: 6),
-                  (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                      .glyph(12, theme.inkMuted),
+            padding: BistreSpacing.xy(4, 8),
+            child: Row(
+              children: [
+                InkText.label(
+                  label,
+                  color: theme.inkPrimary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+                if (badge != null) ...[
+                  const SizedBox(width: 8),
+                  InkText.caption(
+                    badge!,
+                    color: theme.accentBrass,
+                    maxLines: 1,
+                  ),
                 ],
-              ),
+                const SizedBox(width: 6),
+                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                    .glyph(12, theme.inkMuted),
+              ],
             ),
           ),
         ),
@@ -343,9 +342,9 @@ Widget buildInspectorProjectDropdown(
   ];
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
     children: [
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
-      const SizedBox(height: 6),
       BistreDropdown<String>(
         options: options,
         selected: selectedId,

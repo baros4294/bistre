@@ -317,12 +317,14 @@ BoxDecoration bistreBox({
   boxShadow: boxShadow,
 );
 
-/// Shorthand for a [DecoratedBox] with optional color, radius, and border.
+/// Shorthand for a [DecoratedBox] with optional color, radius, border, shadow, and padding.
 Widget bistrePanel(
   Color? color, {
   BorderRadiusGeometry? radius,
   Color? border,
   double borderWidth = 1,
+  List<BoxShadow>? boxShadow,
+  EdgeInsetsGeometry? padding,
   Widget? child,
 }) => DecoratedBox(
   decoration: BoxDecoration(
@@ -331,6 +333,28 @@ Widget bistrePanel(
     border: border == null
         ? null
         : Border.all(color: border, width: borderWidth),
+    boxShadow: boxShadow,
   ),
-  child: child,
+  child: padding != null && child != null ? padding.pad(child) : child,
+);
+
+/// Circular dot or swatch with optional border and shadow.
+Widget bistreDot(
+  Color color,
+  double size, {
+  Color? border,
+  double borderWidth = 1,
+  List<BoxShadow>? boxShadow,
+}) => SizedBox.square(
+  dimension: size,
+  child: DecoratedBox(
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: border == null
+          ? null
+          : Border.all(color: border, width: borderWidth),
+      boxShadow: boxShadow,
+    ),
+  ),
 );

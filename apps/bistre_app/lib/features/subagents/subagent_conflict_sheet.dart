@@ -108,23 +108,21 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         spacing: 10,
         children: [
           const FolioDivider(),
-          Flexible(
-            child: ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: SingleChildScrollView(
-                controller: _scroll,
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    _metaBlock(theme, l10n, files),
-                    _diffBlock(theme, l10n, diff),
-                  ],
-                ),
+          ScrollEdgeFade.singleChild(
+            fadeColor: theme.bgElevated,
+            child: SingleChildScrollView(
+              controller: _scroll,
+              padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  _metaBlock(theme, l10n, files),
+                  _diffBlock(theme, l10n, diff),
+                ],
               ),
             ),
-          ),
+          ).flexible,
           if (_errorKeyOrMessage case final err? when err.isNotEmpty)
             SubagentInlineErrorBanner(
               message: l10n.tRawKey(err),

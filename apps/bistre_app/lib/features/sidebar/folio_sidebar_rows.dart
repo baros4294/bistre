@@ -42,37 +42,31 @@ Widget _sidebarRowFrame(
             hasFocusWithin ||
             forceShowActions ||
             (isTouchPlatform && isSelected));
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isSelected
-            ? theme.bgElevated
-            : (hovered ? theme.hoverTint : null),
-        borderRadius: BistreRadius.card,
-        border: hasFocusWithin
-            ? Border.all(color: theme.accentBrass, width: 2)
-            : null,
-        boxShadow: isSelected ? theme.cardShadow : null,
-      ),
-      child: padding.pad(
-        Row(
-          children: [
-            BistreInteractive(
-              focusNode: focusNode,
-              selected: isSelected,
-              showDefaultFocusRing: false,
-              semanticsLabel: semanticsLabel,
-              shortcuts: _kEnterOnlyShortcut,
-              onTap: onTap,
-              builder: (_, _, _) => leading,
-            ).exp,
-            if (!hideActions)
-              RestAccessibleActions(
-                visible: showActions,
-                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-              ),
-            if (!showActions && restBadge != null) restBadge,
-          ],
-        ),
+    return bistrePanel(
+      isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      radius: BistreRadius.card,
+      border: hasFocusWithin ? theme.accentBrass : null,
+      borderWidth: 2,
+      boxShadow: isSelected ? theme.cardShadow : null,
+      padding: padding,
+      child: Row(
+        children: [
+          BistreInteractive(
+            focusNode: focusNode,
+            selected: isSelected,
+            showDefaultFocusRing: false,
+            semanticsLabel: semanticsLabel,
+            shortcuts: _kEnterOnlyShortcut,
+            onTap: onTap,
+            builder: (_, _, _) => leading,
+          ).exp,
+          if (!hideActions)
+            RestAccessibleActions(
+              visible: showActions,
+              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+            ),
+          if (!showActions && restBadge != null) restBadge,
+        ],
       ),
     );
   },
@@ -112,6 +106,7 @@ class AssistantListTile extends StatelessWidget {
         semanticsLabel: assistant.name,
         onTap: onTap,
         leading: Row(
+          spacing: 10,
           children: [
             SizedBox.square(
               dimension: 28,
@@ -127,7 +122,6 @@ class AssistantListTile extends StatelessWidget {
                 ).centered,
               ),
             ),
-            const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -261,11 +255,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                     SizedBox(
                       width: kRubricMarkWidth,
                       height: 18,
-                      child: DecoratedBox(
-                        decoration: bistreBox(
-                          color: theme.accentWax,
-                          radius: BistreRadius.tiny,
-                        ),
+                      child: bistrePanel(
+                        theme.accentWax,
+                        radius: BistreRadius.tiny,
                       ),
                     ),
                   ),
@@ -339,14 +331,13 @@ Widget quietSidebarAction(
   builder: (_, hovered, _) => bistrePanel(
     selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
     radius: BistreRadius.control,
-    child: BistreSpacing.xy(10, 8).pad(
-      Row(
-        children: [
-          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-          const SizedBox(width: 9),
-          InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
-        ],
-      ),
+    padding: BistreSpacing.xy(10, 8),
+    child: Row(
+      spacing: 9,
+      children: [
+        icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+        InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
+      ],
     ),
   ),
 );

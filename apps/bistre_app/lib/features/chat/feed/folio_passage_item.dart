@@ -321,9 +321,9 @@ class _PassageItemState extends State<PassageItem>
     final contentBody = widget.isExcluded && !_editing
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s4,
             children: [
               InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
-              const SizedBox(height: BistreSpacing.s4),
               DecoratedBox(
                 decoration: BoxDecoration(
                   border: BorderDirectional(
@@ -421,21 +421,18 @@ class _PassageItemState extends State<PassageItem>
         bistrePanel(
           theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
           radius: BistreRadius.surface,
-          child:
-              (phone
-                      ? BistreSpacing.steb(12, 10, 12, 12)
-                      : BistreSpacing.steb(16, 12, 14, 14))
-                  .pad(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        speakerHeader,
-                        const SizedBox(height: 6),
-                        contentBody,
-                        if (phone) _phoneBar(actionBar),
-                      ],
-                    ),
-                  ),
+          padding: phone
+              ? BistreSpacing.steb(12, 10, 12, 12)
+              : BistreSpacing.steb(16, 12, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              speakerHeader,
+              const SizedBox(height: 6),
+              contentBody,
+              if (phone) _phoneBar(actionBar),
+            ],
+          ),
         ),
       );
     } else {
@@ -484,6 +481,7 @@ class _PassageItemState extends State<PassageItem>
     bool isAssistant,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
     children: [
       QuillInput(
         controller: _editCtrl,
@@ -494,7 +492,6 @@ class _PassageItemState extends State<PassageItem>
         submitOnEnter: false,
         onSubmitted: () => unawaited(_submitEdit()),
       ),
-      const SizedBox(height: 8),
       // Wraps so a long save label at phone width or 200% text moves to its own line.
       Wrap(
         alignment: WrapAlignment.end,
@@ -686,6 +683,7 @@ class _PassageItemState extends State<PassageItem>
         .scale(kCollapsedMessageHeight);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: BistreSpacing.s4,
       children: [
         if (_longOpen)
           message
@@ -696,7 +694,6 @@ class _PassageItemState extends State<PassageItem>
               child: message,
             ).constrain(maxHeight: height),
           ),
-        const SizedBox(height: BistreSpacing.s4),
         EngravedButton(
           label: l10n.t(
             _longOpen ? L10nKey.chatActionShowLess : L10nKey.chatActionShowMore,

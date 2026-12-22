@@ -182,9 +182,8 @@ class TaskCheckbox extends StatelessWidget {
       readOnly: true,
       child: SelectionContainer.disabled(
         child: BistreSpacing.only(t: 3, e: 8).pad(
-          SizedBox(
-            width: side,
-            height: side,
+          SizedBox.square(
+            dimension: side,
             child: bistrePanel(
               checked ? theme.accentWax : theme.bgCanvas,
               radius: BistreRadius.tiny,
@@ -240,23 +239,20 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               onTap: _toggle,
               builder: (_, hovered, _) => bistrePanel(
                 hovered ? theme.hoverTint : null,
-                child: BistreSpacing.steb(12, 8, 12, 8).pad(
-                  Row(
-                    children: [
-                      (_open
-                              ? BistreUiIcon.chevronDown
-                              : BistreUiIcon.chevronEnd)
-                          .glyph(13, theme.inkSecondary),
-                      const SizedBox(width: 8),
-                      InlineRichText(
-                        text: label,
-                        baseStyle: BistreTypography.labelStrong(
-                          theme.inkPrimary,
-                          config: theme.typography,
-                        ),
-                      ).exp,
-                    ],
-                  ),
+                padding: BistreSpacing.xy(12, 8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                        .glyph(13, theme.inkSecondary),
+                    InlineRichText(
+                      text: label,
+                      baseStyle: BistreTypography.labelStrong(
+                        theme.inkPrimary,
+                        config: theme.typography,
+                      ),
+                    ).exp,
+                  ],
                 ),
               ),
             ),

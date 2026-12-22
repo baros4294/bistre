@@ -74,52 +74,48 @@ class SelectableModelRow extends StatelessWidget {
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
-      builder: (_, hovered, hasFocusWithin) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected || hovered ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-          border: hasFocusWithin
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : null,
-        ),
-        child: BistreSpacing.xy(10, 6).pad(
-          Row(
-            children: [
-              BistreInteractive(
-                semanticsLabel: model.id,
-                selected: selected,
-                onTap: onTap,
-                builder: (_, _, _) => Row(
-                  children: [
-                    InkText.caption(
-                      model.id,
-                      color: selected ? theme.inkPrimary : theme.inkSecondary,
-                      singleLine: true,
-                    ).exp,
-                    if (selected) ...[
-                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                      const SizedBox(width: 4),
-                    ],
+      builder: (_, hovered, hasFocusWithin) => bistrePanel(
+        selected || hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        border: hasFocusWithin ? theme.accentBrass : null,
+        borderWidth: 1.5,
+        padding: BistreSpacing.xy(10, 6),
+        child: Row(
+          children: [
+            BistreInteractive(
+              semanticsLabel: model.id,
+              selected: selected,
+              onTap: onTap,
+              builder: (_, _, _) => Row(
+                children: [
+                  InkText.caption(
+                    model.id,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    singleLine: true,
+                  ).exp,
+                  if (selected) ...[
+                    const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                    const SizedBox(width: 4),
                   ],
-                ),
-              ).exp,
-              BistreIconButton(
-                icon: BistreUiIcon.settings,
-                size: 12,
-                dimension: 28,
-                semanticsLabel: settingsLabel,
-                onPressed: onConfigure,
+                ],
               ),
-              const SizedBox(width: 4),
-              BistreIconButton(
-                icon: BistreUiIcon.trash,
-                size: 12,
-                dimension: 28,
-                semanticsLabel: removeLabel,
-                onPressed: onHide,
-              ),
-            ],
-          ),
+            ).exp,
+            BistreIconButton(
+              icon: BistreUiIcon.settings,
+              size: 12,
+              dimension: 28,
+              semanticsLabel: settingsLabel,
+              onPressed: onConfigure,
+            ),
+            const SizedBox(width: 4),
+            BistreIconButton(
+              icon: BistreUiIcon.trash,
+              size: 12,
+              dimension: 28,
+              semanticsLabel: removeLabel,
+              onPressed: onHide,
+            ),
+          ],
         ),
       ),
     );
@@ -189,6 +185,7 @@ class ProviderIconRow extends StatelessWidget {
           ? picker
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 Wrap(
                   spacing: 6,
@@ -207,7 +204,6 @@ class ProviderIconRow extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 picker,
               ],
             ),
@@ -401,6 +397,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             ),
             (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
               Row(
+                spacing: 10,
                 children: [
                   EngravedButton(
                     label: l10n.t(L10nKey.providerAddButton),
@@ -417,7 +414,6 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
                       if (created != null && mounted) widget.onCreated(created);
                     },
                   ),
-                  const SizedBox(width: 10),
                   if (ctrl.providers.isNotEmpty)
                     EngravedButton(
                       label: l10n.t(L10nKey.threadCancel),

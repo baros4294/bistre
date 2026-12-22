@@ -166,6 +166,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          spacing: BistreSpacing.s8,
           children: [
             QuillInput(
               key: const Key('composer_prompts_search_input'),
@@ -177,7 +178,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               onChanged: (_) => setState(() {}),
               onSubmitted: () {},
             ).exp,
-            const SizedBox(width: BistreSpacing.s8),
             _compactBtn(
               'composer_prompts_new_btn',
               l10n.t(L10nKey.composerPromptsNew),
@@ -330,38 +330,37 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           builder: (_, hovered, _) => bistrePanel(
             hovered ? theme.hoverTint : null,
             radius: BistreRadius.control,
-            child: BistreSpacing.sym(8, 6).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      InkText.label(
-                        prompt.title,
-                        color: prompt.isHidden
-                            ? theme.inkMuted
-                            : theme.inkPrimary,
-                        singleLine: true,
-                      ).exp,
-                      if (varCount > 0)
-                        InkText.caption(
-                          l10n.t(L10nKey.composerPromptsVarsBadge, {
-                            'count': varCount,
-                          }),
-                          color: theme.accentBrass,
-                        ),
-                    ],
-                  ),
-                  if (subtitle.isNotEmpty)
-                    InkText.caption(
-                      subtitle,
-                      color: theme.inkMuted,
+            padding: BistreSpacing.sym(8, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  spacing: 6,
+                  children: [
+                    InkText.label(
+                      prompt.title,
+                      color: prompt.isHidden
+                          ? theme.inkMuted
+                          : theme.inkPrimary,
                       singleLine: true,
-                    ),
-                ],
-              ),
+                    ).exp,
+                    if (varCount > 0)
+                      InkText.caption(
+                        l10n.t(L10nKey.composerPromptsVarsBadge, {
+                          'count': varCount,
+                        }),
+                        color: theme.accentBrass,
+                      ),
+                  ],
+                ),
+                if (subtitle.isNotEmpty)
+                  InkText.caption(
+                    subtitle,
+                    color: theme.inkMuted,
+                    singleLine: true,
+                  ),
+              ],
             ),
           ),
         ).exp,

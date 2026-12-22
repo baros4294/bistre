@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme_metrics.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/composer_tools_control.dart'
@@ -123,11 +124,8 @@ class AssistantToolsSection extends StatelessWidget {
               },
               options: toolPermOpts,
             ),
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 12),
-            child: InkText.caption(
-              l10n.t(L10nKey.settingsAssistantToolsCustomHint),
-            ),
+          BistreSpacing.steb(16, 4, 16, 12).pad(
+            InkText.caption(l10n.t(L10nKey.settingsAssistantToolsCustomHint)),
           ),
         ],
       ],

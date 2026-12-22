@@ -216,12 +216,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            spacing: 7,
             children: [
               (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
                 13,
                 accent,
               ),
-              const SizedBox(width: 7),
               InkText.label(
                 cp.filePath,
                 singleLine: true,

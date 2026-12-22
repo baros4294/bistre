@@ -181,26 +181,24 @@ class _RunsDockPanelState extends State<RunsDockPanel>
               _toggle('queued', current: _isOpen('queued', defaultOpen: true)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
-              for (var i = 0; i < steering.length; i++) ...[
-                if (i > 0) const SizedBox(height: 6),
+              for (final item in steering)
                 Row(
                   children: [
                     InkText.compact(
-                      steering[i].content,
+                      item.content,
                       color: theme.inkPrimary,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ).exp,
                     bistreCloseButton(
                       l10n.t(L10nKey.shellRemove),
-                      () =>
-                          unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                      () => unawaited(ctrl.removeSteeringMessage(item.id)),
                       size: 12,
                     ),
                   ],
                 ),
-              ],
             ],
           ),
         ),

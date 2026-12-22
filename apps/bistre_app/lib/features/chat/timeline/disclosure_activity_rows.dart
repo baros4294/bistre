@@ -118,16 +118,15 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       leadingIcon: widget.icon,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < widget.entries.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final entry in widget.entries)
             ToolTimelineRow(
-              key: ValueKey(widget.entries[i].id),
-              entry: widget.entries[i],
+              key: ValueKey(entry.id),
+              entry: entry,
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
             ),
-          ],
         ],
       ),
     );
@@ -211,18 +210,16 @@ class ToolResultImages extends StatelessWidget {
   final ValueChanged<EngineNodeAttachment>? onOpen;
 
   @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      children: [
-        for (final img in images)
-          SentPictureThumb(
-            path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
-            name: img.name,
-            onOpen: () => onOpen?.call(img),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Wrap(
+    spacing: BistreSpacing.s8,
+    runSpacing: BistreSpacing.s8,
+    children: [
+      for (final img in images)
+        SentPictureThumb(
+          path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
+          name: img.name,
+          onOpen: () => onOpen?.call(img),
+        ),
+    ],
+  );
 }

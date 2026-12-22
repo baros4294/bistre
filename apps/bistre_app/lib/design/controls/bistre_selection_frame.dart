@@ -62,7 +62,8 @@ class BistreSelectionFrame extends StatelessWidget {
       radius: borderRadius,
       border: selected ? accent : theme.borderHairline,
       borderWidth: selected ? 2.0 : 1.0,
-      child: padding == null ? body : padding!.pad(body),
+      padding: padding,
+      child: body,
     );
     if (!selected || inline) return frame;
     return Stack(

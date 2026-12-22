@@ -136,9 +136,10 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
   });
 
-  Widget _col(List<Widget> children) => Column(
+  Widget _col(List<Widget> children, {double spacing = 0}) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: spacing,
     children: children,
   );
 
@@ -150,21 +151,18 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return SingleChildScrollView(
       child: _col([
         if (hasActive)
-          BistreSpacing.only(b: BistreSpacing.s8).pad(
-            EngravedButton(
-              label: l10n.t(L10nKey.chatMediaReset),
-              compact: true,
-              onPressed: _resetActive,
-            ).align(AlignmentDirectional.centerEnd),
-          ),
+          EngravedButton(
+            label: l10n.t(L10nKey.chatMediaReset),
+            compact: true,
+            onPressed: _resetActive,
+          ).align(AlignmentDirectional.centerEnd),
         switch (_kind) {
           MediaControlKind.image => _buildImageControls(theme, l10n),
           MediaControlKind.video => _buildVideoControls(l10n),
           MediaControlKind.audio => _buildAudioControls(l10n),
         },
-        const SizedBox(height: BistreSpacing.s8),
         InkText.caption(l10n.t(L10nKey.chatMediaHint)),
-      ]),
+      ], spacing: BistreSpacing.s8),
     );
   }
 
@@ -600,6 +598,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final (ctrl, focus) = _fields[field]!;
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
         QuillInput(
           controller: ctrl,
@@ -611,7 +610,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           submitOnEnter: maxLines == 1,
           onSubmitted: () => onApply(ctrl.text.trim()),
         ).exp,
-        const SizedBox(width: BistreSpacing.s8),
         EngravedButton(
           label: l10n.t(L10nKey.chatThinkingCustomApply),
           compact: true,

@@ -218,15 +218,7 @@ class ComposerTrayToggle extends StatelessWidget {
           PositionedDirectional(
             top: 6,
             end: 6,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.accentBrass,
-                  shape: BoxShape.circle,
-                ),
-                child: const SizedBox.square(dimension: 6),
-              ),
-            ),
+            child: IgnorePointer(child: bistreDot(theme.accentBrass, 6)),
           ),
       ],
     );
@@ -273,6 +265,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         if (streaming) {
           return Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 6,
             children: [
               if (ready) ...[
                 ComposerCircleAction(
@@ -283,7 +276,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   semanticsLabel: l10n.t(L10nKey.composerQueueAction),
                   onPressed: onSend,
                 ),
-                const SizedBox(width: 6),
                 EngravedButton(
                   key: const ValueKey('composer_steer_now'),
                   label: l10n.t(L10nKey.composerSteerNowAction),
@@ -291,7 +283,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   compact: true,
                   onPressed: onSteerNow,
                 ),
-                const SizedBox(width: 6),
               ],
               ComposerCircleAction(
                 key: const ValueKey('composer_stop'),

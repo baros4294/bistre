@@ -51,9 +51,7 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   @override
   void dispose() {
     widget.folioController.removeListener(_onControllerChanged);
-    if (_isDesktop) {
-      _detachBounds?.call();
-    }
+    if (_isDesktop) _detachBounds?.call();
     super.dispose();
   }
 
@@ -93,14 +91,12 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return BistreRootAppShell(
-      l10nController: widget.l10nController,
-      folioController: widget.folioController,
-      appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
-      home: QuickAskScreen(controller: widget.folioController),
-    );
-  }
+  Widget build(BuildContext context) => BistreRootAppShell(
+    l10nController: widget.l10nController,
+    folioController: widget.folioController,
+    appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
+    home: QuickAskScreen(controller: widget.folioController),
+  );
 }
 
 class QuickAskAttachmentChip extends StatelessWidget {
@@ -116,15 +112,14 @@ class QuickAskAttachmentChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Container(
+    return bistrePanel(
+      theme.bgCanvas,
+      radius: BorderRadius.circular(BistreRadius.r6),
+      border: theme.borderHairline,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(BistreRadius.r6),
-        border: Border.all(color: theme.borderHairline),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: 4,
         children: <Widget>[
           Text(
             name,
@@ -132,7 +127,6 @@ class QuickAskAttachmentChip extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: BistreTypography.captionMeta(theme.inkSecondary),
           ).constrain(maxWidth: 160),
-          const SizedBox(width: 4),
           BistreInteractive(
             onTap: onRemove,
             semanticsLabel: name,

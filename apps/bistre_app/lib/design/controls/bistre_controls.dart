@@ -143,9 +143,7 @@ class _BistreSliderState extends State<BistreSlider>
       _animFrac.value = frac;
     }
     final next = _snap(widget.min + frac * (widget.max - widget.min));
-    if (!dragging) {
-      _animateTo(_fractionFor(next));
-    }
+    if (!dragging) _animateTo(_fractionFor(next));
     if (widget.unset || (next - widget.value).abs() > 1e-6) {
       BistreHaptics.selection();
       widget.onChanged(next);
@@ -515,15 +513,10 @@ class _BistreSwitchState extends State<BistreSwitch>
     final disabledTrack = theme.bgSurface.withValues(alpha: 0.5);
     final offTrack = enabled ? theme.bgSurface : disabledTrack;
     final onTrack = enabled ? theme.accentWax : disabledTrack;
-    final thumbChild = SizedBox.square(
-      dimension: 18,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: widget.value ? theme.onAccentWax : theme.inkMuted,
-          shape: BoxShape.circle,
-          boxShadow: theme.cardShadow,
-        ),
-      ),
+    final thumbChild = bistreDot(
+      widget.value ? theme.onAccentWax : theme.inkMuted,
+      18,
+      boxShadow: theme.cardShadow,
     );
     return TapTargetExpander(
       minSize: minTapTarget,
@@ -546,24 +539,19 @@ class _BistreSwitchState extends State<BistreSwitch>
               builder: (context, child) {
                 final t = BistreMotion.easeOut.transform(_ctrl.value);
                 final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
-                return DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: BistreHsv.lerpColor(offBorder, theme.accentWax, t),
-                      width: focused && !widget.value ? 2 : 1,
-                    ),
-                    boxShadow: focused && widget.value
-                        ? dualFocusRingShadows(theme)
-                        : null,
-                  ),
-                  child: (const EdgeInsetsDirectional.all(2)).pad(
-                    Transform.translate(
-                      offset: Offset(dx, 0),
-                      child: child,
-                    ).align(AlignmentDirectional.centerStart),
-                  ),
+                return bistrePanel(
+                  BistreHsv.lerpColor(offTrack, onTrack, t),
+                  radius: BorderRadius.circular(999),
+                  border: BistreHsv.lerpColor(offBorder, theme.accentWax, t),
+                  borderWidth: focused && !widget.value ? 2 : 1,
+                  boxShadow: focused && widget.value
+                      ? dualFocusRingShadows(theme)
+                      : null,
+                  padding: const EdgeInsetsDirectional.all(2),
+                  child: Transform.translate(
+                    offset: Offset(dx, 0),
+                    child: child,
+                  ).align(AlignmentDirectional.centerStart),
                 );
               },
             ),
@@ -674,9 +662,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
             );
             Widget row(bool useExpand) => Row(
               mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
+              spacing: _tileGap,
               children: [
-                for (var i = 0; i < options.length; i++) ...[
-                  if (i > 0) const SizedBox(width: _tileGap),
+                for (var i = 0; i < options.length; i++)
                   if (useExpand)
                     Expanded(
                       flex: naturalWidths[i].ceil().clamp(1, 10000),
@@ -684,7 +672,6 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                     )
                   else
                     tile(options[i]),
-                ],
               ],
             );
             final content = fitsSingleRow
@@ -704,7 +691,8 @@ class BistreSegmentedControl<T> extends StatelessWidget {
               theme.bgSurface,
               radius: BorderRadius.circular(9),
               border: theme.borderControl,
-              child: (const EdgeInsetsDirectional.all(3)).pad(content),
+              padding: const EdgeInsetsDirectional.all(3),
+              child: content,
             );
           },
         ),
@@ -784,19 +772,13 @@ class _SegmentTile<T> extends StatelessWidget {
       semanticsLabel: option.label,
       pressScale: 1.0,
       focusBorderRadius: BistreRadius.r6,
-      builder: (context, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.chip,
-          border: Border.all(
-            color: selected
-                ? theme.borderControl
-                : theme.borderControl.withValues(alpha: 0),
-          ),
-          boxShadow: selected ? theme.cardShadow : null,
-        ),
+      builder: (context, hovered, _) => bistrePanel(
+        selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+        radius: BistreRadius.chip,
+        border: selected
+            ? theme.borderControl
+            : theme.borderControl.withValues(alpha: 0),
+        boxShadow: selected ? theme.cardShadow : null,
         child: BistreSpacing.xy(9, 6)
             .pad(
               Row(

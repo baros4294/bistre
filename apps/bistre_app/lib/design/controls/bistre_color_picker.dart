@@ -68,20 +68,11 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                     expanded: open,
                     borderRadius: const BorderRadius.all(Radius.circular(999)),
                     onPressed: _popover.toggle,
-                    child: SizedBox.square(
-                      dimension: 28,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.color,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: open
-                                ? theme.accentBrass
-                                : theme.borderControl,
-                            width: open ? 2 : 1.2,
-                          ),
-                        ),
-                      ),
+                    child: bistreDot(
+                      widget.color,
+                      28,
+                      border: open ? theme.accentBrass : theme.borderControl,
+                      borderWidth: open ? 2 : 1.2,
                     ),
                   ),
                 ),
@@ -90,28 +81,26 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
     );
   }
 
-  Widget _buildPopover(BuildContext context) {
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      link: _link,
-      onDismiss: _popover.hide,
-      preferredWidth: 268,
-      preferredMaxHeight: 320,
-      minAboveBeforeFlip: 270,
-      alignStart: widget.alignStart,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      surfaceKey: const ValueKey('bistre_color_picker_popover'),
-      verticalGap: 6,
-      scrollable: true,
-      child: BistreColorPicker(
-        color: widget.color,
-        contrastAgainst: widget.contrastAgainst,
-        compact: true,
-        onChanged: widget.onChanged,
-        onChangeEnd: widget.onChangeEnd,
-      ),
-    );
-  }
+  Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
+    anchorContext: this.context,
+    link: _link,
+    onDismiss: _popover.hide,
+    preferredWidth: 268,
+    preferredMaxHeight: 320,
+    minAboveBeforeFlip: 270,
+    alignStart: widget.alignStart,
+    reduceMotionOverride: widget.reduceMotionOverride,
+    surfaceKey: const ValueKey('bistre_color_picker_popover'),
+    verticalGap: 6,
+    scrollable: true,
+    child: BistreColorPicker(
+      color: widget.color,
+      contrastAgainst: widget.contrastAgainst,
+      compact: true,
+      onChanged: widget.onChanged,
+      onChangeEnd: widget.onChangeEnd,
+    ),
+  );
 }
 
 /// Pure-widgets interactive HSV color picker (2D saturation-value pad + hue bar + hex input).
@@ -212,9 +201,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         _frameEmitScheduled = false;
         final emit = _pendingFrameHex;
         _pendingFrameHex = null;
-        if (mounted && emit != null) {
-          widget.onChanged(emit);
-        }
+        if (mounted && emit != null) widget.onChanged(emit);
       });
     }
   }
@@ -257,6 +244,11 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     value: val ?? _hsv.value,
   );
 
+  double _normX(Offset local, Size size, TextDirection dir) {
+    final raw = (local.dx / size.width).clamp(0.0, 1.0);
+    return dir == TextDirection.rtl ? 1.0 - raw : raw;
+  }
+
   void _onSvPointer(
     Offset local,
     Size size,
@@ -265,11 +257,11 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     bool commit = false,
   }) {
     if (size.width <= 0 || size.height <= 0) return;
-    final rawX = (local.dx / size.width).clamp(0.0, 1.0);
-    final sat = dir == TextDirection.rtl ? 1.0 - rawX : rawX;
-    final val = (1.0 - (local.dy / size.height)).clamp(0.0, 1.0);
     _updateHsv(
-      _hsvWith(sat: sat, val: val),
+      _hsvWith(
+        sat: _normX(local, size, dir),
+        val: (1.0 - (local.dy / size.height)).clamp(0.0, 1.0),
+      ),
       coalesce: coalesce,
       commit: commit,
     );
@@ -283,10 +275,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     bool commit = false,
   }) {
     if (size.width <= 0) return;
-    final rawX = (local.dx / size.width).clamp(0.0, 1.0);
-    final t = dir == TextDirection.rtl ? 1.0 - rawX : rawX;
     _updateHsv(
-      _hsvWith(hue: t * 360.0),
+      _hsvWith(hue: _normX(local, size, dir) * 360.0),
       coalesce: coalesce,
       commit: commit,
     );
@@ -312,14 +302,11 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     required Size size,
     required CustomPainter bg,
     required CustomPainter fg,
-  }) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(
-        color: focused ? theme.accentBrass : theme.borderControl,
-        width: focused ? 2 : 1,
-      ),
-    ),
+  }) => bistrePanel(
+    null,
+    radius: BorderRadius.circular(radius),
+    border: focused ? theme.accentBrass : theme.borderControl,
+    borderWidth: focused ? 2 : 1,
     child: ClipRRect(
       borderRadius: BorderRadius.circular(innerRadius),
       child: SizedBox(
@@ -547,12 +534,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
           children: [
             SizedBox.square(
               dimension: 26,
-              child: DecoratedBox(
-                decoration: bistreBox(
-                  color: currentColor,
-                  borderColor: theme.borderControl,
-                  radius: BorderRadius.circular(6),
-                ),
+              child: bistrePanel(
+                currentColor,
+                border: theme.borderControl,
+                radius: BorderRadius.circular(6),
               ),
             ),
             SizedBox(

@@ -308,15 +308,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               const SizedBox(width: 6),
               if (widget.isStreaming)
                 BistreSpacing.only(e: 6).pad(
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: _hasPendingApproval
-                          ? theme.accentWax
-                          : theme.accentBrass,
-                      shape: BoxShape.circle,
-                    ),
+                  bistreDot(
+                    _hasPendingApproval ? theme.accentWax : theme.accentBrass,
+                    6,
                   ),
                 ),
               metaText(label, color: theme.inkSecondary, flex: 2),
@@ -475,10 +469,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             BistreSpacing.only(t: 4).pad(
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
+                spacing: 6,
                 children: [
                   if (showBottomCollapse) _collapseBtn(l10n),
-                  if (widget.onQuoteThinking case final onQuote?) ...[
-                    if (showBottomCollapse) const SizedBox(width: 6),
+                  if (widget.onQuoteThinking case final onQuote?)
                     BistreIconButton(
                       icon: BistreUiIcon.reply,
                       size: 12,
@@ -487,7 +481,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                       onPressed: () =>
                           onQuote(useRopeStream ? rope.text.trim() : merged),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -609,15 +602,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
+        spacing: 6,
         children: [
-          for (var k = 0; k < rows.length; k++) ...[
-            if (k > 0) const SizedBox(height: 6),
-            rows[k],
-          ],
-          if (rows.length > 4 && !_hasPendingApproval) ...[
-            const SizedBox(height: 6),
+          ...rows,
+          if (rows.length > 4 && !_hasPendingApproval)
             _collapseBtn(l10n).align(AlignmentDirectional.centerEnd),
-          ],
         ],
       ),
     );

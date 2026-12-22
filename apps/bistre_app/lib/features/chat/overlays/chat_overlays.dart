@@ -47,9 +47,9 @@ class PinnedRepliesModal extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             BistreSpacing.xy(0, BistreSpacing.s24).pad(
               InkText.compact(
@@ -88,6 +88,7 @@ class PinnedRepliesModal extends StatelessWidget {
       borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s4,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -116,7 +117,6 @@ class PinnedRepliesModal extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s4),
           OwnDirection(
             text: node.content.trim(),
             child: InkText.compact(
@@ -558,6 +558,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   }) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: BistreSpacing.s8,
     children: [
       Stack(
         children: [
@@ -588,12 +589,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ],
       ).flexible,
       if (cut)
-        (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
-          InkText.caption(
-            l10n.t(L10nKey.viewerTextCut, {
-              'size': l10n.fileSize(kMaxViewerTextBytes),
-            }),
-          ),
+        InkText.caption(
+          l10n.t(L10nKey.viewerTextCut, {
+            'size': l10n.fileSize(kMaxViewerTextBytes),
+          }),
         ),
     ],
   );
@@ -628,6 +627,7 @@ Widget _overlayModalFrame(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           Row(
             children: [
@@ -646,14 +646,9 @@ Widget _overlayModalFrame(
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s12),
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           body.flexible,
-          if (footer case final footerWidget?) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            footerWidget,
-          ],
+          ?footer,
         ],
       ),
     ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),

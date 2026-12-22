@@ -155,11 +155,9 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               semanticsHint: hint,
               expanded: _open,
               focusBorderRadius: BistreRadius.r6,
-              builder: (_, hovered, _) => DecoratedBox(
-                decoration: bistreBox(
-                  color: hovered || _open ? theme.hoverTint : null,
-                  radius: BistreRadius.chip,
-                ),
+              builder: (_, hovered, _) => bistrePanel(
+                hovered || _open ? theme.hoverTint : null,
+                radius: BistreRadius.chip,
                 child: InkText.caption(
                   visibleSummary,
                   color: hovered || _open ? theme.accentBrass : theme.inkMuted,

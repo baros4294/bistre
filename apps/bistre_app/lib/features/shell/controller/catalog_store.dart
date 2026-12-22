@@ -27,18 +27,13 @@ List<CatalogModelRef> parseCatalogModelRefsJson(String? raw, {int? limit}) {
   if (raw == null || raw.trim().isEmpty) return const [];
   final decoded = jsonDecode(raw);
   if (decoded is! List<Object?>) return const [];
-  final seen = <String>{};
-  final out = <CatalogModelRef>[];
+  final seen = <String>{}, out = <CatalogModelRef>[];
   for (final item in decoded) {
     if (item case {'provider_id': final String p, 'model_id': final String m}) {
-      final pid = p.trim();
-      final mid = m.trim();
-      if (pid.isEmpty || mid.isEmpty) continue;
-      final key = '$pid\u0000$mid';
-      if (seen.add(key)) {
-        out.add((providerId: pid, modelId: mid));
-        if (limit != null && out.length >= limit) break;
-      }
+      final pid = p.trim(), mid = m.trim();
+      if (pid.isEmpty || mid.isEmpty || !seen.add('$pid\u0000$mid')) continue;
+      out.add((providerId: pid, modelId: mid));
+      if (limit != null && out.length >= limit) break;
     }
   }
   return out;
@@ -65,12 +60,9 @@ class CatalogStore extends ChangeNotifier {
   );
 
   bool pruneProviderModelPrefs(String providerId) {
-    final nextFav = favoriteModels
-        .where((r) => r.providerId != providerId)
-        .toList(growable: false);
-    final nextRec = recentModels
-        .where((r) => r.providerId != providerId)
-        .toList(growable: false);
+    List<CatalogModelRef> drop(List<CatalogModelRef> refs) =>
+        refs.where((r) => r.providerId != providerId).toList(growable: false);
+    final nextFav = drop(favoriteModels), nextRec = drop(recentModels);
     final changed =
         nextFav.length != favoriteModels.length ||
         nextRec.length != recentModels.length;

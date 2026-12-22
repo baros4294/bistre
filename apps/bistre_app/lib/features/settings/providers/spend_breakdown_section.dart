@@ -352,20 +352,17 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
         label: h,
         child: HoverHint(
           message: h,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Container(
-              height: 4.0 + frac * 36.0,
-              decoration: BoxDecoration(
-                color: r.costMicros > 0
-                    ? theme.accentBrass
-                    : theme.borderHairline,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(3),
-                ),
+          child: Container(
+            height: 4.0 + frac * 36.0,
+            decoration: BoxDecoration(
+              color: r.costMicros > 0
+                  ? theme.accentBrass
+                  : theme.borderHairline,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(3),
               ),
             ),
-          ),
+          ).align(Alignment.bottomCenter),
         ),
       );
     }
@@ -444,15 +441,13 @@ class BudgetTodaySpendCard extends StatelessWidget {
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.shield),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: SettingsPageHeader(
-                      title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                    role: InkTextRole.titleMedium,
+                  ).flexible,
                 ],
               ),
               WaxSealBadge(

@@ -104,21 +104,20 @@ class _MathFolioViewState extends State<MathFolioView> {
       theme.isDark ? theme.bgCanvas : theme.bgSurface.withValues(alpha: 0.55),
       radius: BistreRadius.card,
       border: theme.borderHairline,
-      child: BistreSpacing.steb(14, 12, 10, 12).pad(
-        Row(
-          children: [
-            FocusableHorizontalScroller(
-              child: BistreSpacing.symV(4).pad(rendered),
-            ).exp,
-            const SizedBox(width: 8),
-            BistreCopyIconButton(
-              color: theme.inkMuted,
-              copiedColor: theme.statusOk,
-              semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-              onCopy: () => widget.onCopyLatex(widget.latex),
-            ),
-          ],
-        ),
+      padding: BistreSpacing.steb(14, 12, 10, 12),
+      child: Row(
+        spacing: 8,
+        children: [
+          FocusableHorizontalScroller(
+            child: BistreSpacing.symV(4).pad(rendered),
+          ).exp,
+          BistreCopyIconButton(
+            color: theme.inkMuted,
+            copiedColor: theme.statusOk,
+            semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+            onCopy: () => widget.onCopyLatex(widget.latex),
+          ),
+        ],
       ),
     );
   }
@@ -136,12 +135,10 @@ class _MathExprWidget extends StatelessWidget {
   final Color hairlineColor;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final n in nodes) _buildNode(n)],
-    );
-  }
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [for (final n in nodes) _buildNode(n)],
+  );
 
   static const String _radicalGlyph = '√',
       _openBracketGlyph = '[',
@@ -219,12 +216,8 @@ class _MathExprWidget extends StatelessWidget {
                   BistreSpacing.symV(2).pad(
                     Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var c = 0; c < row.length; c++) ...[
-                          if (c > 0) const SizedBox(width: 12),
-                          child(row[c], 0.92),
-                        ],
-                      ],
+                      spacing: 12,
+                      children: [for (final cell in row) child(cell, 0.92)],
                     ),
                   ),
               ],
@@ -280,9 +273,7 @@ List<MathNode> _parseMathNodes(
       if (input[pos] == '{') braceDepth++;
       if (input[pos] == '}') {
         braceDepth--;
-        if (braceDepth == 0) {
-          return (input.substring(bodyStart, pos), pos + 1);
-        }
+        if (braceDepth == 0) return (input.substring(bodyStart, pos), pos + 1);
       }
       pos++;
     }

@@ -35,16 +35,11 @@ class BistreSelectionControls extends TextSelectionControls
         height: _handleHitSize,
         child: (const EdgeInsets.only(top: 4))
             .pad(
-              SizedBox(
-                width: _handleDotSize,
-                height: _handleDotSize,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentWax,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: theme.bgElevated, width: 1.5),
-                  ),
-                ),
+              bistreDot(
+                theme.accentWax,
+                _handleDotSize,
+                border: theme.bgElevated,
+                borderWidth: 1.5,
               ),
             )
             .align(Alignment.topCenter),
@@ -136,9 +131,7 @@ Widget _bistreContextMenu(
   for (final item in items) {
     final label = labelFor(item.type);
     final onPressed = item.onPressed;
-    if (label != null && onPressed != null) {
-      visible.add((label, onPressed));
-    }
+    if (label != null && onPressed != null) visible.add((label, onPressed));
   }
   if (visible.isEmpty) return const SizedBox.shrink();
 

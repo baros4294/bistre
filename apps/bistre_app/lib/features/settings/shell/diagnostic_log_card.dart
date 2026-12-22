@@ -84,9 +84,9 @@ class MobileSettingsCard extends StatelessWidget {
                         const SizedBox(width: BistreSpacing.s12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
                           children: [
                             InkText.label(label),
-                            const SizedBox(height: 2),
                             InkText.caption(
                               summary,
                               color: theme.inkSecondary,
@@ -164,12 +164,11 @@ Widget _mobileMatchChip(
       border: muted
           ? theme.borderHairline
           : theme.accentBrass.withValues(alpha: 0.35),
-      child: BistreSpacing.xy(9, 5).pad(
-        InkText.caption(
-          label,
-          color: muted ? theme.inkSecondary : theme.accentBrass,
-          singleLine: true,
-        ),
+      padding: BistreSpacing.xy(9, 5),
+      child: InkText.caption(
+        label,
+        color: muted ? theme.inkSecondary : theme.accentBrass,
+        singleLine: true,
       ),
     ),
   ),
@@ -297,6 +296,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
                   children: [
                     FolioSurface(
                       borderRadius: 8,
@@ -313,7 +313,6 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                         ),
                       ).constrain(maxHeight: 240),
                     ),
-                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,

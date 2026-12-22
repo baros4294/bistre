@@ -39,9 +39,9 @@ class SidebarEmptyListState extends StatelessWidget {
       child: BistreSpacing.sym(14, 36).pad(
         Column(
           mainAxisSize: MainAxisSize.min,
+          spacing: 8,
           children: [
             icon.glyph(20, theme.inkMuted.withValues(alpha: 0.6)),
-            const SizedBox(height: 8),
             BistreLiveStatus.text(
               emptyText,
               color: theme.inkMuted,
@@ -137,19 +137,18 @@ Widget _buildPinnedNodeTile(
       radius: BistreRadius.control,
       border: focused ? theme.accentBrass : theme.borderHairline,
       borderWidth: focused ? 1.5 : 1,
-      child: BistreSpacing.steb(10, 7, 10, 7).pad(
-        Row(
-          children: [
-            const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
-            const SizedBox(width: 7),
-            InkText.caption(
-              node.content.replaceAll('\n', ' ').trim(),
-              color: theme.inkPrimary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ).exp,
-          ],
-        ),
+      padding: BistreSpacing.steb(10, 7, 10, 7),
+      child: Row(
+        spacing: 7,
+        children: [
+          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
+          InkText.caption(
+            node.content.replaceAll('\n', ' ').trim(),
+            color: theme.inkPrimary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ).exp,
+        ],
       ),
     ),
   ),

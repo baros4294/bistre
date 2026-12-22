@@ -31,7 +31,8 @@ Widget _tile(
         ? theme.accentBrass.withValues(alpha: 0.12)
         : (hovered ? theme.hoverTint : null),
     radius: BistreRadius.control,
-    child: BistreSpacing.xy(10, vPad).pad(child),
+    padding: BistreSpacing.xy(10, vPad),
+    child: child,
   ),
 );
 
@@ -106,10 +107,8 @@ Widget _modelBadge(String label, Color color) => bistrePanel(
   color.withValues(alpha: 0.11),
   radius: BistreRadius.chip,
   border: color,
-  child: BistreSpacing.xy(
-    5,
-    1,
-  ).pad(InkText.caption(label, color: color, singleLine: true)),
+  padding: BistreSpacing.xy(5, 1),
+  child: InkText.caption(label, color: color, singleLine: true),
 );
 
 /// Compact section header (`Favorites`, `Recent`, `All models`) inside [ModelPickerPopover].

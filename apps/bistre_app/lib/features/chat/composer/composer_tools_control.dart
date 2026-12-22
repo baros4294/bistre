@@ -89,23 +89,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool) ...[
-              const SizedBox(width: 4),
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentBrass,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
+            if (hasActiveTool) bistreDot(theme.accentBrass, 6),
           ],
         ),
         onPressed: () {
@@ -129,13 +119,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
-    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
-      children: [
-        a.exp,
-        if (gap > 0) SizedBox(width: gap),
-        b,
-      ],
-    );
+    Widget row(Widget a, Widget b, {double gap = 8}) =>
+        Row(spacing: gap, children: [a.exp, b]);
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
@@ -335,9 +320,9 @@ class _StatusRow extends StatelessWidget {
     Widget line(String s, Color c) =>
         InkText.caption(s, color: c, singleLine: true);
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
         BistreIcon(icon, size: 13, color: accent),
-        const SizedBox(width: BistreSpacing.s8),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

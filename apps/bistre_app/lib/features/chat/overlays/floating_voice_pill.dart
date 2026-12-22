@@ -29,12 +29,10 @@ class FloatingVoicePill extends StatelessWidget {
       ctrl.liveVoiceError != null;
 
   @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: controller.voiceState,
-      builder: (context, _, _) => _buildBody(context),
-    );
-  }
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller.voiceState,
+    builder: (context, _, _) => _buildBody(context),
+  );
 
   Widget _buildBody(BuildContext context) {
     final ctrl = controller;
@@ -89,15 +87,7 @@ class FloatingVoicePill extends StatelessWidget {
               reduceMotionOverride: ctrl.reduceMotionOverride,
             )
           else
-            SizedBox.square(
-              dimension: 7,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hasError ? theme.statusErr : theme.inkMuted,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
+            bistreDot(hasError ? theme.statusErr : theme.inkMuted, 7),
           const SizedBox(width: BistreSpacing.s8),
           Flexible(
             flex: 2,
@@ -157,13 +147,11 @@ class FloatingVoicePill extends StatelessWidget {
             ),
           ] else ...[
             if (hasError) ...[
-              Flexible(
-                child: _pillTextAction(
-                  theme,
-                  l10n.t(L10nKey.commonRetry),
-                  () => unawaited(ctrl.toggleLiveVoiceSession()),
-                ),
-              ),
+              _pillTextAction(
+                theme,
+                l10n.t(L10nKey.commonRetry),
+                () => unawaited(ctrl.toggleLiveVoiceSession()),
+              ).flexible,
               const SizedBox(width: 2),
               _pillIconBtn(
                 theme,

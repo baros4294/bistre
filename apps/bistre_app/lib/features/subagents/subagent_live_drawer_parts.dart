@@ -23,13 +23,12 @@ Widget subagentSurfaceBox(
   BorderRadius radius = BistreRadius.control,
   Color? color,
   Color? borderColor,
-}) => DecoratedBox(
-  decoration: bistreBox(
-    color: color ?? theme.bgSurface,
-    radius: radius,
-    borderColor: borderColor ?? theme.borderHairline,
-  ),
-  child: padding.pad(child),
+}) => bistrePanel(
+  color ?? theme.bgSurface,
+  radius: radius,
+  border: borderColor ?? theme.borderHairline,
+  padding: padding,
+  child: child,
 );
 
 /// Stop/Continue action button shared by [SubagentDrawerHeader] and [SubagentInspectorSection].

@@ -427,28 +427,27 @@ class _MessageNavRailState extends State<MessageNavRail> {
       builder: (_, hovered, focused) => bistrePanel(
         hovered || focused || rowIdx == _selectedRow ? theme.hoverTint : null,
         radius: BistreRadius.control,
-        child: BistreSpacing.sym(8).pad(
-          Row(
-            children: [
-              InkText.caption(
-                turnNum,
-                color: isUser ? theme.accentBrass : theme.inkMuted,
+        padding: BistreSpacing.sym(8),
+        child: Row(
+          children: [
+            InkText.caption(
+              turnNum,
+              color: isUser ? theme.accentBrass : theme.inkMuted,
+            ),
+            const SizedBox(width: 6),
+            InkText.label(
+              l10n.t(
+                isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
               ),
-              const SizedBox(width: 6),
-              InkText.label(
-                l10n.t(
-                  isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
-                ),
-                color: isUser ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 8),
-              InkText.caption(
-                preview,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-            ],
-          ),
+              color: isUser ? theme.accentBrass : theme.inkSecondary,
+            ),
+            const SizedBox(width: 8),
+            InkText.caption(
+              preview,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).exp,
+          ],
         ),
       ),
     );

@@ -4,6 +4,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme_metrics.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'provider_share_import.dart';
@@ -55,21 +56,19 @@ class ProviderModelConfigRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            spacing: 6,
             children: [
-              Expanded(
-                child: QuillInput(
-                  controller: modelCtrl,
-                  focusNode: modelFocus,
-                  placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
-                  semanticsLabel: l10n.t(L10nKey.providerFieldModel),
-                  maxLines: 1,
-                  submitOnEnter: false,
-                  textDirection: TextDirection.ltr,
-                  onChanged: (_) => onChanged(),
-                  onSubmitted: onSubmitted,
-                ),
-              ),
-              const SizedBox(width: 6),
+              QuillInput(
+                controller: modelCtrl,
+                focusNode: modelFocus,
+                placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.providerFieldModel),
+                maxLines: 1,
+                submitOnEnter: false,
+                textDirection: TextDirection.ltr,
+                onChanged: (_) => onChanged(),
+                onSubmitted: onSubmitted,
+              ).exp,
               ValueListenableBuilder(
                 valueListenable: modelCtrl,
                 builder: (context, value, _) {

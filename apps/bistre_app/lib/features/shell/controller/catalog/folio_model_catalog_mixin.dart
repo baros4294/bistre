@@ -38,25 +38,24 @@ mixin FolioModelCatalogMixin on FolioControllerBase {
       final dec = jsonDecode(raw);
       if (dec is! Map<String, Object?> ||
           dec['v'] != kCachedModelsFormatVersion ||
-          dec['models'] is! List<Object?>)
+          dec['models'] is! List<Object?>) {
         return false;
+      }
       final list = <EngineProviderModel>[
         for (final item in dec['models']! as List<Object?>)
           if (item case {'id': final String rawId})
             if (rawId.trim() case final id when id.isNotEmpty)
               EngineProviderModel(
                 id: id,
-                displayName:
-                    item['displayName'] is String &&
-                        (item['displayName']! as String).trim().isNotEmpty
-                    ? (item['displayName']! as String).trim()
-                    : id,
-                catalog: item['catalog'] is Map<Object?, Object?>
-                    ? EngineModelCatalogInfo.fromJson(
-                        (item['catalog']! as Map<Object?, Object?>)
-                            .cast<String, Object?>(),
-                      )
-                    : null,
+                displayName: switch (item['displayName']) {
+                  final String dn when dn.trim().isNotEmpty => dn.trim(),
+                  _ => id,
+                },
+                catalog: switch (item['catalog']) {
+                  final Map<Object?, Object?> cat =>
+                    EngineModelCatalogInfo.fromJson(cat.cast()),
+                  _ => null,
+                },
               ),
       ];
       if (list.isEmpty || session.disposed) return false;
@@ -131,11 +130,8 @@ mixin FolioModelCatalogMixin on FolioControllerBase {
         gateway.getKvMeta(kRecentModelsKvKey),
       ).wait;
       if (session.disposed) return;
-      final nextFav = parseCatalogModelRefsJson(rawFav);
-      final nextRec = parseCatalogModelRefsJson(
-        rawRec,
-        limit: kMaxRecentModels,
-      );
+      final nextFav = parseCatalogModelRefsJson(rawFav),
+          nextRec = parseCatalogModelRefsJson(rawRec, limit: kMaxRecentModels);
       final changed =
           force ||
           nextFav.length != catalog.favoriteModels.length ||
@@ -150,53 +146,48 @@ mixin FolioModelCatalogMixin on FolioControllerBase {
     });
   }
 
+  Future<void> _persistModelRefs(
+    String tag,
+    String kvKey,
+    List<CatalogModelRef> refs,
+  ) {
+    catalog.modelPickerPrefsLoaded = true;
+    notify(StoreMask.catalog);
+    return nonFatalVoid(
+      tag,
+      () => gateway.setKvMeta(kvKey, encodeCatalogModelRefsJson(refs)),
+    );
+  }
+
   Future<void> toggleFavoriteModel(String providerId, String modelId) async {
-    final pid = providerId.trim();
-    final mid = modelId.trim();
+    final pid = providerId.trim(), mid = modelId.trim();
     if (pid.isEmpty || mid.isEmpty) return;
     final current = List<CatalogModelRef>.of(catalog.favoriteModels);
     final idx = current.indexWhere(
       (r) => r.providerId == pid && r.modelId == mid,
     );
-    if (idx >= 0) {
-      current.removeAt(idx);
-    } else {
-      current.add((providerId: pid, modelId: mid));
-    }
-    catalog
-      ..favoriteModels = current
-      ..modelPickerPrefsLoaded = true;
-    notify(StoreMask.catalog);
-    await nonFatalVoid(
+    idx >= 0
+        ? current.removeAt(idx)
+        : current.add((providerId: pid, modelId: mid));
+    catalog.favoriteModels = current;
+    await _persistModelRefs(
       'favorite_models_save',
-      () => gateway.setKvMeta(
-        kFavoriteModelsKvKey,
-        encodeCatalogModelRefsJson(current),
-      ),
+      kFavoriteModelsKvKey,
+      current,
     );
   }
 
   @override
   Future<void> recordRecentModel(String providerId, String modelId) async {
-    final pid = providerId.trim();
-    final mid = modelId.trim();
+    final pid = providerId.trim(), mid = modelId.trim();
     if (pid.isEmpty || mid.isEmpty) return;
     final next = <CatalogModelRef>[
       (providerId: pid, modelId: mid),
       for (final r in catalog.recentModels)
         if (r.providerId != pid || r.modelId != mid) r,
     ].take(kMaxRecentModels).toList(growable: false);
-    catalog
-      ..recentModels = next
-      ..modelPickerPrefsLoaded = true;
-    notify(StoreMask.catalog);
-    await nonFatalVoid(
-      'recent_models_save',
-      () => gateway.setKvMeta(
-        kRecentModelsKvKey,
-        encodeCatalogModelRefsJson(next),
-      ),
-    );
+    catalog.recentModels = next;
+    await _persistModelRefs('recent_models_save', kRecentModelsKvKey, next);
   }
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {

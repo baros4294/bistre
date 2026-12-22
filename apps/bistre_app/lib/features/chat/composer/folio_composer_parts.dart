@@ -189,41 +189,40 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       theme.bgElevated,
       radius: BistreRadius.surface,
       border: theme.statusWarn.withValues(alpha: 0.5),
-      child: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6).pad(
-        Row(
-          children: [
-            BistreUiIcon.refresh.glyph(13, theme.statusWarn),
-            const SizedBox(width: BistreSpacing.s8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
+      padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
+      child: Row(
+        children: [
+          BistreUiIcon.refresh.glyph(13, theme.statusWarn),
+          const SizedBox(width: BistreSpacing.s8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkText.caption(
+                widget.attempt == null
+                    ? l10n.t(L10nKey.chatBackoffNotice, {
+                        'duration': l10n.formatDuration(_seconds * 1000),
+                      })
+                    : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
+                        'duration': l10n.formatDuration(_seconds * 1000),
+                        'attempt': widget.attempt,
+                      }),
+                color: theme.inkSecondary,
+              ),
+              if (widget.reasonDetail != null &&
+                  widget.reasonDetail!.trim().isNotEmpty)
                 InkText.caption(
-                  widget.attempt == null
-                      ? l10n.t(L10nKey.chatBackoffNotice, {
-                          'duration': l10n.formatDuration(_seconds * 1000),
-                        })
-                      : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
-                          'duration': l10n.formatDuration(_seconds * 1000),
-                          'attempt': widget.attempt,
-                        }),
-                  color: theme.inkSecondary,
+                  l10n.tRawKey(widget.reasonDetail!),
+                  singleLine: true,
                 ),
-                if (widget.reasonDetail != null &&
-                    widget.reasonDetail!.trim().isNotEmpty)
-                  InkText.caption(
-                    l10n.tRawKey(widget.reasonDetail!),
-                    singleLine: true,
-                  ),
-              ],
-            ).exp,
-            EngravedButton(
-              label: l10n.t(L10nKey.chatActionRetryNow),
-              compact: true,
-              onPressed: widget.onRetryNow,
-            ),
-          ],
-        ),
+            ],
+          ).exp,
+          EngravedButton(
+            label: l10n.t(L10nKey.chatActionRetryNow),
+            compact: true,
+            onPressed: widget.onRetryNow,
+          ),
+        ],
       ),
     );
   }

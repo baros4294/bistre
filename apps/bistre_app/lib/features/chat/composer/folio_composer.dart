@@ -480,16 +480,14 @@ class _FolioComposerState extends State<FolioComposer> {
       textController: _textController,
       focusNode: widget.focusNode,
       onTextInserted: _handleTextChanged,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: readingWidth),
-          child:
-              BistreSpacing.steb(
+      child:
+          BistreSpacing.steb(
                 BistreSpacing.s24,
                 isCompactHeight(context) ? BistreSpacing.s4 : BistreSpacing.s8,
                 BistreSpacing.s24,
                 isCompactHeight(context) ? BistreSpacing.s8 : BistreSpacing.s16,
-              ).pad(
+              )
+              .pad(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
@@ -508,18 +506,14 @@ class _FolioComposerState extends State<FolioComposer> {
                         ComposerNotice(controller: ctrl),
                     ])
                       BistreSpacing.steb(0, 0, 0, BistreSpacing.s8).pad(banner),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.bgElevated,
-                        borderRadius: BistreRadius.sheet,
-                        border: Border.all(
-                          color: _focused
-                              ? theme.accentBrass
-                              : theme.borderHairline,
-                          width: _focused ? 1.5 : 1,
-                        ),
-                        boxShadow: theme.floatingShadow,
-                      ),
+                    bistrePanel(
+                      theme.bgElevated,
+                      radius: BistreRadius.sheet,
+                      border: _focused
+                          ? theme.accentBrass
+                          : theme.borderHairline,
+                      borderWidth: _focused ? 1.5 : 1,
+                      boxShadow: theme.floatingShadow,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         mainAxisSize: MainAxisSize.min,
@@ -705,43 +699,42 @@ class _FolioComposerState extends State<FolioComposer> {
                                 radius: const BorderRadius.vertical(
                                   bottom: Radius.circular(15),
                                 ),
-                                child: BistreSpacing.sym(10, 7).pad(
-                                  ComposerTrayPillScope(
-                                    child: Row(
-                                      children: [
-                                        Wrap(
-                                          spacing: 4,
-                                          runSpacing: 6,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          children: [
-                                            ...baseLeadingButtons(),
-                                            if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(),
-                                            BistreSpacing.sym(2).pad(
-                                              SizedBox(
-                                                width: 1,
-                                                height: 16,
-                                                child: ColoredBox(
-                                                  color: theme.borderHairline,
-                                                ),
+                                padding: BistreSpacing.sym(10, 7),
+                                child: ComposerTrayPillScope(
+                                  child: Row(
+                                    children: [
+                                      Wrap(
+                                        spacing: 4,
+                                        runSpacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          ...baseLeadingButtons(),
+                                          if (BistreDesktopHost.canCaptureMic)
+                                            liveButton(),
+                                          BistreSpacing.sym(2).pad(
+                                            SizedBox(
+                                              width: 1,
+                                              height: 16,
+                                              child: ColoredBox(
+                                                color: theme.borderHairline,
                                               ),
                                             ),
-                                            ComposerToolsControl(
-                                              controller: ctrl,
-                                              compact: true,
-                                            ),
-                                            ...buildComposerModelControls(
-                                              ctrl,
-                                              info,
-                                              compact: true,
-                                            ),
-                                          ],
-                                        ).exp,
-                                        const SizedBox(width: 6),
-                                        gaugeFor(true),
-                                      ],
-                                    ),
+                                          ),
+                                          ComposerToolsControl(
+                                            controller: ctrl,
+                                            compact: true,
+                                          ),
+                                          ...buildComposerModelControls(
+                                            ctrl,
+                                            info,
+                                            compact: true,
+                                          ),
+                                        ],
+                                      ).exp,
+                                      const SizedBox(width: 6),
+                                      gaugeFor(true),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -769,9 +762,9 @@ class _FolioComposerState extends State<FolioComposer> {
                     ),
                   ],
                 ),
-              ),
-        ),
-      ),
+              )
+              .constrain(maxWidth: readingWidth)
+              .centered,
     );
   }
 }

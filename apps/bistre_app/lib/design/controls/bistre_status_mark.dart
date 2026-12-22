@@ -64,51 +64,40 @@ class DiagnosticBannerSurface extends StatelessWidget {
     return FolioFadeSlide(
       beginOffset: beginOffset,
       reduceMotionOverride: reduceMotionOverride,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgElevated,
-          radius: BistreRadius.surface,
-          borderColor: theme.borderHairline,
-          boxShadow: theme.cardShadow,
-        ),
-        child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
-          Row(
-            children: [
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.surface,
+        border: theme.borderHairline,
+        boxShadow: theme.cardShadow,
+        padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
+        child: Row(
+          children: [
+            bistreDot(dotColor, 6),
+            const SizedBox(width: BistreSpacing.s8),
+            LabelControlLayout(
+              gap: BistreSpacing.s8,
+              label: Semantics(
+                liveRegion: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkText.compact(message),
+                    if (reason case final r? when r.isNotEmpty)
+                      InkText.caption(r, color: theme.inkSecondary),
+                  ],
                 ),
               ),
-              const SizedBox(width: BistreSpacing.s8),
-              LabelControlLayout(
-                gap: BistreSpacing.s8,
-                label: Semantics(
-                  liveRegion: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      InkText.compact(message),
-                      if (reason case final r? when r.isNotEmpty)
-                        InkText.caption(r, color: theme.inkSecondary),
-                    ],
-                  ),
-                ),
-                control: _buildActions(l10n),
-              ).exp,
-              const SizedBox(width: 4),
-              bistreCloseButton(
-                l10n.t(L10nKey.shellDismiss),
-                onDismiss,
-                key: dismissKey,
-                dimension: 26,
-              ),
-            ],
-          ),
+              control: _buildActions(l10n),
+            ).exp,
+            const SizedBox(width: 4),
+            bistreCloseButton(
+              l10n.t(L10nKey.shellDismiss),
+              onDismiss,
+              key: dismissKey,
+              dimension: 26,
+            ),
+          ],
         ),
       ),
     );

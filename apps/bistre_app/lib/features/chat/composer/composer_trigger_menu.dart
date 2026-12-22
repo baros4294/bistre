@@ -107,11 +107,9 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
       reduceMotionOverride: widget.reduceMotionOverride,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgElevated,
-          radius: const BorderRadius.vertical(top: Radius.circular(15)),
-        ),
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: const BorderRadius.vertical(top: Radius.circular(15)),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
           child: Column(
@@ -172,46 +170,40 @@ Widget _triggerRow(
   builder: (_, _, _) => bistrePanel(
     selected ? theme.hoverTint : null,
     radius: BistreRadius.control,
-    child: BistreSpacing.xy(10, 7).pad(
-      Row(
-        children: [
-          item.icon.glyph(
-            14,
-            selected ? theme.accentBrass : theme.inkSecondary,
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkText.label(
-                item.label,
-                color: selected ? theme.accentBrass : theme.inkPrimary,
-                singleLine: true,
-                textDirection: item.labelDirection,
-              ),
-              if (item.description.isNotEmpty)
-                InkText.caption(
-                  item.description,
-                  singleLine: true,
-                  textDirection: item.descriptionDirection,
-                ),
-            ],
-          ).exp,
-          if (item.badge != null && item.badge!.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.chip,
-              border: theme.borderHairline,
-              child: BistreSpacing.xy(
-                6,
-                2,
-              ).pad(InkText.caption(item.badge!, color: theme.inkSecondary)),
+    padding: BistreSpacing.xy(10, 7),
+    child: Row(
+      children: [
+        item.icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText.label(
+              item.label,
+              color: selected ? theme.accentBrass : theme.inkPrimary,
+              singleLine: true,
+              textDirection: item.labelDirection,
             ),
+            if (item.description.isNotEmpty)
+              InkText.caption(
+                item.description,
+                singleLine: true,
+                textDirection: item.descriptionDirection,
+              ),
           ],
+        ).exp,
+        if (item.badge != null && item.badge!.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.chip,
+            border: theme.borderHairline,
+            padding: BistreSpacing.xy(6, 2),
+            child: InkText.caption(item.badge!, color: theme.inkSecondary),
+          ),
         ],
-      ),
+      ],
     ),
   ),
 );

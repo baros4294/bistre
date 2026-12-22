@@ -195,9 +195,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     final rev = widget.controller.catalog.providerKeysRevision;
     if (rev != _lastKeysRevision) {
       _lastKeysRevision = rev;
-      if (_selectedId != null) {
-        unawaited(_reloadStoredKeys(_selectedId!));
-      }
+      if (_selectedId != null) unawaited(_reloadStoredKeys(_selectedId!));
     }
     if (changed) setState(() {});
   }
@@ -390,11 +388,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       if (_subpage == 'import') {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s16,
           children: [
             SettingsSubpageHeader(
               onBack: () => setState(() => _subpage = 'main'),
             ),
-            const SizedBox(height: BistreSpacing.s16),
             ProviderShareImportCard(
               controller: ctrl,
               autofocus: true,
@@ -573,11 +571,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           child: LayoutBuilder(
             builder: (context, cardBox) {
               final identityHeader = Row(
+                spacing: 14,
                 children: [
                   providerLabIcon(p, size: 24, framed: true),
-                  const SizedBox(width: 14),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
                     children: [
                       Wrap(
                         spacing: 8,
@@ -603,7 +602,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
                       InkText.caption(
                         p.baseUrl,
                         maxLines: 2,
@@ -648,9 +646,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: BistreSpacing.s12,
                   children: [
                     identityHeader,
-                    const SizedBox(height: BistreSpacing.s12),
                     BistreActionBar(secondary: actions, breakpoint: 460),
                   ],
                 );

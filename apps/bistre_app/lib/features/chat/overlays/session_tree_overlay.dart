@@ -204,49 +204,42 @@ Widget _treeNodeRow(
           ? theme.accentBrass.withValues(alpha: 0.55)
           : theme.borderHairline.withValues(alpha: 0.6),
       borderWidth: focused ? 1.5 : 1,
-      child: BistreSpacing.xy(10, 8).pad(
-        Row(
-          spacing: 9,
-          children: [
-            SizedBox(
-              width: 7,
-              height: 7,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: onActivePath
-                      ? theme.accentBrass
-                      : theme.inkMuted.withValues(alpha: 0.45),
-                  shape: BoxShape.circle,
-                ),
+      padding: BistreSpacing.xy(10, 8),
+      child: Row(
+        spacing: 9,
+        children: [
+          bistreDot(
+            onActivePath
+                ? theme.accentBrass
+                : theme.inkMuted.withValues(alpha: 0.45),
+            7,
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [
+              InkText.caption(
+                roleLabel,
+                color: onActivePath ? theme.accentBrass : theme.inkMuted,
               ),
+              InkText.compact(
+                summary,
+                color: theme.inkPrimary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ).exp,
+          if (onFork != null)
+            BistreIconButton(
+              icon: BistreUiIcon.branchTree,
+              size: 14,
+              dimension: 28,
+              color: theme.inkSecondary,
+              semanticsLabel: forkLabel,
+              onPressed: onFork,
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
-              children: [
-                InkText.caption(
-                  roleLabel,
-                  color: onActivePath ? theme.accentBrass : theme.inkMuted,
-                ),
-                InkText.compact(
-                  summary,
-                  color: theme.inkPrimary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ).exp,
-            if (onFork != null)
-              BistreIconButton(
-                icon: BistreUiIcon.branchTree,
-                size: 14,
-                dimension: 28,
-                color: theme.inkSecondary,
-                semanticsLabel: forkLabel,
-                onPressed: onFork,
-              ),
-          ],
-        ),
+        ],
       ),
     ),
   ),

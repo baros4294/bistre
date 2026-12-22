@@ -151,9 +151,7 @@ final class SidebarChatEntriesCache {
     final loose = projectIds.isEmpty
         ? threads
         : threads.where((t) => !projectIds.contains(t.workspaceId)).toList();
-    if (loose.isEmpty && projectEntries.isEmpty) {
-      return const [];
-    }
+    if (loose.isEmpty && projectEntries.isEmpty) return const [];
     if (!showDates) {
       return [...projectEntries, for (final t in loose) ChatListThread(t)];
     }
@@ -224,26 +222,25 @@ class ProjectHeaderRow extends StatelessWidget {
                 builder: (_, _, _) => bistrePanel(
                   hovered ? theme.hoverTint : null,
                   radius: BistreRadius.card,
-                  child: BistreSpacing.steb(8, 6, 6, 6).pad(
-                    Row(
-                      children: [
-                        (isCollapsed
-                                ? BistreUiIcon.chevronEnd
-                                : BistreUiIcon.chevronDown)
-                            .glyph(11, theme.inkMuted),
-                        const SizedBox(width: 6),
-                        const BistreIcon.accent(BistreUiIcon.folder, size: 14),
-                        const SizedBox(width: 8),
-                        OwnDirection(
-                          text: name,
-                          child: InkText.label(
-                            name,
-                            color: theme.inkPrimary,
-                            singleLine: true,
-                          ),
-                        ).exp,
-                      ],
-                    ),
+                  padding: BistreSpacing.steb(8, 6, 6, 6),
+                  child: Row(
+                    children: [
+                      (isCollapsed
+                              ? BistreUiIcon.chevronEnd
+                              : BistreUiIcon.chevronDown)
+                          .glyph(11, theme.inkMuted),
+                      const SizedBox(width: 6),
+                      const BistreIcon.accent(BistreUiIcon.folder, size: 14),
+                      const SizedBox(width: 8),
+                      OwnDirection(
+                        text: name,
+                        child: InkText.label(
+                          name,
+                          color: theme.inkPrimary,
+                          singleLine: true,
+                        ),
+                      ).exp,
+                    ],
                   ),
                 ).constrain(minHeight: minTapTarget),
               ).exp,

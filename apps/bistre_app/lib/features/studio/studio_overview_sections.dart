@@ -302,26 +302,21 @@ class _StudioBackgroundTasksSectionState
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
         ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < visible.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _buildTaskRow(theme, l10n, visible[i]),
-        ],
-        if (tasks.length > _limit) ...[
-          const SizedBox(height: 6),
+        for (final task in visible) _buildTaskRow(theme, l10n, task),
+        if (tasks.length > _limit)
           EngravedButton(
             label: l10n.t(toggleKey),
             compact: true,
             expanded: _showAll,
             onPressed: () => setState(() => _showAll = !_showAll),
           ).align(AlignmentDirectional.centerStart),
-        ],
       ],
     );
   }
@@ -340,6 +335,7 @@ class _StudioBackgroundTasksSectionState
       padding: BistreSpacing.steb(10, 8, 8, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
         children: [
           PressableArea(
             label: title,
@@ -357,8 +353,7 @@ class _StudioBackgroundTasksSectionState
               badgeStatus: badgeStatus,
             ),
           ),
-          if (task.isDaemon || task.isRunning) ...[
-            const SizedBox(height: 6),
+          if (task.isDaemon || task.isRunning)
             Row(
               children: [
                 if (task.isDaemon)
@@ -372,9 +367,7 @@ class _StudioBackgroundTasksSectionState
                   ),
               ],
             ),
-          ],
           if (expanded) ...[
-            const SizedBox(height: 6),
             InkText(
               task.command,
               role: InkTextRole.codeBlock,
@@ -382,14 +375,11 @@ class _StudioBackgroundTasksSectionState
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
-            if (task.outputTail.trim().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Container(
+            if (task.outputTail.trim().isNotEmpty)
+              bistrePanel(
+                theme.bgCanvas,
+                radius: BistreRadius.chip,
                 padding: const EdgeInsetsDirectional.all(8),
-                decoration: bistreBox(
-                  color: theme.bgCanvas,
-                  radius: BistreRadius.chip,
-                ),
                 child: InkText(
                   task.outputTail.trim(),
                   role: InkTextRole.codeBlock,
@@ -398,7 +388,6 @@ class _StudioBackgroundTasksSectionState
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ],
           ],
         ],
       ),

@@ -27,18 +27,17 @@ class ManageProvidersRow extends StatelessWidget {
       builder: (_, hovered, _) => bistrePanel(
         hovered ? theme.hoverTint : null,
         radius: BistreRadius.control,
-        child: BistreSpacing.xy(10, 8).pad(
-          Row(
-            children: [
-              const BistreIcon.accent(BistreUiIcon.settings, size: 14),
-              const SizedBox(width: 8),
-              InkText.label(
-                label,
-                color: theme.accentBrass,
-                singleLine: true,
-              ).exp,
-            ],
-          ),
+        padding: BistreSpacing.xy(10, 8),
+        child: Row(
+          spacing: 8,
+          children: [
+            const BistreIcon.accent(BistreUiIcon.settings, size: 14),
+            InkText.label(
+              label,
+              color: theme.accentBrass,
+              singleLine: true,
+            ).exp,
+          ],
         ),
       ),
     );
@@ -130,34 +129,29 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
   @override
   Widget build(BuildContext context) {
     if (!_editing) return widget.displayBuilder(context, _start, _triggerFocus);
-    return Flexible(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: _maxWidth),
-        child: IntrinsicWidth(
-          child: Focus(
-            // Esc never reaches the shell from here.
-            onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape &&
-                  !isImeComposing(_ctrl.value)) {
-                _finish(commit: false);
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: QuillInput(
-              controller: _ctrl,
-              focusNode: _focus,
-              placeholder: widget.placeholder,
-              semanticsLabel: widget.placeholder,
-              maxLines: 1,
-              compact: true,
-              onSubmitted: () => _finish(commit: true),
-              onTapOutside: (_) => _finish(commit: true, onlyIfUnclaimed: true),
-            ),
-          ),
+    return IntrinsicWidth(
+      child: Focus(
+        // Esc never reaches the shell from here.
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
+              !isImeComposing(_ctrl.value)) {
+            _finish(commit: false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: QuillInput(
+          controller: _ctrl,
+          focusNode: _focus,
+          placeholder: widget.placeholder,
+          semanticsLabel: widget.placeholder,
+          maxLines: 1,
+          compact: true,
+          onSubmitted: () => _finish(commit: true),
+          onTapOutside: (_) => _finish(commit: true, onlyIfUnclaimed: true),
         ),
       ),
-    );
+    ).constrain(maxWidth: _maxWidth).flexible;
   }
 }
