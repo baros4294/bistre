@@ -129,9 +129,8 @@ class _BootFailedPageState extends State<BootFailedPage> {
                     mainAxisSize: MainAxisSize.min,
                     spacing: BistreSpacing.s8,
                     children: [
-                      InkText(
+                      InkText.title(
                         l10n.t(L10nKey.bootFailed),
-                        role: InkTextRole.titleMedium,
                         textAlign: TextAlign.center,
                       ),
                       if (detail != null) cap(detail),

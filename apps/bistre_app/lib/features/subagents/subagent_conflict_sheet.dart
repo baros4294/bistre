@@ -173,22 +173,15 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
 
   Widget _header(BistreLocalizationController l10n) => Padding(
     padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: InkText(
-            l10n.t(L10nKey.subagentConflictTitle),
-            role: InkTextRole.labelStrong,
-          ),
-        ),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 14,
-          dimension: 32,
-          semanticsLabel: l10n.t(L10nKey.shellClose),
-          onPressed: widget.onClose,
-        ),
-      ],
+    child: BistrePanelHeader(
+      title: l10n.t(L10nKey.subagentConflictTitle),
+      trailing: BistreIconButton(
+        icon: BistreUiIcon.close,
+        size: 14,
+        dimension: 32,
+        semanticsLabel: l10n.t(L10nKey.shellClose),
+        onPressed: widget.onClose,
+      ),
     ),
   );
 

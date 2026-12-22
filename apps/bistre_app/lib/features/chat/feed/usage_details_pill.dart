@@ -216,21 +216,17 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        InkText.label(
-                          u.modelId.isNotEmpty
-                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                              : l10n.t(L10nKey.shellRoleAssistant),
-                          singleLine: true,
-                        ).exp,
-                        bistreCloseButton(
-                          l10n.t(L10nKey.shellClose),
-                          _dismissPopover,
-                          size: 11,
-                          dimension: 24,
-                        ),
-                      ],
+                    BistrePanelHeader(
+                      title: u.modelId.isNotEmpty
+                          ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                          : l10n.t(L10nKey.shellRoleAssistant),
+                      singleLine: true,
+                      trailing: bistreCloseButton(
+                        l10n.t(L10nKey.shellClose),
+                        _dismissPopover,
+                        size: 11,
+                        dimension: 24,
+                      ),
                     ),
                     if (u.providerName.isNotEmpty) ...[
                       const SizedBox(height: 2),

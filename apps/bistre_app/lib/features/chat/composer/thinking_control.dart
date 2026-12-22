@@ -300,21 +300,18 @@ class _ThinkingControlState extends State<ThinkingControl> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: BistreSpacing.s8,
         children: [
-          Row(
-            spacing: 8,
-            children: [
-              InkText.label(
-                l10n.t(L10nKey.chatReasoningEffort),
-                singleLine: true,
-              ).exp,
-              if (explicit)
-                InkText.caption(
-                  label,
-                  color: theme.accentBrass,
-                  textAlign: TextAlign.end,
-                  singleLine: true,
-                ).flexible,
-            ],
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatReasoningEffort),
+            singleLine: true,
+            badgeGap: 8,
+            badge: explicit
+                ? InkText.caption(
+                    label,
+                    color: theme.accentBrass,
+                    textAlign: TextAlign.end,
+                    singleLine: true,
+                  ).flexible
+                : null,
           ),
           ThinkingEffortPicker(
             value: widget.value,

@@ -41,37 +41,30 @@ class SubagentDrawerHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkText.label(l10n.t(L10nKey.subagentDrawerTitle)),
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.subagentDrawerTitle),
+            badge: EngravedButton(
+              label: l10n.t(
+                run.isActive
+                    ? L10nKey.subagentActionStop
+                    : L10nKey.subagentActionContinue,
               ),
-              if (run.isActive)
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionStop),
-                  compact: true,
-                  destructive: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => unawaited(onControl('stop')),
-                )
-              else
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionContinue),
-                  compact: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => unawaited(onControl('continue')),
-                ),
-              const SizedBox(width: 6),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 14,
-                dimension: 32,
-                semanticsLabel: l10n.t(L10nKey.subagentDrawerClose),
-                onPressed: onClose,
-              ),
-            ],
+              compact: true,
+              destructive: run.isActive,
+              onPressed: sendingControl
+                  ? null
+                  : () => unawaited(
+                      onControl(run.isActive ? 'stop' : 'continue'),
+                    ),
+            ),
+            trailing: BistreIconButton(
+              icon: BistreUiIcon.close,
+              size: 14,
+              dimension: 32,
+              semanticsLabel: l10n.t(L10nKey.subagentDrawerClose),
+              onPressed: onClose,
+            ),
+            trailingGap: 6,
           ),
           const SizedBox(height: 6),
           Wrap(

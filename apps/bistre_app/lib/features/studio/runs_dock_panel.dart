@@ -253,22 +253,16 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BistreSpacing.steb(14, 10, 8, 10).pad(
-            Row(
-              children: [
-                const BistreIcon.accent(BistreUiIcon.server, size: 15),
-                const SizedBox(width: 8),
-                InkText.label(
-                  l10n.t(L10nKey.studioTitle),
-                  color: theme.inkPrimary,
-                  isHeader: true,
-                ).exp,
-                bistreCloseButton(
-                  l10n.t(L10nKey.shellClose),
-                  ctrl.toggleStudioPane,
-                  size: 14,
-                  dimension: 30,
-                ),
-              ],
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.studioTitle),
+              titleColor: theme.inkPrimary,
+              leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
+              trailing: bistreCloseButton(
+                l10n.t(L10nKey.shellClose),
+                ctrl.toggleStudioPane,
+                size: 14,
+                dimension: 30,
+              ),
             ),
           ),
           const FolioDivider(),

@@ -230,6 +230,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                       InkText.label(
                         l.t(L10nKey.rewindTurnsHeading),
                         color: t.inkSecondary,
+                        isHeader: true,
                       ),
                     ),
                     for (final turn in turns) _buildTurnRow(t, l, turn),

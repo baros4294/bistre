@@ -170,24 +170,22 @@ class _SideAnswerCard extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String? answer,
-  ) => Row(
-    children: [
-      const BistreIcon.accent(BistreUiIcon.chat, size: 13),
-      const SizedBox(width: BistreSpacing.s8),
-      InkText.label(l10n.t(L10nKey.composerSideTitle)).exp,
-      if (answer != null)
-        BistreIconButton(
-          icon: BistreUiIcon.copy,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-          onPressed: () => unawaited(controller.copyText(answer)),
-        ),
-      bistreCloseButton(
-        l10n.t(L10nKey.shellDismiss),
-        controller.dismissSideQuestion,
-      ),
-    ],
+  ) => BistrePanelHeader(
+    title: l10n.t(L10nKey.composerSideTitle),
+    leading: const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+    badge: answer == null
+        ? null
+        : BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            onPressed: () => unawaited(controller.copyText(answer)),
+          ),
+    trailing: bistreCloseButton(
+      l10n.t(L10nKey.shellDismiss),
+      controller.dismissSideQuestion,
+    ),
   );
 
   Widget _buildBody({

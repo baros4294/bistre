@@ -38,6 +38,7 @@ Widget _mcpTokenRow(
             label,
             role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
             color: muted ? theme.inkMuted : null,
+            isHeader: header,
           ),
           control: trailing == null
               ? tok
@@ -75,7 +76,7 @@ Widget buildContextMcpPage(
             iconSize: 11,
             onPressed: onBack,
           ),
-          InkText.label(l10n.t(L10nKey.chatContextMcpPageTitle)),
+          BistrePanelHeader(title: l10n.t(L10nKey.chatContextMcpPageTitle)),
         ],
       ),
       const SizedBox(height: BistreSpacing.s8),

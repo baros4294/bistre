@@ -97,7 +97,7 @@ Bundled OFL faces serve as zero-network defaults (zero runtime font fetches):
 Every screen in `apps/bistre_app` composes exclusively from these 10 reusable widgets in `apps/bistre_app/lib/design/primitives/ink_primitives.dart` (mechanically verified by `just guard`):
 1. `BistreScaffold`: Edge-to-edge viewport inset scope (`paddingOf` + `viewInsetsOf`), top bar, scrollable body, docked composer slot.
 2. `FolioSurface`: Tonal container (`canvas`/`surface`/`elevated`) with optional 1px hairline border.
-3. `InkText`: Semantic text primitive binding `BistreTypography` & `BistreThemeData` colors, with optional `isHeader: true` heading semantics.
+3. `InkText`: Semantic text primitive binding `BistreTypography` & `BistreThemeData` colors; `InkText.title` defaults to `isHeader: true` (explicit opt-out via `isHeader: false`), while `BistrePanelHeader` renders shared panel, popover, modal, and section headers with `isHeader: true` by default.
 4. `EngravedButton`: Keyboard-focusable (`FocusableActionDetector`), dual-color focus ring on filled primary buttons (`accentBrass` focus ring on secondary), opaque pressed/hovered primary fills keeping `onAccentWax` at full opacity (≥ 4.5:1), `Semantics(button: true)`.
 5. `WaxSealBadge`: Status seal pairing icon glyph + localized label + tonal border (never color alone).
 6. `QuillInput`: Pure `EditableText` wrapper with IME composing guard (`!value.composing.isValid`), Shift+Enter newline / Enter submit, focus ring, placeholder overlay.

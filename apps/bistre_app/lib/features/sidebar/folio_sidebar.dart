@@ -394,7 +394,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             size: 22,
           ),
           const SizedBox(width: 9),
-          InkText.title(l10n.t(L10nKey.appTitle), isHeader: true).exp,
+          InkText.title(l10n.t(L10nKey.appTitle)).exp,
           BistreIconButton(
             icon: BistreUiIcon.newChat,
             size: 16,

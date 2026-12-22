@@ -149,9 +149,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          row(
-            InkText.label(l10n.t(L10nKey.chatToolsTitle)),
-            BistreIconButton(
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatToolsTitle),
+            trailing: BistreIconButton(
               icon: BistreUiIcon.settings,
               size: 13,
               dimension: 28,
@@ -161,7 +161,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 ctrl.openSettings(SettingsTab.agent);
               },
             ),
-            gap: 0,
           ),
           ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
@@ -169,6 +168,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             InkText.caption(
               l10n.t(L10nKey.chatModeHeading),
               color: theme.inkSecondary,
+              isHeader: true,
             ),
             const SizedBox(height: 6),
             BistreSegmentedControl(
@@ -211,6 +211,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             InkText.caption(
               l10n.t(L10nKey.settingsTrustPresetHeading),
               color: theme.inkSecondary,
+              isHeader: true,
             ),
             BistreDropdown(
               key: const ValueKey('composer_tool_access_dropdown'),

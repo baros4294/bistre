@@ -187,11 +187,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.subagentTitle),
-          role: InkTextRole.labelStrong,
-          color: theme.inkSecondary,
-        ),
+        BistrePanelHeader(title: l10n.t(L10nKey.subagentTitle)),
         const SizedBox(height: 8),
         if (tree.isEmpty)
           InkText(

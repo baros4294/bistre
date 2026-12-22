@@ -556,7 +556,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final optionLabel = l10n.t(title);
     return _col([
-      InkText.label(optionLabel),
+      InkText.label(optionLabel, isHeader: true),
       const SizedBox(height: BistreSpacing.s4),
       Wrap(
         spacing: 6,
@@ -629,7 +629,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ValueChanged<String> onApply, {
     int maxLines = 1,
   }) => _col([
-    InkText.label(l10n.t(title)),
+    InkText.label(l10n.t(title), isHeader: true),
     const SizedBox(height: BistreSpacing.s4),
     _customApplyRow(l10n, field, placeholderKey, onApply, maxLines: maxLines),
     const SizedBox(height: BistreSpacing.s12),

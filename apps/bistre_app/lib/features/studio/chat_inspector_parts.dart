@@ -107,6 +107,7 @@ class InspectorDisclosureSection extends StatelessWidget {
                     color: theme.inkPrimary,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    isHeader: true,
                   ).exp,
                   if (badge != null) ...[
                     const SizedBox(width: 8),
@@ -300,7 +301,10 @@ class InspectorActionsSection extends StatelessWidget {
           canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
           theme.inkSecondary,
         ),
-        InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
+        InkText.caption(
+          l10n.t(L10nKey.chatInspectorExportSection),
+          isHeader: true,
+        ),
         for (final fmt in ChatExportFormat.values)
           act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
         // Clearing cannot be undone: the first press asks, the second clears.

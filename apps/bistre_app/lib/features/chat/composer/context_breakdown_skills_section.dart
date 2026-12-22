@@ -29,6 +29,7 @@ class ContextNotSentSkillsSection extends StatelessWidget {
         InkText(
           l10n.t(L10nKey.chatContextNotSentSkills, {'count': skipped.length}),
           role: InkTextRole.captionMeta,
+          isHeader: true,
         ),
         for (final sk in skipped)
           Padding(

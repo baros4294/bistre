@@ -331,9 +331,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
+                InkText.title(
                   l10n.t(L10nKey.quickAskTitle),
-                  style: BistreTypography.titleMedium(theme.inkPrimary),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 6),

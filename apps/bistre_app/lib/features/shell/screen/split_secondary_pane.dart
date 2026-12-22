@@ -134,6 +134,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                   ? InkText.label(
                       l10n.t(L10nKey.paletteSplitView),
                       singleLine: true,
+                      isHeader: true,
                     )
                   : BistreDropdown(
                       options: options,

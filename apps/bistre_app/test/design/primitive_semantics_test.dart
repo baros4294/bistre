@@ -83,6 +83,7 @@ void main() {
                 expanded: true,
                 onPressed: () {},
               ),
+              const BistrePanelHeader(title: 'Panel Title'),
             ],
           ),
         );
@@ -100,6 +101,10 @@ void main() {
         final btnData = _buttonDataOf(tester, find.byType(EngravedButton));
         expect(btnData.flagsCollection.isButton, isTrue);
         expect(btnData.flagsCollection.isExpanded, Tristate.isTrue);
+        expect(
+          _dataOf(tester, find.text('Panel Title')).flagsCollection.isHeader,
+          isTrue,
+        );
       });
     },
   );
