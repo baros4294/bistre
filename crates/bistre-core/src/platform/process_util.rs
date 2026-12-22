@@ -143,17 +143,7 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 #[cfg(windows)]
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
-/// The daemon, `bistre-daemon --active-scoped --data-dir <dir>`: it must outlive the window so
-/// runs survive closing it (ADR-0003), and bounds its own life by exiting once no app is
-/// attached and no work is live.
-pub fn spawn_detached_daemon(exe: &Path, data_dir: &Path) -> std::io::Result<()> {
-    let args = [
-        OsStr::new("--active-scoped"),
-        OsStr::new("--data-dir"),
-        data_dir.as_os_str(),
-    ];
-    spawn_detached(exe, &args)
-}
+pub use bistre_crypto::containment::spawn_detached_daemon;
 
 /// The only children that are NOT contained, because they must outlive the window: the daemon
 /// and an update's installer or relaunched app (Spec 10). Each gets no window, its own process
@@ -187,9 +177,7 @@ pub fn spawn_detached_with_env(
             }
         }
         #[cfg(unix)]
-        {
-            cmd.process_group(0);
-        }
+        cmd.process_group(0);
         cmd
     };
     let spawn_detached_cmd = |mut cmd: Command| -> std::io::Result<()> {

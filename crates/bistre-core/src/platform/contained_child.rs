@@ -1,9 +1,5 @@
 //! Lifecycle-coupled child process wrapper and OS containment guard (`ADR-0010`).
 
-#[cfg(windows)]
-#[path = "contained_child_win32.rs"]
-mod contained_child_win32;
-
 use std::process::ExitStatus;
 #[cfg(not(windows))]
 use std::process::Stdio;
@@ -15,7 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(unix)]
 use bistre_crypto::containment::UnixProcessGroupGuard;
 #[cfg(windows)]
-use bistre_crypto::containment::{KillOnCloseJob, SpawnedWindowsChild};
+use bistre_crypto::containment::{
+    KillOnCloseJob, SpawnedWindowsChild, spawn_contained_windows_process,
+};
 use tokio::process::Command;
 
 #[cfg(windows)]
@@ -64,7 +62,12 @@ impl ContainedChild {
 
     pub async fn wait(&mut self) -> std::io::Result<ExitStatus> {
         #[cfg(windows)]
-        return contained_child_win32::wait(&self.inner).await;
+        {
+            let child = Arc::clone(&self.inner);
+            tokio::task::spawn_blocking(move || child.wait_blocking())
+                .await
+                .map_err(|_| std::io::Error::other("windows child wait task aborted"))?
+        }
         #[cfg(not(windows))]
         {
             let res = self.inner.wait().await;
@@ -82,7 +85,10 @@ impl ContainedChild {
 
     pub async fn kill(&mut self) -> std::io::Result<()> {
         #[cfg(windows)]
-        return contained_child_win32::kill(&self.inner).await;
+        {
+            self.inner.start_kill()?;
+            self.wait().await.map(drop)
+        }
         #[cfg(not(windows))]
         {
             let res = self.inner.kill().await;
@@ -108,25 +114,41 @@ pub struct ChildContainment {
 impl ChildContainment {
     pub fn kill_tree(&self) -> bool {
         #[cfg(windows)]
-        return self.job.as_ref().is_some_and(KillOnCloseJob::terminate);
+        {
+            self.job.as_ref().is_some_and(KillOnCloseJob::terminate)
+        }
         #[cfg(unix)]
-        return self
-            .pg_guard
-            .as_ref()
-            .is_some_and(UnixProcessGroupGuard::kill_tree);
+        {
+            self.pg_guard
+                .as_ref()
+                .is_some_and(UnixProcessGroupGuard::kill_tree)
+        }
         #[cfg(not(any(windows, unix)))]
-        false
+        {
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+impl ChildContainment {
+    #[cfg(windows)]
+    pub(crate) fn holds(&self, child: &ContainedChild) -> bool {
+        self.job
+            .as_ref()
+            .zip(child.inner.raw_handle())
+            .is_some_and(|(j, h)| j.contains(h.expose_provenance()))
     }
 
     #[cfg(unix)]
-    pub fn is_armed(&self) -> bool {
+    pub(crate) fn is_armed(&self) -> bool {
         self.pg_guard
             .as_ref()
             .is_some_and(UnixProcessGroupGuard::is_armed)
     }
 
     #[cfg(target_os = "linux")]
-    pub fn has_pidfd(&self) -> bool {
+    pub(crate) fn has_pidfd(&self) -> bool {
         self.pg_guard
             .as_ref()
             .is_some_and(UnixProcessGroupGuard::has_pidfd)
@@ -136,7 +158,9 @@ impl ChildContainment {
 /// Spawns `cmd` with OS containment (preserving caller-configured stdio on Unix, null stdio on Windows).
 pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(ContainedChild, ChildContainment)> {
     #[cfg(windows)]
-    return spawn_contained_with_stdio(cmd, ContainedStdioConfig([false, false, false]));
+    {
+        spawn_contained_with_stdio(cmd, ContainedStdioConfig([false, false, false]))
+    }
     #[cfg(not(windows))]
     {
         #[expect(
@@ -173,7 +197,30 @@ pub fn spawn_contained_with_stdio(
     io_cfg: ContainedStdioConfig,
 ) -> std::io::Result<(ContainedChild, ChildContainment)> {
     #[cfg(windows)]
-    return contained_child_win32::spawn(cmd, io_cfg);
+    {
+        let job = KillOnCloseJob::new();
+        let (mut spawned, assigned) = spawn_contained_windows_process(
+            cmd.as_std(),
+            io_cfg.0,
+            crate::process_util::CREATE_NO_WINDOW,
+            job.as_ref(),
+        )?;
+        if !assigned {
+            tracing::warn!("child process could not join a kill-on-close job object");
+        }
+        let child = ContainedChild {
+            stdin: spawned.stdin.take().map(tokio::fs::File::from_std),
+            stdout: spawned.stdout.take().map(tokio::fs::File::from_std),
+            stderr: spawned.stderr.take().map(tokio::fs::File::from_std),
+            inner: Arc::new(spawned),
+        };
+        Ok((
+            child,
+            ChildContainment {
+                job: assigned.then_some(job).flatten(),
+            },
+        ))
+    }
     #[cfg(not(windows))]
     {
         let io = |p| if p { Stdio::piped() } else { Stdio::null() };
