@@ -123,12 +123,7 @@ async fn resolve_vault_key_uses_passphrase_without_calling_secret_service()
         Some(std::ffi::OsString::from("headless-test-passphrase")),
         || {
             called = true;
-            async {
-                Err(bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::CryptoVaultUnavailable,
-                    "secret_service_unavailable",
-                ))
-            }
+            async { Err(vault_err("secret_service_unavailable")) }
         },
     )
     .await;
@@ -137,6 +132,17 @@ async fn resolve_vault_key_uses_passphrase_without_calling_secret_service()
         !called,
         "BISTRE_VAULT_PASSPHRASE must bypass D-Bus Secret Service"
     );
+
+    // Empty passphrase must fall through to Secret Service lookup rather than deriving from "".
+    let mut empty_called = false;
+    let empty_err =
+        resolve_key_from_passphrase_or_ss(dir.path(), Some(std::ffi::OsString::new()), || {
+            empty_called = true;
+            async { Err(vault_err("secret_service_unavailable")) }
+        })
+        .await;
+    assert!(empty_called);
+    assert!(empty_err.is_err());
     Ok(())
 }
 
@@ -160,5 +166,31 @@ fn secret_service_key_creation_is_blocked_when_vault_exists_and_modes_have_disti
         SecretServiceMode::Startup.total_timeout() < SecretServiceMode::Interactive.total_timeout()
     );
     assert!(SecretServiceMode::Startup.op_timeout() < SecretServiceMode::Interactive.op_timeout());
+    Ok(())
+}
+
+#[test]
+fn emit_degraded_vault_diagnostic_only_emits_for_non_unlocked_vaults()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let (tx, mut rx) = tokio::sync::broadcast::channel(8);
+
+    let unlocked = bistre_crypto::LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    crate::platform::vault_rpc::emit_degraded_vault_diagnostic(&unlocked, &tx);
+    assert!(
+        rx.try_recv().is_err(),
+        "unlocked vault must not emit degraded diagnostic"
+    );
+
+    let locked = bistre_crypto::LocalSecretVault::open(dir.path(), None)?;
+    crate::platform::vault_rpc::emit_degraded_vault_diagnostic(&locked, &tx);
+    let event = rx.try_recv()?;
+    assert!(matches!(
+        event,
+        bistre_protocol::EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::CryptoVaultUnavailable,
+            ..
+        }
+    ));
     Ok(())
 }

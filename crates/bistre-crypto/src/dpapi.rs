@@ -226,6 +226,32 @@ mod tests {
                 .is_err()
         );
 
+        // Re-running on an already-migrated map with both KEY_CHECK_ENTRY and a d1: entry is a no-op.
+        let noop =
+            migrate_and_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
+                mock_unprotect(1, c, e)
+            })?;
+        assert_eq!(noop, DpapiCheckOutcome::Ready { changed: false });
+
+        // Check entry that unprotects cleanly but yields wrong plaintext must still report KeyMismatch.
+        let mut wrong_check_map = BTreeMap::from([(
+            KEY_CHECK_ENTRY.to_owned(),
+            protect_entry_with(KEY_CHECK_ENTRY, b"wrong-sentinel", &|p, e| {
+                mock_protect(1, p, e)
+            })?,
+        )]);
+        let wrong_check = migrate_and_check_dpapi_with(
+            &mut wrong_check_map,
+            &|p, e| mock_protect(1, p, e),
+            &|c, e| mock_unprotect(1, c, e),
+        )?;
+        assert_eq!(
+            wrong_check,
+            DpapiCheckOutcome::KeyMismatch {
+                reason: "dpapi_key_mismatch"
+            }
+        );
+
         // Simulated Windows profile migration (profile 2 cannot unprotect profile 1's check entry).
         let mismatch =
             migrate_and_check_dpapi_with(&mut map, &|p, e| mock_protect(2, p, e), &|c, e| {
@@ -244,6 +270,8 @@ mod tests {
     fn dpapi_detects_unknown_future_version_prefix() -> Result<(), Box<dyn std::error::Error>> {
         assert!(has_versioned_dpapi_prefix("d1:aabb"));
         assert!(has_versioned_dpapi_prefix("d2:aabb"));
+        assert!(!has_versioned_dpapi_prefix("d:aabb"));
+        assert!(!has_versioned_dpapi_prefix("d1a:aabb"));
         assert!(!has_versioned_dpapi_prefix("deadbeef"));
 
         let mut map = BTreeMap::from([("provider:future".to_owned(), "d2:001122".to_owned())]);

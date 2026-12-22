@@ -1,40 +1,34 @@
 //! Resolves the key that seals the Linux secret vault (ADR-0010, `SECURITY.md`).
 //!
-//! - Android: the key is created and wrapped by the Android Keystore in the app's Kotlin host and
-//!   handed to `init_runtime`, so this module is not consulted.
+//! - Android: wrapped by Android Keystore in Kotlin and handed to `init_runtime` / `unlock_vault`.
 //! - Windows: DPAPI protects entries without a separate key.
-//! - Linux: `BISTRE_VAULT_PASSPHRASE` (headless / systemd credentials) derives the key with
-//!   Argon2id; otherwise the key lives in the Secret Service (`oo7`, D-Bus or the Flatpak portal).
-//!   Without either, the vault stays read-only for old plaintext entries and refuses new writes.
+//! - Linux: `BISTRE_VAULT_PASSPHRASE` derives the key via Argon2id; otherwise Secret Service (`oo7`).
 
 use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
 use bistre_crypto::VaultKey;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 /// Environment variable holding a passphrase for headless Linux hosts without a Secret Service.
 pub const VAULT_PASSPHRASE_ENV: &str = "BISTRE_VAULT_PASSPHRASE";
 
-/// Per-operation D-Bus timeout for fast startup Linux Secret Service checks.
 #[cfg(target_os = "linux")]
 const SECRET_SERVICE_OP_TIMEOUT: Duration = Duration::from_millis(1_500);
-
-/// Overall timeout budget for a fast startup Linux Secret Service key lookup or deletion, well below
-/// `DAEMON_START_WAIT` (10 s) so cold start still has margin for engine open and IPC bind.
 #[cfg(target_os = "linux")]
 const SECRET_SERVICE_TOTAL_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// Per-operation D-Bus timeout for interactive runtime unlock prompts (user answering keyring UI).
 #[cfg(target_os = "linux")]
 const SECRET_SERVICE_INTERACTIVE_OP_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Overall timeout budget for interactive runtime unlock prompts.
 #[cfg(target_os = "linux")]
 const SECRET_SERVICE_INTERACTIVE_TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
+#[cfg(target_os = "linux")]
+const SECRET_SERVICE_TIMEOUT_DETAIL: &str = "secret_service_timeout";
 
-/// Whether a Linux Secret Service lookup is a fast non-interactive startup check or a user-driven
-/// interactive runtime unlock.
+fn vault_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, detail)
+}
+
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SecretServiceMode {
@@ -59,55 +53,58 @@ impl SecretServiceMode {
     }
 }
 
-/// Diagnostic detail code emitted when a Linux Secret Service D-Bus call exceeds its budget.
-#[cfg(target_os = "linux")]
-const SECRET_SERVICE_TIMEOUT_DETAIL: &str = "secret_service_timeout";
-
-/// Runs a Secret Service D-Bus future using the default per-operation timeout and `deadline`.
 #[cfg(target_os = "linux")]
 async fn ss_op<T, E, Fut>(
     deadline: tokio::time::Instant,
-    error_detail: &'static str,
+    detail: &'static str,
     fut: Fut,
-) -> bistre_protocol::BistreResult<T>
+) -> BistreResult<T>
 where
     Fut: Future<Output = Result<T, E>>,
 {
-    run_secret_service_op(deadline, SECRET_SERVICE_OP_TIMEOUT, error_detail, fut).await
+    run_secret_service_op(deadline, SECRET_SERVICE_OP_TIMEOUT, detail, fut).await
 }
 
-/// Runs a single Secret Service D-Bus future bounded by `op_timeout` and overall `deadline`.
 #[cfg(target_os = "linux")]
 async fn run_secret_service_op<T, E, Fut>(
     deadline: tokio::time::Instant,
     op_timeout: Duration,
-    error_detail: &'static str,
+    detail: &'static str,
     fut: Fut,
-) -> bistre_protocol::BistreResult<T>
+) -> BistreResult<T>
 where
     Fut: Future<Output = Result<T, E>>,
 {
-    use bistre_protocol::{BistreError, DiagnosticKey};
-
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
     if remaining.is_zero() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::CryptoVaultUnavailable,
-            SECRET_SERVICE_TIMEOUT_DETAIL,
-        ));
+        return Err(vault_err(SECRET_SERVICE_TIMEOUT_DETAIL));
     }
-    let budget = remaining.min(op_timeout);
-    match tokio::time::timeout(budget, fut).await {
+    match tokio::time::timeout(remaining.min(op_timeout), fut).await {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(_)) => Err(BistreError::with_detail(
-            DiagnosticKey::CryptoVaultUnavailable,
-            error_detail,
-        )),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::CryptoVaultUnavailable,
-            SECRET_SERVICE_TIMEOUT_DETAIL,
-        )),
+        Ok(Err(_)) => Err(vault_err(detail)),
+        Err(_) => Err(vault_err(SECRET_SERVICE_TIMEOUT_DETAIL)),
     }
+}
+
+#[cfg(target_os = "linux")]
+async fn resolve_key_from_passphrase_or_ss<F, Fut>(
+    data_dir: &Path,
+    passphrase: Option<std::ffi::OsString>,
+    secret_service_lookup: F,
+) -> BistreResult<VaultKey>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = BistreResult<VaultKey>>,
+{
+    if let Some(passphrase) = passphrase.filter(|v| !v.is_empty()) {
+        let passphrase = zeroize::Zeroizing::new(passphrase.into_encoded_bytes());
+        let dir = data_dir.to_path_buf();
+        return crate::off_worker::blocking(move || {
+            bistre_crypto::sealed::passphrase_vault_key(&dir, &passphrase)
+        })
+        .await;
+    }
+    secret_service_lookup().await
 }
 
 #[cfg(target_os = "linux")]
@@ -118,33 +115,15 @@ async fn resolve_vault_key_inner<F, Fut>(
 ) -> Option<VaultKey>
 where
     F: FnOnce() -> Fut,
-    Fut: Future<Output = bistre_protocol::BistreResult<VaultKey>>,
+    Fut: Future<Output = BistreResult<VaultKey>>,
 {
-    if let Some(passphrase) = passphrase.filter(|v| !v.is_empty()) {
-        let passphrase = zeroize::Zeroizing::new(passphrase.into_encoded_bytes());
-        let dir = data_dir.to_path_buf();
-        return match crate::off_worker::blocking(move || {
-            bistre_crypto::sealed::passphrase_vault_key(&dir, &passphrase)
-        })
-        .await
-        {
-            Ok(key) => Some(key),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "vault passphrase key derivation failed"
-                );
-                None
-            }
-        };
-    }
-    match secret_service_lookup().await {
+    match resolve_key_from_passphrase_or_ss(data_dir, passphrase, secret_service_lookup).await {
         Ok(key) => Some(key),
         Err(err) => {
             tracing::warn!(
                 key = err.key.as_key(),
                 detail = err.detail_code.as_deref().unwrap_or(""),
-                "no Secret Service vault key; new API keys cannot be stored until one is available"
+                "vault key unavailable; new API keys cannot be stored until one is available"
             );
             None
         }
@@ -164,22 +143,14 @@ pub async fn resolve_vault_key(data_dir: &Path) -> Option<VaultKey> {
 /// Resolves the platform vault key interactively at runtime (e.g. via `unlock_vault`), allowing
 /// the user to answer a desktop keyring unlock prompt without startup timeouts.
 #[cfg(target_os = "linux")]
-pub async fn resolve_vault_key_interactive(
-    data_dir: &Path,
-) -> bistre_protocol::BistreResult<VaultKey> {
-    if let Some(passphrase) = std::env::var_os(VAULT_PASSPHRASE_ENV).filter(|v| !v.is_empty()) {
-        let passphrase = zeroize::Zeroizing::new(passphrase.into_encoded_bytes());
-        let dir = data_dir.to_path_buf();
-        return crate::off_worker::blocking(move || {
-            bistre_crypto::sealed::passphrase_vault_key(&dir, &passphrase)
-        })
-        .await;
-    }
-    secret_service_key_with_mode(data_dir, SecretServiceMode::Interactive).await
+pub async fn resolve_vault_key_interactive(data_dir: &Path) -> BistreResult<VaultKey> {
+    resolve_key_from_passphrase_or_ss(data_dir, std::env::var_os(VAULT_PASSPHRASE_ENV), || {
+        secret_service_key_with_mode(data_dir, SecretServiceMode::Interactive)
+    })
+    .await
 }
 
-/// Returns the platform vault key for `data_dir`, or `None` when this platform needs none
-/// (Windows) or no key source is available (logged; writes are then refused).
+/// Returns `None` on platforms that do not use Linux Secret Service key resolution.
 #[cfg(not(target_os = "linux"))]
 #[expect(
     clippy::unused_async,
@@ -189,20 +160,19 @@ pub async fn resolve_vault_key(_data_dir: &Path) -> Option<VaultKey> {
     None
 }
 
-/// Interactive runtime key resolution is Linux-only; other platforms supply keys via host channel
-/// or DPAPI.
+/// Non-Linux platforms supply vault keys via host channel or DPAPI rather than Secret Service.
 #[cfg(not(target_os = "linux"))]
 #[expect(
     clippy::unused_async,
     reason = "Same async signature as the Linux interactive resolver."
 )]
-pub async fn resolve_vault_key_interactive(
-    _data_dir: &Path,
-) -> bistre_protocol::BistreResult<VaultKey> {
-    Err(bistre_protocol::BistreError::with_detail(
-        bistre_protocol::DiagnosticKey::CryptoVaultUnavailable,
-        "no_vault_key",
-    ))
+pub async fn resolve_vault_key_interactive(_data_dir: &Path) -> BistreResult<VaultKey> {
+    non_linux_vault_key_unavailable()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn non_linux_vault_key_unavailable() -> BistreResult<VaultKey> {
+    Err(vault_err("no_vault_key"))
 }
 
 /// Canonical lookup path for Secret Service keyring attributes (`A-069`).
@@ -213,8 +183,6 @@ pub(crate) fn canonical_vault_dir_key(data_dir: &Path) -> String {
         .into_owned()
 }
 
-/// Deletes matching Secret Service vault key items for one `data_dir` attribute value.
-/// Returns `false` if the Secret Service timed out so the caller aborts remaining work.
 #[cfg(target_os = "linux")]
 async fn delete_vault_key_for_dir(
     keyring: &oo7::Keyring,
@@ -306,66 +274,37 @@ pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
     }
 }
 
-/// No-op on platforms without Linux Secret Service keyring entries.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn delete_vault_key_blocking(_data_dir: &Path) {}
 
 #[cfg(target_os = "linux")]
-fn allow_secret_service_key_creation(data_dir: &Path) -> bistre_protocol::BistreResult<()> {
+fn allow_secret_service_key_creation(data_dir: &Path) -> BistreResult<()> {
     if bistre_crypto::local_vault_exists(data_dir) {
-        return Err(bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::CryptoVaultUnavailable,
-            "secret_service_key_missing",
-        ));
+        return Err(vault_err("secret_service_key_missing"));
     }
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
-async fn ensure_keyring_unlocked(
-    keyring: &oo7::Keyring,
+async fn ensure_unlocked<E1, E2, F1, F2>(
     mode: SecretServiceMode,
     deadline: tokio::time::Instant,
-) -> bistre_protocol::BistreResult<()> {
+    is_locked: impl FnOnce() -> F1,
+    unlock: impl FnOnce() -> F2,
+) -> BistreResult<()>
+where
+    F1: Future<Output = Result<bool, E1>>,
+    F2: Future<Output = Result<(), E2>>,
+{
     let op = mode.op_timeout();
     match mode {
         SecretServiceMode::Startup => {
-            if run_secret_service_op(deadline, op, "secret_service_locked", keyring.is_locked())
-                .await?
-            {
-                return Err(bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::CryptoVaultUnavailable,
-                    "secret_service_locked",
-                ));
+            if run_secret_service_op(deadline, op, "secret_service_locked", is_locked()).await? {
+                return Err(vault_err("secret_service_locked"));
             }
         }
         SecretServiceMode::Interactive => {
-            run_secret_service_op(deadline, op, "secret_service_locked", keyring.unlock()).await?;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-async fn ensure_item_unlocked(
-    item: &oo7::Item,
-    mode: SecretServiceMode,
-    deadline: tokio::time::Instant,
-) -> bistre_protocol::BistreResult<()> {
-    let op = mode.op_timeout();
-    match mode {
-        SecretServiceMode::Startup => {
-            if run_secret_service_op(deadline, op, "secret_service_locked", item.is_locked())
-                .await?
-            {
-                return Err(bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::CryptoVaultUnavailable,
-                    "secret_service_locked",
-                ));
-            }
-        }
-        SecretServiceMode::Interactive => {
-            run_secret_service_op(deadline, op, "secret_service_locked", item.unlock()).await?;
+            run_secret_service_op(deadline, op, "secret_service_locked", unlock()).await?;
         }
     }
     Ok(())
@@ -378,7 +317,7 @@ async fn migrate_legacy_secret_service_key(
     canonical_attrs: &[(&str, &str); 3],
     mode: SecretServiceMode,
     deadline: tokio::time::Instant,
-) -> bistre_protocol::BistreResult<Option<VaultKey>> {
+) -> BistreResult<Option<VaultKey>> {
     let op = mode.op_timeout();
     let legacy_attrs = [
         ("application", "bistre"),
@@ -395,7 +334,13 @@ async fn migrate_legacy_secret_service_key(
     let Some(old_item) = legacy.first() else {
         return Ok(None);
     };
-    ensure_item_unlocked(old_item, mode, deadline).await?;
+    ensure_unlocked(
+        mode,
+        deadline,
+        || old_item.is_locked(),
+        || old_item.unlock(),
+    )
+    .await?;
     let secret =
         run_secret_service_op(deadline, op, "secret_service_read", old_item.secret()).await?;
     let key = VaultKey::from_slice(secret.as_bytes())?;
@@ -418,9 +363,7 @@ async fn migrate_legacy_secret_service_key(
 async fn secret_service_key_with_mode(
     data_dir: &Path,
     mode: SecretServiceMode,
-) -> bistre_protocol::BistreResult<VaultKey> {
-    use bistre_protocol::{BistreError, DiagnosticKey};
-
+) -> BistreResult<VaultKey> {
     let op = mode.op_timeout();
     let deadline = tokio::time::Instant::now() + mode.total_timeout();
     let canonical_dir = canonical_vault_dir_key(data_dir);
@@ -437,7 +380,7 @@ async fn secret_service_key_with_mode(
         oo7::Keyring::new(),
     )
     .await?;
-    ensure_keyring_unlocked(&keyring, mode, deadline).await?;
+    ensure_unlocked(mode, deadline, || keyring.is_locked(), || keyring.unlock()).await?;
     let mut items = run_secret_service_op(
         deadline,
         op,
@@ -445,7 +388,6 @@ async fn secret_service_key_with_mode(
         keyring.search_items(&attributes),
     )
     .await?;
-    // Legacy migration: fall back to uncanonicalized path if present and copy to canonical key (`A-069`).
     if items.is_empty()
         && raw_dir != canonical_dir
         && let Some(key) =
@@ -455,7 +397,6 @@ async fn secret_service_key_with_mode(
         return Ok(key);
     }
     if items.is_empty() {
-        // Never overwrite or mint a replacement key if an existing vault file is present on disk.
         allow_secret_service_key_creation(data_dir)?;
         let key = VaultKey::generate()?;
         run_secret_service_op(
@@ -470,7 +411,6 @@ async fn secret_service_key_with_mode(
             ),
         )
         .await?;
-        // Read back so two processes starting together converge on the stored key.
         items = run_secret_service_op(
             deadline,
             op,
@@ -479,13 +419,10 @@ async fn secret_service_key_with_mode(
         )
         .await?;
     }
-    let item = items.first().ok_or_else(|| {
-        BistreError::with_detail(
-            DiagnosticKey::CryptoVaultUnavailable,
-            "secret_service_store",
-        )
-    })?;
-    ensure_item_unlocked(item, mode, deadline).await?;
+    let item = items
+        .first()
+        .ok_or_else(|| vault_err("secret_service_store"))?;
+    ensure_unlocked(mode, deadline, || item.is_locked(), || item.unlock()).await?;
     let secret = run_secret_service_op(deadline, op, "secret_service_read", item.secret()).await?;
     VaultKey::from_slice(secret.as_bytes())
 }

@@ -480,15 +480,23 @@ impl LocalSecretVault {
             VaultProtection::Dpapi => {
                 let map = self.read_map()?;
                 Ok(map.get(key).is_some_and(|v| {
-                    v.starts_with(dpapi::DPAPI_PREFIX) || !dpapi::has_versioned_dpapi_prefix(v)
+                    is_readable_entry(v, dpapi::DPAPI_PREFIX, dpapi::has_versioned_dpapi_prefix)
                 }))
             }
             VaultProtection::Unlocked(_) => {
                 let map = self.read_map()?;
                 Ok(map.get(key).is_some_and(|v| {
-                    v.starts_with(sealed::SEALED_PREFIX) || !sealed::has_versioned_sealed_prefix(v)
+                    is_readable_entry(
+                        v,
+                        sealed::SEALED_PREFIX,
+                        sealed::has_versioned_sealed_prefix,
+                    )
                 }))
             }
         }
     }
+}
+
+fn is_readable_entry(value: &str, current_prefix: &str, has_versioned: fn(&str) -> bool) -> bool {
+    value.starts_with(current_prefix) || !has_versioned(value)
 }

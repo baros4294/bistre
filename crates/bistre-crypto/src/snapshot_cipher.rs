@@ -78,7 +78,7 @@ pub fn encrypt_snapshot(passphrase: &[u8], plaintext: &[u8]) -> BistreResult<Vec
     getrandom::fill(&mut salt).map_err(|_| sync_crypto_err("sync_rng_unavailable"))?;
     getrandom::fill(&mut nonce).map_err(|_| sync_crypto_err("sync_rng_unavailable"))?;
     let kdf = Argon2Params::v1();
-    let key = derive_snapshot_key_with_params(passphrase, &salt, kdf)?;
+    let key = derive_snapshot_key(passphrase, &salt)?;
     let cipher = XChaCha20Poly1305::new_from_slice(key.as_bytes())
         .map_err(|_| sync_crypto_err("sync_cipher_init"))?;
 
@@ -356,8 +356,10 @@ mod tests {
         // Construct a legacy v1 envelope using pinned Argon2id v1 parameters.
         let passphrase = b"legacy-v1-passphrase";
         let plaintext = b"legacy-v1-snapshot-payload";
-        let salt = [0x42_u8; SALT_LEN];
-        let nonce = [0x24_u8; NONCE_LEN];
+        let mut salt = [0_u8; SALT_LEN];
+        let mut nonce = [0_u8; NONCE_LEN];
+        getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
+        getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
         let key = derive_snapshot_key(passphrase, &salt)?;
         let cipher = XChaCha20Poly1305::new_from_slice(key.as_bytes())?;
         let mut header_v1 = [0_u8; HEADER_LEN_V1];
@@ -381,6 +383,33 @@ mod tests {
 
         let dec_v1 = decrypt_snapshot(passphrase, &v1_env)?;
         assert_eq!(dec_v1.as_slice(), plaintext);
+
+        // Empty v1 envelope (exact minimum HEADER_LEN_V1 + POLY1305_TAG_LEN) must succeed;
+        // 1 byte shorter must fail as truncated.
+        let empty_v1_ct = cipher.encrypt(
+            &XNonce::from(nonce),
+            Payload {
+                msg: b"",
+                aad: &header_v1,
+            },
+        )?;
+        let mut empty_v1 = Vec::with_capacity(HEADER_LEN_V1 + empty_v1_ct.len());
+        empty_v1.extend_from_slice(&header_v1);
+        empty_v1.extend_from_slice(&empty_v1_ct);
+        assert_eq!(empty_v1.len(), HEADER_LEN_V1 + POLY1305_TAG_LEN);
+        assert!(decrypt_snapshot(passphrase, &empty_v1)?.is_empty());
+        let short_v1_err = decrypt_snapshot(
+            passphrase,
+            empty_v1
+                .get(..HEADER_LEN_V1 + POLY1305_TAG_LEN - 1)
+                .ok_or("short v1 slice")?,
+        )
+        .err()
+        .ok_or("short v1 must fail")?;
+        assert_eq!(
+            short_v1_err.detail_code.as_deref(),
+            Some("sync_envelope_truncated")
+        );
 
         // Encrypt v2 and verify tampering with m_cost in header fails authentication.
         let v2_env = encrypt_snapshot(passphrase, plaintext)?;

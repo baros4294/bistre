@@ -35,11 +35,10 @@ class BistreQuickAskHost {
                   ? L10nKey.shortcutsQuickEntryUnsupported
                   : null));
 
-  static final Set<VoidCallback> _quickAskShownListeners = <VoidCallback>{};
-  static final Set<void Function(QuickAskWindowBounds bounds)>
-  _quickAskBoundsListeners = <void Function(QuickAskWindowBounds bounds)>{};
-  static final Set<void Function(String threadId)>
-  _openThreadFromQuickAskListeners = <void Function(String threadId)>{};
+  static final _quickAskShownListeners = <VoidCallback>{};
+  static final _quickAskBoundsListeners =
+      <void Function(QuickAskWindowBounds)>{};
+  static final _openThreadFromQuickAskListeners = <void Function(String)>{};
 
   @visibleForTesting
   static Future<bool> Function(String method, Map<String, Object?>? args)?
@@ -64,6 +63,24 @@ class BistreQuickAskHost {
     }
   }
 
+  static Future<bool> _invokeBool(
+    String method, [
+    Map<String, Object?>? args,
+  ]) => !_canInvoke
+      ? Future<bool>.value(false)
+      : _invoke<bool>(method, args: args, fallback: false);
+
+  static VoidCallback _attach<T>(Set<T> set, T cb) {
+    set.add(cb);
+    return () => set.remove(cb);
+  }
+
+  static void _notify<T>(Set<void Function(T)> set, T value) {
+    for (final cb in List<void Function(T)>.of(set)) {
+      cb(value);
+    }
+  }
+
   /// Dispatches Quick Ask host callbacks received on `bistre/desktop_host`.
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
@@ -73,90 +90,60 @@ class BistreQuickAskHost {
         }
         return true;
       case 'onQuickAskBoundsChanged':
-        final bounds = QuickAskWindowBounds.tryParseMap(call.arguments);
-        if (bounds != null) {
-          for (final cb in List<void Function(QuickAskWindowBounds)>.of(
-            _quickAskBoundsListeners,
-          )) {
-            cb(bounds);
-          }
+        if (QuickAskWindowBounds.tryParseMap(call.arguments) case final b?) {
+          _notify(_quickAskBoundsListeners, b);
         }
         return true;
       case 'onOpenThreadFromQuickAsk':
         final raw = call.arguments;
-        final threadId = raw is Map<Object?, Object?>
-            ? (raw['threadId'] as String? ?? '')
-            : '';
-        for (final cb in List<void Function(String)>.of(
+        _notify(
           _openThreadFromQuickAskListeners,
-        )) {
-          cb(threadId);
-        }
+          raw is Map<Object?, Object?>
+              ? (raw['threadId'] as String? ?? '')
+              : '',
+        );
         return true;
       default:
         return false;
     }
   }
 
-  static VoidCallback attachQuickAskShownListener(VoidCallback callback) {
-    _quickAskShownListeners.add(callback);
-    return () => _quickAskShownListeners.remove(callback);
-  }
+  static VoidCallback attachQuickAskShownListener(VoidCallback callback) =>
+      _attach(_quickAskShownListeners, callback);
 
   static VoidCallback attachQuickAskBoundsListener(
     void Function(QuickAskWindowBounds bounds) callback,
-  ) {
-    _quickAskBoundsListeners.add(callback);
-    return () => _quickAskBoundsListeners.remove(callback);
-  }
+  ) => _attach(_quickAskBoundsListeners, callback);
 
   static VoidCallback attachOpenThreadFromQuickAskListener(
     void Function(String threadId) callback,
-  ) {
-    _openThreadFromQuickAskListeners.add(callback);
-    return () => _openThreadFromQuickAskListeners.remove(callback);
-  }
+  ) => _attach(_openThreadFromQuickAskListeners, callback);
 
   static bool get _canInvoke =>
       debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
 
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
-      !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'showQuickAskWindow',
-          args: <String, Object?>{
-            if (activationToken != null && activationToken.isNotEmpty)
-              'activationToken': activationToken,
-          },
-          fallback: false,
+      _invokeBool('showQuickAskWindow', <String, Object?>{
+        if (activationToken != null && activationToken.isNotEmpty)
+          'activationToken': activationToken,
+      });
+
+  static Future<bool> hideQuickAskWindow() => _invokeBool('hideQuickAskWindow');
+
+  static Future<bool> setQuickAskPinned(bool pinned) =>
+      _invokeBool('setQuickAskPinned', <String, Object?>{'pinned': pinned});
+
+  static Future<bool> openInMainWindow({String? threadId}) => _invokeBool(
+    'openInMainWindow',
+    <String, Object?>{'threadId': threadId ?? ''},
+  );
+
+  static Future<QuickAskWindowBounds?> readQuickAskBounds() async =>
+      (!Platform.isWindows && !Platform.isLinux)
+      ? null
+      : QuickAskWindowBounds.tryParseMap(
+          await _invoke<Object?>('getQuickAskBounds', fallback: null),
         );
-
-  static Future<bool> hideQuickAskWindow() => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>('hideQuickAskWindow', fallback: false);
-
-  static Future<bool> setQuickAskPinned(bool pinned) => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'setQuickAskPinned',
-          args: <String, Object?>{'pinned': pinned},
-          fallback: false,
-        );
-
-  static Future<bool> openInMainWindow({String? threadId}) => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'openInMainWindow',
-          args: <String, Object?>{'threadId': threadId ?? ''},
-          fallback: false,
-        );
-
-  static Future<QuickAskWindowBounds?> readQuickAskBounds() async {
-    if (!Platform.isWindows && !Platform.isLinux) return null;
-    final raw = await _invoke<Object?>('getQuickAskBounds', fallback: null);
-    return QuickAskWindowBounds.tryParseMap(raw);
-  }
 
   static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;

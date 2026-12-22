@@ -18,21 +18,31 @@ pub(crate) fn emit_degraded_vault_diagnostic(
     vault: &LocalSecretVault,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) {
-    let (vault_state, vault_detail) = vault.state_detail();
+    let (vault_state, detail_code) = vault.state_detail();
     if vault_state != VaultState::Unlocked {
         tracing::warn!(
             ?vault_state,
-            detail = vault_detail.as_deref().unwrap_or(""),
+            detail = detail_code.as_deref().unwrap_or(""),
             "local secret vault opened in degraded state"
         );
         emit(
             events_tx,
             EngineEvent::DiagnosticRaised {
                 key: DiagnosticKey::CryptoVaultUnavailable,
-                detail_code: vault_detail,
+                detail_code,
             },
         );
     }
+}
+
+fn emit_vault_invalidated(events_tx: &broadcast::Sender<EngineEvent>) {
+    emit(
+        events_tx,
+        EngineEvent::ContextStateInvalidated {
+            thread_id: None,
+            domain: "vault".to_owned(),
+        },
+    );
 }
 
 fn decode_vault_key_base64(key_base64: &str) -> BistreResult<VaultKey> {
@@ -66,8 +76,6 @@ impl InProcessEngine {
     }
 
     /// Unlocks a running vault at runtime without restarting the engine or daemon.
-    /// Android passes the Keystore-unwrapped key via `key_base64`; Linux passes `None` to trigger
-    /// interactive Secret Service / passphrase resolution.
     pub fn unlock_vault(
         &self,
         key_base64: Option<String>,
@@ -79,19 +87,12 @@ impl InProcessEngine {
             };
             let vault = Arc::clone(&self.vault);
             let state = crate::off_worker::blocking(move || vault.unlock(key)).await?;
-            emit(
-                &self.events_tx,
-                EngineEvent::ContextStateInvalidated {
-                    thread_id: None,
-                    domain: "vault".to_owned(),
-                },
-            );
+            emit_vault_invalidated(&self.events_tx);
             Ok(state)
         })
     }
 
-    /// Archives/quarantines a mismatched or corrupt vault file after explicit user confirmation
-    /// (`confirm == true`) and initializes a fresh vault.
+    /// Archives/quarantines a mismatched or corrupt vault file after explicit user confirmation.
     pub fn reset_vault(
         &self,
         confirm: bool,
@@ -109,34 +110,23 @@ impl InProcessEngine {
                 .map(decode_vault_key_base64)
                 .transpose()?;
             let vault = Arc::clone(&self.vault);
-            let state =
+            let mut state =
                 crate::off_worker::blocking(move || vault.archive_and_reset(explicit_key)).await?;
-            let final_state = if state == VaultState::Locked {
+            if let VaultState::Locked = state {
                 match crate::vault_key::resolve_vault_key_interactive(&self.data_dir).await {
                     Ok(key) => {
                         let vault = Arc::clone(&self.vault);
-                        crate::off_worker::blocking(move || vault.unlock(key)).await?
+                        state = crate::off_worker::blocking(move || vault.unlock(key)).await?;
                     }
-                    Err(err) => {
-                        tracing::warn!(
-                            key = err.key.as_key(),
-                            detail = err.detail_code.as_deref().unwrap_or(""),
-                            "fresh vault key unavailable after reset"
-                        );
-                        state
-                    }
+                    Err(err) => tracing::warn!(
+                        key = err.key.as_key(),
+                        detail = err.detail_code.as_deref().unwrap_or(""),
+                        "fresh vault key unavailable after reset"
+                    ),
                 }
-            } else {
-                state
-            };
-            emit(
-                &self.events_tx,
-                EngineEvent::ContextStateInvalidated {
-                    thread_id: None,
-                    domain: "vault".to_owned(),
-                },
-            );
-            Ok(final_state)
+            }
+            emit_vault_invalidated(&self.events_tx);
+            Ok(state)
         })
     }
 }

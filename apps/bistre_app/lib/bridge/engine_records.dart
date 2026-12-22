@@ -102,19 +102,6 @@ class EngineHealth {
   final int schemaVersion, threadCount, nodeCount, activeRuns;
   final bool walModeActive;
 
-  EngineHealth copyWithVault({String? vaultState, String? vaultDetail}) =>
-      EngineHealth(
-        coreVersion: coreVersion,
-        schemaVersion: schemaVersion,
-        walModeActive: walModeActive,
-        threadCount: threadCount,
-        nodeCount: nodeCount,
-        activeRuns: activeRuns,
-        statusKey: statusKey,
-        vaultState: vaultState ?? this.vaultState,
-        vaultDetail: vaultDetail ?? this.vaultDetail,
-      );
-
   EngineHealth.fromJson(Map<String, Object?> m)
     : coreVersion = jsonStr(m, 'core_version'),
       schemaVersion = jsonInt(m, 'schema_version'),

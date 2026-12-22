@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
@@ -16,53 +17,47 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
     final keyResult = await obtainAndroidVaultKey();
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
-      final health = EngineHealth.fromJson(
-        jsonDecode(await frb.initRuntime(dataDir: dataDir, vaultKey: key))
-            as Map<String, Object?>,
-      );
-      return keyResult is AndroidVaultKeyFailure
-          ? health.copyWithVault(vaultDetail: keyResult.diagnosticDetail)
-          : health;
+      final raw = jsonDecode(
+        await frb.initRuntime(dataDir: dataDir, vaultKey: key),
+      ) as Map<String, Object?>;
+      if (keyResult is AndroidVaultKeyFailure) {
+        raw['vault_detail'] = keyResult.diagnosticDetail;
+      }
+      return EngineHealth.fromJson(raw);
     } finally {
       wipeVaultKeyBytes(key);
     }
   }
 
-  Future<String> _vaultRpc(String method, List<Object?> params) async =>
-      jsonDecode(
-            await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
-          )!
+  @override
+  Future<String> unlockVault({String? keyBase64}) async =>
+      (await frbRpcRaw('unlock_vault', [
+            keyBase64 ?? await _resolveAndroidVaultKeyBase64(),
+          ]))!
           as String;
 
   @override
-  Future<String> unlockVault({String? keyBase64}) async => _vaultRpc(
-    'unlock_vault',
-    [keyBase64 ?? await _resolveAndroidVaultKeyBase64()],
-  );
-
-  @override
   Future<String> resetVault({required bool confirm, String? keyBase64}) async =>
-      _vaultRpc('reset_vault', [
-        confirm,
-        keyBase64 ?? await _resolveAndroidVaultKeyBase64(),
-      ]);
+      (await frbRpcRaw('reset_vault', [
+            confirm,
+            keyBase64 ?? await _resolveAndroidVaultKeyBase64(),
+          ]))!
+          as String;
 
-  Future<String?> _resolveAndroidVaultKeyBase64() async {
-    final result = await obtainAndroidVaultKey();
-    return switch (result) {
-      AndroidVaultKeyNotApplicable() => null,
-      AndroidVaultKeyReady(:final bytes) => () {
-        try {
-          return base64Encode(bytes);
-        } finally {
-          wipeVaultKeyBytes(bytes);
-        }
-      }(),
-      AndroidVaultKeyFailure(:final code, :final permanent, :final message) =>
-        throw StateError(
-          'Android vault key unavailable ($code, permanent=$permanent): '
-          '${message ?? 'no detail'}',
+  Future<String?> _resolveAndroidVaultKeyBase64() async =>
+      switch (await obtainAndroidVaultKey()) {
+        AndroidVaultKeyNotApplicable() => null,
+        AndroidVaultKeyReady(:final bytes) => _encodeAndWipe(bytes),
+        AndroidVaultKeyFailure(:final diagnosticDetail) => throw StateError(
+          'Android vault key unavailable: $diagnosticDetail',
         ),
-    };
+      };
+
+  String _encodeAndWipe(Uint8List bytes) {
+    try {
+      return base64Encode(bytes);
+    } finally {
+      wipeVaultKeyBytes(bytes);
+    }
   }
 }

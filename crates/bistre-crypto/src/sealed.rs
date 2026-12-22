@@ -380,13 +380,45 @@ mod tests {
     #[test]
     fn pinned_v1_argon2_matches_default_and_salt_file_supports_versioned_and_legacy()
     -> Result<(), Box<dyn std::error::Error>> {
-        let salt = [0x11_u8; SALT_LEN];
+        let mut salt = [0_u8; SALT_LEN];
+        getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
         let pinned = Argon2Params::v1().derive_key(b"passphrase", &salt)?;
         let mut default_out = Zeroizing::new([0_u8; VAULT_KEY_LEN]);
         Argon2::default()
             .hash_password_into(b"passphrase", &salt, default_out.as_mut_slice())
             .map_err(|e| e.to_string())?;
         assert_eq!(pinned.as_bytes(), default_out.as_slice());
+
+        // Exercise every bound check in Argon2Params::validate.
+        assert!(Argon2Params::v1().validate());
+        for bad in [
+            Argon2Params {
+                m_cost: MIN_ARGON2_M_COST - 1,
+                ..Argon2Params::v1()
+            },
+            Argon2Params {
+                m_cost: MAX_ARGON2_M_COST + 1,
+                ..Argon2Params::v1()
+            },
+            Argon2Params {
+                t_cost: 0,
+                ..Argon2Params::v1()
+            },
+            Argon2Params {
+                t_cost: MAX_ARGON2_T_COST + 1,
+                ..Argon2Params::v1()
+            },
+            Argon2Params {
+                p_cost: 0,
+                ..Argon2Params::v1()
+            },
+            Argon2Params {
+                p_cost: MAX_ARGON2_P_COST + 1,
+                ..Argon2Params::v1()
+            },
+        ] {
+            assert!(!bad.validate(), "expected invalid params: {bad:?}");
+        }
 
         let legacy_hex = hex::encode(salt);
         let (legacy_params, legacy_salt) = parse_salt_file(&legacy_hex)?;

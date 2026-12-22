@@ -115,7 +115,20 @@ fn key_mismatch_preserves_vault_until_explicit_archive_and_reset() -> TestResult
     let mismatched = sealed_vault(dir.path(), &[2_u8; 32])?;
     assert_eq!(mismatched.state(), VaultState::KeyMismatch);
     assert!(!mismatched.contains("provider:openai")?);
-    assert!(mismatched.get("provider:openai").is_err());
+    assert_eq!(
+        mismatched
+            .get("provider:openai")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_key_mismatch".to_owned())
+    );
+    assert_eq!(
+        mismatched
+            .delete("provider:openai")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_key_mismatch".to_owned())
+    );
     assert!(mismatched.put("provider:openai", b"sk-new").is_err());
     let silently_renamed = std::fs::read_dir(dir.path())?
         .flatten()
@@ -136,6 +149,14 @@ fn key_mismatch_preserves_vault_until_explicit_archive_and_reset() -> TestResult
             .map(Vec::as_slice),
         Some(b"sk-new".as_slice())
     );
+
+    // Archiving when no vault file exists yet is a clean no-op (NotFound -> Ok).
+    let fresh_dir = tempdir()?;
+    let fresh = LocalSecretVault::open(fresh_dir.path(), None)?;
+    assert_eq!(
+        fresh.archive_and_reset(Some(VaultKey::from_slice(&[8_u8; 32])?))?,
+        VaultState::Unlocked
+    );
     Ok(())
 }
 
@@ -148,7 +169,13 @@ fn locked_vault_hides_sealed_entries_in_contains_and_unlocks_at_runtime() -> Tes
     let locked = LocalSecretVault::open(dir.path(), None)?;
     assert_eq!(locked.state(), VaultState::Locked);
     assert!(!locked.contains("provider:openai")?);
-    assert!(locked.get("provider:openai").is_err());
+    assert_eq!(
+        locked
+            .get("provider:openai")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("no_vault_key".to_owned())
+    );
 
     assert_eq!(
         locked.unlock(VaultKey::from_slice(&key)?)?,
@@ -158,6 +185,29 @@ fn locked_vault_hides_sealed_entries_in_contains_and_unlocks_at_runtime() -> Tes
     assert_eq!(
         locked.get("provider:openai")?.as_deref().map(Vec::as_slice),
         Some(b"sk-runtime".as_slice())
+    );
+
+    // Unlocked vault distinguishes legacy hex (readable), x1: (sealed), and x2: (unsupported).
+    let mixed = format!(
+        "{{\"provider:legacy\":\"{}\",\"provider:future\":\"x2:deadbeef\"}}",
+        hex::encode(b"sk-legacy-hex")
+    );
+    bistre_protocol::atomic_io::atomic_write_bytes(
+        &dir.path().join(LOCAL_VAULT_FILE),
+        mixed.as_bytes(),
+    )?;
+    assert!(locked.contains("provider:legacy")?);
+    assert!(!locked.contains("provider:future")?);
+    assert_eq!(
+        locked.get("provider:legacy")?.as_deref().map(Vec::as_slice),
+        Some(b"sk-legacy-hex".as_slice())
+    );
+    assert_eq!(
+        locked
+            .get("provider:future")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_unsupported_version".to_owned())
     );
     Ok(())
 }
