@@ -88,10 +88,35 @@ pub async fn open_desktop_engine(
             LocalIpcEngine::connect_with_failover(endpoint, dir, None).await?,
         ));
     }
-    let key = crate::vault_key::resolve_vault_key(&dir).await;
-    let opened = open_in_process(&dir, key);
-    drop(startup_lock);
-    opened
+    open_in_process_after_wipe(&dir).await.inspect(|_| {
+        drop(startup_lock);
+    })
+}
+
+/// Runs any pending data wipe under `WriterLock` and immediately drops the lock so subsequent
+/// async Secret Service calls never hold `daemon.lock`.
+pub async fn run_pending_wipe_under_lock(data_dir: &Path) -> BistreResult<bool> {
+    let dir = data_dir.to_path_buf();
+    crate::off_worker::blocking(move || {
+        let Some(lock) = WriterLock::try_acquire(&dir)? else {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::RuntimeAlreadyRunning,
+                "data_folder_busy",
+            ));
+        };
+        let wiped = crate::data_wipe::run_pending(&dir)?;
+        drop(lock);
+        Ok(wiped)
+    })
+    .await
+}
+
+/// Sequences pending data wipe under `WriterLock`, resolves the vault key (without holding
+/// `WriterLock`), and opens the in-process engine under `WriterLock`.
+pub(crate) async fn open_in_process_after_wipe(data_dir: &Path) -> BistreResult<DesktopEngine> {
+    let _wiped = run_pending_wipe_under_lock(data_dir).await?;
+    let key = crate::vault_key::resolve_vault_key(data_dir).await;
+    open_in_process(data_dir, key)
 }
 
 /// Opens the engine in this process under the writer lock; refused while another process
