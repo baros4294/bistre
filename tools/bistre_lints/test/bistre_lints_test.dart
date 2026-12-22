@@ -18,6 +18,7 @@ import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
+import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 import 'package:test/test.dart';
 
 class _TestAstCollector extends RecursiveAstVisitor<void> {
@@ -38,6 +39,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> complexFunctions = <AstNode>[];
   final List<AstNode> recordMatchers = <AstNode>[];
   final List<AstNode> perfSlopWidgets = <AstNode>[];
+  final List<AstNode> technicalInputs = <AstNode>[];
+  final List<AstNode> staticFadeTransitions = <AstNode>[];
+  final List<AstNode> rawOverlayEntries = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -65,6 +69,18 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       target.ctorName,
     )) {
       designTimers.add(node);
+    }
+    if (ForbidLayoutAnimationsRule.isStaticFadeTransition(
+      target.typeName,
+      args,
+      prefixes,
+    )) {
+      staticFadeTransitions.add(node);
+    }
+    if (ForbidLayoutAnimationsRule.isForbiddenRawOverlayEntry(
+      target.typeName,
+    )) {
+      rawOverlayEntries.add(node);
     }
     if (ForbidRawColorsRule.isRawColorCall(target.typeName)) {
       rawColors.add(node);
@@ -95,6 +111,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       importPrefixes: prefixes,
     )) {
       perfSlopWidgets.add(node);
+    }
+    if (RequireTechnicalInputLtrRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      technicalInputs.add(node);
     }
   }
 
@@ -629,5 +652,53 @@ Widget buildBidi(String url) {
 }
 ''');
     expect(collector.hardcodedStrings, hasLength(3));
+  });
+
+  test('requires technical: true or textDirection on technical Settings inputs while allowing prose fields', () {
+    final collector = _analyze('''
+Widget buildSettings(dynamic l10n, dynamic c, dynamic f) {
+  return Column(
+    children: [
+      SettingsInputActionBar(placeholder: l10n.t(L10nKey.skillsLinkPlaceholder), actionLabel: '', controller: c, focusNode: f, onSubmit: () {}),
+      SettingsLabeledInput(label: l10n.t(L10nKey.automationsScheduleLabel), placeholder: '', controller: c, focusNode: f, onSubmitted: () {}),
+      SettingsInputRow(label: l10n.t(L10nKey.providerFieldBaseUrl), placeholder: l10n.t(L10nKey.placeholderServerUrl), controller: c, focusNode: f, technical: false),
+      SettingsInputRow(label: l10n.t(L10nKey.providerFieldApiKey), placeholder: '', controller: c, focusNode: f, technical: true),
+      SettingsInputActionBar(placeholder: l10n.t(L10nKey.providerImportPlaceholder), actionLabel: '', controller: c, focusNode: f, textDirection: TextDirection.ltr, onSubmit: () {}),
+      SettingsInputRow(label: l10n.t(L10nKey.providerFieldName), placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder), controller: c, focusNode: f),
+      SettingsLabeledInput(label: l10n.t(L10nKey.automationsPromptLabel), placeholder: '', controller: c, focusNode: f, onSubmitted: () {}),
+    ],
+  );
+}
+''');
+    expect(collector.technicalInputs, hasLength(3));
+  });
+
+  test('forbids static FadeTransition(opacity: AlwaysStoppedAnimation(...)) and raw OverlayEntry', () {
+    final collector = _analyze('''
+import 'package:flutter/widgets.dart' as w;
+
+Widget buildBad(Animation<double> anim) {
+  final e1 = OverlayEntry(builder: (_) => SizedBox());
+  final e2 = w.OverlayEntry(builder: (_) => w.SizedBox());
+  return Column(
+    children: [
+      FadeTransition(
+        opacity: const AlwaysStoppedAnimation<double>(0.65),
+        child: SizedBox(),
+      ),
+      w.FadeTransition(
+        opacity: w.AlwaysStoppedAnimation(0.5),
+        child: w.SizedBox(),
+      ),
+      FadeTransition(
+        opacity: anim,
+        child: SizedBox(),
+      ),
+    ],
+  );
+}
+''');
+    expect(collector.staticFadeTransitions, hasLength(2));
+    expect(collector.rawOverlayEntries, hasLength(2));
   });
 }

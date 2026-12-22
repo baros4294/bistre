@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsHandle, AsRawHandle};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
@@ -90,7 +90,7 @@ pub(super) fn open_confined(
                 return Err(denied("reparse_point_rejected"));
             }
             if private {
-                crate::pipe_identity::restrict_handle_owner_only(file.as_raw_handle(), false)
+                bistre_protocol::win32_acl::restrict_handle_owner_only(file.as_handle(), false)
                     .map_err(|_| denied("acl_apply"))?;
             }
             Ok(file)

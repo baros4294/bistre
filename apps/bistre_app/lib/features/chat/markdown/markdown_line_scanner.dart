@@ -21,8 +21,6 @@ final class MdInlineFlags {
 
   final bool hasCode, hasMath, hasLink, hasEscape;
 
-  bool get isPlain => !hasCode && !hasMath && !hasLink && !hasEscape;
-
   @override
   bool operator ==(Object other) =>
       other is MdInlineFlags &&
