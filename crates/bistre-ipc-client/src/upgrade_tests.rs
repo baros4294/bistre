@@ -54,6 +54,8 @@ fn sample_health(core_version: &str) -> AppHealthSnapshot {
         node_count: 0,
         active_runs: 0,
         status_key: DiagnosticKey::Ok,
+        vault_state: bistre_protocol::VaultState::Unlocked,
+        vault_detail: None,
     }
 }
 
