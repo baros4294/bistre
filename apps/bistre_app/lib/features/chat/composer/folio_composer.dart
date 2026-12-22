@@ -621,7 +621,7 @@ class _FolioComposerState extends State<FolioComposer> {
                               quote: quote,
                               onClear: ctrl.clearQuote,
                             ),
-                          if (_triggerPrefix.isNotEmpty) ...[
+                          if (_triggerPrefix.isNotEmpty)
                             ListenableBuilder(
                               listenable: ctrl.catalog,
                               builder: (context, _) {
@@ -658,7 +658,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                 );
                               },
                             ),
-                          ],
                           if (ctrl.attachments.isNotEmpty) ...[
                             BistreSpacing.steb(
                               BistreSpacing.s12,
@@ -701,14 +700,12 @@ class _FolioComposerState extends State<FolioComposer> {
                                       final limit =
                                           breakdown.limitTokens ??
                                           ctrl.activeContextLimitOrFetch;
-                                      final gaugeFraction =
-                                          (limit == null || limit <= 0)
-                                          ? 0.0
-                                          : breakdown.totalSent / limit;
                                       final showGaugeInline =
-                                          gaugeFraction >= 0.75 ||
-                                          (limit != null &&
-                                              breakdown.totalSent > limit);
+                                          limit != null &&
+                                          (limit > 0
+                                              ? breakdown.totalSent / limit >=
+                                                    0.75
+                                              : breakdown.totalSent > limit);
                                       return Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.end,
