@@ -10,38 +10,9 @@ use bistre_protocol::BistreResult;
 
 use crate::durability::map_sqlite_err;
 
-const SCHEMA_V16_COVERING_INDEXES_SQL: &str = r"
-CREATE INDEX IF NOT EXISTS idx_wallet_ledger_thread_cost
-    ON wallet_ledger (thread_id, cost_micros);
+const SCHEMA_V16_COVERING_INDEXES_SQL: &str = "CREATE INDEX IF NOT EXISTS idx_wallet_ledger_thread_cost ON wallet_ledger (thread_id, cost_micros); CREATE INDEX IF NOT EXISTS idx_wallet_ledger_created_cost ON wallet_ledger (created_at_ms DESC, cost_micros); CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs (updated_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_bg_tasks_started ON background_tasks (started_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_memory_entries_pinned_updated ON memory_entries (pinned DESC, updated_at_ms DESC);";
 
-CREATE INDEX IF NOT EXISTS idx_wallet_ledger_created_cost
-    ON wallet_ledger (created_at_ms DESC, cost_micros);
-
-CREATE INDEX IF NOT EXISTS idx_agent_runs_updated
-    ON agent_runs (updated_at_ms DESC);
-
-CREATE INDEX IF NOT EXISTS idx_bg_tasks_started
-    ON background_tasks (started_at_ms DESC);
-
-CREATE INDEX IF NOT EXISTS idx_memory_entries_pinned_updated
-    ON memory_entries (pinned DESC, updated_at_ms DESC);
-";
-
-const REBUILD_AGENT_RUN_CHUNKS_SQL: &str = "\
-DROP TABLE IF EXISTS agent_run_chunks_v16;
-CREATE TABLE agent_run_chunks_v16 (
-    run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL DEFAULT 'text',
-    seq INTEGER NOT NULL,
-    chunk TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (run_id, kind, seq)
-);
-INSERT INTO agent_run_chunks_v16 (run_id, kind, seq, chunk, created_at_ms)
-    SELECT run_id, kind, seq, chunk, created_at_ms FROM agent_run_chunks;
-DROP TABLE agent_run_chunks;
-ALTER TABLE agent_run_chunks_v16 RENAME TO agent_run_chunks;
-";
+const REBUILD_AGENT_RUN_CHUNKS_SQL: &str = "DROP TABLE IF EXISTS agent_run_chunks_v16; CREATE TABLE agent_run_chunks_v16 (run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, kind TEXT NOT NULL DEFAULT 'text', seq INTEGER NOT NULL, chunk TEXT NOT NULL, created_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, kind, seq)); INSERT INTO agent_run_chunks_v16 (run_id, kind, seq, chunk, created_at_ms) SELECT run_id, kind, seq, chunk, created_at_ms FROM agent_run_chunks; DROP TABLE agent_run_chunks; ALTER TABLE agent_run_chunks_v16 RENAME TO agent_run_chunks;";
 
 const REBUILD_NODES_AU_TRIGGER_SQL: &str = "DROP TRIGGER IF EXISTS nodes_au; CREATE TRIGGER nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;";
 
@@ -64,17 +35,8 @@ fn migrate_agent_run_chunks_to_rowid(tx: &rusqlite::Transaction<'_>) -> BistreRe
         |row| row.get(0),
     )?;
     let Some(table_sql) = ddl else {
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS agent_run_chunks (
-                run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-                kind TEXT NOT NULL,
-                seq INTEGER NOT NULL,
-                chunk TEXT NOT NULL,
-                created_at_ms INTEGER NOT NULL,
-                PRIMARY KEY (run_id, kind, seq)
-            );",
-        )
-        .map_err(map_sqlite_err)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS agent_run_chunks (run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, kind TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, created_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, kind, seq));")
+            .map_err(map_sqlite_err)?;
         return Ok(());
     };
     if is_without_rowid_ddl(&table_sql) {
@@ -99,22 +61,13 @@ fn rebuild_guarded_fts_update_triggers(tx: &rusqlite::Transaction<'_>) -> Bistre
     if crate::boot_snapshot::get_kv_meta_on(tx, "search.fts_stale")?.as_deref() == Some("1") {
         return Ok(());
     }
-    if table_exists(tx, "nodes_fts")? {
-        tx.execute_batch(REBUILD_NODES_AU_TRIGGER_SQL)
-            .map_err(map_sqlite_err)?;
-    }
-    if table_exists(tx, "nodes_fts_tri")? {
-        tx.execute_batch(REBUILD_NODES_TRI_AU_TRIGGER_SQL)
-            .map_err(map_sqlite_err)?;
+    for (table, sql) in [
+        ("nodes_fts", REBUILD_NODES_AU_TRIGGER_SQL),
+        ("nodes_fts_tri", REBUILD_NODES_TRI_AU_TRIGGER_SQL),
+    ] {
+        if crate::durability::fts_table_exists(tx, table)? {
+            tx.execute_batch(sql).map_err(map_sqlite_err)?;
+        }
     }
     Ok(())
-}
-
-fn table_exists(tx: &rusqlite::Transaction<'_>, name: &str) -> BistreResult<bool> {
-    tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        [name],
-        |row| row.get(0),
-    )
-    .map_err(map_sqlite_err)
 }

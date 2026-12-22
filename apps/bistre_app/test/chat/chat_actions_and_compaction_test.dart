@@ -19,6 +19,7 @@ import '../support/chat_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'slash_dispatch_and_fork_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
 Finder _ed(String x) =>
@@ -152,9 +153,6 @@ void main() {
       expect(_texts(s), ['Where to?', 'Lisbon.', 'And then?', 'Porto.']);
       expect(s.controller.toastKey, L10nKey.toastBranched);
 
-      await s.controller.rewindLastTurn();
-      await _settle(t);
-      expect(_texts(s), ['Where to?', 'Lisbon.']);
       await s.controller.clearActiveMessages();
       await _settle(t);
       expect(_texts(s), isEmpty);
@@ -565,4 +563,6 @@ void main() {
       expect(find.widgetWithText(InkChip, 'All'), findsNothing);
     });
   });
+
+  registerSlashDispatchAndForkTests();
 }

@@ -307,7 +307,7 @@ class CiSummaryTests(unittest.TestCase):
                 "a" * 40,
                 "--head-sha",
                 "b" * 40,
-                "--approved",
+                "--same-repo",
                 "false",
                 "--protected-file",
                 ".github/workflows/ci.yml",
@@ -316,6 +316,27 @@ class CiSummaryTests(unittest.TestCase):
         self.assertIn("\u2717 FAIL", md_pol)
         self.assertIn("> [!CAUTION]", md_pol)
         self.assertIn("`.github/workflows/ci.yml`", md_pol)
+        self.assertIn("| Same-Repo PR | `false` |", md_pol)
+        self.assertNotIn("policy-approved", md_pol)
+
+        md_pol_ok, _, _ = ci_summary.dispatch(
+            [
+                "policy",
+                "--pr-number",
+                "78",
+                "--base-sha",
+                "a" * 40,
+                "--head-sha",
+                "b" * 40,
+                "--same-repo",
+                "true",
+                "--protected-file",
+                ".github/workflows/ci.yml",
+            ]
+        )
+        self.assertIn("\u2713 PASS", md_pol_ok)
+        self.assertNotIn("> [!CAUTION]", md_pol_ok)
+        self.assertIn("| Same-Repo PR | `true` |", md_pol_ok)
 
         md_codeql, _, _ = ci_summary.dispatch(["codeql", "--language", "rust", "--status", "success"])
         self.assertIn("CodeQL (rust)", md_codeql)
@@ -669,6 +690,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertIn(prefix, policy_wf)
         self.assertIn('gh api "repos/${REPO}/statuses/${HEAD_SHA}"', policy_wf)
         self.assertIn('context="bistre/policy-gate"', policy_wf)
+        self.assertIn(".head.repo.full_name", policy_wf)
+        self.assertNotIn("policy-approved", policy_wf)
 
         self.assertIn('workflows: ["CI", "CodeQL", "Policy Gate (Lane 2)"]', automerge_wf)
         self.assertIn("needs: [validate-metadata]", automerge_wf)
@@ -677,6 +700,129 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn('select(.context == "bistre/policy-gate")', automerge_wf)
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
+
+    def test_policy_gate_allows_same_repo_and_blocks_fork_protected_paths(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+        policy_wf = (REPO_ROOT / ".github" / "workflows" / "policy-gate.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = policy_wf.index(marker) + len(marker)
+        script_lines = [ln[10:] if ln.startswith(" " * 10) else ln for ln in policy_wf[start:].splitlines()]
+        script_src = "\n".join(script_lines) + "\n"
+
+        def run_case(
+            *,
+            head_repo: str | None,
+            files: list[dict[str, str]],
+            labels: list[str] | None = None,
+        ) -> tuple[int, dict[str, str], str]:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                status_log = td_path / "status.json"
+                summary_path = td_path / "summary.md"
+                pr_payload = {
+                    "number": 208,
+                    "state": "open",
+                    "base": {"ref": "main", "sha": "a" * 40},
+                    "head": {
+                        "sha": "b" * 40,
+                        "repo": {"full_name": head_repo} if head_repo is not None else None,
+                    },
+                    "labels": [{"name": lbl} for lbl in (labels or [])],
+                }
+                (td_path / "pr.json").write_text(json.dumps(pr_payload), encoding="utf-8")
+                (td_path / "files.json").write_text(json.dumps(files), encoding="utf-8")
+
+                gh_shim = bin_dir / "gh"
+                gh_shim.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import json, os, subprocess, sys\n"
+                    "args = sys.argv[1:]\n"
+                    "assert args and args[0] == 'api', args\n"
+                    "endpoint = args[1]\n"
+                    "td = os.environ['FAKE_GH_DIR']\n"
+                    "if endpoint.endswith('/pulls/208'):\n"
+                    "    sys.stdout.write(open(os.path.join(td, 'pr.json'), encoding='utf-8').read())\n"
+                    "elif endpoint.endswith('/pulls/208/files'):\n"
+                    "    raw = open(os.path.join(td, 'files.json'), encoding='utf-8').read()\n"
+                    "    if '--jq' in args:\n"
+                    "        expr = args[args.index('--jq') + 1]\n"
+                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
+                    "        sys.stdout.write(proc.stdout)\n"
+                    "    else:\n"
+                    "        sys.stdout.write(raw)\n"
+                    "elif '/statuses/' in endpoint:\n"
+                    "    fields = {}\n"
+                    "    i = 2\n"
+                    "    while i < len(args):\n"
+                    "        if args[i] == '-f' and i + 1 < len(args):\n"
+                    "            k, v = args[i + 1].split('=', 1)\n"
+                    "            fields[k] = v\n"
+                    "            i += 2\n"
+                    "        else:\n"
+                    "            i += 1\n"
+                    "    with open(os.path.join(td, 'status.json'), 'w', encoding='utf-8') as f:\n"
+                    "        json.dump(fields, f)\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected gh api endpoint: {endpoint}')\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                gh_shim.chmod(0o755)
+
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "test-token",
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": "workflow_dispatch",
+                    "WORKFLOW_HEAD_SHA": "",
+                    "INPUT_PR_NUMBER": "208",
+                    "RUN_URL": "https://example.invalid/runs/1",
+                    "GITHUB_STEP_SUMMARY": str(summary_path),
+                }
+                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True)
+                status = json.loads(status_log.read_text(encoding="utf-8")) if status_log.exists() else {}
+                summary = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
+                return proc.returncode, status, summary
+
+        rc, status, summary = run_case(
+            head_repo="baros4294/bistre",
+            files=[{"filename": ".github/workflows/ci.yml"}, {"filename": "Cargo.lock"}],
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(status.get("context"), "bistre/policy-gate")
+        self.assertEqual(status.get("state"), "success")
+        self.assertIn("| Same-Repo PR | `true` |", summary)
+
+        rc, status, summary = run_case(
+            head_repo="attacker/bistre",
+            files=[{"filename": ".github/workflows/ci.yml"}],
+            labels=["policy-approved"],
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(status.get("context"), "bistre/policy-gate")
+        self.assertEqual(status.get("state"), "failure")
+        self.assertIn("| Same-Repo PR | `false` |", summary)
+
+        rc, status, _ = run_case(
+            head_repo="contributor/bistre",
+            files=[{"filename": "README.md"}],
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(status.get("context"), "bistre/policy-gate")
+        self.assertEqual(status.get("state"), "success")
+
+        rc, status, _ = run_case(
+            head_repo="attacker/bistre",
+            files=[{"filename": "notes.txt", "previous_filename": ".github/workflows/ci.yml"}],
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(status.get("context"), "bistre/policy-gate")
+        self.assertEqual(status.get("state"), "failure")
 
     def test_dependabot_metadata_validator_enforces_fail_closed_semver_policy(self) -> None:
         automerge_wf = (REPO_ROOT / ".github" / "workflows" / "dependabot-automerge.yml").read_text(encoding="utf-8")
@@ -784,6 +930,276 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 window = "\n".join(lines[max(0, idx - 3) : idx + 6])
                 self.assertIn("if: runner.os == 'Windows'\n", window, f"{wf_name}:{idx + 1} must not gate unzip shim beyond Windows")
                 self.assertIn("subosito/flutter-action@", window, f"{wf_name}:{idx + 1} must precede subosito/flutter-action")
+
+    def test_sign_android_disables_v4_idsig_and_guards_dist_contents(self) -> None:
+        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        sign_start = release_yml.index("\n  sign-android:\n")
+        sign_end = release_yml.index("\n  sbom-cyclonedx:\n", sign_start)
+        sign_job = release_yml[sign_start:sign_end]
+
+        sign_cmd_match = re.search(
+            r'"\$apksigner_bin" sign[\s\S]*?--out "\$dst" "\$src"',
+            sign_job,
+        )
+        self.assertIsNotNone(sign_cmd_match, "sign-android must invoke apksigner sign")
+        assert sign_cmd_match is not None
+        self.assertIn(
+            "--v4-signing-enabled false",
+            sign_cmd_match.group(0),
+            "sign-android must pass --v4-signing-enabled false to apksigner sign",
+        )
+
+        sha_idx = sign_job.index("sha256sum bistre-*.apk > sha256sums-android-arm64.txt")
+        upload_idx = sign_job.index("actions/upload-artifact@", sha_idx)
+        post_sha = sign_job[sha_idx:upload_idx]
+        guard_start = post_sha.index('expected_apk="bistre-${RELEASE_TAG}-android-arm64.apk"')
+        guard_end = post_sha.index("\n      - name:", guard_start)
+        guard_lines = [
+            ln[10:] if ln.startswith(" " * 10) else ln
+            for ln in post_sha[guard_start:guard_end].splitlines()
+        ]
+        guard_script = "set -euo pipefail\n" + "\n".join(guard_lines) + "\n"
+
+        tag = "v2.7.0"
+        apk_name = f"bistre-{tag}-android-arm64.apk"
+        sums_name = "sha256sums-android-arm64.txt"
+
+        def run_guard(files: list[str]) -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                dist = pathlib.Path(tmpdir) / "dist"
+                dist.mkdir()
+                for name in files:
+                    (dist / name).write_text("x\n", encoding="utf-8")
+                return subprocess.run(
+                    ["bash", "-c", guard_script],
+                    cwd=tmpdir,
+                    env={**os.environ, "RELEASE_TAG": tag},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+        ok = run_guard([apk_name, sums_name])
+        self.assertEqual(ok.returncode, 0, msg=ok.stderr)
+
+        for extra_name in (f"{apk_name}.idsig", "unexpected.txt"):
+            bad = run_guard([apk_name, sums_name, extra_name])
+            self.assertNotEqual(bad.returncode, 0, msg=f"dist guard must reject {extra_name}")
+            self.assertIn(extra_name, bad.stderr)
+
+        missing = run_guard([apk_name])
+        self.assertNotEqual(missing.returncode, 0, msg="dist guard must reject missing checksum file")
+
+    def test_stitch_automerge_uses_temp_files_isolates_errors_and_handles_large_payload(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("actions/checkout", wf)
+        self.assertNotIn("pull_request_target", wf)
+        for forbidden_export in ("export PR_JSON=", "export COMMITS_JSON=", "export FILES_JSON="):
+            self.assertNotIn(forbidden_export, wf)
+        self.assertIn("schedule:", wf)
+        self.assertIn("cron:", wf)
+        self.assertIn("github.event_name == 'schedule'", wf)
+        self.assertIn("timeout-minutes: 15", wf)
+        self.assertIn("mktemp -d", wf)
+        self.assertIn('verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'', wf)
+        self.assertIn('::warning::PR #${number} evaluation failed', wf)
+
+        marker = 'verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'\n'
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        raw_lines = wf[start:end].splitlines()
+        validator_src = "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            def run_validator(pr: dict, commits: list[dict], files: list[dict]) -> str:
+                pr_p = tmp / "pr.json"
+                commits_p = tmp / "commits.json"
+                files_p = tmp / "files.json"
+                pr_p.write_text(json.dumps(pr), encoding="utf-8", newline="\n")
+                commits_p.write_text(json.dumps(commits), encoding="utf-8", newline="\n")
+                files_p.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+                proc = subprocess.run(
+                    [sys.executable, "-c", validator_src, str(pr_p), str(commits_p), str(files_p)],
+                    env={**os.environ, "REPO": "baros4294/bistre"},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return proc.stdout.strip()
+
+            base_pr = {
+                "state": "open",
+                "draft": False,
+                "title": "fix: workflow blockers",
+                "user": {"login": "google-labs-stitch[bot]"},
+                "base": {"ref": "main"},
+                "head": {"ref": "stitch/fix-blockers", "repo": {"full_name": "baros4294/bistre"}},
+                "labels": [],
+            }
+            base_commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+            large_files = [{"filename": "docs/example.txt", "patch": "+" + ("x" * 220_000)}]
+            self.assertEqual(
+                run_validator(base_pr, base_commits, large_files),
+                "ALLOW:verified Stitch PR (1 file(s))",
+            )
+            self.assertTrue(
+                run_validator({**base_pr, "draft": True}, base_commits, large_files).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    {**base_pr, "head": {"ref": "stitch/x", "repo": {"full_name": "evil/bistre"}}},
+                    base_commits,
+                    large_files,
+                ).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    {**base_pr, "labels": [{"name": "hold"}]},
+                    base_commits,
+                    large_files,
+                ).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    base_pr,
+                    [{"author": {"login": "outsider"}}],
+                    large_files,
+                ).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    base_pr,
+                    base_commits,
+                    [{"filename": "Cargo.toml", "patch": '+version = "2.7.0"'}],
+                ).startswith("REJECT:")
+            )
+
+    def test_mutants_windows_job_installs_unzip_shim_before_install_action(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        marker = "\n  cargo-mutants-windows:\n"
+        self.assertIn(marker, mutants_yml)
+        win_job = mutants_yml.split(marker, 1)[1]
+        self.assertIn("runs-on: windows-2025", win_job)
+        shim_idx = win_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+        install_idx = win_job.index("uses: taiki-e/install-action@")
+        self.assertLess(shim_idx, install_idx)
+
+    def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        step_marker = "      - name: Run Android Kotlin unit tests\n"
+        next_step = "      - name: Publish Android arm64 summary\n"
+        step_block = ci_yml.split(step_marker, 1)[1].split(next_step, 1)[0]
+        self.assertNotIn("with-download-retry.sh", step_block)
+        self.assertIn("MavenArtifactFetcher", step_block)
+        self.assertIn("HttpURLConnection", step_block)
+        self.assertIn("SocketTimeoutException", step_block)
+        self.assertIn("UnknownHostException", step_block)
+        self.assertIn("max_attempts=3", step_block)
+
+        loop_start = step_block.index("          max_attempts=3\n")
+        loop_end = step_block.index('          echo "::endgroup::"\n', loop_start)
+        loop_lines = [
+            ln[10:] if ln.startswith(" " * 10) else ln
+            for ln in step_block[loop_start:loop_end].splitlines()
+        ]
+        harness = (
+            "set -euo pipefail\n"
+            'log_tmp="$(mktemp)"\n'
+            'trap \'rm -f "$log_tmp"\' EXIT\n'
+            + "\n".join(loop_lines)
+            + '\nexit "$rc"\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            sleep_stub = bin_dir / "sleep"
+            sleep_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
+            sleep_stub.chmod(0o755)
+
+            def run_case(mode: str) -> tuple[subprocess.CompletedProcess[str], int, list[str]]:
+                attempts_file = tmp / f"attempts-{mode}.txt"
+                attempts_file.write_text("0\n", encoding="utf-8", newline="\n")
+                args_file = tmp / f"args-{mode}.log"
+                args_file.write_text("", encoding="utf-8", newline="\n")
+                gradlew = tmp / "gradlew"
+                gradlew.write_text(
+                    "#!/usr/bin/env bash\n"
+                    f'n=$(( $(cat "{attempts_file}") + 1 ))\n'
+                    f'echo "$n" > "{attempts_file}"\n'
+                    f'printf "%s\\n" "$*" >> "{args_file}"\n'
+                    f'if [ "{mode}" = "transient" ] && [ "$n" -eq 1 ]; then\n'
+                    '  echo "org.robolectric.plugins.fetcher.MavenArtifactFetcher: java.io.IOException: HttpURLConnection failed" >&2\n'
+                    "  exit 1\n"
+                    f'elif [ "{mode}" = "transient" ]; then\n'
+                    "  exit 0\n"
+                    "else\n"
+                    '  echo "SecurityAndStorageTest > fails FAILED" >&2\n'
+                    "  exit 1\n"
+                    "fi\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                gradlew.chmod(0o755)
+                env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+                proc = subprocess.run(
+                    ["bash", "-c", harness],
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                invocations = [
+                    line for line in args_file.read_text(encoding="utf-8").splitlines() if line.strip()
+                ]
+                return proc, int(attempts_file.read_text(encoding="utf-8").strip()), invocations
+
+            ok_proc, ok_attempts, ok_invocations = run_case("transient")
+            self.assertEqual(ok_proc.returncode, 0, msg=ok_proc.stderr)
+            self.assertEqual(ok_attempts, 2)
+            self.assertIn(
+                "-Probolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2",
+                ok_invocations[0],
+            )
+            self.assertIn(
+                "-Probolectric.dependency.repo.url=https://repo1.maven.org/maven2",
+                ok_invocations[1],
+            )
+
+            fail_proc, fail_attempts, _ = run_case("assertion")
+            self.assertEqual(fail_proc.returncode, 1)
+            self.assertEqual(fail_attempts, 1)
+
+    def test_android_gradle_prestages_robolectric_sdks_offline(self) -> None:
+        root_gradle = (REPO_ROOT / "apps" / "bistre_app" / "android" / "build.gradle.kts").read_text(
+            encoding="utf-8"
+        )
+        app_gradle = (
+            REPO_ROOT / "apps" / "bistre_app" / "android" / "app" / "build.gradle.kts"
+        ).read_text(encoding="utf-8")
+        verification_xml = (
+            REPO_ROOT / "apps" / "bistre_app" / "android" / "gradle" / "verification-metadata.xml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("https://maven-central.storage-download.googleapis.com/maven2", root_gradle)
+        self.assertIn('includeModule("org.robolectric", "android-all-instrumented")', root_gradle)
+        self.assertIn("stageRobolectricSdks", app_gradle)
+        self.assertIn('"robolectric.dependency.dir"', app_gradle)
+        self.assertIn('"robolectric.offline"', app_gradle)
+        self.assertIn("14-robolectric-10818077-i7", app_gradle)
+        self.assertIn("15-robolectric-12650502-i7", app_gradle)
+        self.assertIn(
+            'group="org.robolectric" name="android-all-instrumented" version="14-robolectric-10818077-i7"',
+            verification_xml,
+        )
+        self.assertIn(
+            'group="org.robolectric" name="android-all-instrumented" version="15-robolectric-12650502-i7"',
+            verification_xml,
+        )
 
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):

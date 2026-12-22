@@ -20,8 +20,13 @@ import subprocess
 from typing import Any, Dict, List, Set
 
 DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
-    "bistre-protocol": {"workspace_deps": [], "platform_cfg_files": []},
+    "bistre-protocol": {
+        "rel_dir": "crates/bistre-protocol",
+        "workspace_deps": [],
+        "platform_cfg_files": [],
+    },
     "bistre-crypto": {
+        "rel_dir": "crates/bistre-crypto",
         "workspace_deps": ["bistre-protocol"],
         "platform_cfg_files": [
             "crates/bistre-crypto/src/lib.rs",
@@ -31,6 +36,7 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
         ],
     },
     "bistre-ipc-client": {
+        "rel_dir": "crates/bistre-ipc-client",
         "workspace_deps": ["bistre-protocol", "bistre-crypto"],
         "platform_cfg_files": [
             "crates/bistre-ipc-client/src/client.rs",
@@ -39,10 +45,12 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
         ],
     },
     "bistre-storage": {
+        "rel_dir": "crates/bistre-storage",
         "workspace_deps": ["bistre-protocol", "bistre-crypto"],
         "platform_cfg_files": [],
     },
     "bistre-core": {
+        "rel_dir": "crates/bistre-core",
         "workspace_deps": [
             "bistre-protocol",
             "bistre-crypto",
@@ -57,6 +65,7 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
         ],
     },
     "bistre-ffi": {
+        "rel_dir": "crates/bistre-ffi",
         "workspace_deps": [
             "bistre-protocol",
             "bistre-crypto",
@@ -71,6 +80,7 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
         ],
     },
     "bistre-daemon": {
+        "rel_dir": "crates/bistre-daemon",
         "workspace_deps": [
             "bistre-protocol",
             "bistre-crypto",
@@ -85,6 +95,11 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "crates/bistre-daemon/src/power_linux.rs",
             "crates/bistre-daemon/src/tray_linux.rs",
         ],
+    },
+    "bistre-lint-ast": {
+        "rel_dir": "tools/bistre-lint-ast",
+        "workspace_deps": [],
+        "platform_cfg_files": [],
     },
 }
 
@@ -175,19 +190,19 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
             continue
         manifest = pathlib.Path(pkg["manifest_path"])
         try:
-            rel_dir = manifest.parent.relative_to(repo_root).as_posix()
+            rel_dir = manifest.parent.relative_to(repo_root).as_posix().rstrip("/")
         except ValueError:
             continue
-        if not rel_dir.startswith("crates/"):
+        if rel_dir in ("", "."):
             continue
-        crate_packages[pkg["name"]] = (pkg, manifest.parent)
+        crate_packages[pkg["name"]] = (pkg, manifest.parent, rel_dir)
 
     if not crate_packages:
         return DEFAULT_RUST_CRATES
 
     cfg_re = re.compile(r"cfg\([^)]*(?:target_os|windows|android|unix|linux)")
     discovered: Dict[str, Dict[str, Any]] = {}
-    for name, (pkg, crate_dir) in sorted(crate_packages.items()):
+    for name, (pkg, crate_dir, rel_dir) in sorted(crate_packages.items()):
         wdeps = sorted(
             {
                 dep["name"]
@@ -206,6 +221,7 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
                 if cfg_re.search(txt):
                     platform_files.append(rs.relative_to(repo_root).as_posix())
         discovered[name] = {
+            "rel_dir": rel_dir,
             "workspace_deps": wdeps,
             "platform_cfg_files": platform_files,
         }
@@ -258,6 +274,7 @@ def inspect_git_diff_flags(
     head_sha: str,
     files: List[str],
     repo_root: pathlib.Path | None = None,
+    rust_crates: Dict[str, Dict[str, Any]] | None = None,
 ) -> Dict[str, bool]:
     touches_lockfile = any(
         f in ("Cargo.lock", "pubspec.lock", "Cargo.toml", "rust-toolchain.toml")
@@ -273,7 +290,17 @@ def inspect_git_diff_flags(
     touches_public_api = False
     touches_platform_cfg = False
     touches_android_cfg = False
-    rs_files = [f for f in files if f.startswith("crates/") and f.endswith(".rs")]
+    crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
+    crate_prefixes = tuple(
+        f"{cinfo.get('rel_dir', f'crates/{cname}').rstrip('/')}/"
+        for cname, cinfo in crates_graph.items()
+        if cinfo.get("rel_dir", f"crates/{cname}").rstrip("/") not in ("", ".")
+    )
+    rs_files = [
+        f
+        for f in files
+        if f.endswith(".rs") and (f.startswith("crates/") or f.startswith(crate_prefixes))
+    ]
     if rs_files and base_sha and head_sha:
         try:
             diff = subprocess.check_output(
@@ -329,12 +356,21 @@ def plan_single_pr(
         pf for c in crates_graph.values() for pf in c.get("platform_cfg_files", [])
     }
 
+    crate_dir_map = sorted(
+        (
+            (f"{cinfo.get('rel_dir', f'crates/{cname}').rstrip('/')}/", cname)
+            for cname, cinfo in crates_graph.items()
+            if cinfo.get("rel_dir", f"crates/{cname}").rstrip("/") not in ("", ".")
+        ),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
     directly_touched_crates: Set[str] = set()
     for f in files:
-        if f.startswith("crates/"):
-            parts = f.split("/")
-            if len(parts) >= 2 and parts[1] in crates_graph:
-                directly_touched_crates.add(parts[1])
+        for prefix, cname in crate_dir_map:
+            if f.startswith(prefix):
+                directly_touched_crates.add(cname)
+                break
     impacted_crates = transitive_reverse_crates(directly_touched_crates, rev)
 
     has_github = False
@@ -394,7 +430,8 @@ def plan_single_pr(
             has_ffi_boundary = True
         if f in platform_cfg_files or flags["touches_platform_cfg"]:
             has_rust_windows = True
-            has_desktop_windows = True
+            if f.startswith("crates/"):
+                has_desktop_windows = True
             if flags["touches_android_cfg"] or f in (
                 "crates/bistre-core/src/platform/vault_key.rs",
                 "crates/bistre-core/src/platform/process_util.rs",
@@ -537,7 +574,13 @@ def main() -> int:
             for line in pathlib.Path(args.changed_file).read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        flags = inspect_git_diff_flags(args.base_sha, args.head_sha, files, repo_root=repo_root)
+        flags = inspect_git_diff_flags(
+            args.base_sha,
+            args.head_sha,
+            files,
+            repo_root=repo_root,
+            rust_crates=rust_crates,
+        )
         plan = plan_single_pr(files, flags, rust_crates=rust_crates)
 
     outputs = format_outputs(plan)

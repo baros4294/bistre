@@ -260,7 +260,7 @@ void main() {
         expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id, u2.id]);
         expect(c.visibleBranchNodes.last.parentId, u1.id);
         expect(
-          (c.toast.value?.key, c.toastActionKey),
+          (c.toast.value?.key, c.toast.value?.actionKey),
           (L10nKey.toastNodeDeleted, L10nKey.toastUndo),
         );
         final undo = _txt(s.t(L10nKey.toastUndo));
