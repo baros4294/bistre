@@ -3,7 +3,7 @@
 use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, BistreResult};
 use rusqlite::params;
 
-use crate::{StorageHandle, map_sqlite_err};
+use crate::{StorageHandle, thread_repo::exec_cached};
 
 const BG_TASK_SELECT: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, \
     exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks";
@@ -38,34 +38,12 @@ impl StorageHandle {
     /// Persists a newly spawned background task row.
     pub fn upsert_background_task(&self, task: BackgroundTaskRecord) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO background_tasks (
-                    id, thread_id, run_id, label, command, status, is_daemon,
-                    exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-                 ON CONFLICT(id) DO UPDATE SET
-                    status = excluded.status,
-                    exit_code = excluded.exit_code,
-                    output_tail = excluded.output_tail,
-                    output_overflow_path = excluded.output_overflow_path,
-                    finished_at_ms = excluded.finished_at_ms",
-                params![
-                    task.id,
-                    task.thread_id,
-                    task.run_id,
-                    task.label,
-                    task.command,
-                    task.status.as_str(),
-                    i64::from(task.is_daemon),
-                    task.exit_code,
-                    task.output_tail,
-                    task.output_overflow_path,
-                    task.started_at_ms,
-                    task.finished_at_ms,
-                ],
+            exec_cached(
+                conn,
+                "INSERT INTO background_tasks (id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT(id) DO UPDATE SET status = excluded.status, exit_code = excluded.exit_code, output_tail = excluded.output_tail, output_overflow_path = excluded.output_overflow_path, finished_at_ms = excluded.finished_at_ms",
+                params![task.id, task.thread_id, task.run_id, task.label, task.command, task.status.as_str(), i64::from(task.is_daemon), task.exit_code, task.output_tail, task.output_overflow_path, task.started_at_ms, task.finished_at_ms],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -100,14 +78,11 @@ impl StorageHandle {
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.
     pub fn reconcile_stale_background_tasks(&self, now_ms: i64) -> BistreResult<u64> {
         self.write(move |conn| {
-            let changed = conn
-                .execute(
-                    "UPDATE background_tasks
-                     SET status = 'interrupted', finished_at_ms = COALESCE(finished_at_ms, ?1)
-                     WHERE status = 'running'",
-                    params![now_ms],
-                )
-                .map_err(map_sqlite_err)?;
+            let changed = exec_cached(
+                conn,
+                "UPDATE background_tasks SET status = 'interrupted', finished_at_ms = COALESCE(finished_at_ms, ?1) WHERE status = 'running'",
+                params![now_ms],
+            )?;
             Ok(u64::try_from(changed).unwrap_or(0))
         })
     }

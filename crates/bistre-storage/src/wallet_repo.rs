@@ -1,8 +1,8 @@
 //! Wallet ledger repository (`impl StorageHandle`): reservations, settlement, and spend sums.
 
+use super::thread_repo::exec_cached;
 use super::{
-    BistreError, BistreResult, DiagnosticKey, MoneyMicros, StorageHandle, Uuid, map_sqlite_err,
-    now_unix_ms, params,
+    BistreError, BistreResult, DiagnosticKey, MoneyMicros, StorageHandle, Uuid, now_unix_ms, params,
 };
 use bistre_protocol::SpendPurpose;
 
@@ -89,7 +89,8 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
     let mut reconciled = 0_usize;
     for res in open {
         if let Some(spend) = find_unsettled_node_spend(tx, &res)? {
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE wallet_ledger SET job_id = ?2, cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = 'reconciled' WHERE id = ?1 AND status = 'reserved'",
                 params![
                     res.id,
@@ -98,8 +99,7 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
                     spend.input_tokens,
                     spend.output_tokens
                 ],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             reconciled = reconciled.saturating_add(1);
         }
     }
@@ -169,23 +169,12 @@ impl StorageHandle {
         let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
         let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    id,
-                    thread_id,
-                    provider_id,
-                    model_id,
-                    cost.as_micros(),
-                    in_tok,
-                    out_tok,
-                    status,
-                    now,
-                    purpose.as_str()
-                ],
+                params![id, thread_id, provider_id, model_id, cost.as_micros(), in_tok, out_tok, status, now, purpose.as_str()],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -245,19 +234,11 @@ impl StorageHandle {
                     return Err(err());
                 }
             }
-            tx.execute(
+            exec_cached(
+                tx,
                 "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, 0, 0, 'reserved', ?6, ?7)",
-                params![
-                    id,
-                    thread_id,
-                    provider_id,
-                    model_id,
-                    estimate.as_micros(),
-                    now,
-                    purpose.as_str()
-                ],
-            )
-            .map_err(map_sqlite_err)?;
+                params![id, thread_id, provider_id, model_id, estimate.as_micros(), now, purpose.as_str()],
+            )?;
             Ok(id)
         })
     }
@@ -286,26 +267,18 @@ impl StorageHandle {
                     req_id,
                 )?
             {
-                tx.execute(
+                exec_cached(
+                    tx,
                     "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
                     [&reservation_id],
-                )
-                .map_err(map_sqlite_err)?;
+                )?;
                 return Ok(());
             }
-            let changed = tx
-                .execute(
-                    "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
-                    params![
-                        reservation_id,
-                        clean_req,
-                        cost.as_micros(),
-                        in_tok,
-                        out_tok,
-                        status
-                    ],
-                )
-                .map_err(map_sqlite_err)?;
+            let changed = exec_cached(
+                tx,
+                "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
+                params![reservation_id, clean_req, cost.as_micros(), in_tok, out_tok, status],
+            )?;
             if changed == 1 {
                 Ok(())
             } else {
@@ -320,12 +293,12 @@ impl StorageHandle {
     /// Drops an unsettled reservation (request failed, was cancelled before output, or retried).
     pub fn release_wallet_reservation(&self, reservation_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
                 [reservation_id],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -334,9 +307,11 @@ impl StorageHandle {
     pub fn release_all_wallet_reservations(&self) -> BistreResult<usize> {
         self.write_tx(|tx| {
             let reconciled = reconcile_committed_reservations_tx(tx)?;
-            let deleted = tx
-                .execute("DELETE FROM wallet_ledger WHERE status = 'reserved'", [])
-                .map_err(map_sqlite_err)?;
+            let deleted = exec_cached(
+                tx,
+                "DELETE FROM wallet_ledger WHERE status = 'reserved'",
+                [],
+            )?;
             Ok(reconciled.saturating_add(deleted))
         })
     }

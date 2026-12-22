@@ -28,74 +28,25 @@ pub(crate) fn upsert_memory_entry_on(
     entry: &MemoryEntryRecord,
     conflict: MemorySourceThreadConflict,
 ) -> BistreResult<()> {
-    let overwrite_source_thread = i64::from(matches!(
+    let overwrite = i64::from(matches!(
         conflict,
         MemorySourceThreadConflict::OverwriteSourceThread
     ));
-    conn.execute(
-        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(id) DO UPDATE SET
-            scope = excluded.scope,
-            scope_id = excluded.scope_id,
-            key = excluded.key,
-            content = excluded.content,
-            source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END,
-            pinned = excluded.pinned,
-            updated_at_ms = excluded.updated_at_ms",
-        params![
-            entry.id,
-            entry.scope,
-            entry.scope_id,
-            entry.key,
-            entry.content,
-            entry.source_thread_id,
-            i64::from(entry.pinned),
-            entry.updated_at_ms,
-            overwrite_source_thread,
-        ],
+    crate::thread_repo::exec_cached(
+        conn,
+        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key, content = excluded.content, source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms",
+        params![entry.id, entry.scope, entry.scope_id, entry.key, entry.content, entry.source_thread_id, i64::from(entry.pinned), entry.updated_at_ms, overwrite],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
-    conn.execute(
-        "INSERT INTO cron_jobs (
-            id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
-            unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-         ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            workspace_id = excluded.workspace_id,
-            assistant_id = excluded.assistant_id,
-            schedule_expr = excluded.schedule_expr,
-            prompt = excluded.prompt,
-            mode = excluded.mode,
-            unattended_policy = excluded.unattended_policy,
-            use_worktree = excluded.use_worktree,
-            enabled = excluded.enabled,
-            next_run_ms = excluded.next_run_ms,
-            last_run_id = excluded.last_run_id,
-            last_status = excluded.last_status",
-        params![
-            job.id,
-            job.name,
-            job.workspace_id,
-            job.assistant_id,
-            job.schedule_expr,
-            job.prompt,
-            job.mode.as_str(),
-            job.unattended_policy.as_str(),
-            i64::from(job.use_worktree),
-            i64::from(job.enabled),
-            job.next_run_ms,
-            job.last_run_id,
-            job.last_status,
-        ],
+    crate::thread_repo::exec_cached(
+        conn,
+        "INSERT INTO cron_jobs (id, name, workspace_id, assistant_id, schedule_expr, prompt, mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET name = excluded.name, workspace_id = excluded.workspace_id, assistant_id = excluded.assistant_id, schedule_expr = excluded.schedule_expr, prompt = excluded.prompt, mode = excluded.mode, unattended_policy = excluded.unattended_policy, use_worktree = excluded.use_worktree, enabled = excluded.enabled, next_run_ms = excluded.next_run_ms, last_run_id = excluded.last_run_id, last_status = excluded.last_status",
+        params![job.id, job.name, job.workspace_id, job.assistant_id, job.schedule_expr, job.prompt, job.mode.as_str(), job.unattended_policy.as_str(), i64::from(job.use_worktree), i64::from(job.enabled), job.next_run_ms, job.last_run_id, job.last_status],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 /// Lightweight attachment hash and storage path reference without `extracted_text`.
@@ -124,24 +75,11 @@ impl StorageHandle {
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO workspace_checkpoints (
-                    id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    id,
-                    thread_id,
-                    run_id,
-                    node_id,
-                    file_path,
-                    before_blake3,
-                    after_blake3,
-                    pre_image_blob,
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-
+            crate::thread_repo::exec_cached(
+                conn,
+                "INSERT INTO workspace_checkpoints (id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, now],
+            )?;
             Ok(WorkspaceCheckpointRecord {
                 id,
                 thread_id,
