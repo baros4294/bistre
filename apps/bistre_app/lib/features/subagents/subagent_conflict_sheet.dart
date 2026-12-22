@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -85,36 +86,31 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
 
-    return subagentOverlayShell(
-      theme,
-      closeLabel: l10n.t(L10nKey.shellClose),
+    return FolioModalBackdrop(
       debugLabel: 'subagent_conflict_sheet',
-      onClose: widget.onClose,
-      positioner: (trapped) => Center(
-        child: BistreSpacing.xy(
-          BistreSpacing.s16,
-          BistreSpacing.s16,
-        ).pad(trapped),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
+      registerInPopoverRegistry: true,
+      onDismiss: widget.onClose,
+      child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+          child: subagentSurfaceBox(
+            theme,
+            padding: EdgeInsets.zero,
             color: theme.bgElevated,
-            borderRadius: BistreRadius.sheet,
-            border: Border.all(color: theme.borderControl),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BistreLiveStatus.announcer(announcement: _statusMessage ?? ''),
-              _header(l10n),
-              const FolioDivider(),
-              Flexible(child: _buildSheetBody(theme, l10n, files, diff)),
-              const FolioDivider(),
-              _actionsBar(l10n),
-            ],
+            radius: BistreRadius.sheet,
+            borderColor: theme.borderControl,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                BistreLiveStatus.announcer(announcement: _statusMessage ?? ''),
+                _header(l10n),
+                const FolioDivider(),
+                Flexible(child: _buildSheetBody(theme, l10n, files, diff)),
+                const FolioDivider(),
+                _actionsBar(l10n),
+              ],
+            ),
           ),
         ),
       ),
@@ -143,12 +139,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   );
 
   Widget _header(BistreLocalizationController l10n) =>
-      BistreSpacing.steb(16, 12, 10, 10).pad(
+      BistreSpacing.only(s: 16, t: 12, e: 10, b: 10).pad(
         Row(
           children: [
-            Expanded(
-              child: InkText.label(l10n.t(L10nKey.subagentConflictTitle)),
-            ),
+            InkText.label(l10n.t(L10nKey.subagentConflictTitle)).exp,
             BistreIconButton(
               icon: BistreUiIcon.close,
               size: 14,
@@ -170,7 +164,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         );
 
   Widget _actionsBar(BistreLocalizationController l10n) =>
-      BistreSpacing.xy(12, 12).pad(
+      const EdgeInsetsDirectional.all(12).pad(
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -217,13 +211,13 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           runSpacing: 4,
           children: [
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictTestStatus, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictTestStatus, {
                 'status': widget.details.testStatus,
               }),
               color: theme.inkSecondary,
             ),
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictFilesChanged, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictFilesChanged, {
                 'count': files.length,
               }),
               color: theme.inkSecondary,
