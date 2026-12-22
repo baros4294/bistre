@@ -274,9 +274,10 @@ fn contains_word_exact(haystack: &str, needle: &str) -> bool {
 
 fn is_arabic_locale(locale: &str) -> bool {
     let bytes = locale.as_bytes();
-    bytes.len() >= 2
-        && bytes[..2].eq_ignore_ascii_case(b"ar")
-        && (bytes.len() == 2 || matches!(bytes[2], b'-' | b'_'))
+    bytes
+        .get(..2)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ar"))
+        && bytes.get(2).is_none_or(|&sep| matches!(sep, b'-' | b'_'))
 }
 
 fn extract_plural_selectors(body: &str) -> BTreeSet<&str> {
@@ -284,39 +285,41 @@ fn extract_plural_selectors(body: &str) -> BTreeSet<&str> {
     let mut selectors = BTreeSet::new();
     let mut i = 0;
     while i < bytes.len() {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
         }
-        if i >= bytes.len() || bytes[i] == b'}' {
+        if matches!(bytes.get(i), None | Some(b'}')) {
             break;
         }
         let sel_start = i;
-        while i < bytes.len()
-            && !bytes[i].is_ascii_whitespace()
-            && bytes[i] != b'{'
-            && bytes[i] != b'}'
+        while bytes
+            .get(i)
+            .is_some_and(|&b| !b.is_ascii_whitespace() && b != b'{' && b != b'}')
         {
             i += 1;
         }
-        let sel = &body[sel_start..i];
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        let Some(sel) = body.get(sel_start..i) else {
+            break;
+        };
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
         }
-        if i < bytes.len() && bytes[i] == b'{' {
+        if bytes.get(i) == Some(&b'{') {
             selectors.insert(sel);
             i += 1;
             let mut depth: usize = 1;
-            while i < bytes.len() && depth > 0 {
-                if bytes[i] == b'{' {
+            while depth > 0 {
+                let Some(&b) = bytes.get(i) else {
+                    break;
+                };
+                if b == b'{' {
                     depth += 1;
-                } else if bytes[i] == b'}' {
+                } else if b == b'}' {
                     depth -= 1;
                 }
                 i += 1;
             }
-        } else if sel.starts_with("offset:") {
-            continue;
-        } else {
+        } else if !sel.starts_with("offset:") {
             break;
         }
     }
@@ -330,12 +333,6 @@ pub(crate) fn validate_arabic_plurals(
     message: &str,
     findings: &mut Vec<Finding>,
 ) {
-    if !is_arabic_locale(ctx.locale) {
-        return;
-    }
-    let Some(re) = RE_ICU_PLURAL_HEAD.as_ref() else {
-        return;
-    };
     const REQUIRED: &[(&str, &[&str])] = &[
         ("zero", &["zero", "=0"]),
         ("one", &["one", "=1"]),
@@ -344,12 +341,21 @@ pub(crate) fn validate_arabic_plurals(
         ("many", &["many"]),
         ("other", &["other"]),
     ];
+    if !is_arabic_locale(ctx.locale) {
+        return;
+    }
+    let Some(re) = RE_ICU_PLURAL_HEAD.as_ref() else {
+        return;
+    };
     for cap in re.captures_iter(message) {
         let Some(full) = cap.get(0) else {
             continue;
         };
+        let Some(tail) = message.get(full.end()..) else {
+            continue;
+        };
         let var = cap.get(1).map_or("", |m| m.as_str());
-        let selectors = extract_plural_selectors(&message[full.end()..]);
+        let selectors = extract_plural_selectors(tail);
         let missing: Vec<&str> = REQUIRED
             .iter()
             .filter(|(_, alts)| !alts.iter().any(|alt| selectors.contains(*alt)))
