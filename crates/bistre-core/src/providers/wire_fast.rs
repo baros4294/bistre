@@ -30,38 +30,23 @@ pub(crate) struct FastSseDelta<'a> {
 /// Returns `true` when `payload` contains any marker that requires the full `Value` parser
 /// (tool calls, stop reasons, errors, grounding, media, or reasoning signatures).
 fn needs_full_value_parse(payload: &str) -> bool {
-    const SLOW_MARKERS: [&str; 24] = [
-        "\"error\"",
-        "\"tool_calls\"",
-        "\"function_call",
-        "\"functionCall\"",
-        "\"tool_use\"",
-        "\"stop_reason\"",
-        "\"grounding",
-        "\"url_citation\"",
-        "\"web_search_result",
-        "\"inlineData\"",
-        "\"inline_data\"",
-        "\"audio\"",
-        "\"images\"",
-        "\"reasoning_details\"",
-        "\"thoughtSignature\"",
-        "\"thought_signature\"",
-        "\"signature\"",
-        "\"encrypted_content\"",
-        "\"annotations\"",
-        "\"interaction_id\"",
-        "\"interaction\"",
-        "\"status\"",
-        "\"continuation_token\"",
-        "\"continuationToken\"",
-    ];
+    const SLOW_MARKERS: &str = concat!(
+        "\"error\" \"tool_calls\" \"function_call \"functionCall\" \"tool_use\" \"stop_reason\" ",
+        "\"grounding \"url_citation\" \"web_search_result \"inlineData\" \"inline_data\" \"audio\" ",
+        "\"images\" \"reasoning_details\" \"thoughtSignature\" \"thought_signature\" \"signature\" ",
+        "\"encrypted_content\" \"annotations\" \"interaction_id\" \"interaction\" \"status\" ",
+        "\"continuation_token\" \"continuationToken\"",
+    );
     static SLOW_MATCHER: LazyLock<Option<AhoCorasick>> =
-        LazyLock::new(|| match AhoCorasick::new(SLOW_MARKERS) {
+        LazyLock::new(|| match AhoCorasick::new(SLOW_MARKERS.split(' ')) {
             Ok(ac) => Some(ac),
             Err(_) => None,
         });
     SLOW_MATCHER.as_ref().is_none_or(|ac| ac.is_match(payload))
+}
+
+fn non_empty(s: Option<Cow<'_, str>>) -> Option<Cow<'_, str>> {
+    s.filter(|v| !v.is_empty())
 }
 
 fn is_billed_service_tier(tier: Option<&str>) -> bool {
@@ -168,15 +153,9 @@ fn parse_openai_or_chat_fast(payload: &str, allow_responses: bool) -> Option<Fas
         return None;
     }
     let delta = choice.delta?;
-    let thinking = delta
-        .reasoning_content
-        .filter(|s| !s.is_empty())
-        .or_else(|| delta.reasoning.filter(|s| !s.is_empty()));
-    let text = delta.content.filter(|s| !s.is_empty());
-    if text.is_none() && thinking.is_none() {
-        return None;
-    }
-    Some(FastSseDelta {
+    let thinking = non_empty(delta.reasoning_content).or_else(|| non_empty(delta.reasoning));
+    let text = non_empty(delta.content);
+    (text.is_some() || thinking.is_some()).then_some(FastSseDelta {
         text,
         thinking,
         ..Default::default()
@@ -189,19 +168,21 @@ struct AnthropicFast<'a> {
     kind: Option<Cow<'a, str>>,
     index: Option<usize>,
     #[serde(borrow)]
-    delta: Option<AnthropicFastDelta<'a>>,
+    delta: Option<TypedDelta<'a>>,
     usage: Option<&'a RawValue>,
     message: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
-struct AnthropicFastDelta<'a> {
+struct TypedDelta<'a> {
     #[serde(rename = "type", borrow)]
     kind: Option<Cow<'a, str>>,
     #[serde(borrow)]
     text: Option<Cow<'a, str>>,
     #[serde(borrow)]
     thinking: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    thought: Option<Cow<'a, str>>,
 }
 
 fn parse_anthropic_fast(payload: &str) -> Option<FastSseDelta<'_>> {
@@ -236,7 +217,7 @@ struct GeminiFast<'a> {
     #[serde(borrow)]
     id: Option<Cow<'a, str>>,
     #[serde(borrow)]
-    delta: Option<GeminiFastDelta<'a>>,
+    delta: Option<TypedDelta<'a>>,
     #[serde(borrow)]
     candidates: Option<Vec<GeminiFastCandidate<'a>>>,
     usage: Option<&'a RawValue>,
@@ -244,16 +225,6 @@ struct GeminiFast<'a> {
     usage_metadata: Option<&'a RawValue>,
     #[serde(borrow)]
     service_tier: Option<Cow<'a, str>>,
-}
-
-#[derive(Deserialize)]
-struct GeminiFastDelta<'a> {
-    #[serde(rename = "type", borrow)]
-    kind: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    text: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    thought: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
@@ -289,10 +260,7 @@ fn parse_gemini_fast(payload: &str) -> Option<FastSseDelta<'_>> {
         if !matches!(ev, "step.delta" | "content.delta") {
             return None;
         }
-        let event_id = frame
-            .event_id
-            .filter(|s| !s.is_empty())
-            .or_else(|| frame.id.filter(|s| !s.is_empty()));
+        let event_id = non_empty(frame.event_id).or_else(|| non_empty(frame.id));
         let delta = frame.delta?;
         return match delta.kind.as_deref() {
             Some("text") => Some(FastSseDelta {
@@ -359,17 +327,13 @@ impl StreamState {
 
     /// Applies a pure text/thinking SSE delta via typed borrowed deserialization, returning
     /// `true` when handled so `handle_payload` skips `serde_json::Value` allocation.
-    pub(super) fn try_handle_fast_delta<F, T>(
+    pub(super) fn try_handle_fast_delta(
         &mut self,
         dialect: ProviderDialect,
         payload: &str,
-        on_delta: &mut F,
-        on_thinking: &mut T,
-    ) -> bool
-    where
-        F: FnMut(&str) + Send,
-        T: FnMut(&str) + Send,
-    {
+        on_delta: &mut (impl FnMut(&str) + Send),
+        on_thinking: &mut (impl FnMut(&str) + Send),
+    ) -> bool {
         let Some(fast) = try_parse_fast_delta(dialect, payload) else {
             return false;
         };

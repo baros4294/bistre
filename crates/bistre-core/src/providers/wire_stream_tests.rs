@@ -1,6 +1,7 @@
 //! Unit tests for `wire_stream.rs`.
 
 use super::*;
+use crate::providers::wire_fast::try_parse_fast_delta;
 use crate::tps_metrics::compute_decode_tokens;
 
 /// `OpenAI` Responses repeats a `function_call` in `response.completed` after
@@ -438,9 +439,7 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
 fn openai_responses_fast_path_handles_sequence_numbers_and_suppresses_duplicates() {
     let f1 = r#"{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Hello"}"#;
     let f2 = r#"{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"delta":" world"}"#;
-    assert!(
-        crate::providers::wire_fast::try_parse_fast_delta(ProviderDialect::OpenAi, f1).is_some()
-    );
+    assert!(try_parse_fast_delta(ProviderDialect::OpenAi, f1).is_some());
 
     let mut st = StreamState::default();
     let mut emitted = Vec::new();
@@ -468,18 +467,9 @@ fn gemini_fast_path_deduplicates_event_ids_and_terminal_summaries() {
     let summary = r#"{"event_type":"interaction.completed","event_id":"ev_5","interaction":{"id":"int_9","status":"completed","steps":[{"type":"thought","text":"plan done"},{"type":"text","text":"Hello world"}]}}"#;
 
     for fast_frame in [d1, d2, t1, t2] {
-        assert!(
-            crate::providers::wire_fast::try_parse_fast_delta(
-                ProviderDialect::GoogleGemini,
-                fast_frame
-            )
-            .is_some()
-        );
+        assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, fast_frame).is_some());
     }
-    assert!(
-        crate::providers::wire_fast::try_parse_fast_delta(ProviderDialect::GoogleGemini, summary)
-            .is_none()
-    );
+    assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, summary).is_none());
 
     let mut st = StreamState::default();
     let mut text_deltas = Vec::new();
@@ -506,20 +496,8 @@ fn gemini_structural_metadata_frames_bypass_fast_path() {
     let with_interaction_id = r#"{"event_type":"step.delta","interaction_id":"int_bg_1","status":"in_progress","delta":{"type":"text","text":"Hi"}}"#;
     let with_cont_token = r#"{"candidates":[{"content":{"parts":[{"text":" there"}]},"continuationToken":"tok_abc_123"}]}"#;
 
-    assert!(
-        crate::providers::wire_fast::try_parse_fast_delta(
-            ProviderDialect::GoogleGemini,
-            with_interaction_id
-        )
-        .is_none()
-    );
-    assert!(
-        crate::providers::wire_fast::try_parse_fast_delta(
-            ProviderDialect::GoogleGemini,
-            with_cont_token
-        )
-        .is_none()
-    );
+    assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, with_interaction_id).is_none());
+    assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, with_cont_token).is_none());
 
     let mut st = StreamState::default();
     for frame in [with_interaction_id, with_cont_token] {
@@ -544,18 +522,11 @@ fn chat_and_gemini_fast_path_accepts_null_finish_usage_and_default_tier() {
         r#"{"choices":[{"delta":{"content":" world"},"finish_reason": null}],"usage": null}"#;
     let gemini_nulls = r#"{"candidates":[{"content":{"parts":[{"text":"Hi"}],"role":"model"},"finishReason":null,"index":0}],"usageMetadata":null,"modelVersion":"test-chat-model"}"#;
 
-    let d1 = crate::providers::wire_fast::try_parse_fast_delta(
-        ProviderDialect::CustomOpenAi,
-        chat_nulls,
-    );
+    let d1 = try_parse_fast_delta(ProviderDialect::CustomOpenAi, chat_nulls);
     assert_eq!(d1.and_then(|d| d.text).as_deref(), Some("Hello"));
-    let d2 =
-        crate::providers::wire_fast::try_parse_fast_delta(ProviderDialect::OpenAi, chat_spaced);
+    let d2 = try_parse_fast_delta(ProviderDialect::OpenAi, chat_spaced);
     assert_eq!(d2.and_then(|d| d.text).as_deref(), Some(" world"));
-    let d3 = crate::providers::wire_fast::try_parse_fast_delta(
-        ProviderDialect::GoogleGemini,
-        gemini_nulls,
-    );
+    let d3 = try_parse_fast_delta(ProviderDialect::GoogleGemini, gemini_nulls);
     assert_eq!(d3.and_then(|d| d.text).as_deref(), Some("Hi"));
 }
 
@@ -589,7 +560,7 @@ fn fast_path_rejects_non_null_finish_usage_billed_tier_and_gemini_usage_metadata
     ];
     for (dialect, payload) in cases {
         assert!(
-            crate::providers::wire_fast::try_parse_fast_delta(dialect, payload).is_none(),
+            try_parse_fast_delta(dialect, payload).is_none(),
             "expected fast path rejection for {payload}"
         );
     }
