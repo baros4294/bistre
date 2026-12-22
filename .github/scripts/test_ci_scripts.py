@@ -996,6 +996,217 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         missing = run_guard([apk_name])
         self.assertNotEqual(missing.returncode, 0, msg="dist guard must reject missing checksum file")
 
+    def test_stitch_automerge_uses_temp_files_isolates_errors_and_handles_large_payload(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("actions/checkout", wf)
+        self.assertNotIn("pull_request_target", wf)
+        for forbidden_export in ("export PR_JSON=", "export COMMITS_JSON=", "export FILES_JSON="):
+            self.assertNotIn(forbidden_export, wf)
+        self.assertIn("schedule:", wf)
+        self.assertIn("cron:", wf)
+        self.assertIn("github.event_name == 'schedule'", wf)
+        self.assertIn("timeout-minutes: 15", wf)
+        self.assertIn("mktemp -d", wf)
+        self.assertIn('verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'', wf)
+        self.assertIn('::warning::PR #${number} evaluation failed', wf)
+
+        marker = 'verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'\n'
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        raw_lines = wf[start:end].splitlines()
+        validator_src = "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            def run_validator(pr: dict, commits: list[dict], files: list[dict]) -> str:
+                pr_p = tmp / "pr.json"
+                commits_p = tmp / "commits.json"
+                files_p = tmp / "files.json"
+                pr_p.write_text(json.dumps(pr), encoding="utf-8", newline="\n")
+                commits_p.write_text(json.dumps(commits), encoding="utf-8", newline="\n")
+                files_p.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+                proc = subprocess.run(
+                    [sys.executable, "-c", validator_src, str(pr_p), str(commits_p), str(files_p)],
+                    env={**os.environ, "REPO": "baros4294/bistre"},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return proc.stdout.strip()
+
+            base_pr = {
+                "state": "open",
+                "draft": False,
+                "title": "fix: workflow blockers",
+                "user": {"login": "google-labs-stitch[bot]"},
+                "base": {"ref": "main"},
+                "head": {"ref": "stitch/fix-blockers", "repo": {"full_name": "baros4294/bistre"}},
+                "labels": [],
+            }
+            base_commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+            large_files = [{"filename": "docs/example.txt", "patch": "+" + ("x" * 220_000)}]
+            self.assertEqual(
+                run_validator(base_pr, base_commits, large_files),
+                "ALLOW:verified Stitch PR (1 file(s))",
+            )
+            self.assertTrue(
+                run_validator({**base_pr, "draft": True}, base_commits, large_files).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    {**base_pr, "head": {"ref": "stitch/x", "repo": {"full_name": "evil/bistre"}}},
+                    base_commits,
+                    large_files,
+                ).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    {**base_pr, "labels": [{"name": "hold"}]},
+                    base_commits,
+                    large_files,
+                ).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    base_pr,
+                    [{"author": {"login": "outsider"}}],
+                    large_files,
+                ).startswith("REJECT:")
+            )
+            self.assertTrue(
+                run_validator(
+                    base_pr,
+                    base_commits,
+                    [{"filename": "Cargo.toml", "patch": '+version = "2.7.0"'}],
+                ).startswith("REJECT:")
+            )
+
+    def test_mutants_windows_job_installs_unzip_shim_before_install_action(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        marker = "\n  cargo-mutants-windows:\n"
+        self.assertIn(marker, mutants_yml)
+        win_job = mutants_yml.split(marker, 1)[1]
+        self.assertIn("runs-on: windows-2025", win_job)
+        shim_idx = win_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+        install_idx = win_job.index("uses: taiki-e/install-action@")
+        self.assertLess(shim_idx, install_idx)
+
+    def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        step_marker = "      - name: Run Android Kotlin unit tests\n"
+        next_step = "      - name: Publish Android arm64 summary\n"
+        step_block = ci_yml.split(step_marker, 1)[1].split(next_step, 1)[0]
+        self.assertNotIn("with-download-retry.sh", step_block)
+        self.assertIn("MavenArtifactFetcher", step_block)
+        self.assertIn("HttpURLConnection", step_block)
+        self.assertIn("SocketTimeoutException", step_block)
+        self.assertIn("UnknownHostException", step_block)
+        self.assertIn("max_attempts=3", step_block)
+
+        loop_start = step_block.index("          max_attempts=3\n")
+        loop_end = step_block.index('          echo "::endgroup::"\n', loop_start)
+        loop_lines = [
+            ln[10:] if ln.startswith(" " * 10) else ln
+            for ln in step_block[loop_start:loop_end].splitlines()
+        ]
+        harness = (
+            "set -euo pipefail\n"
+            'log_tmp="$(mktemp)"\n'
+            'trap \'rm -f "$log_tmp"\' EXIT\n'
+            + "\n".join(loop_lines)
+            + '\nexit "$rc"\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            sleep_stub = bin_dir / "sleep"
+            sleep_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
+            sleep_stub.chmod(0o755)
+
+            def run_case(mode: str) -> tuple[subprocess.CompletedProcess[str], int, list[str]]:
+                attempts_file = tmp / f"attempts-{mode}.txt"
+                attempts_file.write_text("0\n", encoding="utf-8", newline="\n")
+                args_file = tmp / f"args-{mode}.log"
+                args_file.write_text("", encoding="utf-8", newline="\n")
+                gradlew = tmp / "gradlew"
+                gradlew.write_text(
+                    "#!/usr/bin/env bash\n"
+                    f'n=$(( $(cat "{attempts_file}") + 1 ))\n'
+                    f'echo "$n" > "{attempts_file}"\n'
+                    f'printf "%s\\n" "$*" >> "{args_file}"\n'
+                    f'if [ "{mode}" = "transient" ] && [ "$n" -eq 1 ]; then\n'
+                    '  echo "org.robolectric.plugins.fetcher.MavenArtifactFetcher: java.io.IOException: HttpURLConnection failed" >&2\n'
+                    "  exit 1\n"
+                    f'elif [ "{mode}" = "transient" ]; then\n'
+                    "  exit 0\n"
+                    "else\n"
+                    '  echo "SecurityAndStorageTest > fails FAILED" >&2\n'
+                    "  exit 1\n"
+                    "fi\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                gradlew.chmod(0o755)
+                env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+                proc = subprocess.run(
+                    ["bash", "-c", harness],
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                invocations = [
+                    line for line in args_file.read_text(encoding="utf-8").splitlines() if line.strip()
+                ]
+                return proc, int(attempts_file.read_text(encoding="utf-8").strip()), invocations
+
+            ok_proc, ok_attempts, ok_invocations = run_case("transient")
+            self.assertEqual(ok_proc.returncode, 0, msg=ok_proc.stderr)
+            self.assertEqual(ok_attempts, 2)
+            self.assertIn(
+                "-Probolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2",
+                ok_invocations[0],
+            )
+            self.assertIn(
+                "-Probolectric.dependency.repo.url=https://repo1.maven.org/maven2",
+                ok_invocations[1],
+            )
+
+            fail_proc, fail_attempts, _ = run_case("assertion")
+            self.assertEqual(fail_proc.returncode, 1)
+            self.assertEqual(fail_attempts, 1)
+
+    def test_android_gradle_prestages_robolectric_sdks_offline(self) -> None:
+        root_gradle = (REPO_ROOT / "apps" / "bistre_app" / "android" / "build.gradle.kts").read_text(
+            encoding="utf-8"
+        )
+        app_gradle = (
+            REPO_ROOT / "apps" / "bistre_app" / "android" / "app" / "build.gradle.kts"
+        ).read_text(encoding="utf-8")
+        verification_xml = (
+            REPO_ROOT / "apps" / "bistre_app" / "android" / "gradle" / "verification-metadata.xml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("https://maven-central.storage-download.googleapis.com/maven2", root_gradle)
+        self.assertIn('includeModule("org.robolectric", "android-all-instrumented")', root_gradle)
+        self.assertIn("stageRobolectricSdks", app_gradle)
+        self.assertIn('"robolectric.dependency.dir"', app_gradle)
+        self.assertIn('"robolectric.offline"', app_gradle)
+        self.assertIn("14-robolectric-10818077-i7", app_gradle)
+        self.assertIn("15-robolectric-12650502-i7", app_gradle)
+        self.assertIn(
+            'group="org.robolectric" name="android-all-instrumented" version="14-robolectric-10818077-i7"',
+            verification_xml,
+        )
+        self.assertIn(
+            'group="org.robolectric" name="android-all-instrumented" version="15-robolectric-12650502-i7"',
+            verification_xml,
+        )
+
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
     SCRIPT_PATH = SCRIPTS_DIR / "verify_release_manifest.py"

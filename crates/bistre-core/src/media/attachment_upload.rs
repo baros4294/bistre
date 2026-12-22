@@ -26,7 +26,9 @@ const MAX_CONCURRENT_UPLOADS: usize = 4;
 
 /// Polls all futures concurrently in-place (supporting borrowed lifetimes) and returns outputs
 /// in original input order. Dropping the returned future immediately cancels all pending work.
-pub(super) async fn join_all_ordered<F: Future>(futs: Vec<F>) -> Vec<F::Output> {
+pub(crate) async fn join_all_ordered<F: Future>(
+    futs: impl IntoIterator<Item = F>,
+) -> Vec<F::Output> {
     let mut pending: Vec<Option<Pin<Box<F>>>> =
         futs.into_iter().map(|f| Some(Box::pin(f))).collect();
     let mut results: Vec<Option<F::Output>> = (0..pending.len()).map(|_| None).collect();
