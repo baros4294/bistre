@@ -47,6 +47,20 @@ const fn default_max_checks() -> u32 {
 /// The user turn a work check sends for an explicit open goal.
 pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work so far with the goal. If any part is unfinished or unchecked, continue it now. If every part is done and checked, call `goal_complete`.";
 
+fn load_settings_or_warn(
+    storage: &StorageHandle,
+    thread_id: &str,
+    msg: &str,
+) -> Option<bistre_protocol::AppSettings> {
+    match storage.load_settings() {
+        Ok(settings) => Some(settings),
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), thread_id, "{msg}");
+            None
+        }
+    }
+}
+
 /// Whether Persistent Mode is active for `thread_id` (per-thread override in `kv_meta`, falling
 /// back to global `AppSettings.persistent_mode`, default `true`).
 #[must_use]
@@ -59,24 +73,18 @@ pub fn is_persistent_mode(storage: &StorageHandle, thread_id: &str) -> bool {
             _ => {}
         },
         Ok(None) => {}
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "persistent mode override unreadable; falling back to global setting"
-            );
-        }
+        Err(err) => tracing::warn!(
+            key = err.key.as_key(),
+            thread_id,
+            "persistent mode override unreadable; falling back to global setting"
+        ),
     }
-    match storage.load_settings() {
-        Ok(settings) => settings.persistent_mode,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "settings unreadable for persistent mode; defaulting to false fail-closed"
-            );
-            false
-        }
-    }
+    load_settings_or_warn(
+        storage,
+        thread_id,
+        "settings unreadable for persistent mode; defaulting to false fail-closed",
+    )
+    .is_some_and(|s| s.persistent_mode)
 }
 
 /// The goal set for one chat (strictly distinct from `todo_write` working checklists).
@@ -305,17 +313,8 @@ fn effective_trust_allows_goal(storage: &StorageHandle, thread_id: &str) -> bool
             return false;
         }
     }
-    match storage.load_settings() {
-        Ok(settings) => settings.trust_preset != TrustPreset::Off,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "goal trust settings unreadable"
-            );
-            false
-        }
-    }
+    load_settings_or_warn(storage, thread_id, "goal trust settings unreadable")
+        .is_some_and(|s| s.trust_preset != TrustPreset::Off)
 }
 
 /// The open goal that runs work toward: set, not complete, and in `ThreadMode::Act`.

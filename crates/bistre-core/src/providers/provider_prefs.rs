@@ -43,11 +43,10 @@ fn parse_output_kind(raw: &str) -> Option<ModalitySet> {
 impl ModelOverride {
     fn from_json(val: &Value) -> Self {
         let pos_u32 = |name: &str| {
-            let n = val.get(name).and_then(Value::as_u64).filter(|&n| n > 0)?;
-            let Ok(v) = u32::try_from(n) else {
-                return None;
-            };
-            Some(v)
+            val.get(name)
+                .and_then(Value::as_u64)
+                .filter(|&n| n > 0)
+                .and_then(|n| crate::ok_opt(u32::try_from(n)))
         };
         let price = |name: &str| {
             val.get(name)
@@ -98,33 +97,17 @@ impl ModelOverride {
                 }
             }
         };
-        if let Some(v) = self.input_per_mtok {
-            rates.input_per_mtok = v;
-        }
-        if let Some(v) = self.output_per_mtok {
-            rates.output_per_mtok = v;
-        }
-        if let Some(v) = self.cached_input_per_mtok {
-            rates.cached_input_per_mtok = Some(v);
-        }
-        if let Some(v) = self.cache_write_per_mtok {
-            rates.cache_write_per_mtok = Some(v);
-        }
-        if let Some(v) = self.cache_write_1h_per_mtok {
-            rates.cache_write_1h_per_mtok = Some(v);
-        }
-        if let Some(v) = self.reasoning_per_mtok {
-            rates.reasoning_per_mtok = Some(v);
-        }
-        if let Some(v) = self.context_tokens {
-            rates.context_tokens = Some(v);
-        }
-        if let Some(v) = self.max_output_tokens {
-            rates.max_output_tokens = Some(v);
-        }
-        if let Some(m) = self.output_modalities {
-            rates.output_modalities = Some(m);
-        }
+        rates.input_per_mtok = self.input_per_mtok.unwrap_or(rates.input_per_mtok);
+        rates.output_per_mtok = self.output_per_mtok.unwrap_or(rates.output_per_mtok);
+        rates.cached_input_per_mtok = self.cached_input_per_mtok.or(rates.cached_input_per_mtok);
+        rates.cache_write_per_mtok = self.cache_write_per_mtok.or(rates.cache_write_per_mtok);
+        rates.cache_write_1h_per_mtok = self
+            .cache_write_1h_per_mtok
+            .or(rates.cache_write_1h_per_mtok);
+        rates.reasoning_per_mtok = self.reasoning_per_mtok.or(rates.reasoning_per_mtok);
+        rates.context_tokens = self.context_tokens.or(rates.context_tokens);
+        rates.max_output_tokens = self.max_output_tokens.or(rates.max_output_tokens);
+        rates.output_modalities = self.output_modalities.or(rates.output_modalities);
         Some(rates)
     }
 }
@@ -395,12 +378,9 @@ pub(crate) fn load_provider_overrides(
     provider_id: &str,
 ) -> BistreResult<ProviderRequestOverrides> {
     let key = format!("provider.overrides:{provider_id}");
-    let Some(raw) = storage.get_kv_meta(&key)? else {
+    let Some(raw) = storage.get_kv_meta(&key)?.filter(|s| !s.trim().is_empty()) else {
         return Ok(ProviderRequestOverrides::default());
     };
-    if raw.trim().is_empty() {
-        return Ok(ProviderRequestOverrides::default());
-    }
     let val: Value = serde_json::from_str(&raw).map_err(|_| {
         crate::diag_err(
             DiagnosticKey::ProviderHeadersInvalid,

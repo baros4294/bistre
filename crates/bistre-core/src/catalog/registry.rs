@@ -339,32 +339,26 @@ impl ModelRates {
     #[must_use]
     pub(crate) fn tier_reserve_bps(&self, tier: bistre_protocol::ServiceTier) -> u64 {
         let tiers = self.tiers.as_deref();
+        let ratio = |rate: Option<i64>, default: u64, min: u64| {
+            rate.filter(|_| self.input_per_mtok > 0)
+                .and_then(|r| {
+                    crate::ok_opt(u64::try_from(
+                        (i128::from(r) * 10_000) / i128::from(self.input_per_mtok),
+                    ))
+                })
+                .unwrap_or(default)
+                .max(min)
+        };
         match tier {
             bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Standard => 10_000,
             bistre_protocol::ServiceTier::Flex => {
-                if let (Some(fi), true) = (
-                    tiers.and_then(|t| t.flex_input_per_mtok),
-                    self.input_per_mtok > 0,
-                ) {
-                    u64::try_from((i128::from(fi) * 10_000) / i128::from(self.input_per_mtok))
-                        .unwrap_or(5_000)
-                        .max(1)
-                } else {
-                    5_000
-                }
+                ratio(tiers.and_then(|t| t.flex_input_per_mtok), 5_000, 1)
             }
-            bistre_protocol::ServiceTier::Priority => {
-                if let (Some(pi), true) = (
-                    tiers.and_then(|t| t.priority_input_per_mtok),
-                    self.input_per_mtok > 0,
-                ) {
-                    u64::try_from((i128::from(pi) * 10_000) / i128::from(self.input_per_mtok))
-                        .unwrap_or(20_000)
-                        .max(10_000)
-                } else {
-                    20_000
-                }
-            }
+            bistre_protocol::ServiceTier::Priority => ratio(
+                tiers.and_then(|t| t.priority_input_per_mtok),
+                20_000,
+                10_000,
+            ),
             bistre_protocol::ServiceTier::Fast => {
                 u64::from(tiers.and_then(|t| t.fast_speed_bps).unwrap_or(10_000)).max(10_000)
             }
@@ -385,56 +379,54 @@ impl ModelRates {
         } else {
             usage.input_tokens
         };
-        let long_ctx = tiers
-            .and_then(|t| t.long_context_threshold_tokens)
-            .is_some_and(|thr| prompt_tokens > thr);
-        let mut in_rate = if long_ctx {
-            tiers
-                .and_then(|t| t.long_context_input_per_mtok)
-                .unwrap_or(self.input_per_mtok)
-        } else {
-            self.input_per_mtok
-        };
-        let mut out_rate = if long_ctx {
-            tiers
-                .and_then(|t| t.long_context_output_per_mtok)
-                .unwrap_or(self.output_per_mtok)
-        } else {
-            self.output_per_mtok
-        };
-        let read_rate = if long_ctx {
-            tiers
-                .and_then(|t| t.long_context_cached_input_per_mtok)
-                .or(self.cached_input_per_mtok)
-        } else {
-            self.cached_input_per_mtok
-        };
-        let write_rate = if long_ctx {
-            tiers
-                .and_then(|t| t.long_context_cache_write_per_mtok)
-                .or(self.cache_write_per_mtok)
-        } else {
-            self.cache_write_per_mtok
-        };
+        let long_tiers = tiers.filter(|t| {
+            t.long_context_threshold_tokens
+                .is_some_and(|thr| prompt_tokens > thr)
+        });
+        let mut in_rate = long_tiers
+            .and_then(|t| t.long_context_input_per_mtok)
+            .unwrap_or(self.input_per_mtok);
+        let mut out_rate = long_tiers
+            .and_then(|t| t.long_context_output_per_mtok)
+            .unwrap_or(self.output_per_mtok);
+        let read_rate = long_tiers
+            .and_then(|t| t.long_context_cached_input_per_mtok)
+            .or(self.cached_input_per_mtok);
+        let write_rate = long_tiers
+            .and_then(|t| t.long_context_cache_write_per_mtok)
+            .or(self.cache_write_per_mtok);
         let mut scale_bps: u128 = 10_000;
-        let prio_in = tiers.and_then(|t| t.priority_input_per_mtok);
-        let prio_out = tiers.and_then(|t| t.priority_output_per_mtok);
-        let flex_in = tiers.and_then(|t| t.flex_input_per_mtok);
-        let flex_out = tiers.and_then(|t| t.flex_output_per_mtok);
+        let apply_tier = |in_opt: Option<i64>,
+                          out_opt: Option<i64>,
+                          fallback_bps: u128,
+                          in_r: &mut i64,
+                          out_r: &mut i64,
+                          bps: &mut u128| {
+            if in_opt.is_some() || out_opt.is_some() {
+                *in_r = in_opt.unwrap_or(*in_r);
+                *out_r = out_opt.unwrap_or(*out_r);
+            } else {
+                *bps = fallback_bps;
+            }
+        };
         if usage.priority_tier {
-            if prio_in.is_some() || prio_out.is_some() {
-                in_rate = prio_in.unwrap_or(in_rate);
-                out_rate = prio_out.unwrap_or(out_rate);
-            } else {
-                scale_bps = 20_000;
-            }
+            apply_tier(
+                tiers.and_then(|t| t.priority_input_per_mtok),
+                tiers.and_then(|t| t.priority_output_per_mtok),
+                20_000,
+                &mut in_rate,
+                &mut out_rate,
+                &mut scale_bps,
+            );
         } else if usage.flex_tier {
-            if flex_in.is_some() || flex_out.is_some() {
-                in_rate = flex_in.unwrap_or(in_rate);
-                out_rate = flex_out.unwrap_or(out_rate);
-            } else {
-                scale_bps = 5_000;
-            }
+            apply_tier(
+                tiers.and_then(|t| t.flex_input_per_mtok),
+                tiers.and_then(|t| t.flex_output_per_mtok),
+                5_000,
+                &mut in_rate,
+                &mut out_rate,
+                &mut scale_bps,
+            );
         }
         if usage.fast_speed
             && let Some(bps) = tiers.and_then(|t| t.fast_speed_bps)
@@ -536,13 +528,9 @@ pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
     if t.is_empty() || t.starts_with('-') {
         return None;
     }
-    let (mantissa, exp) = if let Some((m, e)) = t.split_once(['e', 'E']) {
-        let Ok(exp) = e.parse::<i32>() else {
-            return None;
-        };
-        (m, exp)
-    } else {
-        (t, 0)
+    let (mantissa, exp) = match t.split_once(['e', 'E']) {
+        Some((m, e)) => (m, crate::ok_opt(e.parse::<i32>())?),
+        None => (t, 0),
     };
     let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     if !int_part
@@ -554,23 +542,15 @@ pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
     }
     let digits = format!("{int_part}{frac_part}");
     // A catalog number's exponent is untrusted: overflow makes the price unknown.
-    let (Ok(frac_len), Ok(scale_i32)) = (i32::try_from(frac_part.len()), i32::try_from(scale))
-    else {
-        return None;
-    };
-    let shift = scale_i32.checked_add(exp)?.checked_sub(frac_len)?;
+    let shift = crate::ok_opt(i32::try_from(scale))?
+        .checked_add(exp)?
+        .checked_sub(crate::ok_opt(i32::try_from(frac_part.len()))?)?;
     let significant = digits.trim_start_matches('0');
     let mut value: i128 = if significant.is_empty() {
-        0
-    } else if let Ok(v) = significant.parse::<i128>() {
-        v
-    } else {
-        return None;
-    };
-    // Zero never overflows or reaches zero, so the loops below would run `shift` times.
-    if value == 0 {
         return Some(0);
-    }
+    } else {
+        crate::ok_opt(significant.parse::<i128>())?
+    };
     if shift >= 0 {
         for _ in 0..shift {
             value = value.checked_mul(10)?;
@@ -583,10 +563,7 @@ pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
             }
         }
     }
-    let Ok(v) = i64::try_from(value) else {
-        return None;
-    };
-    Some(v)
+    crate::ok_opt(i64::try_from(value))
 }
 
 /// One model as one source lists it.
