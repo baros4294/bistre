@@ -228,7 +228,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                     ? theme.hoverTint
                     : theme.bgCanvas.withValues(alpha: 0.6),
                 radius: BistreRadius.chip,
-                border: focused ? theme.accentBrass : theme.borderHairline,
+                border: focused ? theme.accentBrass : theme.borderControl,
                 child: BistreSpacing.xy(8, 5).pad(
                   Row(
                     mainAxisSize: MainAxisSize.min,
