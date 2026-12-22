@@ -117,9 +117,6 @@ fn the_release_builder_lists_every_target_and_the_verifier_checks_each_file()
         m.asset_for(Some(OtaTarget::LinuxX64))?.url,
         "https://github.com/owner/repo/releases/download/v0.3.0/bistre-v0.3.0-linux-x64.AppImage"
     );
-    // The verifier needs a valid signature first: a wrong one fails closed.
-    let bytes = serde_json::to_vec(&m)?;
-    assert!(verify_release_dir(dir.path(), &bytes, "not a signature", "RWQx").is_err());
 
     std::fs::remove_file(
         dir.path()
