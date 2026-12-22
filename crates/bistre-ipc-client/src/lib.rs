@@ -11,6 +11,7 @@
 
 pub mod client;
 pub mod framing;
+mod handshake;
 pub mod locks;
 pub mod pool;
 mod pool_reader;
@@ -19,3 +20,6 @@ pub mod relaunch;
 
 pub(crate) use locks::emit_event;
 pub use locks::{CORE_VERSION, DaemonRelauncher, SUBSCRIBE_EVENTS};
+
+#[cfg(test)]
+mod upgrade_tests;

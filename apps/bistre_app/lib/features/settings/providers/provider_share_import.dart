@@ -261,10 +261,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final pasted = data?.text?.trim() ?? '';
     if (!mounted || pasted.isEmpty) return;
-    _code.value = TextEditingValue(
-      text: pasted,
-      selection: TextSelection.collapsed(offset: pasted.length),
-    );
+    _code.setTextCollapsed(pasted);
     setState(() {
       _failed = false;
       _confirmKeyImport = false;
