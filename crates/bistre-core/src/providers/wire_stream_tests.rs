@@ -580,3 +580,72 @@ fn fast_path_rejects_non_null_finish_usage_billed_tier_and_gemini_usage_metadata
     assert_eq!(st.out.usage.input_tokens, 12);
     assert_eq!(st.out.usage.output_tokens, 2);
 }
+
+#[test]
+fn anthropic_plain_json_thinking_and_mixed_content_blocks_stay_isolated() {
+    use crate::wire_parse::{extract_sse_delta, extract_sse_thinking_delta};
+
+    let thinking_only = r#"{"type":"message","content":[{"type":"thinking","thinking":"step 1; "},{"type":"thinking","thinking":"step 2"}]}"#;
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, thinking_only).as_deref(),
+        Some("step 1; step 2")
+    );
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, thinking_only),
+        None
+    );
+
+    let mixed = r#"{"type":"message","content":[{"type":"thinking","thinking":"plan A"},{"type":"text","text":"Hello, "},{"type":"thinking","thinking":" + B"},{"type":"text","text":"world!"}]}"#;
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, mixed).as_deref(),
+        Some("plan A + B")
+    );
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, mixed).as_deref(),
+        Some("Hello, world!")
+    );
+
+    let empty_delta = r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":""}}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, empty_delta).as_deref(),
+        Some("")
+    );
+    let empty_thinking_delta =
+        r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":""}}"#;
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, empty_thinking_delta).as_deref(),
+        Some("")
+    );
+
+    let empty_message = r#"{"type":"message","content":[{"type":"text","text":""},{"type":"thinking","thinking":""}]}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, empty_message),
+        None
+    );
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, empty_message),
+        None
+    );
+}
+
+#[test]
+fn anthropic_delta_requires_both_frame_and_delta_type() {
+    use crate::wire_parse::{extract_sse_delta, extract_sse_thinking_delta};
+
+    let wrong_frame_type =
+        r#"{"type":"message_delta","delta":{"type":"text_delta","text":"ignored"}}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, wrong_frame_type),
+        None
+    );
+
+    let wrong_delta_type = r#"{"type":"content_block_delta","delta":{"type":"other_delta","text":"ignored","thinking":"ignored"}}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, wrong_delta_type),
+        None
+    );
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, wrong_delta_type),
+        None
+    );
+}
