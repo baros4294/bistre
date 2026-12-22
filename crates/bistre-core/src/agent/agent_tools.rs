@@ -501,7 +501,7 @@ pub(crate) async fn dispatch_with_progress(
             events_tx,
             &services.subagent_registry,
             &services.bg_tasks,
-            crate::agent::subagent::control::ControlActor::Parent,
+            crate::agent::subagent::control::ControlActor::Parent { thread_id, run_id },
             &req,
         )?;
         let out_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());

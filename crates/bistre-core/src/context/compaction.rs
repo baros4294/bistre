@@ -41,9 +41,7 @@ pub(crate) use turn_groups::{
 pub(crate) use turn_groups::{enforce_role_alternation, enforce_role_alternation_with};
 
 /// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
-pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
-    count_tokens(text)
-}
+pub(crate) use crate::tokenizer::count_tokens as estimate_tokens_for_text;
 
 /// Exact offline BPE token count (`o200k_base` universal tokenizer).
 pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
@@ -431,10 +429,9 @@ pub(crate) fn create_reversible_compaction(
         kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
         split_group = g_idx;
     }
-    let split_idx = (split_group > 0)
-        .then(|| groups.get(split_group).map(|&(s, _)| s))
-        .flatten()
-        .filter(|&i| i > 0);
+    let split_idx = groups
+        .get(split_group)
+        .and_then(|&(s, _)| (split_group > 0 && s > 0).then_some(s));
     let Some((to_compact, [first_kept, ..])) = split_idx.and_then(|i| regular.split_at_checked(i))
     else {
         return Err(crate::err_invalid("not_enough_messages_to_compact"));

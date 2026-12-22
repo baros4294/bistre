@@ -251,6 +251,23 @@ fn find_casefold_char_range(content: &str, needle_lower: &str) -> (usize, usize)
     }
 }
 
+/// Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) for safe text and attribute interpolation.
+#[must_use]
+pub fn escape_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

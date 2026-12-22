@@ -153,6 +153,24 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     clean_segments.iter().any(|s| is_forbidden_filename(s))
 }
 
+/// Returns `true` when any path-bearing argument (including `rel_path` and `skill_resource`
+/// `slug`) targets a forbidden secret or traversal path.
+#[must_use]
+pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value) -> bool {
+    let str_arg = |key| args.get(key).and_then(serde_json::Value::as_str);
+    let blocked_slug = tool_name == "skill_resource"
+        && str_arg("slug").is_some_and(|s| match s.trim().split_once(':') {
+            Some((p, short)) => is_forbidden_secret_path(p) || is_forbidden_secret_path(short),
+            None => is_forbidden_secret_path(s),
+        });
+    blocked_slug
+        || (tool_name != "skill_load"
+            && ["path", "file_path", "from", "to", "rel_path"]
+                .into_iter()
+                .filter_map(str_arg)
+                .any(is_forbidden_secret_path))
+}
+
 fn is_forbidden_filename(win_clean_lower: &str) -> bool {
     if FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
         || win_clean_lower.starts_with(".env.")

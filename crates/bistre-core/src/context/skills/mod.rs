@@ -148,11 +148,7 @@ pub(crate) fn serialize_safe_frontmatter(
     serialize_skill_frontmatter(&SkillFrontmatter {
         name: name.to_owned(),
         description: description.to_owned(),
-        globs: Vec::new(),
-        triggers: Vec::new(),
-        allowed_tools: Vec::new(),
-        disable_model_invocation: false,
-        read_only: false,
+        ..SkillFrontmatter::default()
     })
 }
 
@@ -373,30 +369,24 @@ pub(crate) fn format_unloaded_skills_overlay(unloaded: &[String]) -> Option<Stri
 }
 
 pub(super) fn load_string_set(storage: &StorageHandle, key: &str) -> BistreResult<HashSet<String>> {
-    let Some(raw) = storage.get_kv_meta(key)? else {
-        return Ok(HashSet::new());
-    };
-    let parsed: Vec<String> = match serde_json::from_str(&raw) {
-        Ok(list) => list,
-        Err(err) => {
-            tracing::warn!(%err, key, "malformed skill string-set metadata");
-            Vec::new()
-        }
-    };
-    Ok(parsed.into_iter().collect())
+    load_kv_json(storage, key)
 }
 
 fn load_bool_map(storage: &StorageHandle, key: &str) -> BistreResult<HashMap<String, bool>> {
+    load_kv_json(storage, key)
+}
+
+fn load_kv_json<T: serde::de::DeserializeOwned + Default>(
+    storage: &StorageHandle,
+    key: &str,
+) -> BistreResult<T> {
     let Some(raw) = storage.get_kv_meta(key)? else {
-        return Ok(HashMap::new());
+        return Ok(T::default());
     };
-    match serde_json::from_str(&raw) {
-        Ok(map) => Ok(map),
-        Err(err) => {
-            tracing::warn!(%err, key, "malformed skill override map metadata");
-            Ok(HashMap::new())
-        }
-    }
+    Ok(serde_json::from_str(&raw).unwrap_or_else(|err| {
+        tracing::warn!(%err, key, "malformed skill metadata");
+        T::default()
+    }))
 }
 
 #[cfg(test)]

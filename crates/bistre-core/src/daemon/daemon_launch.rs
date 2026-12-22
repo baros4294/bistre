@@ -62,7 +62,7 @@ pub async fn open_desktop_engine(
     // Serialize cold-start daemon launches across processes to prevent WriterLock races (`A-083`).
     let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-    let mut initial_health = probe_and_settle_daemon(&endpoint).await?;
+    let mut initial_health = probe_and_settle_daemon(&endpoint, &dir).await?;
     if let Some(exe) = daemon_exe {
         if initial_health.is_none() {
             match bistre_crypto::containment::spawn_detached_daemon(&exe, &dir) {

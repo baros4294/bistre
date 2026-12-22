@@ -71,13 +71,6 @@ class _FolioComposerState extends State<FolioComposer> {
   String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
-  void _setComposerText(String text) {
-    _textController.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
   /// an inserted skill), updates the saved draft. A restored draft is not saved back.
   void _onComposerTextChanged() {
@@ -108,18 +101,7 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _handleTextChanged(String text) {
-    final trimmedStart = text.trimLeft();
-    String nextTrigger = '', nextQuery = '';
-    if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
-      nextTrigger = '/';
-      nextQuery = trimmedStart.substring(1);
-    } else {
-      final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
-      if (match != null) {
-        nextTrigger = '@';
-        nextQuery = match.group(1) ?? '';
-      }
-    }
+    final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
@@ -140,7 +122,9 @@ class _FolioComposerState extends State<FolioComposer> {
     final ctrl = widget.controller;
     _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(_textController.text.replaceFirst(_mentionTailRe, ''));
+      _textController.setTextCollapsed(
+        _textController.text.replaceFirst(_mentionTailRe, ''),
+      );
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -156,7 +140,9 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(_textController.text.replaceFirst(_mentionTailRe, token));
+    _textController.setTextCollapsed(
+      _textController.text.replaceFirst(_mentionTailRe, token),
+    );
     widget.focusNode.requestFocus();
   }
 
@@ -197,7 +183,9 @@ class _FolioComposerState extends State<FolioComposer> {
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
     final restored = widget.controller.restoredDraft;
     _lastDraftText = restored;
-    if (_textController.text != restored) _setComposerText(restored);
+    if (_textController.text != restored) {
+      _textController.setTextCollapsed(restored);
+    }
   }
 
   /// Adds a drafted reply after the text already typed (a blank line between), never
@@ -208,7 +196,9 @@ class _FolioComposerState extends State<FolioComposer> {
     if (isImeComposing(_textController.value)) return;
     _syncedInsertEpoch = insert.epoch;
     final typed = _textController.text.trimRight();
-    _setComposerText(typed.isEmpty ? insert.text : '$typed\n\n${insert.text}');
+    _textController.setTextCollapsed(
+      typed.isEmpty ? insert.text : '$typed\n\n${insert.text}',
+    );
   }
 
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
@@ -225,7 +215,9 @@ class _FolioComposerState extends State<FolioComposer> {
     if (current == sent) {
       _textController.value = TextEditingValue.empty;
     } else if (current.startsWith(sent)) {
-      _setComposerText(current.substring(sent.length).trimLeft());
+      _textController.setTextCollapsed(
+        current.substring(sent.length).trimLeft(),
+      );
     }
   }
 
@@ -237,7 +229,7 @@ class _FolioComposerState extends State<FolioComposer> {
     }
     final cur = _textController.text;
     final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
-    _setComposerText(next);
+    _textController.setTextCollapsed(next);
     _handleTextChanged(next);
   }
 
@@ -340,7 +332,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -355,26 +347,26 @@ class _FolioComposerState extends State<FolioComposer> {
 
     final info = ctrl.activeModelInfo;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    Widget attachButton() => BistreIconButton(
-      icon: BistreUiIcon.paperclip,
-      size: 15,
-      dimension: 30,
-      semanticsLabel: attachLabel,
-      onPressed: () => unawaited(
-        ctrl.pickComposerAttachment(
-          title: attachLabel,
-          filterLabel: attachLabel,
+    List<Widget> baseLeadingButtons() => <Widget>[
+      BistreIconButton(
+        icon: BistreUiIcon.paperclip,
+        size: 15,
+        dimension: 30,
+        semanticsLabel: attachLabel,
+        onPressed: () => unawaited(
+          ctrl.pickComposerAttachment(
+            title: attachLabel,
+            filterLabel: attachLabel,
+          ),
         ),
       ),
-    );
-    Widget promptsButton() =>
-        buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
+      buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
+      ComposerFolderButton(controller: ctrl),
+    ];
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          attachButton(),
-          promptsButton(),
-          ComposerFolderButton(controller: ctrl),
+          ...baseLeadingButtons(),
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
@@ -542,7 +534,7 @@ class _FolioComposerState extends State<FolioComposer> {
                               quote: quote,
                               onClear: ctrl.clearQuote,
                             ),
-                          if (_triggerPrefix.isNotEmpty) ...[
+                          if (_triggerPrefix.isNotEmpty)
                             ListenableBuilder(
                               listenable: ctrl.catalog,
                               builder: (context, _) {
@@ -579,7 +571,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                 );
                               },
                             ),
-                          ],
                           if (ctrl.attachments.isNotEmpty) ...[
                             BistreSpacing.steb(
                               BistreSpacing.s12,
@@ -622,14 +613,13 @@ class _FolioComposerState extends State<FolioComposer> {
                                       final limit =
                                           breakdown.limitTokens ??
                                           ctrl.activeContextLimitOrFetch;
-                                      final gaugeFraction =
-                                          (limit == null || limit <= 0)
-                                          ? 0.0
-                                          : breakdown.totalSent / limit;
                                       final showGaugeInline =
-                                          gaugeFraction >= 0.75 ||
-                                          (limit != null &&
+                                          limit != null &&
+                                          ((limit > 0 &&
+                                                  breakdown.totalSent / limit >=
+                                                      0.75) ||
                                               breakdown.totalSent > limit);
+                                      final minRowH = 36 * iconScaleOf(context);
                                       return Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.end,
@@ -655,7 +645,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               width: BistreSpacing.s8,
                                             ),
                                             SizedBox(
-                                              height: 36 * iconScaleOf(context),
+                                              height: minRowH,
                                               child: gaugeFor(true).centered,
                                             ),
                                           ],
@@ -667,10 +657,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                                 AlignmentDirectional
                                                     .centerStart,
                                               )
-                                              .constrain(
-                                                minHeight:
-                                                    36 * iconScaleOf(context),
-                                              )
+                                              .constrain(minHeight: minRowH)
                                               .exp,
                                           const SizedBox(
                                             width: BistreSpacing.s4,
@@ -688,43 +675,22 @@ class _FolioComposerState extends State<FolioComposer> {
                                                       .trim()
                                                       .isNotEmpty ||
                                                   ctrl.attachments.isNotEmpty;
-                                              return Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                spacing: 4,
-                                                children: [
-                                                  if (ctrl.isStreaming &&
-                                                      hasText)
-                                                    EngravedButton(
-                                                      label: l10n.t(
-                                                        L10nKey
-                                                            .composerSteerNowAction,
-                                                      ),
-                                                      compact: true,
-                                                      onPressed: () =>
-                                                          unawaited(
-                                                            _steerNow(),
-                                                          ),
-                                                    ),
-                                                  ComposerSendActions(
-                                                    streaming: ctrl.isStreaming,
-                                                    hasText: hasText,
-                                                    dictating:
-                                                        ctrl.dictatingActive,
-                                                    canDictate:
-                                                        BistreDesktopHost
-                                                            .canDictate,
-                                                    onSend: () => unawaited(
-                                                      _submit(
-                                                        fromSendButton: true,
-                                                      ),
-                                                    ),
-                                                    onStop: () => unawaited(
-                                                      ctrl.cancelStreaming(),
-                                                    ),
-                                                    onDictate: () =>
-                                                        unawaited(_dictate()),
-                                                  ),
-                                                ],
+                                              return ComposerSendActions(
+                                                streaming: ctrl.isStreaming,
+                                                hasText: hasText,
+                                                dictating: ctrl.dictatingActive,
+                                                canDictate: BistreDesktopHost
+                                                    .canDictate,
+                                                onSend: () => unawaited(
+                                                  _submit(fromSendButton: true),
+                                                ),
+                                                onSteerNow: () =>
+                                                    unawaited(_steerNow()),
+                                                onStop: () => unawaited(
+                                                  ctrl.cancelStreaming(),
+                                                ),
+                                                onDictate: () =>
+                                                    unawaited(_dictate()),
                                               );
                                             },
                                           ),
@@ -754,13 +720,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           children: [
-                                            attachButton(),
-                                            promptsButton(),
-                                            ComposerFolderButton(
-                                              controller: ctrl,
-                                            ),
+                                            ...baseLeadingButtons(),
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              liveButton(),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
