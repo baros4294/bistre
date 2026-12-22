@@ -32,6 +32,7 @@ Widget _sidebarRowFrame(
   required List<Widget> actions,
   FocusNode? focusNode,
   Widget? restBadge,
+  Widget? statusMark,
   bool hideActions = false,
 }) => BistreActionRow(
   selected: isSelected,
@@ -65,6 +66,7 @@ Widget _sidebarRowFrame(
               onTap: onTap,
               builder: (_, _, _) => leading,
             ).exp,
+            ?statusMark,
             if (!hideActions)
               RestAccessibleActions(
                 visible: showActions,
@@ -220,6 +222,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final title = widget.thread.title;
     final entries = widget.selectionMode
         ? const <ContextMenuEntry>[]
         : buildThreadContextMenuEntries(
@@ -249,8 +252,11 @@ class _ThreadListTileState extends State<ThreadListTile> {
             forceShowActions: widget.isConfirmingDelete || menuOpen,
             hideActions: widget.selectionMode,
             padding: BistreSpacing.steb(10, 8, 6, 8),
-            semanticsLabel: widget.thread.title,
+            semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
             onTap: widget.onTap,
+            statusMark: widget.runState != ThreadRunState.idle
+                ? _runStateMark(theme, l10n, widget.runState)
+                : null,
             leading: Row(
               children: [
                 if (widget.selectionMode)
@@ -288,8 +294,6 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       InkText.caption(sub, singleLine: true),
                   ],
                 ).exp,
-                if (widget.runState != ThreadRunState.idle)
-                  _runStateMark(theme, l10n, widget.runState),
               ],
             ),
             actions: [
@@ -334,7 +338,6 @@ Widget quietSidebarAction(
 }) => BistreInteractive(
   selected: selected,
   semanticsLabel: label,
-  excludeSemantics: true,
   onTap: onTap,
   builder: (_, hovered, _) => bistrePanel(
     selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),

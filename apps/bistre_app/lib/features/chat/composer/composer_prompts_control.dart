@@ -318,6 +318,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   ) {
     final theme = BistreTheme.of(context);
     final varCount = extractPromptVariables(prompt.body).length;
+    final varsLabel = varCount > 0
+        ? l10n.t(L10nKey.composerPromptsVarsBadge, {'count': varCount})
+        : null;
     final subtitle = prompt.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     return Row(
       children: [
@@ -326,7 +329,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
             _popover.hide();
             widget.onSelectPrompt(prompt);
           },
-          semanticsLabel: prompt.title,
+          semanticsLabel: joinSemanticsLabel(prompt.title, varsLabel, subtitle),
           builder: (_, hovered, _) => bistrePanel(
             hovered ? theme.hoverTint : null,
             radius: BistreRadius.control,
@@ -345,13 +348,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                             : theme.inkPrimary,
                         singleLine: true,
                       ).exp,
-                      if (varCount > 0)
-                        InkText.caption(
-                          l10n.t(L10nKey.composerPromptsVarsBadge, {
-                            'count': varCount,
-                          }),
-                          color: theme.accentBrass,
-                        ),
+                      if (varsLabel != null)
+                        InkText.caption(varsLabel, color: theme.accentBrass),
                     ],
                   ),
                   if (subtitle.isNotEmpty)

@@ -212,7 +212,8 @@ class QuickAskAttachmentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      constraints: const BoxConstraints(minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: theme.bgCanvas,
         borderRadius: BorderRadius.circular(BistreRadius.r6),
@@ -220,6 +221,7 @@ class QuickAskAttachmentChip extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: 4,
         children: <Widget>[
           Text(
             name,
@@ -227,12 +229,14 @@ class QuickAskAttachmentChip extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: BistreTypography.captionMeta(theme.inkSecondary),
           ).constrain(maxWidth: 160),
-          const SizedBox(width: 4),
-          BistreInteractive(
-            onTap: onRemove,
-            semanticsLabel: name,
-            builder: (context, _, _) =>
-                BistreUiIcon.close.glyph(12, theme.inkMuted),
+          TapTargetExpander(
+            minSize: minTapTarget,
+            child: BistreInteractive(
+              onTap: onRemove,
+              semanticsLabel: name,
+              builder: (context, _, _) =>
+                  BistreUiIcon.close.glyph(12, theme.inkMuted),
+            ),
           ),
         ],
       ),

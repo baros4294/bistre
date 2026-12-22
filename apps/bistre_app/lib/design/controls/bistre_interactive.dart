@@ -4,6 +4,10 @@ import 'package:flutter/widgets.dart';
 import '../theme/bistre_theme.dart';
 import 'press_feedback.dart';
 
+/// Joins non-empty accessibility label segments with `", "`.
+String joinSemanticsLabel(String a, [String? b, String? c, String? d]) =>
+    [a, b, c, d].where((s) => s != null && s.isNotEmpty).join(', ');
+
 /// Single keyboard-, hover-, focus-, and press-accessible interactive surface.
 /// Replaces hand-rolled `FocusableActionDetector` + `ActivateIntent` + `_hovered`/`_focused` widgets.
 class BistreInteractive extends StatefulWidget {
@@ -20,7 +24,7 @@ class BistreInteractive extends StatefulWidget {
     this.expanded,
     this.inMutuallyExclusiveGroup,
     this.link = false,
-    this.excludeSemantics = false,
+    this.excludeSemantics,
     this.enabled = true,
     this.autofocus = false,
     this.focusNode,
@@ -42,8 +46,13 @@ class BistreInteractive extends StatefulWidget {
   final Widget Function(BuildContext context, bool hovered, bool focused)
   builder;
   final String? semanticsLabel, semanticsValue, semanticsHint;
-  final bool? selected, checked, toggled, expanded, inMutuallyExclusiveGroup;
-  final bool link, excludeSemantics, enabled, autofocus, showDefaultFocusRing;
+  final bool? selected,
+      checked,
+      toggled,
+      expanded,
+      inMutuallyExclusiveGroup,
+      excludeSemantics;
+  final bool link, enabled, autofocus, showDefaultFocusRing;
   final FocusNode? focusNode;
   final ValueChanged<bool>? onHoverChanged;
   final Map<ShortcutActivator, Intent>? shortcuts;
@@ -103,35 +112,37 @@ class _BistreInteractiveState extends State<BistreInteractive> {
         child: child,
       );
     }
-    return Semantics(
-      button: !widget.link,
-      link: widget.link,
+    final exclude = widget.excludeSemantics ?? (widget.semanticsLabel != null);
+    return FocusableActionDetector(
       enabled: active,
-      selected: widget.selected,
-      checked: widget.checked,
-      toggled: widget.toggled,
-      expanded: widget.expanded,
-      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
-      excludeSemantics: widget.excludeSemantics,
-      label: widget.semanticsLabel,
-      value: widget.semanticsValue,
-      hint: widget.semanticsHint,
-      child: FocusableActionDetector(
+      autofocus: widget.autofocus,
+      focusNode: widget.focusNode,
+      mouseCursor: active ? widget.cursor : SystemMouseCursors.basic,
+      onShowHoverHighlight: _onHover,
+      onShowFocusHighlight: _onFocus,
+      shortcuts: widget.shortcuts ?? BistreInteractive.defaultShortcuts,
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _activate();
+            return null;
+          },
+        ),
+      },
+      child: Semantics(
+        button: !widget.link,
+        link: widget.link,
         enabled: active,
-        autofocus: widget.autofocus,
-        focusNode: widget.focusNode,
-        mouseCursor: active ? widget.cursor : SystemMouseCursors.basic,
-        onShowHoverHighlight: _onHover,
-        onShowFocusHighlight: _onFocus,
-        shortcuts: widget.shortcuts ?? BistreInteractive.defaultShortcuts,
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _activate();
-              return null;
-            },
-          ),
-        },
+        selected: widget.selected,
+        checked: widget.checked,
+        toggled: widget.toggled,
+        expanded: widget.expanded,
+        inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
+        excludeSemantics: exclude,
+        onTap: exclude && active ? _activate : null,
+        label: widget.semanticsLabel,
+        value: widget.semanticsValue,
+        hint: widget.semanticsHint,
         child: child,
       ),
     );
@@ -149,7 +160,7 @@ class PressableArea extends StatelessWidget {
     this.expanded,
     this.selected,
     this.link = false,
-    this.excludeSemantics = false,
+    this.excludeSemantics,
     this.focusNode,
   });
 
@@ -157,8 +168,8 @@ class PressableArea extends StatelessWidget {
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;
-  final bool? expanded, selected;
-  final bool link, excludeSemantics;
+  final bool? expanded, selected, excludeSemantics;
+  final bool link;
   final FocusNode? focusNode;
 
   @override

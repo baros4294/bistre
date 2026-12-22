@@ -287,7 +287,12 @@ Widget _tabCard(
         BistreInteractive(
           selected: selected,
           showDefaultFocusRing: false,
-          semanticsLabel: thread.title,
+          semanticsLabel: joinSemanticsLabel(
+            thread.title,
+            assistantName,
+            modelLabel,
+            streaming ? l10n.t(L10nKey.shellTabsReplyingBackground) : null,
+          ),
           onTap: onSelect,
           builder: (_, _, _) =>
               const EdgeInsetsDirectional.all(BistreSpacing.s12).pad(

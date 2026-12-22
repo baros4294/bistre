@@ -283,82 +283,78 @@ Widget _themePreviewCard(
   return PressFeedback(
     pressScale: 0.97,
     hoverScale: 1.01,
-    child: Semantics(
+    child: PressableArea(
+      label: label,
       selected: selected,
-      child: PressableArea(
-        label: label,
-        borderRadius: BistreRadius.card,
-        onPressed: onTap,
-        child: ExcludeSemantics(
-          child: SizedBox(
-            width: width,
-            child: BistreSelectionFrame(
-              selected: selected,
-              placement: BistreSelectionCheckPlacement.cornerBadge,
-              borderRadius: BistreRadius.card,
-              backgroundColor: theme.bgElevated,
-              selectedBorderColor: theme.accentWax,
-              checkColor: theme.onAccentWax,
-              badgeInset: 10,
-              checkSize: 10,
-              padding: const EdgeInsetsDirectional.all(6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ClipRRect(
-                    borderRadius: BistreRadius.chip,
-                    child: ColoredBox(
-                      color: preview.bgCanvas,
-                      child: IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              child: ColoredBox(color: preview.bgSurface),
-                            ),
-                            (const EdgeInsetsDirectional.all(8).pad(
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  InkText.label(
-                                    sampleAa,
-                                    color: preview.inkPrimary,
-                                    singleLine: true,
-                                  ),
-                                  const SizedBox(height: 5),
-                                  SizedBox(
-                                    width: 40,
-                                    height: 4,
-                                    child: DecoratedBox(
-                                      decoration: bistreBox(
-                                        color: preview.accentWax,
-                                        radius: BistreRadius.full,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )).exp,
-                          ],
+      borderRadius: BistreRadius.card,
+      onPressed: onTap,
+      child: SizedBox(
+        width: width,
+        child: BistreSelectionFrame(
+          selected: selected,
+          placement: BistreSelectionCheckPlacement.cornerBadge,
+          borderRadius: BistreRadius.card,
+          backgroundColor: theme.bgElevated,
+          selectedBorderColor: theme.accentWax,
+          checkColor: theme.onAccentWax,
+          badgeInset: 10,
+          checkSize: 10,
+          padding: const EdgeInsetsDirectional.all(6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BistreRadius.chip,
+                child: ColoredBox(
+                  color: preview.bgCanvas,
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 24,
+                          child: ColoredBox(color: preview.bgSurface),
                         ),
-                      ).constrain(minHeight: 56),
+                        (const EdgeInsetsDirectional.all(8).pad(
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              InkText.label(
+                                sampleAa,
+                                color: preview.inkPrimary,
+                                singleLine: true,
+                              ),
+                              const SizedBox(height: 5),
+                              SizedBox(
+                                width: 40,
+                                height: 4,
+                                child: DecoratedBox(
+                                  decoration: bistreBox(
+                                    color: preview.accentWax,
+                                    radius: BistreRadius.full,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )).exp,
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  BistreSpacing.sym(2).pad(
-                    InkText.caption(
-                      label,
-                      color: selected ? theme.accentWax : theme.inkPrimary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+                  ).constrain(minHeight: 56),
+                ),
               ),
-            ),
+              const SizedBox(height: 6),
+              BistreSpacing.sym(2).pad(
+                InkText.caption(
+                  label,
+                  color: selected ? theme.accentWax : theme.inkPrimary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ),
       ),

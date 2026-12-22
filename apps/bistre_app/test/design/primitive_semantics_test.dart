@@ -28,6 +28,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_helpers.dart';
+import 'labeled_semantics_cases.dart';
+import 'settings_control_semantics_cases.dart';
 
 Future<void> _withSemantics(
   WidgetTester tester,
@@ -699,4 +701,6 @@ void main() {
       });
     },
   );
+  registerLabeledSemanticsTests();
+  registerSettingsControlSemanticsTests();
 }

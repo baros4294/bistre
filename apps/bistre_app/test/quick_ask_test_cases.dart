@@ -1,5 +1,7 @@
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/quick_ask/quick_ask_app.dart';
 import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -225,5 +227,102 @@ void registerQuickAskTests() {
         expect(ctrl.activeThread?.id, quickThread.id);
       });
     },
+  );
+
+  testWidgets(
+    'QuickAskAttachmentChip wraps remove control in TapTargetExpander(minTapTarget) and adjacent chips hit-test cleanly',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final removed = <String>[];
+        await pumpFresh(
+          tester,
+          Center(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                QuickAskAttachmentChip(
+                  name: 'first.png',
+                  onRemove: () => removed.add('first.png'),
+                ),
+                QuickAskAttachmentChip(
+                  name: 'second.png',
+                  onRemove: () => removed.add('second.png'),
+                ),
+              ],
+            ),
+          ),
+          size: const Size(420, 120),
+        );
+
+        final expanders = find.descendant(
+          of: find.byType(QuickAskAttachmentChip),
+          matching: find.byType(TapTargetExpander),
+        );
+        expect(expanders, findsNWidgets(2));
+        for (final exp in tester.widgetList<TapTargetExpander>(expanders)) {
+          expect(exp.minSize, minTapTarget);
+          expect(exp.minSize, greaterThanOrEqualTo(24.0));
+        }
+
+        final firstClose = find.descendant(
+          of: find.byType(QuickAskAttachmentChip).first,
+          matching: find.byType(BistreInteractive),
+        );
+        final secondClose = find.descendant(
+          of: find.byType(QuickAskAttachmentChip).last,
+          matching: find.byType(BistreInteractive),
+        );
+        final firstBounds = tester.getSemantics(expanders.first).rect;
+        expect(firstBounds.width, greaterThanOrEqualTo(minTapTarget));
+        expect(firstBounds.height, greaterThanOrEqualTo(minTapTarget));
+
+        final firstCenter = tester.getCenter(firstClose);
+        final secondCenter = tester.getCenter(secondClose);
+        expect(
+          (secondCenter - firstCenter).distance,
+          greaterThanOrEqualTo(24.0),
+        );
+
+        // Tap outside the 12x12 glyph within the expanded 24x24 hit area of chip 1.
+        await tester.tapAt(firstCenter + const Offset(0, 10));
+        await tester.pump();
+        expect(removed, <String>['first.png']);
+
+        // Tap outside the 12x12 glyph within the expanded 24x24 hit area of chip 2.
+        await tester.tapAt(secondCenter + const Offset(0, -10));
+        await tester.pump();
+        expect(removed, <String>['first.png', 'second.png']);
+      } finally {
+        handle.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'QuickAskAttachmentChip expands hit area to 48 dp on touch platforms',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await pumpFresh(
+          tester,
+          QuickAskAttachmentChip(name: 'photo.png', onRemove: () {}),
+          size: const Size(320, 120),
+        );
+        final expander = find.descendant(
+          of: find.byType(QuickAskAttachmentChip),
+          matching: find.byType(TapTargetExpander),
+        );
+        expect(tester.widget<TapTargetExpander>(expander).minSize, 48.0);
+        final bounds = tester.getSemantics(expander).rect;
+        expect(bounds.width, greaterThanOrEqualTo(48.0));
+        expect(bounds.height, greaterThanOrEqualTo(48.0));
+      } finally {
+        handle.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

@@ -68,37 +68,35 @@ class MobileSettingsCard extends StatelessWidget {
                 focusNode: focusNode,
                 borderRadius: BistreRadius.surface,
                 onPressed: onTap,
-                child: ExcludeSemantics(
-                  child: BistreSpacing.xy(14, 13).pad(
-                    Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: 36,
-                          child: bistrePanel(
-                            theme.accentBrass.withValues(alpha: 0.14),
-                            radius: BistreRadius.control,
-                            border: theme.accentBrass.withValues(alpha: 0.45),
-                            child: icon.glyph(18, theme.accentBrass).centered,
-                          ),
+                child: BistreSpacing.xy(14, 13).pad(
+                  Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 36,
+                        child: bistrePanel(
+                          theme.accentBrass.withValues(alpha: 0.14),
+                          radius: BistreRadius.control,
+                          border: theme.accentBrass.withValues(alpha: 0.45),
+                          child: icon.glyph(18, theme.accentBrass).centered,
                         ),
-                        const SizedBox(width: BistreSpacing.s12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            InkText.label(label),
-                            const SizedBox(height: 2),
-                            InkText.caption(
-                              summary,
-                              color: theme.inkSecondary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ).exp,
-                        const SizedBox(width: 10),
-                        BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: BistreSpacing.s12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText.label(label),
+                          const SizedBox(height: 2),
+                          InkText.caption(
+                            summary,
+                            color: theme.inkSecondary,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ).exp,
+                      const SizedBox(width: 10),
+                      BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
+                    ],
                   ),
                 ),
               ),

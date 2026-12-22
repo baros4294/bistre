@@ -53,18 +53,19 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final c = controller, rm = l.t(L10nKey.settingsAgentShellAllowlistRemove);
     final rows = [
-      for (final e in c.shellPrefixAllowlist.entries)
+      for (final e in controller.shellPrefixAllowlist.entries)
         for (final p in e.value)
           buildAgentRemovableListRow(
             t,
             BistreUiIcon.terminal,
             p,
             subtitle: e.key,
-            removeLabel: rm,
+            removeLabel: l.t(L10nKey.settingsAgentShellAllowlistRemove, {
+              'prefix': p,
+            }),
             onRemove: () =>
-                unawaited(c.removeShellPrefixAllowlistEntry(e.key, p)),
+                unawaited(controller.removeShellPrefixAllowlistEntry(e.key, p)),
           ),
     ];
     return BistreSettingsSection(
@@ -85,7 +86,8 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
                     EngravedButton(
                       label: l.t(L10nKey.settingsAgentShellAllowlistClear),
                       compact: true,
-                      onPressed: () => unawaited(c.clearShellPrefixAllowlist()),
+                      onPressed: () =>
+                          unawaited(controller.clearShellPrefixAllowlist()),
                     ),
                   ],
                 ),

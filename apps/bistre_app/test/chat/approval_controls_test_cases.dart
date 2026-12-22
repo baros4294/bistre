@@ -149,8 +149,10 @@ void registerApprovalControlsTests() {
         for (final p in const ['cargo test', 'git status', 'npm test']) {
           expect(find.text(p), findsOneWidget);
         }
-        final rm = s.t(L10nKey.settingsAgentShellAllowlistRemove);
-        await tapScrolled(t, find.bySemanticsLabel(rm).first);
+        final rm = s.t(L10nKey.settingsAgentShellAllowlistRemove, {
+          'prefix': 'cargo test',
+        });
+        await tapScrolled(t, find.bySemanticsLabel(rm));
         await pumpFrames(t, 6);
         expect(find.text('cargo test'), findsNothing);
         final after = jsonDecode(gw.kvMeta['agent.shell_prefix_allowlist']!);

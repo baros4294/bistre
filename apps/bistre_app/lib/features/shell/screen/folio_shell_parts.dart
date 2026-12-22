@@ -65,7 +65,6 @@ class CompactTabBadge extends StatelessWidget {
         message: label,
         child: BistreInteractive(
           semanticsLabel: label,
-          excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
           builder: (_, hovered, focused) => bistrePanel(

@@ -226,7 +226,6 @@ Widget _bulkChipButton(
       : theme.inkPrimary;
   return BistreInteractive(
     enabled: enabled,
-    excludeSemantics: true,
     semanticsLabel: label,
     onTap: enabled ? onTap : null,
     builder: (_, hovered, focused) => bistrePanel(
@@ -328,7 +327,6 @@ Widget _projectPickerRow(
   BistreInteractive(
     selected: selected,
     autofocus: autofocus,
-    excludeSemantics: true,
     semanticsLabel: label,
     onTap: onTap,
     builder: (_, hovered, focused) => bistrePanel(

@@ -222,7 +222,6 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             semanticsLabel: widget.semanticsLabel ?? currentLabel,
             semanticsValue: currentLabel,
             expanded: _open,
-            excludeSemantics: true,
             pressScale: 0.96,
             hoverScale: 1.012,
             showDefaultFocusRing: false,
@@ -321,7 +320,6 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       onTap: () => _selectOption(option),
       selected: selected,
       inMutuallyExclusiveGroup: true,
-      excludeSemantics: true,
       semanticsLabel: option.label,
       onHoverChanged: (inside) {
         if (inside && _highlightedIndex != i) {

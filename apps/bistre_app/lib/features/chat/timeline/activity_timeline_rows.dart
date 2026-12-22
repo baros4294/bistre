@@ -297,7 +297,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           for (var i = 0; i < shown.length; i++) ...[
             if (i > 0) const SizedBox(height: 4),
             PressableArea(
-              label: shown[i].title,
+              label: joinSemanticsLabel(shown[i].title, shown[i].host),
               onPressed: () => widget.onOpenLink?.call(shown[i].url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(

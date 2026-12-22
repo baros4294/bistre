@@ -217,7 +217,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     final subtitle = widget.subtitleOf?.call(item) ?? '';
     final leading = widget.leadingOf?.call(item, selected);
     return PressableArea(
-      label: label,
+      label: subtitle.isNotEmpty ? '$label, $subtitle' : label,
       selected: selected,
       onPressed: () => widget.onSelected(item),
       child: DecoratedBox(

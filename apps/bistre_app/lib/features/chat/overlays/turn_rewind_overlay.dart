@@ -260,6 +260,9 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final sel = _selectedTurnId == turn.id;
     final summary = plainPreview(turn.content);
     final count = _countFilesForTurn(turn.id, widget.controller);
+    final filesLabel = count > 0
+        ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
+        : null;
     final accent = sel ? t.accentBrass : t.inkMuted;
     return _padB(
       4,
@@ -268,7 +271,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
           setState(() => _selectedTurnId = turn.id);
           unawaited(_loadPreview(EngineRewindTarget.turn(turn.id)));
         },
-        semanticsLabel: summary,
+        semanticsLabel: filesLabel != null ? '$summary, $filesLabel' : summary,
         selected: sel,
         builder: (_, hovered, _) => Container(
           padding: BistreSpacing.xy(10, 8),
@@ -288,11 +291,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 sel ? t.inkPrimary : t.inkSecondary,
                 ellip: true,
               ).exp,
-              if (count > 0)
-                _meta(
-                  l.t(L10nKey.rewindFilesCount, {'count': '$count'}),
-                  accent,
-                ),
+              if (filesLabel != null) _meta(filesLabel, accent),
             ],
           ),
         ),

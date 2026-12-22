@@ -170,7 +170,9 @@ class _ChatTab extends StatelessWidget {
                       focusNode: focusNode,
                       selected: selected,
                       showDefaultFocusRing: false,
-                      semanticsLabel: thread.title,
+                      semanticsLabel: streaming
+                          ? '${thread.title}, ${l10n.t(L10nKey.sidebarRunRunning)}'
+                          : thread.title,
                       onTap: onSelect,
                       builder: (_, _, _) => Row(
                         mainAxisSize: MainAxisSize.min,
@@ -180,18 +182,15 @@ class _ChatTab extends StatelessWidget {
                             StreamingPulseDot(
                               color: theme.accentBrass,
                               reduceMotionOverride: reduceMotionOverride,
-                              semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
                             ),
-                          ExcludeSemantics(
-                            child: OwnDirection(
-                              text: thread.title,
-                              child: InkText.caption(
-                                thread.title,
-                                color: selected
-                                    ? theme.inkPrimary
-                                    : theme.inkSecondary,
-                                singleLine: true,
-                              ),
+                          OwnDirection(
+                            text: thread.title,
+                            child: InkText.caption(
+                              thread.title,
+                              color: selected
+                                  ? theme.inkPrimary
+                                  : theme.inkSecondary,
+                              singleLine: true,
                             ),
                           ).constrain(maxWidth: 200),
                         ],

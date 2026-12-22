@@ -341,7 +341,7 @@ class _StudioBackgroundTasksSectionState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PressableArea(
-            label: title,
+            label: '$title, ${l10n.t(statusKey)}',
             expanded: expanded,
             onPressed: () => setState(() {
               if (!_expandedIds.remove(task.id)) _expandedIds.add(task.id);

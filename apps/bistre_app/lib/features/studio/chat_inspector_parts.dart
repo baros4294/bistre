@@ -93,7 +93,7 @@ class InspectorDisclosureSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BistreInteractive(
-          semanticsLabel: label,
+          semanticsLabel: badge != null ? '$label, $badge' : label,
           expanded: open,
           onTap: onToggle,
           builder: (_, hovered, _) => bistrePanel(

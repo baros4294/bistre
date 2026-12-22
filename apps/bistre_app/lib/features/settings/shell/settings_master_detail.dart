@@ -17,6 +17,7 @@ class SettingsHoverTile extends StatelessWidget {
     required this.builder,
     this.borderRadius = BistreRadius.control,
     this.selected,
+    this.excludeSemantics,
     this.semanticsValue,
     this.repaintBoundary = false,
   });
@@ -25,7 +26,7 @@ class SettingsHoverTile extends StatelessWidget {
   final VoidCallback onTap;
   final Widget Function(BuildContext context, bool hovered) builder;
   final BorderRadius borderRadius;
-  final bool? selected;
+  final bool? selected, excludeSemantics;
   final String? semanticsValue;
   final bool repaintBoundary;
 
@@ -34,6 +35,7 @@ class SettingsHoverTile extends StatelessWidget {
     final tile = BistreInteractive(
       semanticsLabel: label,
       selected: selected,
+      excludeSemantics: excludeSemantics,
       semanticsValue: semanticsValue,
       focusBorderRadius: borderRadius.topLeft.x,
       onTap: onTap,

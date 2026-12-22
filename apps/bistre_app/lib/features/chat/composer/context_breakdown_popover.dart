@@ -429,8 +429,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         : BistreInteractive(
             onTap: r.tap,
             semanticsLabel: rowLabel,
-            builder: (_, _, _) =>
-                ExcludeSemantics(child: content).constrain(minHeight: 40),
+            builder: (_, _, _) => content.constrain(minHeight: 40),
           );
   }
 

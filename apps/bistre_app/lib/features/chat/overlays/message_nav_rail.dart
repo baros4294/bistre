@@ -416,9 +416,12 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final (nodeIdx, visibleNum, node) = entry;
     final isUser = node.role == 'user';
     final turnNum = '#$visibleNum';
+    final roleLabel = l10n.t(
+      isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
+    );
     final preview = _turnPreview(l10n, node);
     return BistreInteractive(
-      semanticsLabel: '$turnNum $preview',
+      semanticsLabel: '$turnNum $roleLabel: $preview',
       selected: rowIdx == _selectedRow,
       onHoverChanged: (inside) {
         if (inside && _selectedRow != rowIdx)
@@ -437,9 +440,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
               ),
               const SizedBox(width: 6),
               InkText.label(
-                l10n.t(
-                  isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
-                ),
+                roleLabel,
                 color: isUser ? theme.accentBrass : theme.inkSecondary,
               ),
               const SizedBox(width: 8),

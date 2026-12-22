@@ -368,53 +368,60 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      PressFeedback(
-                        pressScale: kRowPressScale,
-                        hoverScale: 1,
-                        child: PressableArea(
-                          label: sk.name,
-                          expanded: _expandedSkillPath == sk.path,
-                          onPressed: () => unawaited(_toggleSkill(sk)),
-                          child: Row(
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 2,
-                                children: [
-                                  InkText.label(sk.name),
-                                  if (sk.description.isNotEmpty)
-                                    InkText.caption(
-                                      sk.description,
-                                      color: theme.inkSecondary,
-                                    ),
-                                ],
-                              ).exp,
-                              BistreSwitch(
-                                value: ctrl.catalog.isSkillEnabled(sk.name),
-                                semanticsLabel: l10n.t(
-                                  L10nKey.skillsToggleSemantics,
-                                  <String, Object?>{'name': sk.name},
-                                ),
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                onChanged: (enabled) => unawaited(
-                                  ctrl.setSkillEnabled(
-                                    slug:
-                                        ctrl.catalog
-                                            .skillStateFor(sk.name)
-                                            ?.slug ??
-                                        sk.name,
-                                    enabled: enabled,
-                                  ),
-                                ),
+                      Row(
+                        spacing: 12,
+                        children: [
+                          PressFeedback(
+                            pressScale: kRowPressScale,
+                            hoverScale: 1,
+                            child: PressableArea(
+                              label: joinSemanticsLabel(
+                                sk.name,
+                                sk.description,
                               ),
-                              const SizedBox(width: 8),
-                              (_expandedSkillPath == sk.path
-                                      ? BistreUiIcon.chevronUp
-                                      : BistreUiIcon.chevronDown)
-                                  .glyph(13, theme.inkMuted),
-                            ],
+                              expanded: _expandedSkillPath == sk.path,
+                              onPressed: () => unawaited(_toggleSkill(sk)),
+                              child: Row(
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 2,
+                                    children: [
+                                      InkText.label(sk.name),
+                                      if (sk.description.isNotEmpty)
+                                        InkText.caption(
+                                          sk.description,
+                                          color: theme.inkSecondary,
+                                        ),
+                                    ],
+                                  ).exp,
+                                  const SizedBox(width: 8),
+                                  (_expandedSkillPath == sk.path
+                                          ? BistreUiIcon.chevronUp
+                                          : BistreUiIcon.chevronDown)
+                                      .glyph(13, theme.inkMuted),
+                                ],
+                              ),
+                            ),
+                          ).exp,
+                          BistreSwitch(
+                            value: ctrl.catalog.isSkillEnabled(sk.name),
+                            semanticsLabel: l10n.t(
+                              L10nKey.skillsToggleSemantics,
+                              <String, Object?>{'name': sk.name},
+                            ),
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            onChanged: (enabled) => unawaited(
+                              ctrl.setSkillEnabled(
+                                slug:
+                                    ctrl.catalog.skillStateFor(sk.name)?.slug ??
+                                    sk.name,
+                                enabled: enabled,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                       DisclosureReveal(
                         open:
