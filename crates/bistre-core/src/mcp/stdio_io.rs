@@ -95,7 +95,7 @@ pub(crate) struct StdioTransport {
 
 impl Drop for StdioTransport {
     fn drop(&mut self) {
-        self.shutdown(false);
+        drop(self.shutdown(false));
     }
 }
 
@@ -189,10 +189,11 @@ impl StdioTransport {
         ))
     }
 
-    /// Shuts down the child process. When `graceful` is true, closes stdin and waits up to
-    /// [`STDIO_SHUTDOWN_GRACE`] before killing the tree; `KillOnDrop` guarantees tree kill even
-    /// if the runtime aborts the wait task early (`D2-6`).
-    pub(crate) fn shutdown(&self, graceful: bool) {
+    /// Shuts down the child process. When `graceful` is true, closes stdin and returns a handle
+    /// that waits up to [`STDIO_SHUTDOWN_GRACE`] before killing the tree (`true` = exited within
+    /// grace, `false` = timed out and killed); `KillOnDrop` guarantees tree kill even if the
+    /// returned task is aborted early (`D2-6`).
+    pub(crate) fn shutdown(&self, graceful: bool) -> Option<tokio::task::JoinHandle<bool>> {
         self.shared.fail_all("mcp_stdio_closed", false);
         self.close_writer.notify_one();
         if let Err(err) = self.writer_tx.try_send(WriterCmd::Close) {
@@ -206,28 +207,22 @@ impl StdioTransport {
         {
             handle.abort();
         }
-        let Some(state) = lock_or_recover(&self.shared.child_state, "mcp_stdio_child").take()
-        else {
-            return;
-        };
+        let state = lock_or_recover(&self.shared.child_state, "mcp_stdio_child").take()?;
         let guard = KillOnDrop(Some(state.containment));
-        if !graceful {
-            drop(guard);
-            return;
-        }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            drop(guard);
-            return;
+        let runtime = match tokio::runtime::Handle::try_current() {
+            Ok(rt) if graceful => rt,
+            _ => return None,
         };
         let mut child = state.child;
-        runtime.spawn(async move {
-            match tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(err)) => tracing::debug!(%err, "mcp stdio wait failed"),
-                Err(_) => tracing::debug!("mcp stdio server ignored stdin close; killing"),
+        Some(runtime.spawn(async move {
+            let _guard = guard;
+            let res = tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await;
+            if let Ok(Ok(_)) = res {
+                return true;
             }
-            drop(guard);
-        });
+            tracing::debug!(?res, "mcp stdio server did not exit cleanly; killing");
+            false
+        }))
     }
 
     pub(crate) async fn send_line(&self, msg: &Value) -> BistreResult<()> {
@@ -424,8 +419,8 @@ async fn handle_stdout_line(
     }
 }
 
-async fn read_bounded_line(
-    stdout: &mut BufReader<tokio::process::ChildStdout>,
+async fn read_bounded_line<R: tokio::io::AsyncRead + Unpin>(
+    stdout: &mut BufReader<R>,
     out: &mut Vec<u8>,
 ) -> BistreResult<bool> {
     loop {
@@ -479,3 +474,7 @@ impl Drop for CancelOnDrop {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stdio_io_proptest.rs"]
+mod stdio_io_proptest;

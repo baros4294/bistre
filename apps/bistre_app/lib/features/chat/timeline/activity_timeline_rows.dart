@@ -11,6 +11,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../feed/content_direction.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
@@ -82,7 +83,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final rawDiff = e.diffText?.trim() ?? '';
     final effectiveDiff = rawDiff.isNotEmpty
         ? rawDiff
-        : (awaiting ? synthesizePendingEditDiff(e.toolName, args) : null);
+        : (awaiting ? synthesizePendingEditDiff(e.toolName, args, l10n) : null);
     final hasDiff = effectiveDiff != null && effectiveDiff.isNotEmpty;
     final diffCounts = hasDiff
         ? memoizedDiffLineCounts(e.id, effectiveDiff)
@@ -170,6 +171,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                                     ? theme.accentBrass
                                     : theme.inkMuted,
                                 singleLine: true,
+                                textDirection: TextDirection.ltr,
                               ),
                             ),
                         ],
@@ -302,13 +304,20 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
                     const SizedBox(width: 6),
-                    InkText.caption(
-                      shown[i].title,
-                      color: theme.inkPrimary,
-                      singleLine: true,
+                    OwnDirection(
+                      text: shown[i].title,
+                      child: InkText.caption(
+                        shown[i].title,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                      ),
                     ).exp,
                     const SizedBox(width: 8),
-                    InkText.caption(shown[i].host, singleLine: true),
+                    InkText.caption(
+                      shown[i].host,
+                      singleLine: true,
+                      textDirection: TextDirection.ltr,
+                    ),
                   ],
                 ),
               ),
@@ -411,4 +420,64 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       ),
     );
   }
+}
+
+/// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
+/// tool call when core has not emitted `diffText` yet (prevents raw JSON dumps on approval).
+String? synthesizePendingEditDiff(
+  String toolName,
+  Map<String, Object?> args,
+  BistreLocalizationController l10n,
+) {
+  final lower = toolName.toLowerCase();
+  if (!isEditTool(lower)) return null;
+  final path = (args['path'] as String? ?? '').trim();
+  final buf = StringBuffer();
+  if (path.isNotEmpty) {
+    buf
+      ..writeln('--- $path')
+      ..writeln('+++ $path');
+  }
+  void writeLines(String prefix, String text) {
+    final lines = text.split('\n');
+    for (final line in lines.take(80)) {
+      buf.writeln('$prefix$line');
+    }
+    if (lines.length > 80) {
+      buf.writeln(
+        l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
+      );
+    }
+  }
+
+  bool writePair(Map<String, Object?> m, {bool includeContent = false}) {
+    final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
+        .toString();
+    final newStr =
+        (m['new_string'] ??
+                m['new_text'] ??
+                m['new'] ??
+                (includeContent ? m['content'] : null) ??
+                '')
+            .toString();
+    if (oldStr.isNotEmpty) writeLines('-', oldStr);
+    if (newStr.isNotEmpty) writeLines('+', newStr);
+    return oldStr.isNotEmpty || newStr.isNotEmpty;
+  }
+
+  if (lower == 'fs_multi_edit' || args['edits'] is List) {
+    final edits = args['edits'];
+    if (edits is List && edits.isNotEmpty) {
+      for (var i = 0; i < edits.length; i++) {
+        final item = edits[i];
+        if (item is! Map<String, Object?>) continue;
+        buf.writeln('@@ edit ${i + 1} @@');
+        writePair(item);
+      }
+      return buf.toString().trimRight();
+    }
+  }
+
+  if (!writePair(args, includeContent: true)) return null;
+  return buf.toString().trimRight();
 }

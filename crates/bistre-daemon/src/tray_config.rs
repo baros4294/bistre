@@ -32,117 +32,90 @@ impl Default for TrayLabels {
     }
 }
 
+fn read_kv_meta(engine: &InProcessEngine, key: &str, context: &str) -> Option<String> {
+    match engine.storage().get_kv_meta(key) {
+        Ok(val) => val,
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "{context}");
+            None
+        }
+    }
+}
+
+fn parse_json_value(raw: &str, context: &str) -> Option<serde_json::Value> {
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(v) => Some(v),
+        Err(err) => {
+            tracing::warn!(error = %err, "{context}");
+            None
+        }
+    }
+}
+
+fn assign_non_empty(slot: &mut String, val: Option<&serde_json::Value>) {
+    if let Some(s) = val
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        s.clone_into(slot);
+    }
+}
+
 /// Reads whether the desktop system tray is enabled in `settings.ui_prefs`.
 /// Fails closed to `false` when unset or unreadable.
 pub(crate) fn tray_enabled_in_storage(engine: &InProcessEngine) -> bool {
-    let raw = match engine.storage().get_kv_meta(UI_PREFS_KV_KEY) {
-        Ok(Some(v)) => v,
-        Ok(None) => return false,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "reading tray preference failed");
-            return false;
-        }
-    };
-    parse_tray_enabled(&raw)
+    read_kv_meta(engine, UI_PREFS_KV_KEY, "reading tray preference failed")
+        .is_some_and(|raw| parse_tray_enabled(&raw))
 }
 
 /// Parses `systemTrayEnabled` from a `settings.ui_prefs` JSON blob.
 pub(crate) fn parse_tray_enabled(raw: &str) -> bool {
-    let val = match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(error = %err, "parsing tray preference JSON failed");
-            return false;
-        }
-    };
-    val.get("systemTrayEnabled")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
+    parse_json_value(raw, "parsing tray preference JSON failed").is_some_and(|val| {
+        val.get("systemTrayEnabled")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    })
 }
 
 /// Reads the configured global quick-entry shortcut from `settings.ui_prefs`.
 /// Falls back to `DEFAULT_QUICK_ENTRY_SHORTCUT` when unset; empty string disables it.
 pub(crate) fn quick_entry_shortcut_in_storage(engine: &InProcessEngine) -> String {
-    let raw = match engine.storage().get_kv_meta(UI_PREFS_KV_KEY) {
-        Ok(Some(v)) => v,
-        Ok(None) => return DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned(),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "reading quick entry shortcut failed"
-            );
-            return DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned();
-        }
-    };
-    parse_quick_entry_shortcut(&raw)
+    read_kv_meta(engine, UI_PREFS_KV_KEY, "reading shortcut failed").map_or_else(
+        || DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned(),
+        |raw| parse_quick_entry_shortcut(&raw),
+    )
 }
 
 /// Parses `quickEntryShortcut` from a `settings.ui_prefs` JSON blob.
 pub(crate) fn parse_quick_entry_shortcut(raw: &str) -> String {
-    let val = match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(error = %err, "parsing quick entry shortcut JSON failed");
-            return DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned();
-        }
-    };
-    match val
-        .get("quickEntryShortcut")
-        .and_then(serde_json::Value::as_str)
-    {
-        Some(s) => s.trim().to_owned(),
-        None => DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned(),
-    }
+    parse_json_value(raw, "parsing shortcut JSON failed")
+        .and_then(|val| {
+            val.get("quickEntryShortcut")?
+                .as_str()
+                .map(|s| s.trim().to_owned())
+        })
+        .unwrap_or_else(|| DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned())
 }
 
 /// Reads localized tray labels from `settings.tray_labels`, falling back to defaults.
 pub(crate) fn tray_labels_in_storage(engine: &InProcessEngine) -> TrayLabels {
-    let raw = match engine.storage().get_kv_meta(TRAY_LABELS_KV_KEY) {
-        Ok(Some(v)) => v,
-        Ok(None) => return TrayLabels::default(),
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "reading tray labels failed");
-            return TrayLabels::default();
-        }
-    };
-    parse_tray_labels(&raw)
+    read_kv_meta(engine, TRAY_LABELS_KV_KEY, "reading tray labels failed")
+        .map_or_else(TrayLabels::default, |raw| parse_tray_labels(&raw))
 }
 
 /// Parses localized `quickAsk`/`open`/`quit` labels from JSON, keeping defaults for missing/blank entries.
 pub(crate) fn parse_tray_labels(raw: &str) -> TrayLabels {
     let mut out = TrayLabels::default();
-    let val = match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(error = %err, "parsing tray labels JSON failed");
-            return out;
-        }
+    let Some(val) = parse_json_value(raw, "parsing tray labels JSON failed") else {
+        return out;
     };
-    if let Some(quick_ask) = val
-        .get("quickAsk")
-        .or_else(|| val.get("quick_ask"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        quick_ask.clone_into(&mut out.quick_ask);
-    }
-    if let Some(open) = val
-        .get("open")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        open.clone_into(&mut out.open);
-    }
-    if let Some(quit) = val
-        .get("quit")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        quit.clone_into(&mut out.quit);
-    }
+    assign_non_empty(
+        &mut out.quick_ask,
+        val.get("quickAsk").or_else(|| val.get("quick_ask")),
+    );
+    assign_non_empty(&mut out.open, val.get("open"));
+    assign_non_empty(&mut out.quit, val.get("quit"));
     out
 }
 

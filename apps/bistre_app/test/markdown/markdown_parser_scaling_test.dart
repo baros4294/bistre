@@ -568,8 +568,8 @@ void main() {
           for (final (locale, fracLabel, inlineLabel)
               in const <(String, String, String)>[
                 ('en', 'a over b', 'x squared plus a subscript i'),
-                ('vi', 'a trên b', 'x bình phương plus a chỉ số dưới i'),
-                ('ar', 'a على b', 'x تربيع plus a مؤشر سفلي i'),
+                ('vi', 'a trên b', 'x bình phương cộng a chỉ số dưới i'),
+                ('ar', 'a على b', 'x تربيع زائد a مؤشر سفلي i'),
               ]) {
             await pumpThemed(
               tester,

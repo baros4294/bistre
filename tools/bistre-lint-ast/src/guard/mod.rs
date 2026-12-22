@@ -26,6 +26,10 @@ mod guard_code_and_test_gates_tests;
 #[cfg(test)]
 mod guard_precommit_tests;
 #[cfg(test)]
+mod guard_spec_parity_tests;
+#[cfg(test)]
+mod guard_spec_sync_tests;
+#[cfg(test)]
 mod guard_tests;
 #[cfg(test)]
 mod guard_workspace_gates_tests;
@@ -50,6 +54,8 @@ use crate::guard::gates::i18n_catalog::check_i18n_in_guard;
 use crate::guard::gates::manifest_gates::{
     check_renderer_security_and_handoffs, check_workspace_manifest_hygiene,
 };
+use crate::guard::gates::spec_parity::check_spec_parity;
+use crate::guard::gates::spec_sync::check_spec_sync;
 use crate::guard::gates::sprawl_gates::check_cross_file_code_gates;
 use crate::guard::gates::test_pyramid::check_flutter_pyramid_and_shards;
 use crate::guard::gates::version_gates::check_toolchain_and_version_sync;
@@ -276,6 +282,8 @@ fn run_cross_and_i18n_gates(
             check_doc_budgets(&opts.repo_root, files, max_docs, &mut out);
             check_markdown_links_and_anchors(&opts.repo_root, files, &mut out);
             check_doc_paths_and_indexes(&opts.repo_root, &mut out);
+            check_spec_parity(&opts.repo_root, &mut out);
+            check_spec_sync(&opts.repo_root, &mut out);
             out
         });
         let t_cross = Instant::now();

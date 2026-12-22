@@ -687,6 +687,18 @@
         }
       }
     },
+    "chat.activity.diff_more_lines": {
+      "message": "{count, plural, zero{... (0 أسطر إضافية)} one{... (سطر واحد إضافي)} two{... (سطران إضافيان)} few{... ({count} أسطر إضافية)} many{... ({count} سطرًا إضافيًا)} other{... ({count} سطر إضافي)}}",
+      "context": "Truncation footer in synthesized pending edit diff preview when content exceeds 80 lines",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
     "chat.activity.edited_file": {
       "message": "تم تعديل {file}",
       "context": "Consequence-ranked collapsed header when one file was edited",
@@ -1866,6 +1878,18 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.math.spoken.capital": {
+      "message": "{letter} كبير",
+      "context": "Screen reader announcement for an uppercase Greek letter in a math formula",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "letter": {
+          "type": "string",
+          "example": "sigma"
+        }
+      }
+    },
     "chat.math.spoken.cubed": {
       "message": "{base} تكعيب",
       "context": "Screen reader announcement for a mathematical expression raised to the third power",
@@ -2040,6 +2064,286 @@
           "example": "n"
         }
       }
+    },
+    "chat.math.spoken.sym.approx": {
+      "message": "يساوي تقريبًا",
+      "context": "Screen reader label for the approximately equal math symbol (≈)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.complex_numbers": {
+      "message": "الأعداد المركبة",
+      "context": "Screen reader label for the complex numbers set symbol (ℂ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.contour_integral": {
+      "message": "تكامل مغلق",
+      "context": "Screen reader label for the contour integral math symbol (∮)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.divided_by": {
+      "message": "مقسومًا على",
+      "context": "Screen reader label for the division math symbol (÷)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.dot": {
+      "message": "نقطة ضرب",
+      "context": "Screen reader label for the multiplication dot math symbol (·)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.element_of": {
+      "message": "ينتمي إلى",
+      "context": "Screen reader label for the set membership math symbol (∈)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.equals": {
+      "message": "يساوي",
+      "context": "Screen reader label for the equals math symbol (=)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.equivalent_to": {
+      "message": "يكافئ",
+      "context": "Screen reader label for the equivalence math symbol (≡)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.for_all": {
+      "message": "لكل",
+      "context": "Screen reader label for the universal quantifier math symbol (∀)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.greater_than": {
+      "message": "أكبر من",
+      "context": "Screen reader label for the greater than math symbol (>)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.greater_than_or_equal": {
+      "message": "أكبر من أو يساوي",
+      "context": "Screen reader label for the greater than or equal math symbol (≥)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.if_and_only_if": {
+      "message": "إذا وفقط إذا",
+      "context": "Screen reader label for the biconditional math symbol (⇔)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.implied_by": {
+      "message": "ينتج عن",
+      "context": "Screen reader label for the reverse implication math symbol (⇐)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.implies": {
+      "message": "يستلزم",
+      "context": "Screen reader label for the logical implication math symbol (⇒)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.infinity": {
+      "message": "ما لا نهاية",
+      "context": "Screen reader label for the infinity math symbol (∞)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.integers": {
+      "message": "الأعداد الصحيحة",
+      "context": "Screen reader label for the integers set symbol (ℤ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.integral": {
+      "message": "تكامل",
+      "context": "Screen reader label for the integral math symbol (∫)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.intersection": {
+      "message": "تقاطع",
+      "context": "Screen reader label for the set intersection math symbol (∩)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.left_arrow": {
+      "message": "سهم يسار",
+      "context": "Screen reader label for the left arrow math symbol (←)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.less_than": {
+      "message": "أصغر من",
+      "context": "Screen reader label for the less than math symbol (<)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.less_than_or_equal": {
+      "message": "أصغر من أو يساوي",
+      "context": "Screen reader label for the less than or equal math symbol (≤)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.minus": {
+      "message": "ناقص",
+      "context": "Screen reader label for the minus math symbol (-)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.minus_or_plus": {
+      "message": "ناقص أو زائد",
+      "context": "Screen reader label for the minus or plus math symbol (∓)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.natural_numbers": {
+      "message": "الأعداد الطبيعية",
+      "context": "Screen reader label for the natural numbers set symbol (ℕ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.not_element_of": {
+      "message": "لا ينتمي إلى",
+      "context": "Screen reader label for the negated set membership math symbol (∉)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.not_equal": {
+      "message": "لا يساوي",
+      "context": "Screen reader label for the not equal math symbol (≠)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.partial_derivative": {
+      "message": "مشتقة جزئية",
+      "context": "Screen reader label for the partial derivative math symbol (∂)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.plus": {
+      "message": "زائد",
+      "context": "Screen reader label for the plus math symbol (+)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.plus_or_minus": {
+      "message": "زائد أو ناقص",
+      "context": "Screen reader label for the plus or minus math symbol (±)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.product": {
+      "message": "جداء",
+      "context": "Screen reader label for the n-ary product math symbol (∏)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.proportional_to": {
+      "message": "يتناسب مع",
+      "context": "Screen reader label for the proportional to math symbol (∝)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.real_numbers": {
+      "message": "الأعداد الحقيقية",
+      "context": "Screen reader label for the real numbers set symbol (ℝ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.right_arrow": {
+      "message": "سهم يمين",
+      "context": "Screen reader label for the right arrow math symbol (→)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.similar_to": {
+      "message": "يشابه",
+      "context": "Screen reader label for the similar to math symbol (∼)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.subset_of": {
+      "message": "مجموعة جزئية من",
+      "context": "Screen reader label for the subset math symbol (⊂)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.subset_or_equal": {
+      "message": "مجموعة جزئية أو مساوية لـ",
+      "context": "Screen reader label for the subset or equal math symbol (⊆)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.sum": {
+      "message": "مجموع",
+      "context": "Screen reader label for the n-ary summation math symbol (∑)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.there_exists": {
+      "message": "يوجد",
+      "context": "Screen reader label for the existential quantifier math symbol (∃)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.times": {
+      "message": "ضرب",
+      "context": "Screen reader label for the multiplication cross math symbol (×)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.union": {
+      "message": "اتحاد",
+      "context": "Screen reader label for the set union math symbol (∪)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
     },
     "chat.media.background": {
       "message": "الخلفية",
@@ -3469,6 +3773,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "composer.prompts.empty_library": {
+      "message": "لا توجد قوالب محفوظة بعد.",
+      "context": "Empty state shown in prompt picker when the user has not saved any prompts yet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "composer.prompts.export": {
       "message": "تصدير",
       "context": "Button in prompt picker to export custom prompts to JSON",
@@ -4237,6 +4548,62 @@
       "context": "File dialog filter label for ZIP archives",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "host.action.failed": {
+      "message": "فشل إجراء المضيف.",
+      "context": "Fallback error reply when a native host action throws a PlatformException without a message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.action.malformed_payload": {
+      "message": "حمولة إجراء المضيف غير صالحة.",
+      "context": "Error reply when an incoming host action event contains invalid JSON",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.action.no_result": {
+      "message": "لم يُرجع جسر المضيف الأصلي أي نتيجة.",
+      "context": "Error reply when the native host bridge returns null for a computer-use or phone-use action",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "host.action.screen_bridge_unavailable": {
+      "message": "جسر التحكم الأصلي بالشاشة غير متاح على هذا المضيف.",
+      "context": "Error reply when the native screen-control method channel is unavailable on the host",
+      "tone": "diagnostic",
+      "max_chars": 110,
+      "placeholders": {}
+    },
+    "host.termux.android_only": {
+      "message": "يتوفر Termux على نظام Android فقط.",
+      "context": "Error reply when a Termux shell command is requested on a non-Android platform",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.channel_unavailable": {
+      "message": "قناة Termux غير متاحة.",
+      "context": "Error reply when the Android Termux method channel is not registered",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.invocation_failed": {
+      "message": "فشل استدعاء Termux.",
+      "context": "Fallback error reply when a Termux shell invocation throws a PlatformException without a message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.no_response": {
+      "message": "لم يُرجع جسر Termux أي استجابة.",
+      "context": "Error reply when the Termux bridge returns null instead of a result map",
+      "tone": "diagnostic",
+      "max_chars": 96,
       "placeholders": {}
     },
     "memory.add_action": {
@@ -5504,6 +5871,13 @@
       "max_chars": 84,
       "placeholders": {}
     },
+    "settings.agent.mcp.imported_default": {
+      "message": "خادم MCP مستورد",
+      "context": "Fallback display name for an MCP server imported from JSON without a name",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "settings.agent.mcp_add": {
       "message": "إضافة خادم MCP",
       "context": "Button to configure a new MCP server",
@@ -5587,7 +5961,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_env_key_placeholder": {
-      "message": "VARIABLE_NAME",
+      "message": "اسم_المتغير",
       "context": "Placeholder for an MCP stdio environment variable name",
       "tone": "concise_action",
       "max_chars": 32,
@@ -7041,7 +7415,7 @@
       "placeholders": {}
     },
     "settings.budget.breakdown_daily_bar_semantics": {
-      "message": "{day}، {cost}، {requests, plural, one{طلب واحد} other{{requests} طلبات}}",
+      "message": "{day}، {cost}، {requests, plural, zero{لا طلبات} one{طلب واحد} two{طلبان} few{{requests} طلبات} many{{requests} طلبًا} other{{requests} طلب}}",
       "context": "Screen-reader label for one day bar in the Wallet Shield daily spend strip",
       "tone": "diagnostic",
       "max_chars": 80,
@@ -11219,7 +11593,7 @@
       "placeholders": {}
     },
     "subagent.approval.banner": {
-      "message": "يطلب الوكيل الفرعي {name} موافقة على {tool}",
+      "message": "يطلب المساعد {name} موافقة على {tool}",
       "context": "Live announcement when a subagent awaits approval for a tool call",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -11235,7 +11609,7 @@
       }
     },
     "subagent.composer.placeholder_running": {
-      "message": "وجّه هذا الوكيل الفرعي...",
+      "message": "وجّه هذا المساعد...",
       "context": "Input placeholder when steering a running subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11295,6 +11669,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "subagent.conflict.resolve_prompt": {
+      "message": "حل تعارض الدمج في شجرة العمل المحفوظة.",
+      "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
+      "tone": "concise_action",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "subagent.conflict.test_status": {
       "message": "الفحوصات: {status}",
       "context": "Label showing verification check status for a subagent worktree",
@@ -11350,14 +11731,14 @@
       }
     },
     "subagent.drawer.close": {
-      "message": "إغلاق درج الوكيل الفرعي",
+      "message": "إغلاق درج المساعد",
       "context": "Accessible label for button closing the live subagent drawer",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "subagent.drawer.empty_steps": {
-      "message": "بانتظار خطوات الوكيل الفرعي...",
+      "message": "بانتظار خطوات المساعد...",
       "context": "Empty state inside the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -11383,7 +11764,7 @@
       }
     },
     "subagent.drawer.title": {
-      "message": "سجل الوكيل الفرعي",
+      "message": "سجل المساعد",
       "context": "Header title of the live subagent transcript drawer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -11397,7 +11778,7 @@
       "placeholders": {}
     },
     "subagent.empty": {
-      "message": "لم يعمل أي وكيل فرعي في هذه المحادثة بعد.",
+      "message": "لم يعمل أي مساعد في هذه المحادثة بعد.",
       "context": "Empty state in Subagent Inspector when no child runs exist",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -11488,7 +11869,7 @@
       "placeholders": {}
     },
     "subagent.title": {
-      "message": "الوكلاء الفرعيون",
+      "message": "المساعدون",
       "context": "Header title for the Subagent Inspector section",
       "tone": "concise_action",
       "max_chars": 24,

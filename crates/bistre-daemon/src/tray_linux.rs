@@ -10,8 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bistre_core::InProcessEngine;
-use bistre_core::daemon_serve::AttachedApps;
+use bistre_core::{InProcessEngine, daemon_serve::AttachedApps};
 use ksni::TrayMethods;
 use tokio::sync::{Notify, watch};
 
@@ -30,20 +29,14 @@ struct BistreTray {
 }
 
 impl BistreTray {
-    fn new(
-        tray_id: String,
-        labels: TrayLabels,
-        engine: Arc<InProcessEngine>,
-        apps: Arc<AttachedApps>,
-        shutdown: Arc<watch::Sender<bool>>,
-    ) -> Self {
+    fn from_runtime(runtime: &TrayRuntime, labels: TrayLabels) -> Self {
         let (width, height, data) = fallback_argb32_icon_24();
         Self {
-            tray_id,
+            tray_id: runtime.tray_id.clone(),
             labels,
-            engine,
-            apps,
-            shutdown,
+            engine: Arc::clone(&runtime.engine),
+            apps: Arc::clone(&runtime.apps),
+            shutdown: Arc::clone(&runtime.shutdown),
             icon_pixmap: vec![ksni::Icon {
                 width,
                 height,
@@ -52,33 +45,18 @@ impl BistreTray {
         }
     }
 
-    fn trigger_quick_ask(&self) {
+    fn trigger_action(&self, action: &'static str, args: &'static [&'static str]) {
         if let Some(token) = ksni::current_xdg_activation_token() {
-            dispatch_quick_ask(&self.engine, &self.apps, Some(token));
-            return;
-        }
-        let engine = Arc::clone(&self.engine);
-        let apps = Arc::clone(&self.apps);
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-            let token = ksni::current_xdg_activation_token();
-            dispatch_quick_ask(&engine, &apps, token);
-        });
-    }
-
-    fn trigger_open(&self) {
-        if let Some(token) = ksni::current_xdg_activation_token() {
-            dispatch_open(&self.engine, &self.apps, Some(token));
+            dispatch_window_action(&self.engine, &self.apps, action, args, Some(token));
             return;
         }
         // KDE Plasma may deliver the Wayland activation token right after the D-Bus callback;
         // wait 1 ms asynchronously without blocking a runtime worker thread.
-        let engine = Arc::clone(&self.engine);
-        let apps = Arc::clone(&self.apps);
+        let (engine, apps) = (Arc::clone(&self.engine), Arc::clone(&self.apps));
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(1)).await;
             let token = ksni::current_xdg_activation_token();
-            dispatch_open(&engine, &apps, token);
+            dispatch_window_action(&engine, &apps, action, args, token);
         });
     }
 
@@ -88,6 +66,14 @@ impl BistreTray {
             tracing::debug!("shutdown receiver already dropped");
         }
     }
+}
+
+fn standard_menu_item(label: &str, activate: fn(&mut BistreTray)) -> ksni::MenuItem<BistreTray> {
+    ksni::MenuItem::Standard(ksni::menu::StandardItem {
+        label: escape_dbusmenu_label(label),
+        activate: Box::new(activate),
+        ..ksni::menu::StandardItem::default()
+    })
 }
 
 impl ksni::Tray for BistreTray {
@@ -116,7 +102,7 @@ impl ksni::Tray for BistreTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.trigger_open();
+        self.trigger_action("open", &[]);
     }
 
     fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
@@ -126,21 +112,11 @@ impl ksni::Tray for BistreTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![
-            ksni::MenuItem::Standard(ksni::menu::StandardItem {
-                label: escape_dbusmenu_label(&self.labels.quick_ask),
-                activate: Box::new(|tray: &mut Self| tray.trigger_quick_ask()),
-                ..ksni::menu::StandardItem::default()
+            standard_menu_item(&self.labels.quick_ask, |t| {
+                t.trigger_action("quick_ask", &["--quick-ask"]);
             }),
-            ksni::MenuItem::Standard(ksni::menu::StandardItem {
-                label: escape_dbusmenu_label(&self.labels.open),
-                activate: Box::new(|tray: &mut Self| tray.trigger_open()),
-                ..ksni::menu::StandardItem::default()
-            }),
-            ksni::MenuItem::Standard(ksni::menu::StandardItem {
-                label: escape_dbusmenu_label(&self.labels.quit),
-                activate: Box::new(|tray: &mut Self| tray.trigger_quit()),
-                ..ksni::menu::StandardItem::default()
-            }),
+            standard_menu_item(&self.labels.open, |t| t.trigger_action("open", &[])),
+            standard_menu_item(&self.labels.quit, |t| t.trigger_quit()),
         ]
     }
 }
@@ -150,19 +126,21 @@ pub(crate) fn dispatch_quick_ask(
     apps: &AttachedApps,
     token: Option<String>,
 ) {
-    if apps.any() {
-        engine.emit_window_action("quick_ask".to_owned(), token);
-        return;
-    }
-    launch_sibling_ui(&["--quick-ask"], token.as_deref());
+    dispatch_window_action(engine, apps, "quick_ask", &["--quick-ask"], token);
 }
 
-fn dispatch_open(engine: &InProcessEngine, apps: &AttachedApps, token: Option<String>) {
+fn dispatch_window_action(
+    engine: &InProcessEngine,
+    apps: &AttachedApps,
+    action: &str,
+    args: &[&str],
+    token: Option<String>,
+) {
     if apps.any() {
-        engine.emit_window_action("open".to_owned(), token);
+        engine.emit_window_action(action.to_owned(), token);
         return;
     }
-    launch_sibling_ui(&[], token.as_deref());
+    launch_sibling_ui(args, token.as_deref());
 }
 
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
@@ -172,24 +150,21 @@ fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
         tracing::warn!("could not resolve bistre-daemon executable path for tray open");
         return;
     };
-    let Some(dir) = exe.parent() else {
+    let Some(candidate) = exe.parent().map(|dir| dir.join("bistre_app")) else {
         return;
     };
-    let candidate = dir.join("bistre_app");
     let is_regular_file = std::fs::File::open(&candidate)
         .and_then(|f| f.metadata())
         .is_ok_and(|m| m.is_file());
     if !is_regular_file {
-        tracing::warn!(
-            path = %candidate.display(),
-            "sibling bistre_app binary not found for tray open"
-        );
+        tracing::warn!(path = %candidate.display(), "sibling bistre_app binary not found");
         return;
     }
-    let mut extra_env: Vec<(&str, &str)> = Vec::new();
-    if let Some(token) = activation_token.filter(|t| !t.trim().is_empty()) {
-        extra_env.push(("XDG_ACTIVATION_TOKEN", token));
-    }
+    let extra_env: Vec<_> = activation_token
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| ("XDG_ACTIVATION_TOKEN", t))
+        .into_iter()
+        .collect();
     let os_args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
     if let Err(err) =
         bistre_core::process_util::spawn_detached_with_env(&candidate, &os_args, &extra_env)
@@ -236,30 +211,29 @@ pub(crate) fn spawn_linux_tray_task(
 
         loop {
             let eng = Arc::clone(&runtime.engine);
-            let (want, labels) = match tokio::task::spawn_blocking(move || {
+            let (want, labels) = tokio::task::spawn_blocking(move || {
                 (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
             })
             .await
-            {
-                Ok(pair) => pair,
-                Err(err) => {
-                    tracing::warn!(error = %err, "tray config blocking read failed");
-                    (false, TrayLabels::default())
-                }
-            };
+            .unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "tray config blocking read failed");
+                (false, TrayLabels::default())
+            });
             reconcile_tray(&runtime, want, labels, &mut handle).await;
-
             tokio::select! {
                 () = config_changed.notified() => {}
                 () = tray_stop.notified() => break,
             }
         }
-
-        if let Some(h) = handle.take() {
-            h.shutdown().await;
-        }
-        runtime.tray_active.store(false, Ordering::Relaxed);
+        shutdown_tray(&runtime, &mut handle).await;
     })
+}
+
+async fn shutdown_tray(runtime: &TrayRuntime, handle: &mut Option<ksni::Handle<BistreTray>>) {
+    if let Some(h) = handle.take() {
+        h.shutdown().await;
+    }
+    runtime.tray_active.store(false, Ordering::Relaxed);
 }
 
 async fn reconcile_tray(
@@ -269,42 +243,28 @@ async fn reconcile_tray(
     handle: &mut Option<ksni::Handle<BistreTray>>,
 ) {
     if !want {
-        if let Some(h) = handle.take() {
-            h.shutdown().await;
-        }
-        runtime.tray_active.store(false, Ordering::Relaxed);
+        shutdown_tray(runtime, handle).await;
         return;
     }
-
     if let Some(existing) = handle.as_ref() {
         if !existing.is_closed() {
-            let _updated = existing
-                .update(|tray: &mut BistreTray| {
-                    tray.labels = labels;
-                })
-                .await;
+            let _updated = existing.update(|tray| tray.labels = labels).await;
             runtime.tray_active.store(true, Ordering::Relaxed);
             return;
         }
         *handle = None;
     }
-
-    let tray = BistreTray::new(
-        runtime.tray_id.clone(),
-        labels,
-        Arc::clone(&runtime.engine),
-        Arc::clone(&runtime.apps),
-        Arc::clone(&runtime.shutdown),
-    );
-    match tray.disable_dbus_name(is_sandboxed()).spawn().await {
+    let tray = BistreTray::from_runtime(runtime, labels);
+    let active = match tray.disable_dbus_name(is_sandboxed()).spawn().await {
         Ok(h) => {
             *handle = Some(h);
-            runtime.tray_active.store(true, Ordering::Relaxed);
             tracing::info!("Linux StatusNotifierItem tray active");
+            true
         }
         Err(err) => {
-            runtime.tray_active.store(false, Ordering::Relaxed);
             tracing::warn!(error = %err, "Linux system tray unavailable on this session");
+            false
         }
-    }
+    };
+    runtime.tray_active.store(active, Ordering::Relaxed);
 }

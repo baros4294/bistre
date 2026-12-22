@@ -17,6 +17,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../studio/runs_dock_panel.dart';
+import '../feed/content_direction.dart';
 import '../feed/usage_details_pill.dart';
 
 /// Modal listing all pinned messages in the active conversation.
@@ -36,13 +37,11 @@ class PinnedRepliesModal extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final pinned = controller.pinnedNodes;
     final media = MediaQuery.sizeOf(context);
-    final maxW = (media.width * 0.92).clamp(280.0, 560.0);
-
     return BistreModalDialog(
       title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: onClose,
-      maxWidth: maxW,
+      maxWidth: (media.width * 0.92).clamp(280.0, 560.0),
       maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
       child: Column(
@@ -118,10 +117,13 @@ class PinnedRepliesModal extends StatelessWidget {
             ],
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText.compact(
-            node.content.trim(),
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
+          OwnDirection(
+            text: node.content.trim(),
+            child: InkText.compact(
+              node.content.trim(),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
@@ -160,8 +162,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final raw = widget.node.providerMetaJson?.trim() ?? '';
     if (raw.isEmpty) return '{}';
     try {
-      const encoder = JsonEncoder.withIndent('  ');
-      return encoder.convert(jsonDecode(raw));
+      return const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
     } on FormatException {
       return raw;
     }
@@ -175,8 +176,6 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final sources = widget.controller.groundingFor(widget.node.id);
     final pretty = _prettyMeta();
     final media = MediaQuery.sizeOf(context);
-    final maxW = (media.width * 0.92).clamp(280.0, 620.0);
-
     return _overlayModalFrame(
       theme,
       l10n,
@@ -189,7 +188,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       ),
       onClose: widget.onClose,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
-      maxWidth: maxW,
+      maxWidth: (media.width * 0.92).clamp(280.0, 620.0),
       maxHeight: media.height * 0.78,
       body: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,

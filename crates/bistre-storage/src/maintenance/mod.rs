@@ -7,9 +7,12 @@ pub(crate) mod post_boot;
 pub(crate) mod restore;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, lock_or_recover,
+};
 
 use crate::durability::{self, map_sqlite_err};
 use crate::{CheckpointStats, StorageHandle, now_unix_ms};
@@ -42,12 +45,20 @@ impl StorageHandle {
     /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
     /// atomically replaces the live SQLite database from `src_path`.
     pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+        if self.writer_poisoned.load(Ordering::Acquire) {
+            return Err(crate::writer_poisoned_error());
+        }
+        self.post_boot.cancel_and_join();
         let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
+        *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
         let db_path = self.db_path.clone();
-        let swapped = self
-            .write(move |writer_conn| restore::swap_live_database(writer_conn, &db_path, staged))?;
+        let scrub_deadline = Arc::clone(&self.forensic_scrub_deadline);
+        let swapped = self.write_conn_slot(move |writer_conn| {
+            *lock_or_recover(&scrub_deadline, "forensic_scrub_deadline") = None;
+            restore::swap_live_database(writer_conn, &db_path, staged)
+        })?;
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);

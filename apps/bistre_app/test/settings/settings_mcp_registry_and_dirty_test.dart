@@ -451,6 +451,7 @@ void main() {
             },
           }),
           isAndroid: true,
+          fallbackName: s.t(L10nKey.settingsAgentMcpImportedDefault),
         );
         expect(androidEntries.length, 1);
         expect(androidEntries.single.server.name, 'http-ok');

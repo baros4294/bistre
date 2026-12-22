@@ -42,14 +42,12 @@ class BistreScaffold extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
-    final bottomAvoidance = insets.bottom > pad.bottom
-        ? insets.bottom
-        : pad.bottom;
-
     return ColoredBox(
       color: theme.bgCanvas,
       child: pad
-          .copyWith(bottom: bottomAvoidance)
+          .copyWith(
+            bottom: insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
+          )
           .pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,15 +89,13 @@ class FolioSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final color = switch (tone) {
-      FolioTone.canvas => theme.bgCanvas,
-      FolioTone.surface => theme.bgSurface,
-      FolioTone.elevated => theme.bgElevated,
-    };
-
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: color,
+        color: switch (tone) {
+          FolioTone.canvas => theme.bgCanvas,
+          FolioTone.surface => theme.bgSurface,
+          FolioTone.elevated => theme.bgElevated,
+        },
         borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
@@ -122,6 +118,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.softWrap,
     this.textAlign,
+    this.textDirection,
     this.isHeader = false,
   });
 
@@ -135,6 +132,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.softWrap,
     this.textAlign,
+    this.textDirection,
     this.isHeader = false,
   }) : role = InkTextRole.captionMeta;
 
@@ -146,6 +144,7 @@ class InkText extends StatelessWidget {
     this.overflow,
     this.softWrap,
     this.singleLine = false,
+    this.textDirection,
     this.isHeader = false,
   }) : role = InkTextRole.labelStrong,
        fontWeight = null,
@@ -161,6 +160,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.softWrap,
     this.textAlign,
+    this.textDirection,
     this.isHeader = false,
   }) : role = InkTextRole.bodyCompact;
 
@@ -169,6 +169,7 @@ class InkText extends StatelessWidget {
     super.key,
     this.color,
     this.singleLine = false,
+    this.textDirection,
     this.isHeader = false,
   }) : role = InkTextRole.titleMedium,
        fontWeight = null,
@@ -183,27 +184,29 @@ class InkText extends StatelessWidget {
   final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
-  final bool singleLine;
+  final bool singleLine, isHeader;
   final bool? softWrap;
   final TextAlign? textAlign;
-  final bool isHeader;
+  final TextDirection? textDirection;
 
   @override
   Widget build(BuildContext context) {
-    final effectiveStyle = resolveInkTextStyle(
-      role,
-      BistreTheme.of(context),
-      color: color,
-      boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
-      fontWeight: fontWeight,
-    );
     final text = Text(
       data,
-      style: effectiveStyle,
+      style: resolveInkTextStyle(
+        role,
+        BistreTheme.of(context),
+        color: color,
+        boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+        fontWeight: fontWeight,
+      ),
       maxLines: maxLines ?? (singleLine ? 1 : null),
       overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
       softWrap: softWrap,
       textAlign: textAlign,
+      textDirection:
+          textDirection ??
+          (role == InkTextRole.codeBlock ? TextDirection.ltr : null),
     );
     return isHeader ? Semantics(header: true, child: text) : text;
   }
@@ -351,13 +354,11 @@ class _EngravedButtonState extends State<EngravedButton> {
                             ],
                             if (widget.label.isNotEmpty)
                               Flexible(
-                                child: InkText(
+                                child: InkText.label(
                                   widget.label,
-                                  role: InkTextRole.labelStrong,
                                   color: fg,
-                                  maxLines: 1,
+                                  singleLine: true,
                                   softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             if (widget.trailing != null) ...[
@@ -447,6 +448,7 @@ class QuillInput extends StatefulWidget {
     this.hasError = false,
     this.contentInsertionConfiguration,
     this.trailing,
+    this.textDirection,
   }) : assert(
          semanticsLabel != '',
          'QuillInput requires a non-empty semanticsLabel.',
@@ -465,6 +467,7 @@ class QuillInput extends StatefulWidget {
   final String? errorText;
   final ContentInsertionConfiguration? contentInsertionConfiguration;
   final Widget? trailing;
+  final TextDirection? textDirection;
 
   @override
   State<QuillInput> createState() => _QuillInputState();
@@ -605,6 +608,7 @@ class _QuillInputState extends State<QuillInput>
             contextMenuBuilder: buildBistreEditableContextMenu,
             rendererIgnoresPointer: true,
             mouseCursor: MouseCursor.defer,
+            textDirection: widget.textDirection,
             maxLines: widget.obscureText ? 1 : widget.maxLines,
             minLines: widget.obscureText ? 1 : widget.minLines,
             obscureText: widget.obscureText,

@@ -35,13 +35,10 @@ pub(crate) const SEARCH_ALL_SQL: &str = search_sql!("nodes_fts");
 pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str = search_sql!("nodes_fts_tri", thread);
 pub(crate) const SEARCH_TRI_ALL_SQL: &str = search_sql!("nodes_fts_tri");
 
+pub(crate) const NODE_HIT_SELECT: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ";
 const MAX_SEARCH_TERMS: usize = 16;
 
-pub(crate) fn prepare_query(
-    query: &str,
-    limit: u32,
-    max: u32,
-) -> Option<(String, Vec<String>, i64)> {
+pub fn prepare_query(query: &str, limit: u32, max: u32) -> Option<(String, Vec<String>, i64)> {
     let trimmed = strip_nul_bytes(query).trim().to_owned();
     let terms = split_mixed_terms(&trimmed);
     (!terms.is_empty()).then(|| (trimmed, terms, i64::from(limit.clamp(1, max))))
@@ -73,8 +70,9 @@ impl StorageHandle {
             return Ok(Vec::new());
         };
         let conn = self.open_reader()?;
+        let scan = || search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
         if self.fts_stale.load(Ordering::Acquire) {
-            return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
+            return scan();
         }
 
         let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
@@ -84,20 +82,42 @@ impl StorageHandle {
             match run_fts_query(&conn, false, &sq, ctx, capped_limit, &needle) {
                 Ok(words) if !words.is_empty() => return Ok(words),
                 Ok(_) => {}
-                Err(e) if e.key == DiagnosticKey::StorageSearchIndexCorrupt => {
-                    return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
-                }
-                Err(e) => return Err(e),
+                Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
             }
         }
-        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle)
-            .or_else(|e| {
-                if e.key == DiagnosticKey::StorageSearchIndexCorrupt {
-                    search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit)
-                } else {
-                    Err(e)
-                }
-            })
+        self.or_scan_on_fts_corrupt(
+            search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle),
+            scan,
+        )
+    }
+
+    /// Marks the FTS indexes stale in memory and persists `search.fts_stale = '1'` once so
+    /// `rebuild_stale_search_index` repairs all indexes on the next open.
+    pub(crate) fn mark_fts_stale(&self) {
+        if self.fts_stale.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Err(err) = self.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned()) {
+            tracing::error!(
+                key = err.key.as_key(),
+                "search index corrupt: failed to persist search.fts_stale flag"
+            );
+        }
+    }
+
+    /// Persists staleness and falls back to `scan` when an FTS read returns `StorageSearchIndexCorrupt`.
+    pub(crate) fn or_scan_on_fts_corrupt<T>(
+        &self,
+        res: BistreResult<T>,
+        scan: impl FnOnce() -> BistreResult<T>,
+    ) -> BistreResult<T> {
+        match res {
+            Err(e) if e.key == DiagnosticKey::StorageSearchIndexCorrupt => {
+                self.mark_fts_stale();
+                scan()
+            }
+            other => other,
+        }
     }
 }
 
@@ -237,9 +257,7 @@ fn run_fts_query(
         .as_ref()
         .map_or("", |_| " CROSS JOIN threads tf ON tf.id = nf.thread_id");
     let mut q = SqlQuery::new(format!(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
-         COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
-         FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} \
+        "{NODE_HIT_SELECT}FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} \
          CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid{jt} WHERE {fts} MATCH ?1"
     ));
     q.bind.push(Value::Text(fts_query.to_owned()));
@@ -253,7 +271,11 @@ fn run_fts_query(
     q.query(conn, mapper)
 }
 
-fn append_like_terms<'a>(q: &mut SqlQuery, alias: &str, terms: impl IntoIterator<Item = &'a str>) {
+pub(crate) fn append_like_terms<'a>(
+    q: &mut SqlQuery,
+    alias: &str,
+    terms: impl IntoIterator<Item = &'a str>,
+) {
     let pre = format!(" AND {alias}.content LIKE ?");
     for term in terms {
         q.bind(&pre, Value::Text(escape_like_pattern(term)), " ESCAPE '\\'");
@@ -273,7 +295,7 @@ fn append_node_filters(
     q.col(n, "created_at_ms <=", f.created_before_ms.map(Value::from));
 }
 
-pub(crate) fn escape_like_pattern(term: &str) -> String {
+pub fn escape_like_pattern(term: &str) -> String {
     let mut escaped = String::with_capacity(term.len().saturating_add(4));
     escaped.push('%');
     for c in term.chars() {
@@ -286,7 +308,7 @@ pub(crate) fn escape_like_pattern(term: &str) -> String {
     escaped
 }
 
-pub(crate) fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
+pub fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
     if raw.contains('\0') {
         raw.replace('\0', " ").into()
     } else {
@@ -304,12 +326,12 @@ fn join_fts_tokens(raw: &str, sep: &str) -> String {
 }
 
 /// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
-pub(crate) fn sanitize_fts_query(raw: &str) -> String {
+pub fn sanitize_fts_query(raw: &str) -> String {
     join_fts_tokens(raw, " ")
 }
 
 /// Quotes user terms as a ranked BM25 `OR` FTS5 query for fallback recall.
-pub(crate) fn sanitize_fts_or_query(raw: &str) -> String {
+pub fn sanitize_fts_or_query(raw: &str) -> String {
     join_fts_tokens(raw, " OR ")
 }
 
@@ -322,11 +344,9 @@ pub(crate) fn search_nodes_by_scan(
     filter: &SearchNodesFilter,
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut q = SqlQuery::new(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
-         COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
-         FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1",
-    );
+    let mut q = SqlQuery::new(format!(
+        "{NODE_HIT_SELECT}FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1"
+    ));
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_node_filters(&mut q, ("n", "t"), thread_id, filter);
     q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);

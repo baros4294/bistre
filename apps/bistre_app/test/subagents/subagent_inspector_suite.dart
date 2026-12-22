@@ -354,4 +354,54 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'SubagentInspectorSection sends localized conflict resolve prompt',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Conflict', updatedAtMs: 2000);
+      final run = _subRun(
+        id: 'sub-conflict-ar',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-ar',
+      );
+      final ctrl = await _bootController(gw, runs: [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => SingleChildScrollView(
+                child: SubagentInspectorSection(
+                  controller: ctrl,
+                  subagents: [run],
+                ),
+              ),
+            ),
+          ],
+        ),
+        locale: 'ar',
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictContinueResolve)));
+      await pumpFrames(t, 4);
+
+      final controls = gw.callsTo('controlSubagent');
+      expect(controls.length, 1);
+      final req = controls.single.arg(0)! as EngineSubagentControlRequest;
+      expect(req.action, 'continue');
+      expect(req.message, l10n.t(L10nKey.subagentConflictResolvePrompt));
+      expect(
+        req.message,
+        isNot('Resolve merge conflict in preserved worktree.'),
+      );
+    },
+  );
 }

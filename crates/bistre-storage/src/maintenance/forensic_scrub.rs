@@ -2,7 +2,7 @@
 //! single-writer actor dispatch (`D4-05`, `A-121`).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -144,7 +144,7 @@ pub(crate) fn spawn_writer_thread(
     reason = "Single-writer actor receives explicit borrowed synchronization handles without heap boxing."
 )]
 pub(crate) fn run_writer_loop(
-    mut writer_conn: Connection,
+    writer_conn: Connection,
     writer_rx: &mpsc::Receiver<WriterMessage>,
     db_path: &Path,
     read_pool: &ReadPool,
@@ -152,6 +152,7 @@ pub(crate) fn run_writer_loop(
     has_pre_migration_backups: &AtomicBool,
     flags: WriterLoopFlags,
 ) {
+    let mut writer_conn = Some(writer_conn);
     let fts_secure_delete = flags.fts_secure_delete;
     let mut clean_shutdown_active = flags.clean_shutdown_active;
     loop {
@@ -162,13 +163,15 @@ pub(crate) fn run_writer_loop(
                 Err(_) => break,
             },
             Some(Duration::ZERO) => {
-                if let Err(err) = run_pending_forensic_scrub_with_quiesce(
-                    &writer_conn,
-                    db_path,
-                    fts_secure_delete,
-                    Some(read_pool),
-                    Some(has_pre_migration_backups),
-                ) {
+                if let Some(conn) = writer_conn.as_ref()
+                    && let Err(err) = run_pending_forensic_scrub_with_quiesce(
+                        conn,
+                        db_path,
+                        fts_secure_delete,
+                        Some(read_pool),
+                        Some(has_pre_migration_backups),
+                    )
+                {
                     tracing::warn!(key = err.key.as_key(), "background forensic scrub failed");
                 }
                 continue;
@@ -181,8 +184,8 @@ pub(crate) fn run_writer_loop(
         };
         match msg {
             WriterMessage::Execute(task) => {
-                if clean_shutdown_active {
-                    match clear_clean_shutdown_on(&writer_conn) {
+                if clean_shutdown_active && let Some(conn) = writer_conn.as_ref() {
+                    match clear_clean_shutdown_on(conn) {
                         Ok(()) => clean_shutdown_active = false,
                         Err(err) => tracing::warn!(
                             key = err.key.as_key(),
@@ -194,25 +197,36 @@ pub(crate) fn run_writer_loop(
             }
             WriterMessage::Shutdown { reply, mark_clean } => {
                 *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
-                if let Err(err) = run_pending_forensic_scrub_with_quiesce(
-                    &writer_conn,
-                    db_path,
-                    fts_secure_delete,
-                    None,
-                    Some(has_pre_migration_backups),
-                ) {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        "pending forensic scrub during shutdown failed"
-                    );
-                }
-                if mark_clean && let Err(err) = mark_clean_shutdown_on(&writer_conn) {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        "could not persist storage.clean_shutdown marker"
-                    );
-                }
-                let res = run_reclaim_storage(&writer_conn);
+                let res = match writer_conn.as_ref() {
+                    Some(conn) => {
+                        if let Err(err) = run_pending_forensic_scrub_with_quiesce(
+                            conn,
+                            db_path,
+                            fts_secure_delete,
+                            None,
+                            Some(has_pre_migration_backups),
+                        ) {
+                            tracing::warn!(
+                                key = err.key.as_key(),
+                                "pending forensic scrub during shutdown failed"
+                            );
+                        }
+                        let marker_res = match (mark_clean, clean_shutdown_active) {
+                            (true, _) => mark_clean_shutdown_on(conn),
+                            (false, true) => clear_clean_shutdown_on(conn),
+                            (false, false) => Ok(()),
+                        };
+                        if let Err(err) = marker_res {
+                            tracing::warn!(
+                                key = err.key.as_key(),
+                                mark_clean,
+                                "clean_shutdown update failed"
+                            );
+                        }
+                        run_reclaim_storage(conn)
+                    }
+                    None => Err(crate::writer_poisoned_error()),
+                };
                 if reply.send(res).is_err() {
                     tracing::debug!("shutdown caller stopped waiting for the checkpoint");
                 }
@@ -247,6 +261,40 @@ pub(crate) fn commit_node_delete_tx(
 }
 
 impl StorageHandle {
+    /// Executes a closure with direct access to the writer's `Option<Connection>` slot,
+    /// failing closed and poisoning the writer if the slot is left as `None`.
+    pub(crate) fn write_conn_slot<T, F>(&self, f: F) -> BistreResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Option<Connection>) -> BistreResult<T> + Send + 'static,
+    {
+        if self.writer_poisoned.load(Ordering::Acquire) {
+            return Err(crate::writer_poisoned_error());
+        }
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        let writer_poisoned = Arc::clone(&self.writer_poisoned);
+        let task: crate::WriteTask = Box::new(move |conn_slot| {
+            let outcome = if conn_slot.is_none() {
+                Err(crate::writer_poisoned_error())
+            } else {
+                let res = f(conn_slot);
+                if conn_slot.is_none() {
+                    writer_poisoned.store(true, Ordering::Release);
+                }
+                res
+            };
+            if reply_tx.send(outcome).is_err() {
+                tracing::debug!("storage caller stopped waiting for the write result");
+            }
+        });
+        self.writer_tx
+            .send(WriterMessage::Execute(task))
+            .map_err(|_| BistreError::new(DiagnosticKey::RuntimeNotInitialized))?;
+        reply_rx
+            .recv()
+            .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?
+    }
+
     /// Schedules a coalesced background forensic-finalization task on the writer actor via
     /// `try_write_queued` so rapid back-to-back deletes share a single trigram scrub + WAL truncate.
     pub(crate) fn schedule_forensic_scrub(&self) {

@@ -210,14 +210,15 @@ impl StorageHandle {
             pinned,
             updated_at_ms: now,
         };
-        self.write(move |conn| {
+        let entry_to_write = entry.clone();
+        self.write_node_change(move |conn| {
             upsert_memory_entry_on(
                 conn,
-                &entry,
+                &entry_to_write,
                 MemorySourceThreadConflict::OverwriteSourceThread,
-            )?;
-            Ok(entry)
-        })
+            )
+        })?;
+        Ok(entry)
     }
 
     /// Lists persistent memory entries (optionally filtered by scope).
@@ -244,7 +245,7 @@ impl StorageHandle {
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
+        self.write_node_change(move |conn| {
             conn.execute("DELETE FROM memory_entries WHERE id = ?1", [&entry_id])
                 .map_err(map_sqlite_err)?;
             Ok(())
