@@ -335,9 +335,9 @@ pub(crate) async fn execute_tool_batch(
                         request: request.clone(),
                     },
                 );
-                let set_run_status = |label: &'static str, status: RunStatus| {
+                let set_run_status = |tag: &'static str, status: RunStatus| {
                     note_write(
-                        label,
+                        tag,
                         storage.update_agent_run(
                             run_id.to_owned(),
                             AgentRunUpdate {
