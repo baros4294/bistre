@@ -70,7 +70,7 @@ class SubagentDrawerHeader extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final heldByKey = subagentHeldByKey(run.heldBy);
-    return BistreSpacing.steb(14, 12, 10, 10).pad(
+    return BistreSpacing.only(s: 14, t: 12, e: 10, b: 10).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 6,

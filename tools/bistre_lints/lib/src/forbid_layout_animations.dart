@@ -54,9 +54,11 @@ class ForbidLayoutAnimationsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
+    final inDesignLib = isBistreDesignLib(context);
     final visitor = _LayoutAnimationVisitor(
       this,
-      forbidPeriodicTimer: isBistreDesignLib(context),
+      forbidPeriodicTimer: inDesignLib,
+      forbidRawOverlayEntry: !inDesignLib,
     );
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
@@ -74,23 +76,63 @@ class ForbidLayoutAnimationsRule extends AnalysisRule {
   /// Pure helper exposed for unit tests: `Timer.periodic` is banned in design animations.
   static bool isForbiddenDesignTimer(String typeName, String? ctorName) =>
       typeName == 'Timer' && ctorName == 'periodic';
+
+  /// Pure helper exposed for unit tests: raw `OverlayEntry` is forbidden outside `lib/design/`.
+  static bool isForbiddenRawOverlayEntry(String typeName) =>
+      typeName == 'OverlayEntry';
+
+  /// Pure helper exposed for unit tests: static `FadeTransition(opacity: AlwaysStoppedAnimation(...))`
+  /// allocates a permanent offscreen `OpacityLayer`.
+  static bool isStaticFadeTransition(
+    String typeName,
+    ArgumentList args,
+    Set<String> importPrefixes,
+  ) {
+    if (typeName != 'FadeTransition') return false;
+    for (final arg in args.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'opacity') {
+        Expression expr = arg.argumentExpression;
+        while (expr is ParenthesizedExpression) {
+          expr = expr.expression;
+        }
+        final opacityTarget = extractCallTarget(expr, importPrefixes);
+        return opacityTarget?.typeName == 'AlwaysStoppedAnimation';
+      }
+    }
+    return false;
+  }
 }
 
 class _LayoutAnimationVisitor extends SimpleAstVisitor<void> {
-  _LayoutAnimationVisitor(this.rule, {required this.forbidPeriodicTimer});
+  _LayoutAnimationVisitor(
+    this.rule, {
+    required this.forbidPeriodicTimer,
+    required this.forbidRawOverlayEntry,
+  });
 
   final AnalysisRule rule;
   final bool forbidPeriodicTimer;
+  final bool forbidRawOverlayEntry;
 
-  void _checkCall(AstNode node) {
-    final target = extractCallTarget(node, collectImportPrefixes(node));
+  void _checkCall(AstNode node, ArgumentList args) {
+    final prefixes = collectImportPrefixes(node);
+    final target = extractCallTarget(node, prefixes);
     if (target == null) return;
     if (ForbidLayoutAnimationsRule.isForbiddenWidget(target.typeName) ||
         (forbidPeriodicTimer &&
             ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
               target.typeName,
               target.ctorName,
-            ))) {
+            )) ||
+        (forbidRawOverlayEntry &&
+            ForbidLayoutAnimationsRule.isForbiddenRawOverlayEntry(
+              target.typeName,
+            )) ||
+        ForbidLayoutAnimationsRule.isStaticFadeTransition(
+          target.typeName,
+          args,
+          prefixes,
+        )) {
       rule.reportAtNode(node);
     }
   }
@@ -108,10 +150,11 @@ class _LayoutAnimationVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) =>
-      _checkCall(node);
+      _checkCall(node, node.argumentList);
 
   @override
-  void visitMethodInvocation(MethodInvocation node) => _checkCall(node);
+  void visitMethodInvocation(MethodInvocation node) =>
+      _checkCall(node, node.argumentList);
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) => _checkMember(node);

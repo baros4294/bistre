@@ -97,6 +97,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     return BistreModalDialog(
       title: l10n.t(L10nKey.subagentConflictTitle),
       closeLabel: l10n.t(L10nKey.shellClose),
+      debugLabel: 'subagent_conflict_sheet',
+      registerInPopoverRegistry: true,
       onClose: widget.onClose,
       maxWidth: 720,
       maxHeight: 620,
