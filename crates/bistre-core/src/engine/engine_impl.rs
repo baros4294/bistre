@@ -121,22 +121,45 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::DraftSaved { thread_id, updated_at_ms: draft.updated_at_ms });
             Ok(draft)
         };
-    }
-    pub fn health(&self) -> BoxFuture<'_, BistreResult<AppHealthSnapshot>> {
-        Box::pin(async move {
+        self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => {
+            let hydrated = self.require_hydrated_provider(&provider_id)?;
+            let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
+            let (profile, keys, http) = (adv.speaking(&hydrated), self.load_key_ring(&provider_id)?, self.http_client()?);
+            fetch_models_with_auth(&http, &profile, &keys, adv.auth_mode, adv.allow_insecure_http).await
+        };
+        self.fork_thread(thread_id: String, node_id: String) -> ThreadSummary => {
+            let data_dir = self.data_dir.clone();
+            off_worker(&self.storage, move |s| {
+                let forked = s.fork_thread(&thread_id, &node_id, &[crate::context_exclusion::KEY_PREFIX, crate::context_prune::MASKED_TOOL_KEY_PREFIX, crate::goal::KEY_PREFIX])?;
+                let copied = crate::tool_spill::copy_thread_blobs_for_fork(&data_dir, &thread_id, &forked.id);
+                tracing::debug!(%thread_id, forked_id = %forked.id, copied, "fork blob copy completed");
+                Ok(forked)
+            }).await
+        };
+        self.storage_stats() -> StorageStats => {
             let h = self.storage.health()?;
-            Ok(AppHealthSnapshot {
-                core_version: CORE_VERSION.to_owned(),
-                schema_version: h.schema_version,
-                wal_mode_active: h.wal_mode_active,
-                thread_count: h.thread_count,
-                node_count: h.node_count,
-                active_runs: self.active_runs.load(Ordering::Relaxed),
-                status_key: DiagnosticKey::Ok,
-            })
-        })
+            Ok(StorageStats { data_dir: self.data_dir.to_string_lossy().into_owned(), db_size_bytes: self.storage.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed) })
+        };
+        self.install_staged_update() -> ota_install::StagedInstall => {
+            let (dir, active) = (self.data_dir.clone(), self.active_runs.load(Ordering::Relaxed));
+            let install = crate::off_worker::blocking(move || ota_install::install_staged_update(&dir, CORE_VERSION, active)).await?;
+            if install.android_apk_path.is_empty() { self.update_handed_over.store(true, Ordering::SeqCst); }
+            Ok(install)
+        };
+        self.cancel_active_run(thread_id: String) -> bool => {
+            self.bg_tasks.kill_thread_tasks(&thread_id);
+            let guard = lock_or_recover(&self.cancellations, "cancellations");
+            if let Some(flag) = guard.get(&thread_id) { providers::trigger_cancel(flag); self.wake_run(&thread_id); return Ok(true); }
+            Ok(false)
+        };
+        self.save_settings(settings: AppSettings) -> AppSettings => {
+            let saved = self.storage.save_settings(settings)?;
+            self.revoke_approvals();
+            let status = self.power.update_policy(PowerLeasePolicy { keep_awake_while_running: saved.keep_awake_while_running, windows_keep_awake_on_battery: saved.windows_keep_awake_on_battery });
+            emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
+            Ok(saved)
+        };
     }
-
     pub fn update_provider(
         &self,
         provider_id: String,
@@ -267,65 +290,20 @@ impl InProcessEngine {
         Ok(())
     }
 
-    pub fn fetch_provider_models(
-        &self,
-        provider_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<ProviderModelInfo>>> {
-        Box::pin(async move {
-            let hydrated = self.require_hydrated_provider(&provider_id)?;
-            let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
-            let profile = adv.speaking(&hydrated);
-            let keys = self.load_key_ring(&provider_id)?;
-            let http = self.http_client()?;
-            fetch_models_with_auth(
-                &http,
-                &profile,
-                &keys,
-                adv.auth_mode,
-                adv.allow_insecure_http,
-            )
-            .await
-        })
-    }
-
-    /// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
-    /// Carries forward partial text or bounded planning notes when the prior turn stopped after thinking.
-    pub fn continue_turn(
-        &self,
-        thread_id: String,
-        assistant_node_id: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
+    async_methods! {
+        self.continue_turn(thread_id: String, assistant_node_id: String) -> String => {
             let turn = self.prepare_thread_turn(&thread_id, (None, None))?;
-            let target = self
-                .storage
-                .get_node(&thread_id, &assistant_node_id)?
+            let target = self.storage.get_node(&thread_id, &assistant_node_id)?
                 .filter(|n| n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
             self.stop_previous_run(&thread_id).await;
-            self.spawn_prepared_stream(
-                turn,
-                parent_id,
-                crate::agent::RunApprovalPolicy::INTERACTIVE,
-                Some(seed),
-            )
-        })
-    }
-
-    pub fn edit_user_node_and_stream(
-        &self,
-        thread_id: String,
-        node_id: String,
-        new_content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            let original = self
-                .storage
-                .get_node(&thread_id, &node_id)?
+            self.spawn_prepared_stream(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE, Some(seed))
+        };
+        self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => {
+            let original = self.storage.get_node(&thread_id, &node_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let preserved =
-                crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());
+            let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());
             self.stop_previous_run(&thread_id).await;
             self.send_with_stored_attachments_inner(
                 thread_id,
@@ -334,47 +312,7 @@ impl InProcessEngine {
                 &preserved,
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
             )
-        })
-    }
-
-    /// Copies the branch ending at `node_id` into a new chat (`StorageHandle::fork_thread`).
-    pub fn fork_thread(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            let forked = s.fork_thread(
-                &thread_id,
-                &node_id,
-                &[
-                    crate::context_exclusion::KEY_PREFIX,
-                    crate::context_prune::MASKED_TOOL_KEY_PREFIX,
-                    crate::goal::KEY_PREFIX,
-                ],
-            )?;
-            let copied =
-                crate::tool_spill::copy_thread_blobs_for_fork(&data_dir, &thread_id, &forked.id);
-            tracing::debug!(%thread_id, forked_id = %forked.id, copied, "fork blob copy completed");
-            Ok(forked)
-        }))
-    }
-
-    pub fn storage_stats(&self) -> BoxFuture<'_, BistreResult<StorageStats>> {
-        Box::pin(async move {
-            let h = self.storage.health()?;
-            Ok(StorageStats {
-                data_dir: self.data_dir.to_string_lossy().into_owned(),
-                db_size_bytes: self.storage.storage_file_size_bytes(),
-                core_version: CORE_VERSION.to_owned(),
-                schema_version: h.schema_version,
-                wal_mode_active: h.wal_mode_active,
-                thread_count: h.thread_count,
-                node_count: h.node_count,
-                active_runs: self.active_runs.load(Ordering::Relaxed),
-            })
-        })
+        };
     }
 
     pub fn check_for_updates(
@@ -405,50 +343,8 @@ impl InProcessEngine {
         })
     }
 
-    pub fn install_staged_update(&self) -> BoxFuture<'_, BistreResult<ota_install::StagedInstall>> {
-        Box::pin(async move {
-            let dir = self.data_dir.clone();
-            let active = self.active_runs.load(Ordering::Relaxed);
-            let install = crate::off_worker::blocking(move || {
-                ota_install::install_staged_update(&dir, CORE_VERSION, active)
-            })
-            .await?;
-            if install.android_apk_path.is_empty() {
-                self.update_handed_over.store(true, Ordering::SeqCst);
-            }
-            Ok(install)
-        })
-    }
-
     pub fn update_handed_over(&self) -> bool {
         self.update_handed_over.load(Ordering::SeqCst)
-    }
-
-    pub fn cancel_active_run(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move {
-            self.bg_tasks.kill_thread_tasks(&thread_id);
-            let guard = lock_or_recover(&self.cancellations, "cancellations");
-            if let Some(flag) = guard.get(&thread_id) {
-                providers::trigger_cancel(flag);
-                self.wake_run(&thread_id);
-                return Ok(true);
-            }
-            Ok(false)
-        })
-    }
-
-    pub fn save_settings(&self, settings: AppSettings) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move {
-            let saved = self.storage.save_settings(settings)?;
-            // Any settings change may alter tool permissions: revoke permits and chat grants now.
-            self.revoke_approvals();
-            let status = self.power.update_policy(PowerLeasePolicy {
-                keep_awake_while_running: saved.keep_awake_while_running,
-                windows_keep_awake_on_battery: saved.windows_keep_awake_on_battery,
-            });
-            emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
-            Ok(saved)
-        })
     }
 }
 

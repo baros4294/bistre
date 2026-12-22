@@ -93,9 +93,12 @@ class EngineHealth {
     required this.nodeCount,
     required this.activeRuns,
     required this.statusKey,
+    this.vaultState = 'unlocked',
+    this.vaultDetail,
   });
 
-  final String coreVersion, statusKey;
+  final String coreVersion, statusKey, vaultState;
+  final String? vaultDetail;
   final int schemaVersion, threadCount, nodeCount, activeRuns;
   final bool walModeActive;
 
@@ -106,7 +109,9 @@ class EngineHealth {
       threadCount = jsonInt(m, 'thread_count'),
       nodeCount = jsonInt(m, 'node_count'),
       activeRuns = jsonInt(m, 'active_runs'),
-      statusKey = jsonStr(m, 'status_key');
+      statusKey = jsonStr(m, 'status_key'),
+      vaultState = jsonStr(m, 'vault_state', 'unlocked'),
+      vaultDetail = m['vault_detail'] as String?;
 }
 
 class EngineStorageStats {

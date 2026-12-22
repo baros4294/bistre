@@ -288,6 +288,9 @@ impl InProcessEngine {
             diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis());
             CORE_VERSION.clone_into(&mut snap.health.core_version);
             snap.health.active_runs = self.active_runs.load(Ordering::Relaxed);
+            let (vault_state, vault_detail) = self.vault.state_detail();
+            snap.health.vault_state = vault_state;
+            snap.health.vault_detail = vault_detail;
             snap.providers = snap
                 .providers
                 .into_iter()
@@ -297,108 +300,19 @@ impl InProcessEngine {
         })
     }
 
-    /// Lists checkpoint metadata for `thread_id` without reading `pre_image_blob` bytes.
-    pub fn list_checkpoints_metadata(
-        &self,
-        thread_id: String,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<CheckpointMetadata>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.list_checkpoints_metadata(&thread_id, limit)
-        }))
-    }
-
-    /// Fetches the raw pre-image bytes for one workspace checkpoint on demand.
-    pub fn get_checkpoint_blob(
-        &self,
-        checkpoint_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.get_checkpoint_blob(&checkpoint_id)
-        }))
-    }
-
-    /// Returns every thread with a finished non-cancelled run newer than its last-viewed revision.
-    pub fn list_unread_done_summary(&self) -> BoxFuture<'_, BistreResult<Vec<UnreadDoneEntry>>> {
-        Box::pin(off_worker(
-            &self.storage,
-            StorageHandle::list_unread_done_summary,
-        ))
-    }
-
-    /// Returns lightweight thread counts, token usage, and settled spend (`A-076`).
-    pub fn list_thread_summary(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<ThreadNodeSummary>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.list_thread_summary(&thread_id)
-        }))
-    }
-
-    /// Returns only the pinned nodes of `thread_id` in chronological order (`A-076`).
-    pub fn list_pinned_nodes(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.list_pinned_nodes(&thread_id)
-        }))
-    }
-
-    /// Returns the compact tree outline (without full bodies or metadata) for `thread_id` (`A-076`).
-    pub fn list_tree_outline(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<TreeOutlineNode>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.list_tree_outline(&thread_id)
-        }))
-    }
-
-    /// Returns a chronological window of nodes centered around `anchor_node_id` (`A-076`).
-    pub fn list_nodes_window_around(
-        &self,
-        thread_id: String,
-        anchor_node_id: String,
-        before: u32,
-        after: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.list_nodes_window_around(&thread_id, &anchor_node_id, before, after)
-        }))
-    }
-
-    /// Reads one background task's latest metadata and captured output tail/log.
-    pub fn get_background_task_output(
-        &self,
-        task_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<BackgroundTaskRecord>>> {
-        let bg_tasks = Arc::clone(&self.bg_tasks);
-        Box::pin(blocking(move || bg_tasks.read_task_output(&task_id)))
-    }
-
-    /// Exports settled wallet ledger rows since `since_unix_ms` in CSV or JSON format.
-    pub fn export_wallet_ledger(
-        &self,
-        since_unix_ms: i64,
-        format: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.export_wallet_ledger(since_unix_ms, &format)
-        }))
-    }
-
-    /// Full-text searches canonical nodes with optional project, role, and date filters.
-    pub fn search_nodes_filtered(
-        &self,
-        query: String,
-        thread_id: Option<String>,
-        limit: u32,
-        filter: SearchNodesFilter,
-    ) -> BoxFuture<'_, BistreResult<Vec<SearchHit>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.search_nodes_filtered(&query, thread_id.as_deref(), limit, &filter)
-        }))
+    crate::engine::engine_impl::async_methods! {
+        self.list_checkpoints_metadata(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => off_worker(&self.storage, move |s| s.list_checkpoints_metadata(&thread_id, limit)).await;
+        self.get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>> => off_worker(&self.storage, move |s| s.get_checkpoint_blob(&checkpoint_id)).await;
+        self.list_unread_done_summary() -> Vec<UnreadDoneEntry> => off_worker(&self.storage, StorageHandle::list_unread_done_summary).await;
+        self.list_thread_summary(thread_id: String) -> ThreadNodeSummary => off_worker(&self.storage, move |s| s.list_thread_summary(&thread_id)).await;
+        self.list_pinned_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_pinned_nodes(&thread_id)).await;
+        self.list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode> => off_worker(&self.storage, move |s| s.list_tree_outline(&thread_id)).await;
+        self.list_nodes_window_around(thread_id: String, anchor_node_id: String, before: u32, after: u32) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window_around(&thread_id, &anchor_node_id, before, after)).await;
+        self.get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord> => {
+            let bg_tasks = Arc::clone(&self.bg_tasks);
+            blocking(move || bg_tasks.read_task_output(&task_id)).await
+        };
+        self.export_wallet_ledger(since_unix_ms: i64, format: String) -> String => off_worker(&self.storage, move |s| s.export_wallet_ledger(since_unix_ms, &format)).await;
+        self.search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes_filtered(&query, thread_id.as_deref(), limit, &filter)).await;
     }
 }

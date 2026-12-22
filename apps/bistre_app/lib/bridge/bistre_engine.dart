@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 
-import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
@@ -14,6 +13,7 @@ import 'engine_records.dart';
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
+import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
 export 'engine_events.dart';
@@ -34,7 +34,8 @@ class FrbBistreEngineGateway
         FrbPromptRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
-        FrbSubagentRpcMixin
+        FrbSubagentRpcMixin,
+        FrbVaultRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -100,15 +101,7 @@ class FrbBistreEngineGateway
       await BistreRustLib.init(externalLibrary: _externalLibrary);
       _libInitialized = true;
     }
-    final key = await obtainAndroidVaultKey();
-    try {
-      return EngineHealth.fromJson(
-        jsonDecode(await frb.initRuntime(dataDir: dataDir, vaultKey: key))
-            as _J,
-      );
-    } finally {
-      wipeVaultKeyBytes(key);
-    }
+    return initRuntimeWithVaultKey(dataDir);
   }
 
   @override

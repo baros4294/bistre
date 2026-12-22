@@ -5,10 +5,11 @@ import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
+import 'vault_rpc_mixin.dart';
 
 /// Engine lifecycle, streaming event bus, active runs, steering, background tasks,
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
-abstract interface class EngineSessionGateway {
+abstract interface class EngineSessionGateway implements EngineVaultGateway {
   Future<EngineHealth> init(String dataDir);
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80});
   Future<EngineHealth> getHealth();
