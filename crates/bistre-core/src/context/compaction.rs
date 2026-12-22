@@ -40,9 +40,7 @@ pub(crate) use turn_groups::{
 pub(crate) use turn_groups::{enforce_role_alternation, enforce_role_alternation_with};
 
 /// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
-pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
-    count_tokens(text)
-}
+pub(crate) use crate::tokenizer::count_tokens as estimate_tokens_for_text;
 
 /// Exact offline BPE token count (`o200k_base` universal tokenizer).
 pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
