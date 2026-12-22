@@ -234,236 +234,271 @@ pub(crate) fn dispatch_subagent_control_tool(
     })
 }
 
-fn finish_resumed_run(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+struct ResumedRunFinish {
     sub_run_id: String,
-    res: &BistreResult<String>,
-    parent_cancelled: bool,
-    child_stopped: bool,
-    conflict_preserved: bool,
-    cost_micros: MoneyMicros,
     started: Instant,
     subagent_guard: crate::bg_tasks::AsyncSubagentGuard,
+}
+
+async fn finish_resumed_run(
+    env: &SubagentResumeEnv,
+    wt_state: Option<&SubagentWorktreeState>,
+    res: &BistreResult<String>,
+    child_stopped: bool,
+    cost_micros: MoneyMicros,
+    finish: ResumedRunFinish,
 ) {
+    let conflict_preserved = if let Some(state) = wt_state {
+        finalize_child_worktree_session(
+            &env.storage,
+            &env.events_tx,
+            Some(&finish.sub_run_id),
+            state,
+            res.is_ok(),
+            child_stopped,
+        )
+        .await
+    } else {
+        false
+    };
+    let parent_cancelled = env.parent_cancel_flag.load(Ordering::SeqCst);
     let (bg_status, summary_text) = finish_helper_run_record(
-        storage,
-        events_tx,
-        Some(&sub_run_id),
+        &env.storage,
+        &env.events_tx,
+        Some(&finish.sub_run_id),
         res,
         parent_cancelled,
         child_stopped,
         conflict_preserved,
         cost_micros,
     );
-    subagent_guard.finish_with_wakeup(CompletedWakeup {
+    finish.subagent_guard.finish_with_wakeup(CompletedWakeup {
         kind: WakeupKind::Subagent,
-        id: sub_run_id,
+        id: finish.sub_run_id,
         label: "resumed_subagent".to_owned(),
         status: bg_status,
         exit_code: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        duration_ms: i64::try_from(finish.started.elapsed().as_millis()).unwrap_or(i64::MAX),
         output_tail: summary_text,
         overflow_path: None,
     });
 }
+
+fn resolve_resume_profile_and_caps(
+    env: &SubagentResumeEnv,
+    run: &AgentRunRecord,
+) -> BistreResult<(
+    crate::agent::subagent::profiles::SubagentProfile,
+    crate::agent::subagent::profiles::ChildCapabilities,
+)> {
+    let profile_slug = run.profile_name.as_deref().unwrap_or("explore");
+    let profile = load_subagent_profile(profile_slug, env.catalog.workspace_root.as_deref())?;
+    let parent_tool_names: Vec<String> = env
+        .catalog
+        .canonical_schemas
+        .iter()
+        .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let parent_mode = match env.storage.get_thread(&run.thread_id) {
+        Ok(Some(t)) => t.mode,
+        Ok(None) => ThreadMode::Act,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "failed to read thread mode for resume"
+            );
+            ThreadMode::Act
+        }
+    };
+    let caps = attenuate_capabilities(
+        env.catalog.read_only,
+        parent_mode,
+        env.catalog.trust_preset,
+        &parent_tool_names,
+        run.spawn_depth.saturating_sub(1),
+        &profile,
+    )?;
+    Ok((profile, caps))
+}
+
+async fn attach_or_prepare_resume_worktree(
+    env: &SubagentResumeEnv,
+    run: &AgentRunRecord,
+    parent_run_id: &str,
+    use_worktree: bool,
+    child_tools: &mut ActiveToolCatalog,
+) -> Option<SubagentWorktreeState> {
+    if let Some(ref wt_path) = run.worktree_path
+        && tokio::fs::metadata(wt_path).await.is_ok_and(|m| m.is_dir())
+        && let Some(repo_root) = env.catalog.workspace_root.as_ref()
+    {
+        let wt_pb = PathBuf::from(wt_path);
+        child_tools.workspace_root = Some(wt_pb.clone());
+        child_tools.workspace_roots = vec![wt_pb];
+        return Some(SubagentWorktreeState {
+            sub_run_id: run.id.clone(),
+            source_root: repo_root.display().to_string(),
+            worktree_path: wt_path.clone(),
+            base_commit_sha: run.base_commit_sha.clone(),
+            used_git_worktree: true,
+        });
+    }
+    if use_worktree {
+        return prepare_child_worktree_session(
+            &env.storage,
+            &env.services,
+            &env.events_tx,
+            parent_run_id,
+            Some(&run.id),
+            child_tools,
+        )
+        .await;
+    }
+    None
+}
+
+fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRecord> {
+    let stored_nodes = match storage.list_subagent_transcript_nodes(sub_run_id) {
+        Ok(nodes) => nodes,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "failed loading subagent transcript for resume"
+            );
+            Vec::new()
+        }
+    };
+    stored_nodes
+        .into_iter()
+        .map(|n| NodeRecord {
+            id: n.id,
+            thread_id: n.thread_id,
+            parent_id: None,
+            role: n.role,
+            content: n.content,
+            provider_meta_json: n.provider_meta_json,
+            created_at_ms: n.created_at_ms,
+        })
+        .collect()
+}
+
+fn build_resume_helper_config(
+    env: &SubagentResumeEnv,
+    run: &AgentRunRecord,
+    parent_run_id: &str,
+    profile: crate::agent::subagent::profiles::SubagentProfile,
+    caps: &crate::agent::subagent::profiles::ChildCapabilities,
+) -> (String, HelperConfig) {
+    let build_env = env
+        .services
+        .subagent_scheduler
+        .build_env(HostResources::probe_live());
+    let mut system_prompt = profile.system_prompt;
+    if let Some(note) = env
+        .services
+        .workspace_env
+        .unavailable_summary(parent_run_id)
+    {
+        system_prompt.push_str("\n\n");
+        system_prompt.push_str(&note);
+    }
+    let effective_model = profile.model.unwrap_or_else(|| env.model.clone());
+    let max_steps = run
+        .max_steps
+        .max(caps.max_steps)
+        .max(run.step_index.saturating_add(1));
+    let cfg = HelperConfig {
+        system_prompt,
+        max_steps,
+        build_env: Some(build_env),
+        initial_cost: run.cost_micros,
+        deadline: None,
+    };
+    (effective_model, cfg)
+}
+
+async fn run_resumed_subagent_task(
+    env: SubagentResumeEnv,
+    run: AgentRunRecord,
+    subagent_guard: crate::bg_tasks::AsyncSubagentGuard,
+) {
+    let started = Instant::now();
+    let sub_run_id = run.id.clone();
+    let parent_run_id = run.parent_run_id.clone().unwrap_or_else(|| run.id.clone());
+    let (profile, caps) = match resolve_resume_profile_and_caps(&env, &run) {
+        Ok(pair) => pair,
+        Err(err) => {
+            finish_resumed_run(
+                &env,
+                None,
+                &Err(err),
+                false,
+                run.cost_micros,
+                ResumedRunFinish {
+                    sub_run_id,
+                    started,
+                    subagent_guard,
+                },
+            )
+            .await;
+            return;
+        }
+    };
+
+    let mut child_tools = build_child_catalog(&env.catalog, &caps);
+    let use_worktree = !caps.read_only && profile.isolation == SubagentIsolation::Worktree;
+    let wt_state = attach_or_prepare_resume_worktree(
+        &env,
+        &run,
+        &parent_run_id,
+        use_worktree,
+        &mut child_tools,
+    )
+    .await;
+    let history = load_resume_history(&env.storage, &sub_run_id);
+    let (effective_model, cfg) =
+        build_resume_helper_config(&env, &run, &parent_run_id, profile, &caps);
+    let h_ctx = HelperContext {
+        provider: &env.provider,
+        keys: &env.keys,
+        model: &effective_model,
+        cancel_flag: &env.parent_cancel_flag,
+    };
+    let outcome = run_helper_with_history(
+        &env.storage,
+        &env.services,
+        &env.events_tx,
+        &h_ctx,
+        &child_tools,
+        &run.thread_id,
+        &parent_run_id,
+        Some(&sub_run_id),
+        Uuid::now_v7().to_string(),
+        1,
+        cfg,
+        history,
+        run.step_index,
+    )
+    .await;
+    finish_resumed_run(
+        &env,
+        wt_state.as_ref(),
+        &outcome.result,
+        outcome.child_stopped,
+        outcome.total_cost,
+        ResumedRunFinish {
+            sub_run_id,
+            started,
+            subagent_guard,
+        },
+    )
+    .await;
+}
+
 pub(crate) fn spawn_resumed_subagent(env: SubagentResumeEnv, run: AgentRunRecord) {
     let subagent_guard = env
         .services
         .bg_tasks
         .track_async_subagent_start(&run.thread_id);
-    tokio::spawn(async move {
-        let started = Instant::now();
-        let sub_run_id = run.id.clone();
-        let parent_run_id = run.parent_run_id.clone().unwrap_or_else(|| run.id.clone());
-        let profile_slug = run.profile_name.as_deref().unwrap_or("explore");
-        let profile =
-            match load_subagent_profile(profile_slug, env.catalog.workspace_root.as_deref()) {
-                Ok(p) => p,
-                Err(err) => {
-                    finish_resumed_run(
-                        &env.storage,
-                        &env.events_tx,
-                        sub_run_id,
-                        &Err(err),
-                        false,
-                        false,
-                        false,
-                        run.cost_micros,
-                        started,
-                        subagent_guard,
-                    );
-                    return;
-                }
-            };
-        let parent_tool_names: Vec<String> = env
-            .catalog
-            .canonical_schemas
-            .iter()
-            .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
-            .collect();
-        let parent_mode = match env.storage.get_thread(&run.thread_id) {
-            Ok(Some(t)) => t.mode,
-            Ok(None) => ThreadMode::Act,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "failed to read thread mode for resume"
-                );
-                ThreadMode::Act
-            }
-        };
-        let parent_depth = run.spawn_depth.saturating_sub(1);
-        let caps = match attenuate_capabilities(
-            env.catalog.read_only,
-            parent_mode,
-            env.catalog.trust_preset,
-            &parent_tool_names,
-            parent_depth,
-            &profile,
-        ) {
-            Ok(c) => c,
-            Err(err) => {
-                finish_resumed_run(
-                    &env.storage,
-                    &env.events_tx,
-                    sub_run_id,
-                    &Err(err),
-                    false,
-                    false,
-                    false,
-                    run.cost_micros,
-                    started,
-                    subagent_guard,
-                );
-                return;
-            }
-        };
-
-        let mut child_tools = build_child_catalog(&env.catalog, &caps);
-        let use_worktree = !caps.read_only && profile.isolation == SubagentIsolation::Worktree;
-        let wt_state = if let Some(ref wt_path) = run.worktree_path
-            && std::fs::metadata(wt_path).is_ok_and(|m| m.is_dir())
-            && let Some(repo_root) = env.catalog.workspace_root.as_ref()
-        {
-            let wt_pb = PathBuf::from(wt_path);
-            child_tools.workspace_root = Some(wt_pb.clone());
-            child_tools.workspace_roots = vec![wt_pb];
-            Some(SubagentWorktreeState {
-                sub_run_id: sub_run_id.clone(),
-                source_root: repo_root.display().to_string(),
-                worktree_path: wt_path.clone(),
-                base_commit_sha: run.base_commit_sha.clone(),
-                used_git_worktree: true,
-            })
-        } else if use_worktree {
-            prepare_child_worktree_session(
-                &env.storage,
-                &env.services,
-                &env.events_tx,
-                &parent_run_id,
-                Some(&sub_run_id),
-                &mut child_tools,
-            )
-            .await
-        } else {
-            None
-        };
-
-        let stored_nodes = match env.storage.list_subagent_transcript_nodes(&sub_run_id) {
-            Ok(nodes) => nodes,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "failed loading subagent transcript for resume"
-                );
-                Vec::new()
-            }
-        };
-        let history: Vec<NodeRecord> = stored_nodes
-            .into_iter()
-            .map(|n| NodeRecord {
-                id: n.id,
-                thread_id: n.thread_id,
-                parent_id: None,
-                role: n.role,
-                content: n.content,
-                provider_meta_json: n.provider_meta_json,
-                created_at_ms: n.created_at_ms,
-            })
-            .collect();
-
-        let host_resources = HostResources::probe_live();
-        let build_env = env.services.subagent_scheduler.build_env(host_resources);
-        let env_note = env
-            .services
-            .workspace_env
-            .unavailable_summary(&parent_run_id);
-        let mut system_prompt = profile.system_prompt.clone();
-        if let Some(note) = env_note.as_deref() {
-            system_prompt.push_str("\n\n");
-            system_prompt.push_str(note);
-        }
-        let effective_model = profile.model.unwrap_or_else(|| env.model.clone());
-        let start_step = run.step_index;
-        let max_steps = run
-            .max_steps
-            .max(caps.max_steps)
-            .max(start_step.saturating_add(1));
-        let h_ctx = HelperContext {
-            provider: &env.provider,
-            keys: &env.keys,
-            model: &effective_model,
-            cancel_flag: &env.parent_cancel_flag,
-        };
-        let cfg = HelperConfig {
-            system_prompt,
-            max_steps,
-            build_env: Some(build_env),
-            initial_cost: run.cost_micros,
-            deadline: None,
-        };
-        let outcome = run_helper_with_history(
-            &env.storage,
-            &env.services,
-            &env.events_tx,
-            &h_ctx,
-            &child_tools,
-            &run.thread_id,
-            &parent_run_id,
-            Some(&sub_run_id),
-            Uuid::now_v7().to_string(),
-            1,
-            cfg,
-            history,
-            start_step,
-        )
-        .await;
-
-        let conflict_preserved = if let Some(ref state) = wt_state {
-            finalize_child_worktree_session(
-                &env.storage,
-                &env.events_tx,
-                Some(&sub_run_id),
-                state,
-                outcome.result.is_ok(),
-                outcome.child_stopped,
-            )
-            .await
-        } else {
-            false
-        };
-        finish_resumed_run(
-            &env.storage,
-            &env.events_tx,
-            sub_run_id,
-            &outcome.result,
-            env.parent_cancel_flag.load(Ordering::SeqCst),
-            outcome.child_stopped,
-            conflict_preserved,
-            outcome.total_cost,
-            started,
-            subagent_guard,
-        );
-    });
+    tokio::spawn(run_resumed_subagent_task(env, run, subagent_guard));
 }

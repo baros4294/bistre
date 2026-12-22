@@ -45,41 +45,56 @@ fn set_subagent_status(
     }
 }
 
+/// Parameters for settling a helper request's wallet reservation.
+pub(crate) struct HelperReservationSettlement<'a> {
+    pub(crate) services: &'a StreamServices,
+    pub(crate) provider: &'a bistre_protocol::ProviderProfile,
+    pub(crate) model: &'a str,
+    pub(crate) helper_scope: &'a str,
+    pub(crate) adv: &'a crate::provider_prefs::ProviderAdvancedPrefs,
+    pub(crate) res: &'a crate::wire_stream::StreamOutcome,
+    pub(crate) estimated_input: u64,
+    pub(crate) step: u32,
+}
+
 /// Books one helper request's real cost in place of its reservation, including `thinking_text`
 /// in fallback output token estimation (`A-038`).
 pub(crate) fn settle_helper_reservation(
-    services: &StreamServices,
-    provider: &bistre_protocol::ProviderProfile,
-    model: &str,
-    helper_scope: &str,
     reservation: crate::wallet::SpendReservation,
-    adv: &crate::provider_prefs::ProviderAdvancedPrefs,
-    res: &crate::wire_stream::StreamOutcome,
-    estimated_input: u64,
-    step: u32,
+    params: &HelperReservationSettlement<'_>,
 ) -> BistreResult<bistre_protocol::MoneyMicros> {
-    let counted = [res.full_text.as_str(), res.thinking_text.as_str()]
-        .into_iter()
-        .chain(res.tool_calls.iter().map(|c| c.arguments_json.as_str()))
-        .map(|t| crate::compaction::estimate_tokens_for_model(t, Some(model)))
-        .fold(0_u64, u64::saturating_add);
-    let (usage, _) = crate::wallet::billable_usage(&res.usage, estimated_input, counted);
-    let rates = adv.resolve_rates(
-        model,
-        services
-            .pricing
-            .snapshot()
-            .lookup(&crate::registry::CatalogScope::of(provider), model),
+    let counted = [
+        params.res.full_text.as_str(),
+        params.res.thinking_text.as_str(),
+    ]
+    .into_iter()
+    .chain(
+        params
+            .res
+            .tool_calls
+            .iter()
+            .map(|c| c.arguments_json.as_str()),
+    )
+    .map(|t| crate::compaction::estimate_tokens_for_model(t, Some(params.model)))
+    .fold(0_u64, u64::saturating_add);
+    let (usage, _) =
+        crate::wallet::billable_usage(&params.res.usage, params.estimated_input, counted);
+    let rates = params.adv.resolve_rates(
+        params.model,
+        params.services.pricing.snapshot().lookup(
+            &crate::registry::CatalogScope::of(params.provider),
+            params.model,
+        ),
     );
-    let cost = crate::providers::estimate_cost_micros(provider, rates, &usage)
+    let cost = crate::providers::estimate_cost_micros(params.provider, rates, &usage)
         .unwrap_or(bistre_protocol::MoneyMicros::ZERO);
-    let status = if res.cancelled {
+    let status = if params.res.cancelled {
         "cancelled"
     } else {
         "settled"
     };
     reservation.settle_for_request(
-        Some(format!("{helper_scope}:step:{step}")),
+        Some(format!("{}:step:{}", params.helper_scope, params.step)),
         cost,
         usage.input_tokens,
         usage.output_tokens,
@@ -283,6 +298,111 @@ async fn execute_subagent_shell(
     .await
 }
 
+struct InteractiveApprovalRequest<'a> {
+    storage: &'a StorageHandle,
+    services: &'a StreamServices,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
+    thread_id: &'a str,
+    child_run_id: &'a str,
+    call_id: &'a str,
+    tool_name: &'a str,
+    raw_args: &'a str,
+    parsed_args: &'a Value,
+    risk: ToolRiskTier,
+    primary_ws: Option<&'a std::path::Path>,
+    allowlist_prefix: Option<&'a str>,
+    combined_cancel: &'a Arc<AtomicBool>,
+    child_stop: &'a Arc<AtomicBool>,
+}
+
+fn build_approval_request_event(req: &InteractiveApprovalRequest<'_>) -> EngineEvent {
+    EngineEvent::ToolApprovalRequested {
+        thread_id: req.thread_id.to_owned(),
+        run_id: req.child_run_id.to_owned(),
+        call_id: req.call_id.to_owned(),
+        tool_name: req.tool_name.to_owned(),
+        arguments_json: req.raw_args.to_owned(),
+        risk_tier: req.risk,
+        allowlist_prefix: req.allowlist_prefix.map(str::to_owned),
+    }
+}
+
+async fn request_interactive_subagent_permit(
+    req: &InteractiveApprovalRequest<'_>,
+) -> BistreResult<crate::agent::approval::ToolExecutionPermit> {
+    let key = ApprovalKey {
+        thread_id: req.thread_id.to_owned(),
+        run_id: req.child_run_id.to_owned(),
+        call_id: req.call_id.to_owned(),
+    };
+    let (tx, rx) = oneshot::channel();
+    let request = build_approval_request_event(req);
+    lock_or_recover(&req.services.pending_approvals, "pending_approvals").insert(
+        key.clone(),
+        PendingApproval {
+            reply: tx,
+            request: request.clone(),
+        },
+    );
+    set_subagent_status(
+        req.storage,
+        req.events_tx,
+        req.child_run_id,
+        RunStatus::WaitingApproval,
+    );
+    emit_logged(
+        req.storage,
+        req.events_tx,
+        Some(req.thread_id.to_owned()),
+        request,
+    );
+    let (response, cancelled_while_waiting) =
+        wait_for_decision(rx, req.combined_cancel, &req.services.wake).await;
+    lock_or_recover(&req.services.pending_approvals, "pending_approvals").remove(&key);
+    if !cancelled_while_waiting && !req.child_stop.load(Ordering::SeqCst) {
+        set_subagent_status(
+            req.storage,
+            req.events_tx,
+            req.child_run_id,
+            RunStatus::Running,
+        );
+    }
+    match response.decision {
+        ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
+            record_approval_grants(
+                req.storage,
+                &req.services.thread_auto_approvals,
+                req.thread_id,
+                req.tool_name,
+                req.parsed_args,
+                req.risk,
+                req.primary_ws,
+                req.allowlist_prefix,
+                &response,
+            );
+            Ok(req
+                .services
+                .broker
+                .issue(req.thread_id, req.tool_name, req.parsed_args))
+        }
+        ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
+            if response.decision == ToolApprovalDecision::Stop {
+                req.child_stop.store(true, Ordering::SeqCst);
+            } else if !cancelled_while_waiting {
+                lock_or_recover(&req.services.thread_auto_approvals, "approval_memory").deny(
+                    req.child_run_id,
+                    req.tool_name,
+                    req.parsed_args,
+                );
+            }
+            Err(BistreError::with_detail(
+                DiagnosticKey::ToolTierBlocked,
+                "helper_tool_denied",
+            ))
+        }
+    }
+}
+
 /// Routes a non-Tier-0 subagent tool call through the approval broker, emitting
 /// `ToolApprovalRequested` scoped to `child_run_id` when interactive approval is required.
 #[expect(
@@ -341,67 +461,23 @@ pub(crate) async fn approve_subagent_tool_call(
     let permit = if shell_ctx.auto_approve {
         services.broker.issue(thread_id, tool_name, parsed_args)
     } else {
-        let key = ApprovalKey {
-            thread_id: thread_id.to_owned(),
-            run_id: child_run_id.to_owned(),
-            call_id: call_id.to_owned(),
-        };
-        let (tx, rx) = oneshot::channel();
-        let request = EngineEvent::ToolApprovalRequested {
-            thread_id: thread_id.to_owned(),
-            run_id: child_run_id.to_owned(),
-            call_id: call_id.to_owned(),
-            tool_name: tool_name.to_owned(),
-            arguments_json: raw_args.to_owned(),
-            risk_tier: risk,
-            allowlist_prefix: shell_ctx.eligible_allowlist_prefix.clone(),
-        };
-        lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
-            key.clone(),
-            PendingApproval {
-                reply: tx,
-                request: request.clone(),
-            },
-        );
-        set_subagent_status(storage, events_tx, child_run_id, RunStatus::WaitingApproval);
-        emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-        let (response, cancelled_while_waiting) =
-            wait_for_decision(rx, combined_cancel, &services.wake).await;
-        lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
-        if !cancelled_while_waiting && !child_stop.load(Ordering::SeqCst) {
-            set_subagent_status(storage, events_tx, child_run_id, RunStatus::Running);
-        }
-        match response.decision {
-            ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
-                record_approval_grants(
-                    storage,
-                    &services.thread_auto_approvals,
-                    thread_id,
-                    tool_name,
-                    parsed_args,
-                    risk,
-                    primary_ws,
-                    shell_ctx.eligible_allowlist_prefix.as_deref(),
-                    &response,
-                );
-                services.broker.issue(thread_id, tool_name, parsed_args)
-            }
-            ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
-                if response.decision == ToolApprovalDecision::Stop {
-                    child_stop.store(true, Ordering::SeqCst);
-                } else if !cancelled_while_waiting {
-                    lock_or_recover(&services.thread_auto_approvals, "approval_memory").deny(
-                        child_run_id,
-                        tool_name,
-                        parsed_args,
-                    );
-                }
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "helper_tool_denied",
-                ));
-            }
-        }
+        request_interactive_subagent_permit(&InteractiveApprovalRequest {
+            storage,
+            services,
+            events_tx,
+            thread_id,
+            child_run_id,
+            call_id,
+            tool_name,
+            raw_args,
+            parsed_args,
+            risk,
+            primary_ws,
+            allowlist_prefix: shell_ctx.eligible_allowlist_prefix.as_deref(),
+            combined_cancel,
+            child_stop,
+        })
+        .await?
     };
     services
         .broker

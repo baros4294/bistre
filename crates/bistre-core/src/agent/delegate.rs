@@ -340,6 +340,99 @@ pub(crate) async fn run_helpers(
     })
 }
 
+struct BgHelperJob {
+    storage: Arc<StorageHandle>,
+    services: StreamServices,
+    events_tx: broadcast::Sender<EngineEvent>,
+    tools: ActiveToolCatalog,
+    cfg: HelperConfig,
+    provider: ProviderProfile,
+    keys: crate::credentials::KeyRing,
+    model: String,
+    cancel_flag: Arc<AtomicBool>,
+    use_worktree: bool,
+    thread_id: String,
+    parent_run_id: String,
+    sub_run_id: Option<String>,
+    label: String,
+    index: usize,
+    task: String,
+    subagent_guard: crate::bg_tasks::AsyncSubagentGuard,
+}
+
+async fn run_background_helper_task(mut job: BgHelperJob) {
+    let h_started = Instant::now();
+    let wt_state = if job.use_worktree {
+        prepare_child_worktree_session(
+            &job.storage,
+            &job.services,
+            &job.events_tx,
+            &job.parent_run_id,
+            job.sub_run_id.as_deref(),
+            &mut job.tools,
+        )
+        .await
+    } else {
+        None
+    };
+    let h_ctx = HelperContext {
+        provider: &job.provider,
+        keys: &job.keys,
+        model: &job.model,
+        cancel_flag: &job.cancel_flag,
+    };
+    let outcome = run_helper_task(
+        &job.storage,
+        &job.services,
+        &job.events_tx,
+        &h_ctx,
+        &job.tools,
+        &job.thread_id,
+        &job.parent_run_id,
+        job.sub_run_id.as_deref(),
+        Uuid::now_v7().to_string(),
+        job.index + 1,
+        job.cfg,
+        &job.task,
+    )
+    .await;
+    let conflict_preserved = if let Some(ref state) = wt_state {
+        finalize_child_worktree_session(
+            &job.storage,
+            &job.events_tx,
+            job.sub_run_id.as_deref(),
+            state,
+            outcome.result.is_ok(),
+            outcome.child_stopped,
+        )
+        .await
+    } else {
+        false
+    };
+    let (status, summary_text) = finish_helper_run_record(
+        &job.storage,
+        &job.events_tx,
+        job.sub_run_id.as_deref(),
+        &outcome.result,
+        job.cancel_flag.load(Ordering::SeqCst),
+        outcome.child_stopped,
+        conflict_preserved,
+        outcome.total_cost,
+    );
+    job.subagent_guard.finish_with_wakeup(CompletedWakeup {
+        kind: WakeupKind::Subagent,
+        id: job
+            .sub_run_id
+            .unwrap_or_else(|| format!("helper_{}", job.index + 1)),
+        label: job.label,
+        status,
+        exit_code: None,
+        duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        output_tail: summary_text,
+        overflow_path: None,
+    });
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Clones immutable run context and profile settings into detached background helper tasks."
@@ -377,94 +470,29 @@ fn launch_background_helpers(
             None,
         );
         let title: String = task.chars().take(72).collect();
-        let storage_c = Arc::clone(storage);
-        let services_c = services.clone();
-        let events_c = events_tx.clone();
-        let tools_c = tools.clone();
-        let cfg_c = helper_cfg.clone();
-        let provider_c = ctx.provider.clone();
-        let keys_c = ctx.keys.clone();
-        let model_c = effective_model.to_owned();
-        let cancel_c = Arc::clone(ctx.cancel_flag);
-        let tid_c = thread_id.to_owned();
-        let parent_rid = run_id.to_owned();
-        let sub_rid = sub_run_id.clone();
-        let label_c = title.clone();
-        tokio::spawn(async move {
-            let h_started = Instant::now();
-            let mut child_tools = tools_c;
-            let wt_state = if use_worktree {
-                prepare_child_worktree_session(
-                    &storage_c,
-                    &services_c,
-                    &events_c,
-                    &parent_rid,
-                    sub_rid.as_deref(),
-                    &mut child_tools,
-                )
-                .await
-            } else {
-                None
-            };
-            let h_ctx = HelperContext {
-                provider: &provider_c,
-                keys: &keys_c,
-                model: &model_c,
-                cancel_flag: &cancel_c,
-            };
-            let outcome = run_helper_task(
-                &storage_c,
-                &services_c,
-                &events_c,
-                &h_ctx,
-                &child_tools,
-                &tid_c,
-                &parent_rid,
-                sub_rid.as_deref(),
-                Uuid::now_v7().to_string(),
-                index + 1,
-                cfg_c,
-                &task,
-            )
-            .await;
-            let conflict_preserved = if let Some(ref state) = wt_state {
-                finalize_child_worktree_session(
-                    &storage_c,
-                    &events_c,
-                    sub_rid.as_deref(),
-                    state,
-                    outcome.result.is_ok(),
-                    outcome.child_stopped,
-                )
-                .await
-            } else {
-                false
-            };
-            let (status, summary_text) = finish_helper_run_record(
-                &storage_c,
-                &events_c,
-                sub_rid.as_deref(),
-                &outcome.result,
-                cancel_c.load(Ordering::SeqCst),
-                outcome.child_stopped,
-                conflict_preserved,
-                outcome.total_cost,
-            );
-            subagent_guard.finish_with_wakeup(CompletedWakeup {
-                kind: WakeupKind::Subagent,
-                id: sub_rid.unwrap_or_else(|| format!("helper_{}", index + 1)),
-                label: label_c,
-                status,
-                exit_code: None,
-                duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
-                output_tail: summary_text,
-                overflow_path: None,
-            });
-        });
-        lines.push(format!(
-            "- {} ({title})",
-            sub_run_id.unwrap_or_else(|| format!("helper_{}", index + 1))
-        ));
+        let display_id = sub_run_id
+            .clone()
+            .unwrap_or_else(|| format!("helper_{}", index + 1));
+        tokio::spawn(run_background_helper_task(BgHelperJob {
+            storage: Arc::clone(storage),
+            services: services.clone(),
+            events_tx: events_tx.clone(),
+            tools: tools.clone(),
+            cfg: helper_cfg.clone(),
+            provider: ctx.provider.clone(),
+            keys: ctx.keys.clone(),
+            model: effective_model.to_owned(),
+            cancel_flag: Arc::clone(ctx.cancel_flag),
+            use_worktree,
+            thread_id: thread_id.to_owned(),
+            parent_run_id: run_id.to_owned(),
+            sub_run_id,
+            label: title.clone(),
+            index,
+            task,
+            subagent_guard,
+        }));
+        lines.push(format!("- {display_id} ({title})"));
     }
     ToolExecutionOutput {
         tool_name: "agent_delegate".to_owned(),

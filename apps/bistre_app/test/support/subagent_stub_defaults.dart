@@ -10,6 +10,14 @@ Object? dispatchSubagentStubDefault(
 ) {
   Future<T> g<T>(T Function() fn) => gw.gated<T>(name, fn);
   String s(int i) => c.arg(i)! as String;
+  EngineWorktreeConflictResult wt(String status, {bool applied = false}) =>
+      EngineWorktreeConflictResult(
+        subRunId: s(0),
+        status: status,
+        applied: applied,
+        discarded: !applied,
+        message: 'ok',
+      );
   return switch (name) {
     'setSkillEnabled' => g(() {
       final slug = c.named['slug']! as String;
@@ -38,33 +46,16 @@ Object? dispatchSubagentStubDefault(
     ),
     'controlSubagent' => g(() {
       final req = c.arg(0)! as EngineSubagentControlRequest;
-      final st = req.action == 'stop' ? 'stopped' : 'running';
       return EngineSubagentControlResult(
         subRunId: req.subRunId,
         action: req.action,
         ok: true,
-        status: st,
+        status: req.action == 'stop' ? 'stopped' : 'running',
         message: 'ok',
       );
     }),
-    'applySubagentWorktree' => g(
-      () => EngineWorktreeConflictResult(
-        subRunId: s(0),
-        status: 'applied',
-        applied: true,
-        discarded: false,
-        message: 'ok',
-      ),
-    ),
-    'discardSubagentWorktree' => g(
-      () => EngineWorktreeConflictResult(
-        subRunId: s(0),
-        status: 'discarded',
-        applied: false,
-        discarded: true,
-        message: 'ok',
-      ),
-    ),
+    'applySubagentWorktree' => g(() => wt('applied', applied: true)),
+    'discardSubagentWorktree' => g(() => wt('discarded')),
     'getSubagentConflictDiff' => g(() => ''),
     _ => null,
   };

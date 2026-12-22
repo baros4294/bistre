@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome};
 use crate::agent::subagent::tool_exec::{
-    execute_subagent_tool_call, settle_helper_reservation, stream_with_combined_cancel,
+    HelperReservationSettlement, execute_subagent_tool_call, settle_helper_reservation,
+    stream_with_combined_cancel,
 };
 use crate::agent_tools::ActiveToolCatalog;
 use crate::engine_runs::StreamServices;
@@ -26,6 +27,12 @@ use crate::replay_policy::StoredToolResult;
 
 const HELPER_WALL_CLOCK_DEADLINE: Duration = Duration::from_mins(10);
 const MAX_MAILBOX_DRAIN_PER_STEP: usize = 8;
+
+struct ChildStopScope<'a> {
+    scope: &'a str,
+    stop: &'a Arc<AtomicBool>,
+    notify: &'a Arc<tokio::sync::Notify>,
+}
 
 fn cancelled() -> BistreError {
     BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
@@ -228,16 +235,14 @@ impl Helper<'_> {
             .services
             .subagent_registry
             .register_guarded(&child_scope);
+        let stop_scope = ChildStopScope {
+            scope: &child_scope,
+            stop: &child_stop,
+            notify: &child_stop_notify,
+        };
         let mut total_cost = self.cfg.initial_cost;
         let result = self
-            .run_steps_inner(
-                &child_scope,
-                &child_stop,
-                &child_stop_notify,
-                &mut history,
-                start_step,
-                &mut total_cost,
-            )
+            .run_steps_inner(&stop_scope, &mut history, start_step, &mut total_cost)
             .await;
         HelperRunOutcome {
             result,
@@ -252,13 +257,13 @@ impl Helper<'_> {
     )]
     async fn run_steps_inner(
         &self,
-        child_scope: &str,
-        child_stop: &Arc<AtomicBool>,
-        child_stop_notify: &Arc<tokio::sync::Notify>,
+        stop_scope: &ChildStopScope<'_>,
         history: &mut Vec<NodeRecord>,
         start_step: u32,
         total_cost: &mut MoneyMicros,
     ) -> BistreResult<String> {
+        let (child_scope, child_stop, child_stop_notify) =
+            (stop_scope.scope, stop_scope.stop, stop_scope.notify);
         let (provider, model) = (self.ctx.provider, self.ctx.model);
         let adv = crate::provider_prefs::load_provider_advanced(self.storage, &provider.id);
         let overrides = crate::provider_prefs::load_provider_overrides(self.storage, &provider.id)?;
@@ -374,15 +379,17 @@ impl Helper<'_> {
             .await?;
             if let Some(r) = reservation {
                 let cost = settle_helper_reservation(
-                    self.services,
-                    provider,
-                    model,
-                    child_scope,
                     r,
-                    &adv,
-                    &res,
-                    estimated_input,
-                    step,
+                    &HelperReservationSettlement {
+                        services: self.services,
+                        provider,
+                        model,
+                        helper_scope: child_scope,
+                        adv: &adv,
+                        res: &res,
+                        estimated_input,
+                        step,
+                    },
                 )?;
                 *total_cost = total_cost.saturating_add(cost);
             }

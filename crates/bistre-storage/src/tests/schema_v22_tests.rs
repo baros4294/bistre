@@ -28,7 +28,7 @@ fn v21_to_v22_adds_nullable_subagent_columns_and_roundtrips_metadata() -> TestRe
         storage.shutdown()?;
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "user_version", 21_i64)?;
-        let _ = run.id;
+        assert_eq!(run.status, RunStatus::Running);
     }
 
     let upgraded = StorageHandle::open(&db_path)?;
