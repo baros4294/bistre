@@ -149,7 +149,7 @@ void registerOnboardingVerifyAndPickerTests() {
         expect(s.controller.hasConfiguredProvider, isFalse);
         expect(
           find.text(
-            'Could not reach Ollama at 127.0.0.1:11434. Start Ollama and try again.',
+            'Could not reach Ollama at \u2066127.0.0.1:11434\u2069. Start Ollama and try again.',
           ),
           findsOneWidget,
         );
