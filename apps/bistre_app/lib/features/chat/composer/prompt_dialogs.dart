@@ -121,7 +121,7 @@ class PromptEditorDialog extends StatefulWidget {
 }
 
 class _PromptEditorDialogState extends State<PromptEditorDialog> {
-  late final TextEditingController _titleCtrl, _tagsCtrl, _bodyCtrl;
+  late final TextEditingController _title, _tags, _body;
   final _focus = List<FocusNode>.generate(3, (_) => FocusNode());
   bool _saving = false, _saveFailed = false;
 
@@ -129,9 +129,9 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
   void initState() {
     super.initState();
     final init = widget.initial;
-    _titleCtrl = TextEditingController(text: init?.title ?? '');
-    _tagsCtrl = TextEditingController(text: init?.tags.join(', ') ?? '');
-    _bodyCtrl = TextEditingController(text: init?.body ?? widget.initialBody);
+    _title = TextEditingController(text: init?.title ?? '');
+    _tags = TextEditingController(text: init?.tags.join(', ') ?? '');
+    _body = TextEditingController(text: init?.body ?? widget.initialBody);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.first.requestFocus();
     });
@@ -139,18 +139,13 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
 
   @override
   void dispose() {
-    for (final ChangeNotifier n in [
-      _titleCtrl,
-      _tagsCtrl,
-      _bodyCtrl,
-      ..._focus,
-    ])
+    for (final ChangeNotifier n in [_title, _tags, _body, ..._focus])
       n.dispose();
     super.dispose();
   }
 
   bool get _canSave =>
-      _titleCtrl.text.trim().isNotEmpty && _bodyCtrl.text.trim().isNotEmpty;
+      _title.text.trim().isNotEmpty && _body.text.trim().isNotEmpty;
 
   Future<void> _submit() async {
     if (!_canSave || _saving) return;
@@ -161,9 +156,9 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
       ok = await widget.onSave(
         EnginePromptTemplate(
           id: base?.id ?? '',
-          title: _titleCtrl.text.trim(),
-          body: _bodyCtrl.text.trim(),
-          tags: _tagsCtrl.text
+          title: _title.text.trim(),
+          body: _body.text.trim(),
+          tags: _tags.text
               .split(',')
               .map((t) => t.trim().toLowerCase())
               .where((t) => t.isNotEmpty)
@@ -202,7 +197,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           inputKey: const Key('prompt_editor_title_input'),
           label: l10n.t(L10nKey.composerPromptsTitleLabel),
           placeholder: l10n.t(L10nKey.composerPromptsTitleHint),
-          controller: _titleCtrl,
+          controller: _title,
           focusNode: _focus[0],
           onChanged: (_) => setState(() {}),
           onSubmitted: _focus[1].requestFocus,
@@ -212,7 +207,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           inputKey: const Key('prompt_editor_tags_input'),
           label: l10n.t(L10nKey.composerPromptsTagsLabel),
           placeholder: l10n.t(L10nKey.composerPromptsTagsHint),
-          controller: _tagsCtrl,
+          controller: _tags,
           focusNode: _focus[1],
           onSubmitted: _focus[2].requestFocus,
         ),
@@ -223,7 +218,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           placeholder: l10n.t(L10nKey.composerPromptsBodyHint, const {
             'example': '{{topic}}',
           }),
-          controller: _bodyCtrl,
+          controller: _body,
           focusNode: _focus[2],
           minLines: 4,
           maxLines: 8,
@@ -316,14 +311,12 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
       onPrimary: _confirm,
       reduceMotionOverride: widget.reduceMotionOverride,
       fields: [
-        for (var i = 0; i < widget.variables.length; i++)
+        for (final (i, v) in widget.variables.indexed)
           _labeledField(
             theme,
-            inputKey: Key('prompt_var_input_${widget.variables[i].name}'),
-            label: widget.variables[i].name,
-            placeholder: widget.variables[i].defaultValue.isNotEmpty
-                ? widget.variables[i].defaultValue
-                : widget.variables[i].name,
+            inputKey: Key('prompt_var_input_${v.name}'),
+            label: v.name,
+            placeholder: v.defaultValue.isNotEmpty ? v.defaultValue : v.name,
             controller: _controllers[i],
             focusNode: _focusNodes[i],
             onChanged: (_) => setState(() {}),

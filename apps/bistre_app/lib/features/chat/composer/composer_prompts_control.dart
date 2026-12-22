@@ -311,19 +311,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     );
   }
 
-  Widget _rowAction(
-    BistreLocalizationController l10n,
-    BistreUiIcon icon,
-    L10nKey labelKey,
-    VoidCallback? onTap,
-  ) => BistreIconButton(
-    icon: icon,
-    size: 12,
-    dimension: 26,
-    semanticsLabel: l10n.t(labelKey),
-    onPressed: onTap,
-  );
-
   Widget _buildRow(
     BuildContext context,
     BistreLocalizationController l10n,
@@ -385,44 +372,44 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
 
   List<Widget> _rowActions(
     BistreLocalizationController l10n,
-    EnginePromptTemplate prompt,
+    EnginePromptTemplate p,
   ) {
-    final ctrl = widget.controller, busy = _busy.contains(prompt.id);
+    final ctrl = widget.controller, busy = _busy.contains(p.id);
     VoidCallback? guard(Future<void> Function() op) =>
-        busy ? null : () => unawaited(_guardBusy(prompt.id, op));
+        busy ? null : () => unawaited(_guardBusy(p.id, op));
+    Widget act(BistreUiIcon i, L10nKey k, VoidCallback? fn) => BistreIconButton(
+      icon: i,
+      size: 12,
+      dimension: 26,
+      semanticsLabel: l10n.t(k),
+      onPressed: fn,
+    );
     return [
-      _rowAction(
-        l10n,
+      act(
         BistreUiIcon.copy,
         L10nKey.composerPromptsDuplicate,
-        guard(() => ctrl.duplicatePromptTemplate(prompt)),
+        guard(() => ctrl.duplicatePromptTemplate(p)),
       ),
-      if (prompt.isBuiltin)
-        _rowAction(
-          l10n,
-          prompt.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-          prompt.isHidden
+      if (p.isBuiltin)
+        act(
+          p.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+          p.isHidden
               ? L10nKey.composerPromptsUnhide
               : L10nKey.composerPromptsHide,
           guard(
-            () => ctrl.setPromptTemplateHidden(
-              prompt.id,
-              isHidden: !prompt.isHidden,
-            ),
+            () => ctrl.setPromptTemplateHidden(p.id, isHidden: !p.isHidden),
           ),
         )
       else ...[
-        _rowAction(
-          l10n,
+        act(
           BistreUiIcon.edit,
           L10nKey.composerPromptsEdit,
-          busy ? null : () => _openEditor(editing: prompt),
+          busy ? null : () => _openEditor(editing: p),
         ),
-        _rowAction(
-          l10n,
+        act(
           BistreUiIcon.trash,
           L10nKey.threadDelete,
-          guard(() => ctrl.deletePromptTemplate(prompt.id)),
+          guard(() => ctrl.deletePromptTemplate(p.id)),
         ),
       ],
     ];
