@@ -260,12 +260,12 @@ class _SmoothWheelActivity extends ScrollActivity {
   }
 
   final ScrollPositionWithSingleContext _position;
-  final double _firstTickDtSec;
+  final double _firstTickDtSec, _direction;
   final VoidCallback? _onDisposed;
   late final Ticker _ticker;
   double _segmentStart = 0.0, _segmentElapsedSec = 0.0;
   double _segmentDurationSec = _kMinScrollDurationSec;
-  double _segmentStartVelocity = 0.0, _target, _direction, _velocity;
+  double _segmentStartVelocity = 0.0, _target, _velocity;
   Duration? _lastElapsed;
   bool _disposed = false;
 
@@ -304,33 +304,6 @@ class _SmoothWheelActivity extends ScrollActivity {
       // Frame 1 moves ~20% immediately (zero acceleration lag, no harsh jolt).
       _segmentStartVelocity = avgVel * _kInitialTangentFactor;
     }
-  }
-
-  void addDelta(double delta) {
-    final dir = delta.sign;
-    final currentPos = _position.pixels;
-    final double nextTarget, carryVel;
-    if (_direction != 0 && dir != _direction) {
-      // Reversing wheel direction zeros carried velocity and retargets from live position.
-      carryVel = 0.0;
-      nextTarget = (currentPos + delta).clamp(
-        _position.minScrollExtent,
-        _position.maxScrollExtent,
-      );
-    } else {
-      carryVel = _velocity;
-      nextTarget = (_target + delta).clamp(
-        _position.minScrollExtent,
-        _position.maxScrollExtent,
-      );
-    }
-    _target = nextTarget;
-    _direction = dir;
-    _startSegment(
-      fromPixels: currentPos,
-      toTarget: nextTarget,
-      carryVelocity: carryVel,
-    );
   }
 
   void _onTick(Duration elapsed) {
