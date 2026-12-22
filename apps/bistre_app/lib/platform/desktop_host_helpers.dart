@@ -8,18 +8,8 @@ import 'package:flutter/widgets.dart';
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
 
-typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
-
-@visibleForTesting
-LinuxPlayWavFn? debugLinuxPlayWavOverride;
-
-int _linuxWavGeneration = 0;
-Future<void> _linuxWavTail = Future<void>.value();
-int _linuxWavQueued = 0;
-const int _kMaxLinuxQueuedWavChunks = 64;
-const MethodChannel _kPhoneUseChannel = MethodChannel('bistre/phone_use');
-
-Future<bool> _invokeBool(
+/// Shared safe boolean MethodChannel invocation for platform host helpers.
+Future<bool> invokeChannelBool(
   MethodChannel channel,
   String method, [
   Object? args,
@@ -34,6 +24,17 @@ Future<bool> _invokeBool(
   }
 }
 
+typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
+
+@visibleForTesting
+LinuxPlayWavFn? debugLinuxPlayWavOverride;
+
+int _linuxWavGeneration = 0;
+Future<void> _linuxWavTail = Future<void>.value();
+int _linuxWavQueued = 0;
+const int _kMaxLinuxQueuedWavChunks = 64;
+const MethodChannel _kPhoneUseChannel = MethodChannel('bistre/phone_use');
+
 Future<bool> playWavBytesImpl(
   MethodChannel channel,
   List<int> wavBytes, {
@@ -47,7 +48,7 @@ Future<bool> playWavBytesImpl(
     );
   }
   if (!(Platform.isWindows || Platform.isAndroid)) return false;
-  return _invokeBool(channel, 'playWavBytes', <String, Object?>{
+  return invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
     'bytes': Uint8List.fromList(wavBytes),
     'waitForCompletion': waitForCompletion,
   });
@@ -128,7 +129,7 @@ Future<bool> speakTextAloudImpl(
     }
   }
   if (!(Platform.isAndroid || Platform.isWindows)) return false;
-  return _invokeBool(channel, 'speakTextAloud', payload);
+  return invokeChannelBool(channel, 'speakTextAloud', payload);
 }
 
 Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
@@ -142,7 +143,7 @@ Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
     }
   }
   if (Platform.isWindows || Platform.isAndroid || Platform.isLinux) {
-    await _invokeBool(channel, 'stopAudioPlayback');
+    await invokeChannelBool(channel, 'stopAudioPlayback');
   }
 }
 

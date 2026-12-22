@@ -111,17 +111,14 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final p = widget.provider;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    final p = widget.provider, loaded = widget.configLoaded;
     // Rows follow the API format requests use, so a Custom provider speaking Chat
     // Completions never shows a server-side feature that format lacks.
     final wire = _cfg.wireFor(p.dialect);
     final isAnthropic = wire == 'anthropic_messages';
     final isGemini = wire == 'gemini_interactions';
     final keepsState = isGemini || wire == 'openai_responses';
-    final isCustom = p.dialect == 'custom_openai';
-    final loaded = widget.configLoaded;
     final pageTitle = l10n.t(L10nKey.settingsProviderAdvancedPageTitle, {
       'name': p.name,
     });
@@ -145,7 +142,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       BistreSettingsSection(
         title: l10n.t(L10nKey.settingsProviderProtocolHeading),
         children: [
-          if (isCustom)
+          if (p.dialect == 'custom_openai')
             SettingsDropdownRow(
               dropdownKey: const ValueKey('provider_custom_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
@@ -160,7 +157,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             ),
           BistreSettingRow(
             label: l10n.t(L10nKey.settingsProviderRequestsGoTo, {
-              'url': _previewChatUrl(ctrl, p, wire),
+              'url': l10n.isolateLtr(_previewChatUrl(ctrl, p, wire)),
             }),
           ),
           BistreSettingRow(
@@ -172,6 +169,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               semanticsLabel: l10n.t(L10nKey.settingsProviderEndpointOverride),
               actionLabel: l10n.t(L10nKey.threadSave),
               actionEnabled: loaded,
+              technical: true,
               onSubmit: () => _patch(
                 _cfg.copyWith(endpointPathOverride: _endpointCtrl.text.trim()),
               ),
@@ -326,6 +324,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             focusNode: widget.headersFocus,
             placeholder: l10n.t(L10nKey.providerHeadersPlaceholder),
             maxLines: 3,
+            technical: true,
           ),
           SettingsInputRow(
             label: l10n.t(L10nKey.providerExtraBodyLabel),
@@ -333,6 +332,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             focusNode: widget.bodyFocus,
             placeholder: l10n.t(L10nKey.providerExtraBodyPlaceholder),
             maxLines: 3,
+            technical: true,
             bottomExtra: EngravedButton(
               label: l10n.t(L10nKey.threadSave),
               primary: true,
