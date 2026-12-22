@@ -48,6 +48,16 @@ impl InProcessEngine {
         self.import_provider_share_code(code: String) -> ProviderProfile => self.import_provider_share_code_inner(&code);
         self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => self.list_nodes_window_inner(&thread_id, before_node_id.as_deref(), limit);
         self.thread_history_rev(thread_id: String) -> i64 => self.thread_history_rev_inner(&thread_id);
+        self.set_android_power_state(fgs_active: bool, battery_unrestricted: bool) -> PowerGuardStatus => { self.power.set_android_power_state(fgs_active, battery_unrestricted); let status = self.power.status(); emit(&self.events_tx, EngineEvent::PowerStatusChanged { status: status.clone() }); Ok(status) };
+        self.model_context_tokens(provider_id: String, model: String) -> Option<u32> => { let scope = self.catalog_scope(&provider_id)?; let base = self.pricing.snapshot().lookup(&scope, &model); Ok(crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id).context_tokens(&model, base)) };
+        self.respond_tool_approval(thread_id: String, run_id: String, call_id: String, response: bistre_protocol::ToolApprovalResponse) -> bool => Ok(crate::agent_tools::deliver_tool_approval(&self.pending_approvals, &crate::agent_tools::ApprovalKey { thread_id, run_id, call_id }, response));
+        self.respond_host_action(request_id: String, ok: bool, output_text: String, image_base64: Option<String>) -> bool => Ok(self.host_actions.deliver(&request_id, crate::computer_use::HostActionResponse { ok, output_text, image_base64 }));
+        self.list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => self.list_checkpoints_metadata(thread_id, limit).await;
+        self.set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String> => { let key = format!("thread_context_start:{thread_id}"); if let Some(id) = node_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) { self.storage.set_kv_meta(key, id.clone())?; Ok(Some(id)) } else { self.storage.delete_kv_meta(key)?; Ok(None) } };
+        self.upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord => self.storage.upsert_memory_entry(id, scope, scope_id, key, content, None, pinned);
+        self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
+        self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
+        self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
     }
 
@@ -105,25 +115,6 @@ impl InProcessEngine {
         Box::pin(async move { res })
     }
 
-    pub fn set_android_power_state(
-        &self,
-        fgs_active: bool,
-        battery_unrestricted: bool,
-    ) -> BoxFuture<'_, BistreResult<PowerGuardStatus>> {
-        Box::pin(async move {
-            self.power
-                .set_android_power_state(fgs_active, battery_unrestricted);
-            let status = self.power.status();
-            emit(
-                &self.events_tx,
-                EngineEvent::PowerStatusChanged {
-                    status: status.clone(),
-                },
-            );
-            Ok(status)
-        })
-    }
-
     pub fn context_breakdown(
         &self,
         thread_id: String,
@@ -143,89 +134,6 @@ impl InProcessEngine {
                 &rates_for,
             )
         }))
-    }
-
-    /// The conversation limit of `model` as `provider_id` serves it.
-    pub fn model_context_tokens(
-        &self,
-        provider_id: String,
-        model: String,
-    ) -> BoxFuture<'_, BistreResult<Option<u32>>> {
-        Box::pin(async move {
-            let scope = self.catalog_scope(&provider_id)?;
-            let base = self.pricing.snapshot().lookup(&scope, &model);
-            Ok(
-                crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id)
-                    .context_tokens(&model, base),
-            )
-        })
-    }
-
-    pub fn respond_tool_approval(
-        &self,
-        thread_id: String,
-        run_id: String,
-        call_id: String,
-        response: bistre_protocol::ToolApprovalResponse,
-    ) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move {
-            Ok(crate::agent_tools::deliver_tool_approval(
-                &self.pending_approvals,
-                &crate::agent_tools::ApprovalKey {
-                    thread_id,
-                    run_id,
-                    call_id,
-                },
-                response,
-            ))
-        })
-    }
-
-    pub fn respond_host_action(
-        &self,
-        request_id: String,
-        ok: bool,
-        output_text: String,
-        image_base64: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move {
-            Ok(self.host_actions.deliver(
-                &request_id,
-                crate::computer_use::HostActionResponse {
-                    ok,
-                    output_text,
-                    image_base64,
-                },
-            ))
-        })
-    }
-
-    pub fn list_checkpoints(
-        &self,
-        thread_id: String,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<CheckpointMetadata>>> {
-        self.list_checkpoints_metadata(thread_id, limit)
-    }
-
-    pub fn set_context_start_pin(
-        &self,
-        thread_id: String,
-        node_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Option<String>>> {
-        Box::pin(async move {
-            let key = format!("thread_context_start:{thread_id}");
-            if let Some(id) = node_id
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-            {
-                self.storage.set_kv_meta(key, id.clone())?;
-                Ok(Some(id))
-            } else {
-                self.storage.delete_kv_meta(key)?;
-                Ok(None)
-            }
-        })
     }
 
     pub fn discover_mcp_server(
@@ -317,51 +225,6 @@ impl InProcessEngine {
             if affects_tray {
                 self.tray_config_changed.notify_waiters();
             }
-            Ok(())
-        })
-    }
-
-    pub fn upsert_memory_entry(
-        &self,
-        id: Option<String>,
-        scope: String,
-        scope_id: String,
-        key: String,
-        content: String,
-        pinned: bool,
-    ) -> BoxFuture<'_, BistreResult<MemoryEntryRecord>> {
-        Box::pin(async move {
-            self.storage
-                .upsert_memory_entry(id, scope, scope_id, key, content, None, pinned)
-        })
-    }
-
-    pub fn list_thread_grounding(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<crate::engine_grounding::NodeGrounding>>> {
-        Box::pin(self.list_thread_grounding_inner(thread_id))
-    }
-
-    pub fn upsert_cron_job(
-        &self,
-        mut job: CronJobRecord,
-    ) -> BoxFuture<'_, BistreResult<CronJobRecord>> {
-        Box::pin(async move {
-            if job.next_run_ms <= 0 {
-                job.next_run_ms =
-                    cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?;
-            }
-            let saved = self.storage.upsert_cron_job(job)?;
-            cron::notify_cron_scheduler();
-            Ok(saved)
-        })
-    }
-
-    pub fn delete_cron_job(&self, job_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.storage.delete_cron_job(job_id)?;
-            cron::notify_cron_scheduler();
             Ok(())
         })
     }
