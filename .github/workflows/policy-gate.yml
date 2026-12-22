@@ -2,7 +2,9 @@ name: Policy Gate (Lane 2)
 
 # Main-anchored protected verification surface gate (A-063).
 # Zero-checkout: NEVER checks out or executes untrusted PR code. Inspects changed paths,
-# labels, and (base_sha, head_sha) strictly via the GitHub API against refs/heads/main.
+# repository identity (same-repo vs fork), and (base_sha, head_sha) strictly via the GitHub API
+# against refs/heads/main. Same-repo PRs are allowed to modify protected surfaces without a
+# manual label; fork PRs modifying protected surfaces fail closed.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; API-only policy check
     workflows: ["CI"]
@@ -30,7 +32,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # inspect repository context for the policy gate
-      pull-requests: read # read PR labels and changed file list via GitHub API
+      pull-requests: read # read PR repository metadata and changed file list via GitHub API
       statuses: write # record bistre/policy-gate commit status on the exact head SHA
     steps:
       - name: Enforce protected guard, lint, build-hook, and CI surface lock
@@ -50,12 +52,13 @@ jobs:
             local pr_number="$1"
             local expected_head_sha="${2:-}"
 
-            local pr_json state base_ref BASE_SHA HEAD_SHA has_policy_label files_list
+            local pr_json state base_ref BASE_SHA HEAD_SHA head_repo is_same_repo files_list
             pr_json="$(gh api "repos/${REPO}/pulls/${pr_number}")"
             state="$(jq -r '.state // ""' <<<"$pr_json")"
             base_ref="$(jq -r '.base.ref // ""' <<<"$pr_json")"
             BASE_SHA="$(jq -r '.base.sha // ""' <<<"$pr_json")"
             HEAD_SHA="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+            head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr_json")"
 
             if [ "$state" != "open" ] || [ "$base_ref" != "main" ]; then
               echo "Skipping PR #${pr_number}: state=${state}, base=${base_ref}."
@@ -70,8 +73,11 @@ jobs:
               return 1
             fi
 
-            has_policy_label="$(jq -r '[.labels[].name] | any(. == "policy-approved")' <<<"$pr_json")"
-            files_list="$(gh api "repos/${REPO}/pulls/${pr_number}/files" --paginate --jq '.[].filename')"
+            is_same_repo="false"
+            if [ -n "$REPO" ] && [ "$head_repo" = "$REPO" ]; then
+              is_same_repo="true"
+            fi
+            files_list="$(gh api "repos/${REPO}/pulls/${pr_number}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' | awk 'NF && !seen[$0]++')"
 
             local protected_hits=()
             while IFS= read -r path; do
@@ -88,7 +94,7 @@ jobs:
             export PR_NUMBER="$pr_number"
             export BASE_SHA="$BASE_SHA"
             export HEAD_SHA="$HEAD_SHA"
-            export HAS_POLICY_LABEL="$has_policy_label"
+            export IS_SAME_REPO="$is_same_repo"
             export PROTECTED_HITS="$hits_joined"
             python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
           import os
@@ -96,26 +102,26 @@ jobs:
           pr = os.environ.get("PR_NUMBER", "")
           base = os.environ.get("BASE_SHA", "")[:12]
           head = os.environ.get("HEAD_SHA", "")[:12]
-          approved = os.environ.get("HAS_POLICY_LABEL", "false") == "true"
+          same_repo = os.environ.get("IS_SAME_REPO", "false") == "true"
           hits = [ln for ln in os.environ.get("PROTECTED_HITS", "").splitlines() if ln.strip()]
-          blocked = bool(hits) and not approved
+          blocked = bool(hits) and not same_repo
           verdict = f"{BAD} FAIL" if blocked else f"{OK} PASS"
           print(f"## Bistre Policy Gate {DASH} Lane 2 Protected Surfaces\n")
           print(f"**Verdict:** {verdict}\n")
           if blocked:
               print("> [!CAUTION]")
-              print(f"> **Failure Triage {DASH} Protected Surfaces Modified Without Approval**")
+              print(f"> **Failure Triage {DASH} Protected Surfaces Modified From Fork PR**")
               for p in hits[:8]:
                   print(f"> - `{p}`")
               if len(hits) > 8:
                   print(f"> - Plus {len(hits) - 8} additional protected path(s).")
-              print(">\n> **Remediation:** Revert unauthorized guard/lint/CI/lockfile edits, or request owner review + `policy-approved` label.\n")
+              print(">\n> **Remediation:** Fork pull requests cannot modify protected guard/lint/CI/lockfile surfaces. Revert those edits or submit from a same-repo branch.\n")
           print("| Check | Value |")
           print("| :--- | :--- |")
           print(f"| Pull Request | `#{pr}` |")
           print(f"| Commit Pair | `{base}..{head}` |")
           print(f"| Protected Files Touched | `{len(hits)}` |")
-          print(f"| `policy-approved` Label | `{'true' if approved else 'false'}` |")
+          print(f"| Same-Repo PR | `{'true' if same_repo else 'false'}` |")
           if hits:
               print("\n<details><summary>Protected Paths Touched</summary>\n")
               for p in hits:
@@ -124,12 +130,12 @@ jobs:
           PY
 
             local policy_state policy_desc
-            if [ "${#protected_hits[@]}" -gt 0 ] && [ "$has_policy_label" != "true" ]; then
+            if [ "${#protected_hits[@]}" -gt 0 ] && [ "$is_same_repo" != "true" ]; then
               policy_state="failure"
-              policy_desc="Protected surfaces modified without policy-approved label (${#protected_hits[@]} file(s))"
+              policy_desc="Fork PR cannot modify protected surfaces (${#protected_hits[@]} file(s))"
             elif [ "${#protected_hits[@]}" -gt 0 ]; then
               policy_state="success"
-              policy_desc="Protected surfaces approved via policy-approved label (${#protected_hits[@]} file(s))"
+              policy_desc="Same-repo PR allowed to modify protected surfaces (${#protected_hits[@]} file(s))"
             else
               policy_state="success"
               policy_desc="No protected surfaces modified"
@@ -142,9 +148,9 @@ jobs:
               -f target_url="$RUN_URL" --silent
 
             if [ "$policy_state" != "success" ]; then
-              echo "ERROR: PR #${pr_number} modifies protected verification/policy surfaces without owner label 'policy-approved':" >&2
+              echo "ERROR: Fork PR #${pr_number} (${head_repo:-unknown}) modifies protected verification/policy surfaces:" >&2
               printf '  - %s\n' "${protected_hits[@]}" >&2
-              echo "Fix: revert unauthorized guard/lint/CI/lock edits, or obtain owner review + 'policy-approved' label." >&2
+              echo "Fix: revert protected guard/lint/CI/lockfile edits in fork PRs, or submit from a same-repo branch." >&2
               return 1
             fi
 

@@ -505,15 +505,7 @@ void main() {
                 controller: subCtrl,
                 focusNode: subFocus,
                 sendingControl: false,
-                onKeyEvent: (_, e) {
-                  if (e is KeyDownEvent &&
-                      e.logicalKey == LogicalKeyboardKey.enter) {
-                    subKeys++;
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                onSubmit: ({interrupt = false}) {},
+                onSubmit: ({interrupt = false}) => subKeys++,
               ),
             ],
           ),
