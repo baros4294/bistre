@@ -69,6 +69,14 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
     _hoverTimer = null;
   }
 
+  void _openPopover({required bool pinned}) {
+    _pinned = pinned;
+    _openedByHover = !pinned;
+    _open = true;
+    _popover.show();
+    setState(() {});
+  }
+
   void _updateHover({bool? pill, bool? surface}) {
     if (pill != null) _pillHovered = pill;
     if (surface != null) _surfaceHovered = surface;
@@ -77,11 +85,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       if (pill == true && !_open) {
         _hoverTimer = Timer(_hoverDelay, () {
           _hoverTimer = null;
-          if (!mounted || _open || !_pillHovered) return;
-          _openedByHover = true;
-          _open = true;
-          _popover.show();
-          setState(() {});
+          if (mounted && !_open && _pillHovered) _openPopover(pinned: false);
         });
       }
       return;
@@ -98,17 +102,12 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   void _pinIfHoverOpened() {
     if (!_open || _pinned || !_openedByHover) return;
     _cancelHoverTimer();
-    _pinned = true;
-    _openedByHover = false;
-    setState(() {});
+    _openPopover(pinned: true);
   }
 
   void _dismissPopover() {
     _cancelHoverTimer();
-    _pinned = false;
-    _openedByHover = false;
-    _surfaceHovered = false;
-    _open = false;
+    _pinned = _openedByHover = _surfaceHovered = _open = false;
     _popover.hide();
     if (mounted) setState(() {});
   }
@@ -118,11 +117,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
     if (_open && (_pinned || !_openedByHover)) {
       _dismissPopover();
     } else {
-      _pinned = true;
-      _openedByHover = false;
-      _open = true;
-      _popover.show();
-      setState(() {});
+      _openPopover(pinned: true);
     }
   }
 
@@ -212,6 +207,15 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                 final u = hasMulti && _showWholeTurn
                     ? turn.asNodeMeta(base: widget.usage)
                     : widget.usage;
+                Widget scopeChip(bool whole, String label, L10nKey tip) =>
+                    InkChip(
+                      label: label,
+                      tooltip: l10n.t(tip),
+                      selected: _showWholeTurn == whole,
+                      onSelected: () => setPopoverState(() {
+                        _showWholeTurn = whole;
+                      }),
+                    );
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,25 +248,17 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          InkChip(
-                            label: l10n.t(L10nKey.usageScopeLastRequest),
-                            tooltip: l10n.t(L10nKey.usageScopeLastRequestHint),
-                            selected: !_showWholeTurn,
-                            onSelected: () {
-                              _showWholeTurn = false;
-                              setPopoverState(() {});
-                            },
+                          scopeChip(
+                            false,
+                            l10n.t(L10nKey.usageScopeLastRequest),
+                            L10nKey.usageScopeLastRequestHint,
                           ),
-                          InkChip(
-                            label: l10n.t(L10nKey.usageScopeWholeTurn, {
+                          scopeChip(
+                            true,
+                            l10n.t(L10nKey.usageScopeWholeTurn, {
                               'count': turn.requestCount,
                             }),
-                            tooltip: l10n.t(L10nKey.usageScopeWholeTurnHint),
-                            selected: _showWholeTurn,
-                            onSelected: () {
-                              _showWholeTurn = true;
-                              setPopoverState(() {});
-                            },
+                            L10nKey.usageScopeWholeTurnHint,
                           ),
                         ],
                       ),
@@ -318,6 +314,7 @@ class UsageBreakdownRows extends StatelessWidget {
     final showFirstVisible =
         u.firstVisibleMs > 0 &&
         (u.firstVisibleMs - u.firstTokenMs).abs() >= 100;
+    String dur(int ms) => l10n.formatDuration(ms, subSecondDecimals: true);
     final rows = <(L10nKey, String, bool)>[
       if (u.hasTokens) ...[
         (L10nKey.chatUsageInputTokens, ltr('$prefix${u.inputTokens}'), false),
@@ -334,21 +331,13 @@ class UsageBreakdownRows extends StatelessWidget {
           showFirstVisible
               ? L10nKey.usageFirstResponse
               : L10nKey.chatUsageTtftLabel,
-          l10n.formatDuration(u.firstTokenMs, subSecondDecimals: true),
+          dur(u.firstTokenMs),
           false,
         ),
       if (showFirstVisible)
-        (
-          L10nKey.usageFirstWord,
-          l10n.formatDuration(u.firstVisibleMs, subSecondDecimals: true),
-          false,
-        ),
+        (L10nKey.usageFirstWord, dur(u.firstVisibleMs), false),
       if (u.elapsedMs > 0)
-        (
-          L10nKey.chatUsageDurationLabel,
-          l10n.formatDuration(u.elapsedMs, subSecondDecimals: true),
-          false,
-        ),
+        (L10nKey.chatUsageDurationLabel, dur(u.elapsedMs), false),
       if (u.tokensPerSecond case final tps?)
         (
           L10nKey.chatUsageSpeedLabel,
@@ -362,12 +351,14 @@ class UsageBreakdownRows extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 3,
       children: [
-        for (final (k, val, accent) in rows)
-          _detailRow(theme, label: l10n.t(k), value: val, accent: accent),
+        for (final (key, val, accent) in rows)
+          _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
         if (u.usageEstimated)
-          InkText.caption(
-            l10n.t(L10nKey.usageEstimatedNote),
-            color: theme.inkMuted,
+          BistreSpacing.only(t: 1).pad(
+            InkText.caption(
+              l10n.t(L10nKey.usageEstimatedNote),
+              color: theme.inkMuted,
+            ),
           ),
       ],
     );

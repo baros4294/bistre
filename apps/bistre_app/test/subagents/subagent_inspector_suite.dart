@@ -45,6 +45,30 @@ EngineAgentRun _subRun({
   updatedAtMs: updatedAtMs,
 );
 
+EngineSubagentTranscriptSlice _indexSlice(
+  String id,
+  List<EngineSubagentTranscriptIndexRow> rows,
+) => EngineSubagentTranscriptSlice(
+  subRunId: id,
+  mode: 'index',
+  totalEntries: rows.length,
+  indexRows: rows,
+);
+
+EngineSubagentTranscriptIndexRow _stepRow(
+  int step,
+  String tool,
+  String status, [
+  bool err = false,
+]) => EngineSubagentTranscriptIndexRow(
+  step: step,
+  eventType: 'tool_result',
+  toolName: tool,
+  status: status,
+  charLen: 120,
+  errorFlag: err,
+);
+
 Future<FolioController> _bootController(
   RecordingStubGateway gw, {
   List<EngineAgentRun> runs = const [],
@@ -195,21 +219,7 @@ void main() {
       gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {
         final mode = c.named['mode'] as String? ?? 'index';
         if (mode == 'index') {
-          return const EngineSubagentTranscriptSlice(
-            subRunId: 'sub-live',
-            mode: 'index',
-            totalEntries: 1,
-            indexRows: [
-              EngineSubagentTranscriptIndexRow(
-                step: 1,
-                eventType: 'tool_call',
-                toolName: 'read_file',
-                status: 'ok',
-                charLen: 420,
-                errorFlag: false,
-              ),
-            ],
-          );
+          return _indexSlice('sub-live', [_stepRow(1, 'read_file', 'ok')]);
         }
         return const EngineSubagentTranscriptSlice(
           subRunId: 'sub-live',

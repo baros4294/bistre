@@ -1,9 +1,11 @@
 //! Runtime `agentskills.io` agent tools (`skill_unload`, `skill_search`, `skill_resource`).
 
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use bistre_crypto::fs_confinement::{ConfinedOpen, file_link_count, open_confined};
+use bistre_crypto::fs_confinement::{
+    ConfinedOpen, file_link_count, normalize_windows_verbatim, open_confined,
+};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
@@ -13,16 +15,16 @@ use crate::tools::secret_paths::is_forbidden_secret_path;
 
 use super::{
     KV_THREAD_UNLOADED_PREFIX, MAX_SKILL_RESOURCE_BYTES, list_skills_state, load_string_set,
+    opaque_skill_slug,
 };
 
-fn req_str<'a>(args: &'a Value, key: &str, detail: &'static str) -> BistreResult<&'a str> {
+fn req_arg<'a>(args: &'a Value, key: &str, detail: &str) -> BistreResult<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, detail))
 }
-
 /// Ephemeral-overlay `skill_unload(slug)`: marks a skill unloaded for `thread_id` without
 /// mutating historical tool nodes via `context_exclusion`.
 pub(crate) fn dispatch_skill_unload(
@@ -30,7 +32,7 @@ pub(crate) fn dispatch_skill_unload(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let slug = req_str(args, "slug", "skill_slug_empty")?;
+    let slug = req_arg(args, "slug", "skill_slug_empty")?;
     let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
     let mut set = load_string_set(storage, &key)?;
     set.insert(slug.to_owned());
@@ -57,7 +59,7 @@ pub(crate) fn dispatch_skill_search(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let query = req_str(args, "query", "skill_query_empty")?;
+    let query = req_arg(args, "query", "skill_query_empty")?;
     let needle = query.to_ascii_lowercase();
     let terms: Vec<&str> = needle.split_whitespace().collect();
     let states = list_skills_state(storage, data_dir, workspace_roots, Some(thread_id))?;
@@ -87,31 +89,26 @@ pub(crate) fn dispatch_skill_resource(
     workspace_roots: &[PathBuf],
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let slug = req_str(args, "slug", "skill_slug_empty")?;
-    let rel_path = req_str(args, "rel_path", "skill_rel_path")?;
+    let slug = req_arg(args, "slug", "skill_slug_empty")?;
+    let rel_path = req_arg(args, "rel_path", "skill_rel_path")?;
+    let denied = |detail| BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail);
     if is_forbidden_secret_path(rel_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "skill_resource_secret_denied",
-        ));
+        return Err(denied("skill_resource_secret_denied"));
     }
-    let skill_dir =
-        resolve_skill_dir_by_slug(data_dir, workspace_roots, slug).ok_or_else(|| {
+    let (skills_base, skill_dir_name) = resolve_skill_dir_by_slug(data_dir, workspace_roots, slug)
+        .ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found")
         })?;
-    let (file, verified_rel) = open_confined(&skill_dir, Path::new(rel_path), ConfinedOpen::Read)
-        .map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_resource_denied")
-    })?;
+    let confined_rel = skill_dir_name.join(rel_path);
+    let (file, verified_rel) = open_confined(&skills_base, &confined_rel, ConfinedOpen::Read)
+        .map_err(|_| denied("skill_resource_denied"))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
-    if is_forbidden_secret_path(&verified_str)
+    if !verified_rel.starts_with(&skill_dir_name)
+        || is_forbidden_secret_path(&verified_str)
         || !file.metadata().is_ok_and(|m| m.is_file())
         || !file_link_count(&file).is_ok_and(|n| n <= 1)
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "skill_resource_denied",
-        ));
+        return Err(denied("skill_resource_denied"));
     }
     let mut raw = Vec::new();
     file.take(MAX_SKILL_RESOURCE_BYTES)
@@ -119,39 +116,69 @@ pub(crate) fn dispatch_skill_resource(
         .map_err(|_| {
             BistreError::with_detail(DiagnosticKey::StorageIoError, "skill_resource_read")
         })?;
-    let text = String::from_utf8_lossy(&raw).into_owned();
     Ok(ToolExecutionOutput::simple(
         "skill_resource",
         ToolRiskTier::Tier0ReadOnly,
         true,
         format!("Read {slug}/{rel_path}"),
-        text,
+        String::from_utf8_lossy(&raw).into_owned(),
         0,
     ))
+}
+
+fn is_valid_skill_slug_short(short: &str) -> bool {
+    !short.is_empty()
+        && !short.starts_with('-')
+        && !short.ends_with('-')
+        && short
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn resolve_skill_dir_by_slug(
     data_dir: &Path,
     workspace_roots: &[PathBuf],
     slug: &str,
-) -> Option<PathBuf> {
+) -> Option<(PathBuf, PathBuf)> {
     let (prefix, short) = slug.split_once(':')?;
-    if prefix == "app" {
-        let dir = crate::skill_install::skills_dir(data_dir).join(short);
-        return std::fs::symlink_metadata(&dir)
-            .is_ok_and(|m| m.is_dir())
-            .then_some(dir);
+    if !is_valid_skill_slug_short(short) {
+        return None;
     }
-    if let Some(idx_str) = prefix.strip_prefix("ws")
+    let (source, bases, entries) = if prefix == "app" {
+        (
+            "app".to_owned(),
+            vec![crate::skill_install::skills_dir(data_dir)],
+            crate::skill_install::list(data_dir),
+        )
+    } else if let Some(idx_str) = prefix.strip_prefix("ws")
         && let Ok(idx) = idx_str.parse::<usize>()
         && let Some(root) = workspace_roots.get(idx)
+        && let Ok(canon_ws) = std::fs::canonicalize(root).map(normalize_windows_verbatim)
     {
-        for base in [root.join(".agents").join("skills"), root.join("skills")] {
-            let candidate = base.join(short);
-            if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.is_dir()) {
-                return Some(candidate);
-            }
+        (
+            format!("ws{idx}"),
+            vec![canon_ws.join(".agents/skills"), canon_ws.join("skills")],
+            crate::skills::discover_workspace_skills(root),
+        )
+    } else {
+        return None;
+    };
+    let entry = entries
+        .into_iter()
+        .find(|e| opaque_skill_slug(&source, &e.name) == slug)?;
+    let skill_dir = Path::new(&entry.path).parent()?;
+    bases.into_iter().find_map(|base| {
+        let Ok(rel) = skill_dir.strip_prefix(&base) else {
+            return None;
+        };
+        let mut comps = rel.components();
+        match (comps.next(), comps.next()) {
+            (Some(Component::Normal(name)), None) => Some((base, PathBuf::from(name))),
+            _ => None,
         }
-    }
-    None
+    })
 }
+
+#[cfg(test)]
+#[path = "runtime_tools_tests.rs"]
+mod tests;

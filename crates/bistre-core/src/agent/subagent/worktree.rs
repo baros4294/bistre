@@ -9,14 +9,15 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RunStatus};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
+use super::worktree_overlay::{
+    collect_git_dirty_paths, overlay_dirty_tree, overlay_git_dirty_paths,
+};
 use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
-
-use super::worktree_overlay::{collect_git_ignored, overlay_dirty_tree};
 
 /// Directory under `<data_dir>` holding subagent worktrees (disjoint from `cron-worktrees/`).
 pub(crate) const SUBAGENT_WORKTREES_DIR: &str = "subagent-worktrees";
 /// Timeout for one git operation inside worktree lifecycle.
-pub(super) const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Persistent state for one isolated subagent worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,12 +49,16 @@ pub(crate) enum WorktreeApplyOutcome {
     NoChanges,
 }
 
-pub(super) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
+pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
     let mut cmd = no_window_command(git_exe);
     #[cfg(windows)]
     cmd.args(["-c", "core.longpaths=true"]);
     cmd.arg("-C").arg(repo);
     cmd
+}
+
+pub(super) fn wt_err(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
@@ -63,9 +68,7 @@ fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<b
             "workspace_root_missing",
         ));
     }
-    bistre_protocol::ensure_private_dir(parent_c).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "worktree_parent_dir")
-    })?;
+    bistre_protocol::ensure_private_dir(parent_c).map_err(|_| wt_err("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())
 }
 
@@ -84,9 +87,7 @@ pub(crate) async fn prepare_overlay_worktree(
         crate::off_worker::blocking(move || prepare_worktree_parent_sync(&src_c, &parent_c))
             .await?;
 
-    let mut used_git_worktree = false;
-    let mut ignored = HashSet::new();
-    let mut git_exe_used = None;
+    let mut base_commit_sha = None;
     if is_git_repo && let Some(git_exe) = resolve_trusted_system_exe("git") {
         let mut add = git_cmd(&git_exe, source_root);
         add.args(["worktree", "add", "--detach"])
@@ -99,22 +100,25 @@ pub(crate) async fn prepare_overlay_worktree(
                 .await
                 .is_ok_and(|res| res.is_ok_and(|m| m.is_dir()))
         {
-            ignored = collect_git_ignored(source_root, &git_exe).await;
-            used_git_worktree = true;
-            git_exe_used = Some(git_exe);
+            let dirty = collect_git_dirty_paths(source_root, &git_exe).await;
+            let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
+            crate::off_worker::blocking(move || {
+                let mut copied = 0_u64;
+                match dirty {
+                    Some(paths) => overlay_git_dirty_paths(&s_dir, &t_dir, &paths, &mut copied),
+                    None => overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut copied, 0),
+                }
+            })
+            .await?;
+            base_commit_sha = Some(commit_overlay_base(&git_exe, &target_dir).await?);
         }
     }
-
-    let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
-    crate::off_worker::blocking(move || {
-        let mut copied = 0_u64;
-        overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &ignored, &mut copied, 0)
-    })
-    .await?;
-    let base_commit_sha = match git_exe_used {
-        Some(git_exe) => Some(commit_overlay_base(&git_exe, &target_dir).await?),
-        None => None,
-    };
+    let used_git_worktree = base_commit_sha.is_some();
+    if !used_git_worktree {
+        let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
+        crate::off_worker::blocking(move || overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut 0, 0))
+            .await?;
+    }
     Ok(SubagentWorktreeState {
         sub_run_id: sub_run_id.to_owned(),
         source_root: source_root.display().to_string(),
@@ -128,13 +132,8 @@ async fn run_git_best_effort(git_exe: &Path, repo: &Path, args: &[&str], label: 
     let mut cmd = git_cmd(git_exe, repo);
     cmd.args(args);
     match run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await {
-        Ok(out) if !out.status.success() => {
-            tracing::debug!(code = ?out.status.code(), label, "git subcommand exited non-zero");
-        }
-        Ok(_) => {}
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), label, "git subcommand failed");
-        }
+        Ok(out) if out.status.success() => {}
+        other => tracing::debug!(?other, label, "git subcommand did not succeed"),
     }
 }
 
@@ -148,7 +147,7 @@ async fn run_git_stdout(
     cmd.args(args);
     let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, detail))?;
+        .map_err(|_| wt_err(detail))?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -261,8 +260,10 @@ async fn apply_or_check_worktree_diff(
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
     let git_exe = resolve_git_exe()?;
-    let wt = Path::new(&state.worktree_path);
-    let src = Path::new(&state.source_root);
+    let (wt, src) = (
+        Path::new(&state.worktree_path),
+        Path::new(&state.source_root),
+    );
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
     let preview = stage_and_diff_worktree(&git_exe, wt, base).await?;
     if preview.unified_diff.trim().is_empty() {
@@ -274,7 +275,7 @@ async fn apply_or_check_worktree_diff(
     let patch_path_c = patch_file.clone();
     crate::off_worker::blocking(move || {
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "patch_write"))
+            .map_err(|_| wt_err("patch_write"))
     })
     .await?;
 
@@ -363,6 +364,7 @@ pub(crate) async fn gc_expired_subagent_worktrees(
     data_dir: &Path,
     max_age: Duration,
 ) -> BistreResult<u32> {
+    use RunStatus as RS;
     let wt_dir = data_dir.join(SUBAGENT_WORKTREES_DIR);
     let runs = storage.list_agent_runs(None, false, 200)?;
     let protected: HashSet<String> = runs
@@ -370,11 +372,7 @@ pub(crate) async fn gc_expired_subagent_worktrees(
         .filter(|r| {
             !matches!(
                 r.status,
-                RunStatus::Completed
-                    | RunStatus::Incomplete
-                    | RunStatus::Failed
-                    | RunStatus::Cancelled
-                    | RunStatus::Interrupted
+                RS::Completed | RS::Incomplete | RS::Failed | RS::Cancelled | RS::Interrupted
             )
         })
         .filter_map(|r| r.worktree_path.clone())
@@ -392,10 +390,8 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
     let mut pruned = 0_u32;
     for entry in entries.flatten().take(128) {
         let path = entry.path();
-        if protected.contains(&path.display().to_string()) {
-            continue;
-        }
-        if let Ok(meta) = entry.metadata()
+        if !protected.contains(&path.display().to_string())
+            && let Ok(meta) = entry.metadata()
             && let Ok(modified) = meta.modified()
             && let Ok(age) = now.duration_since(modified)
             && age >= max_age

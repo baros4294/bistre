@@ -33,6 +33,7 @@ mod records;
 mod rewind;
 mod rpc_meta;
 mod search_filter;
+pub mod semver;
 mod settings;
 pub mod spend;
 pub mod stage_handoff;
@@ -56,7 +57,9 @@ pub use rewind::{
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use search_filter::{SearchHit, SearchNodesFilter};
-pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
+pub use settings::{
+    AppSettings, DEFAULT_OTA_MANIFEST_URL, HtmlExportLocale, ServiceTier, UnattendedPolicy,
+};
 pub use spend::{
     DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
 };
@@ -67,8 +70,8 @@ pub use subagent::{
 };
 pub use sync::*;
 pub use text_utils::{
-    DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, relativize_under_data_dir,
-    resolve_under_data_dir, rewrite_relocatable_kv,
+    DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, escape_html,
+    relativize_under_data_dir, resolve_under_data_dir, rewrite_relocatable_kv,
 };
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).

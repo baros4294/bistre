@@ -24,7 +24,7 @@ use serde_json::Value;
 pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 pub(crate) use crate::tool_call_ids::sanitize_tool_call_id;
 pub(crate) use crate::tools::secret_paths::{
-    atomic_write_in_workspace, is_forbidden_secret_path, normalize_rel,
+    atomic_write_in_workspace, has_forbidden_tool_path, is_forbidden_secret_path, normalize_rel,
     open_workspace_file_confined, read_workspace_file_confined, verify_no_reparse_ancestors,
 };
 pub(crate) use crate::web_tools::tool_web_fetch;
@@ -156,12 +156,7 @@ pub struct ToolExecutionOutput {
 
 /// Statically + dynamically classifies a tool call into Risk Tiers 0..=3 (Spec 06).
 pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
-    if tool_name != "skill_load"
-        && ["path", "file_path", "from", "to"]
-            .iter()
-            .filter_map(|key| args.get(key).and_then(Value::as_str))
-            .any(is_forbidden_secret_path)
-    {
+    if has_forbidden_tool_path(tool_name, args) {
         return ToolRiskTier::Tier3Blocked;
     }
 
