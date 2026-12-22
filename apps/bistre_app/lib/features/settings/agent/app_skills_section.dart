@@ -85,6 +85,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             submitOnEnter: true,
             actionEnabled: !busy,
             responsive: true,
+            technical: true,
             onSubmit: () => unawaited(_installLink()),
             extraActions: [
               EngravedButton(

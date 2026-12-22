@@ -248,6 +248,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     errorText: _cronErrors[0] == null
                         ? null
                         : l10n.t(_cronErrors[0]!),
+                    technical: true,
                     onChanged: (_) => _clearCronErr(0),
                     onSubmitted: () => unawaited(_addSchedule()),
                   );
