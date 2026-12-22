@@ -188,11 +188,7 @@ Widget _treeNodeRow(
           ? theme.bgSurface.withValues(alpha: 0.72)
           : null,
       radius: BistreRadius.card,
-      border: focused
-          ? theme.accentBrass
-          : onActivePath
-          ? theme.accentBrass.withValues(alpha: 0.55)
-          : theme.borderHairline.withValues(alpha: 0.6),
+      border: focused || onActivePath ? theme.accentBrass : theme.borderControl,
       borderWidth: focused ? 1.5 : 1,
       child: BistreSpacing.xy(10, 8).pad(
         Row(
@@ -203,9 +199,7 @@ Widget _treeNodeRow(
               height: 7,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: onActivePath
-                      ? theme.accentBrass
-                      : theme.inkMuted.withValues(alpha: 0.45),
+                  color: onActivePath ? theme.accentBrass : theme.inkMuted,
                   shape: BoxShape.circle,
                 ),
               ),

@@ -243,7 +243,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                   : theme.bgCanvas.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(BistreRadius.r6),
               border: Border.all(
-                color: focused ? theme.accentBrass : theme.borderHairline,
+                color: focused ? theme.accentBrass : theme.borderControl,
               ),
             ),
             child: Row(

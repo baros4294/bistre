@@ -551,7 +551,7 @@ void main() {
   );
 
   testWidgets(
-    'selected _ChatTab switches from borderHairline to 2px accentBrass border when focused',
+    'selected _ChatTab switches from borderControl to 2px accentBrass border when focused',
     (tester) async {
       const theme = BistreThemeData.warmSepia;
       FocusManager.instance.highlightStrategy =
@@ -593,7 +593,7 @@ void main() {
           (tester.widget<DecoratedBox>(tabBox).decoration as BoxDecoration)
                   .border!
               as Border;
-      expect(before.top.color, theme.borderHairline);
+      expect(before.top.color, theme.borderControl);
       expect(before.top.width, 1);
 
       final tabDetector = find.ancestor(

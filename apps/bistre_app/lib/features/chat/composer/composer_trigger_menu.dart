@@ -157,6 +157,9 @@ Widget _triggerRow(
   builder: (_, _, _) => bistrePanel(
     selected ? theme.hoverTint : null,
     radius: BistreRadius.control,
+    border: selected
+        ? theme.accentBrass
+        : theme.accentBrass.withValues(alpha: 0),
     child: BistreSpacing.xy(10, 7).pad(
       Row(
         children: [

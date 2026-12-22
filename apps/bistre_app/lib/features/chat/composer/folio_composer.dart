@@ -529,7 +529,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         border: Border.all(
                           color: _focused
                               ? theme.accentBrass
-                              : theme.borderHairline,
+                              : theme.borderControl,
                           width: _focused ? 1.5 : 1,
                         ),
                         boxShadow: theme.floatingShadow,
