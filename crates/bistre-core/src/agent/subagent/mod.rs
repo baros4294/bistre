@@ -7,6 +7,7 @@ pub(crate) mod profiles;
 pub(crate) mod scheduler;
 pub(crate) mod transcript;
 pub(crate) mod worktree;
+pub(crate) mod worktree_overlay;
 
 pub(crate) use control::{SubagentRuntimeRegistry, reconcile_stopped_transcript};
 pub(crate) use scheduler::{AdaptiveScheduler, WorkspaceEnvRegistry};

@@ -179,7 +179,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
         Box::pin(async move {
             let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-            worktree::discard_subagent_worktree(&repo_root, &wt_dir).await?;
+            worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
             self.emit_subagent_status(
                 &sub_run_id,
                 RunStatus::Cancelled,

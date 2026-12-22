@@ -23,16 +23,16 @@ const MAX_TOMBSTONE_OUTPUT_CHARS: usize = 1_024;
 
 /// Actor issuing a subagent control action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ControlActor {
+pub(crate) enum ControlActor<'a> {
     User,
-    Parent,
+    Parent { thread_id: &'a str, run_id: &'a str },
 }
 
-impl ControlActor {
+impl ControlActor<'_> {
     pub(crate) const fn as_sender(self) -> &'static str {
         match self {
             Self::User => "user",
-            Self::Parent => "parent",
+            Self::Parent { .. } => "parent",
         }
     }
 }
@@ -55,12 +55,11 @@ impl SubagentRuntimeRegistry {
     /// Signals a running child's stop token. Returns `true` if a live token was found.
     pub(crate) fn signal_stop(&self, sub_run_id: &str) -> bool {
         let map = lock_or_recover(&self.stop_tokens, "subagent_stop_tokens");
-        if let Some(tok) = map.get(sub_run_id) {
-            tok.store(true, Ordering::SeqCst);
-            true
-        } else {
-            false
-        }
+        let Some(tok) = map.get(sub_run_id) else {
+            return false;
+        };
+        tok.store(true, Ordering::SeqCst);
+        true
     }
 
     pub(crate) fn unregister(&self, sub_run_id: &str) {
@@ -82,12 +81,9 @@ pub(crate) fn reconcile_stopped_transcript(
     history: &mut Vec<NodeRecord>,
     partial_tool_output: Option<&str>,
 ) {
-    let Some(last) = history.last_mut() else {
+    let Some(last) = history.last_mut().filter(|n| n.role == NodeRole::Assistant) else {
         return;
     };
-    if last.role != NodeRole::Assistant {
-        return;
-    }
     let Some(raw_meta) = last.provider_meta_json.as_deref() else {
         return;
     };
@@ -107,20 +103,10 @@ pub(crate) fn reconcile_stopped_transcript(
         let bounded: String = partial.chars().take(MAX_TOMBSTONE_OUTPUT_CHARS).collect();
         let thread_id = last.thread_id.clone();
         for call in calls {
-            let call_id = call
-                .get("call_id")
-                .and_then(Value::as_str)
-                .unwrap_or("stopped_call")
-                .to_owned();
-            let name = call
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("tool")
-                .to_owned();
             let result_meta = json!({
                 "tool_result": {
-                    "call_id": call_id,
-                    "name": name,
+                    "call_id": call.get("call_id").and_then(Value::as_str).unwrap_or("stopped_call"),
+                    "name": call.get("name").and_then(Value::as_str).unwrap_or("tool"),
                     "is_error": true,
                     "status": "stopped_by_user",
                     "media_attachments": []
@@ -142,12 +128,37 @@ pub(crate) fn reconcile_stopped_transcript(
         }
     } else if let Some(obj) = meta.as_object_mut() {
         obj.remove("tool_calls");
-        last.provider_meta_json = if obj.is_empty() {
-            None
-        } else {
-            Some(meta.to_string())
-        };
+        last.provider_meta_json = (!obj.is_empty()).then(|| meta.to_string());
     }
+}
+
+/// Verifies that `run` is a descendant subagent of `caller_run_id` within `caller_thread_id`.
+fn is_owned_descendant(
+    storage: &StorageHandle,
+    run: &AgentRunRecord,
+    caller_thread_id: &str,
+    caller_run_id: &str,
+) -> BistreResult<bool> {
+    if run.thread_id != caller_thread_id {
+        return Ok(false);
+    }
+    let mut parent_id = run.parent_run_id.clone();
+    for _ in 0..=super::profiles::MAX_SPAWN_DEPTH {
+        let Some(pid) = parent_id else {
+            return Ok(false);
+        };
+        if pid == caller_run_id {
+            return Ok(true);
+        }
+        let Some(parent_run) = storage
+            .get_agent_run(&pid)?
+            .filter(|r| r.thread_id == caller_thread_id)
+        else {
+            return Ok(false);
+        };
+        parent_id = parent_run.parent_run_id;
+    }
+    Ok(false)
 }
 
 /// Executes symmetric dual-actor control (`stop`, `continue`, `steer`, `inspect`) on a child run.
@@ -156,12 +167,17 @@ pub(crate) fn control_subagent(
     events_tx: &broadcast::Sender<EngineEvent>,
     registry: &SubagentRuntimeRegistry,
     bg_tasks: &BackgroundTaskManager,
-    actor: ControlActor,
+    actor: ControlActor<'_>,
     req: &SubagentControlRequest,
 ) -> BistreResult<SubagentControlResult> {
     let run = storage
         .get_agent_run(&req.sub_run_id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    if let ControlActor::Parent { thread_id, run_id } = actor
+        && !is_owned_descendant(storage, &run, thread_id, run_id)?
+    {
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+    }
     let ctx = ControlCtx {
         storage,
         events_tx,
@@ -200,7 +216,7 @@ struct ControlCtx<'a> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     registry: &'a SubagentRuntimeRegistry,
     bg_tasks: &'a BackgroundTaskManager,
-    actor: ControlActor,
+    actor: ControlActor<'a>,
 }
 
 fn control_result(
@@ -251,29 +267,32 @@ impl ControlCtx<'_> {
         Ok(queued.seq)
     }
 
+    fn update_run(&self, id: &str, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
+        let run = crate::engine::run_machine::transitions::transition_agent_run(
+            self.storage,
+            id,
+            update,
+        )?;
+        emit(
+            self.events_tx,
+            EngineEvent::RunStateChanged { run: run.clone() },
+        );
+        Ok(run)
+    }
+
     fn stop(&self, sub_run_id: &str) -> BistreResult<SubagentControlResult> {
         let _signaled = self.registry.signal_stop(sub_run_id);
-        let reason = match self.actor {
-            ControlActor::User => "stopped_by_user",
-            ControlActor::Parent => "stopped_by_parent",
-        };
-        let updated = crate::engine::run_machine::transitions::transition_agent_run(
-            self.storage,
+        let reason = format!("stopped_by_{}", self.actor.as_sender());
+        let updated = self.update_run(
             sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Stopped),
                 held_by: Some(Some(self.actor.as_sender().to_owned())),
-                stop_reason: Some(Some(reason.to_owned())),
+                stop_reason: Some(Some(reason.clone())),
                 ..AgentRunUpdate::default()
             },
         )?;
-        emit(
-            self.events_tx,
-            EngineEvent::RunStateChanged {
-                run: updated.clone(),
-            },
-        );
-        if self.actor == ControlActor::User {
+        if matches!(self.actor, ControlActor::User) {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
         Ok(control_result(
@@ -281,7 +300,7 @@ impl ControlCtx<'_> {
             SubagentControlAction::Stop,
             true,
             None,
-            reason.to_owned(),
+            reason,
             None,
         ))
     }
@@ -291,16 +310,16 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        if self.actor == ControlActor::Parent && run.held_by.as_deref() == Some("user") {
+        if matches!(self.actor, ControlActor::Parent { .. })
+            && run.held_by.as_deref() == Some("user")
+        {
             let msg = "held_by_user: awaiting user continue".to_owned();
             return Ok(control_result(run, req.action, false, None, msg, None));
         }
-        let seq = match trimmed_message(req) {
-            Some(text) => Some(self.enqueue_mailbox(&run, "continue", text.to_owned())?),
-            None => None,
-        };
-        let updated = crate::engine::run_machine::transitions::transition_agent_run(
-            self.storage,
+        let seq = trimmed_message(req)
+            .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
+            .transpose()?;
+        let updated = self.update_run(
             &req.sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
@@ -309,14 +328,14 @@ impl ControlCtx<'_> {
                 ..AgentRunUpdate::default()
             },
         )?;
-        emit(
-            self.events_tx,
-            EngineEvent::RunStateChanged {
-                run: updated.clone(),
-            },
-        );
-        let msg = "continued".to_owned();
-        Ok(control_result(updated, req.action, true, seq, msg, None))
+        Ok(control_result(
+            updated,
+            req.action,
+            true,
+            seq,
+            "continued".to_owned(),
+            None,
+        ))
     }
 
     fn steer(
@@ -335,8 +354,14 @@ impl ControlCtx<'_> {
         if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
             tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
         }
-        let msg = format!("queued ({mode})");
-        Ok(control_result(run, req.action, true, Some(seq), msg, None))
+        Ok(control_result(
+            run,
+            req.action,
+            true,
+            Some(seq),
+            format!("queued ({mode})"),
+            None,
+        ))
     }
 }
 
