@@ -128,7 +128,6 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
         }
     }
     let slash_norm = trimmed.replace('\\', "/");
-    let mut clean_segments: Vec<String> = Vec::new();
     for seg in slash_norm.split('/') {
         if seg.is_empty() || seg == "." {
             continue;
@@ -137,24 +136,17 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
             return true;
         }
         let win_clean = seg.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-        if win_clean.is_empty() || win_clean == ".." {
+        if win_clean.is_empty() || win_clean == ".." || is_forbidden_secret_segment(&win_clean) {
             return true;
         }
-        if is_suspicious_short_name(&win_clean)
-            || FORBIDDEN_SECRET_DIRS.contains(&win_clean.as_str())
-        {
-            return true;
-        }
-        clean_segments.push(win_clean);
     }
-    if clean_segments.is_empty() {
-        return false;
-    }
-    clean_segments.iter().any(|s| is_forbidden_filename(s))
+    false
 }
 
-fn is_forbidden_filename(win_clean_lower: &str) -> bool {
-    if FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
+fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
+    if is_suspicious_short_name(win_clean_lower)
+        || FORBIDDEN_SECRET_DIRS.contains(&win_clean_lower)
+        || FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
         || win_clean_lower.starts_with(".env.")
         || win_clean_lower.starts_with(".envrc.")
         || win_clean_lower.starts_with("bistre_vault")
@@ -167,6 +159,52 @@ fn is_forbidden_filename(win_clean_lower: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|ext| FORBIDDEN_SECRET_EXTENSIONS.contains(&ext))
+}
+
+fn has_forbidden_secret_segment(raw: &str) -> bool {
+    raw.trim().replace('\\', "/").split('/').any(|seg| {
+        if matches!(seg, "" | "." | "..") {
+            return false;
+        }
+        let before_ads = seg.split(':').next().unwrap_or(seg);
+        let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        !clean.is_empty() && is_forbidden_secret_segment(&clean)
+    })
+}
+
+/// Returns `true` when shell command `cmd` references a blocked credential store substring or
+/// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
+#[must_use]
+pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
+    const BLOCKED_SUBSTRS: &[&str] = &[
+        "bistre_vault",
+        "bistre.sqlite",
+        "vault.bin",
+        "id_rsa",
+        "id_ed25519",
+        "cryptunprotectdata",
+    ];
+    let lower = cmd.to_ascii_lowercase();
+    if BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle)) {
+        return true;
+    }
+    cmd.split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+        .any(|raw_tok| {
+            let tok = raw_tok
+                .trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>'])
+                .trim_start_matches(['<', '>']);
+            let eq_val = tok
+                .split_once('=')
+                .map(|(_, v)| v.trim_matches(['\'', '"']));
+            let f_val = tok
+                .strip_prefix("-f")
+                .map(|r| r.trim_matches(['\'', '"']))
+                .filter(|r| !r.is_empty());
+            [Some(tok), eq_val, f_val]
+                .into_iter()
+                .flatten()
+                .any(has_forbidden_secret_segment)
+        })
 }
 
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.

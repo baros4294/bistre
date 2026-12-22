@@ -13,50 +13,6 @@ const SCRIPT_SHIM_EXTENSIONS: &[&str] = &[
     "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "com", "hta", "msc",
 ];
 
-const NEVER_GRANTED_EXES: &[&str] = &[
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "fish",
-    "cmd",
-    "pwsh",
-    "powershell",
-    "python",
-    "python3",
-    "node",
-    "deno",
-    "bun",
-    "perl",
-    "ruby",
-    "php",
-    "lua",
-    "awk",
-    "sed",
-    "find",
-    "xargs",
-    "env",
-    "sudo",
-    "su",
-    "doas",
-    "pkexec",
-    "rm",
-    "rmdir",
-    "del",
-    "chmod",
-    "chown",
-    "dd",
-    "mkfs",
-    "curl",
-    "wget",
-    "nc",
-    "ncat",
-    "ssh",
-    "scp",
-    "rsync",
-    "tar",
-];
-
 const SCOPED_TOOL_EXES: &[&str] = &[
     "cargo", "rustc", "rustup", "flutter", "dart", "git", "just", "npm", "pnpm", "yarn", "pytest",
     "go", "dotnet", "gradle", "gradlew", "make", "cmake", "rg", "fd",
@@ -174,6 +130,7 @@ fn has_dangerous_git_arg(argv: &[&str]) -> bool {
         "--paginate",
         "--pager",
         "--open-files-in-pager",
+        "--no-index",
     ];
     argv.iter().any(|arg| {
         has_long_flag_or_abbrev(arg, BLOCKED_GIT_LONG_FLAGS, &["--text"])
@@ -181,14 +138,51 @@ fn has_dangerous_git_arg(argv: &[&str]) -> bool {
     })
 }
 
+fn has_unsafe_path_arg(argv: &[&str]) -> bool {
+    argv.iter().any(|arg| {
+        if *arg == "--" {
+            return false;
+        }
+        let cand = if let Some((_, val)) = arg.split_once('=')
+            && arg.starts_with('-')
+        {
+            val
+        } else if let Some(rest) = arg.strip_prefix("-f").or_else(|| arg.strip_prefix("-g"))
+            && !rest.is_empty()
+        {
+            rest
+        } else {
+            arg
+        };
+        let trimmed = cand.trim();
+        !trimmed.is_empty()
+            && (trimmed.starts_with('~')
+                || crate::tools::secret_paths::is_forbidden_secret_path(trimmed))
+    })
+}
+
 fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String> {
+    const RG_LONG: &[&str] = &[
+        "--pre",
+        "--pre-glob",
+        "--preprocessor",
+        "--follow",
+        "--search-zip",
+    ];
+    const FD_LONG: &[&str] = &[
+        "--exec",
+        "--exec-batch",
+        "--follow",
+        "--base-directory",
+        "--search-path",
+    ];
     if argv.is_empty() {
         return None;
     }
     match exe {
-        "rg" => (!has_blocked_flag(argv, &["--pre", "--pre-glob", "--preprocessor"], &[]))
+        "rg" => (!has_blocked_flag(argv, RG_LONG, &['L', 'z']) && !has_unsafe_path_arg(argv))
             .then(|| "rg".to_owned()),
-        "fd" => (!has_blocked_flag(argv, &["--exec", "--exec-batch"], &['x', 'X']))
+        "fd" => (!has_blocked_flag(argv, FD_LONG, &['x', 'X', 'L']) && !has_unsafe_path_arg(argv))
             .then(|| "fd".to_owned()),
         "git" => validate_git_args(argv),
         "cargo" => validate_cargo_args(argv),
@@ -216,7 +210,8 @@ fn validate_git_args(argv: &[&str]) -> Option<String> {
             | "shortlog"
             | "tag"
     );
-    (safe_sub && !has_dangerous_git_arg(argv)).then(|| format!("git {sub}"))
+    (safe_sub && !has_dangerous_git_arg(argv) && !has_unsafe_path_arg(argv))
+        .then(|| format!("git {sub}"))
 }
 
 fn validate_cargo_args(argv: &[&str]) -> Option<String> {
@@ -323,10 +318,7 @@ pub fn parse_direct_invocation_syntax(raw_cmd: &str, windows: bool) -> Option<Pa
         return None;
     }
     let exe_stem = normalize_exe_stem(exe_raw);
-    if NEVER_GRANTED_EXES.contains(&exe_stem.as_str())
-        || exe_stem.starts_with("python")
-        || !SCOPED_TOOL_EXES.contains(&exe_stem.as_str())
-    {
+    if !SCOPED_TOOL_EXES.contains(&exe_stem.as_str()) {
         return None;
     }
     let argv_slice = tokens.get(1..)?;
