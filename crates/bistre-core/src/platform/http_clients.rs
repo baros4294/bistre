@@ -15,13 +15,14 @@
     reason = "the single sanctioned module for constructing reqwest clients"
 )]
 
-use std::net::{IpAddr, SocketAddr};
+#[cfg(test)]
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
-use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::dns::Resolve;
 
 use crate::providers::ensure_tls_provider;
 use crate::sse::INITIAL_LINE_TIMEOUT;
@@ -159,60 +160,6 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
 /// Most redirects an OTA feed or artifact request follows.
 pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
 
-/// Public-only DNS resolver attached to [`ota_client`] (`A-079`).
-#[derive(Debug, Clone, Copy)]
-struct OtaPublicDnsResolver;
-
-impl Resolve for OtaPublicDnsResolver {
-    fn resolve(&self, name: Name) -> Resolving {
-        let host = name.as_str().to_owned();
-        Box::pin(async move {
-            let blocked = |detail: &'static str| -> Box<dyn std::error::Error + Send + Sync> {
-                Box::new(BistreError::with_detail(
-                    DiagnosticKey::NetworkDestinationBlocked,
-                    detail,
-                ))
-            };
-            let lower = host.trim_end_matches('.').to_ascii_lowercase();
-            if lower == "localhost" || lower.ends_with(".localhost") {
-                return Err(blocked("ota_localhost"));
-            }
-            let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
-                .filter(|addr| crate::ssrf::is_public_ip(addr.ip()))
-                .collect();
-            if resolved.is_empty() {
-                return Err(blocked("ota_no_public_address"));
-            }
-            Ok(Box::new(resolved.into_iter()) as Addrs)
-        })
-    }
-}
-
-/// Checks that `url` has no embedded credentials, no scoped IPv6 zone, is not `localhost`, and
-/// when an IP literal, is globally routable (`crate::ssrf::is_public_ip`).
-fn is_public_ota_host(url: &reqwest::Url) -> bool {
-    if !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    if host.is_empty() || host.contains('%') {
-        return false;
-    }
-    let lower = host.trim_end_matches('.').to_ascii_lowercase();
-    if lower == "localhost" || lower.ends_with(".localhost") {
-        return false;
-    }
-    let literal = lower.trim_start_matches('[').trim_end_matches(']');
-    if let Ok(ip) = literal.parse::<IpAddr>() {
-        return crate::ssrf::is_public_ip(ip);
-    }
-    true
-}
-
 /// Validates an initial OTA feed or artifact URL before issuing a request (`A-079`).
 /// Accepts public `https://` URLs and loopback `http://` test feeds; refuses RFC1918,
 /// link-local, loopback `https://`, embedded credentials, and non-HTTP(S) schemes.
@@ -222,7 +169,7 @@ pub(crate) fn validate_ota_initial_url(url: &reqwest::Url) -> Result<(), &'stati
     }
     match url.scheme() {
         "https" => {
-            if is_public_ota_host(url) {
+            if crate::ssrf::validate_public_url_host(url).is_ok() {
                 Ok(())
             } else {
                 Err("ota_non_public_host")
@@ -262,13 +209,13 @@ pub(crate) fn validate_ota_redirect(
         if target.scheme() != "https" {
             return Err("ota https downgrade refused");
         }
-        if !is_public_ota_host(target) {
+        if crate::ssrf::validate_public_url_host(target).is_err() {
             return Err("ota non-public redirect refused");
         }
         return Ok(());
     }
     if origin.scheme() == "http" && crate::net::is_loopback_url(origin.as_str()) {
-        if target.scheme() == "https" && is_public_ota_host(target) {
+        if target.scheme() == "https" && crate::ssrf::validate_public_url_host(target).is_ok() {
             return Ok(());
         }
         if target.scheme() == "http" && crate::net::is_loopback_url(target.as_str()) {
@@ -285,7 +232,7 @@ pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .no_proxy()
-        .dns_resolver(Arc::new(OtaPublicDnsResolver))
+        .dns_resolver(Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota()))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let Some(origin) = attempt.previous().first() else {
                 return attempt.error("missing OTA redirect origin");
@@ -477,6 +424,15 @@ mod tests {
                 "{blocked} must be refused"
             );
         }
+        let http_public_origin = reqwest::Url::parse("http://example.com/releases/latest")?;
+        assert!(
+            validate_ota_redirect(&http_public_origin, &public_ok, 1).is_err(),
+            "non-loopback http origin must be refused"
+        );
+        let http_loopback_origin = reqwest::Url::parse("http://127.0.0.1:8080/feed")?;
+        assert!(validate_ota_redirect(&http_loopback_origin, &public_ok, 1).is_ok());
+        let https_loopback = reqwest::Url::parse("https://127.0.0.1/pkg")?;
+        assert!(validate_ota_redirect(&http_loopback_origin, &https_loopback, 1).is_err());
         Ok(())
     }
 
@@ -533,6 +489,63 @@ mod tests {
 
         pinned.evict();
         assert!(lock_or_recover(&pinned.slot, "http_pool").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn validate_public_url_host_rejects_empty_and_missing_hosts() -> TestResult {
+        for raw in [
+            "custom:///path",
+            "file:///etc/passwd",
+            "mailto:user@example.com",
+        ] {
+            let parsed = reqwest::Url::parse(raw)?;
+            let err = crate::ssrf::validate_public_url_host(&parsed)
+                .err()
+                .ok_or("empty or missing host must be rejected")?;
+            assert_eq!(err.key, DiagnosticKey::NetworkDestinationBlocked);
+            assert_eq!(err.detail_code.as_deref(), Some("missing_host"));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn dns_resolver_emits_generic_and_ota_diagnostic_details() -> TestResult {
+        let cases = [
+            (
+                crate::ssrf::PublicOnlyDnsResolver::generic(),
+                "localhost",
+                "localhost",
+            ),
+            (
+                crate::ssrf::PublicOnlyDnsResolver::generic(),
+                "127.0.0.1",
+                "no_public_address",
+            ),
+            (
+                crate::ssrf::PublicOnlyDnsResolver::ota(),
+                "sub.localhost",
+                "ota_localhost",
+            ),
+            (
+                crate::ssrf::PublicOnlyDnsResolver::ota(),
+                "127.0.0.1",
+                "ota_no_public_address",
+            ),
+        ];
+        for (resolver, host, expected_detail) in cases {
+            let name: reqwest::dns::Name = host.parse()?;
+            let err = resolver
+                .resolve(name)
+                .await
+                .err()
+                .ok_or("non-public lookup must fail")?;
+            let bistre_err = err
+                .downcast_ref::<BistreError>()
+                .ok_or("error must be BistreError")?;
+            assert_eq!(bistre_err.key, DiagnosticKey::NetworkDestinationBlocked);
+            assert_eq!(bistre_err.detail_code.as_deref(), Some(expected_detail));
+        }
         Ok(())
     }
 }

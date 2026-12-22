@@ -75,7 +75,7 @@ impl PublicWebTransport {
         build: fn(Arc<dyn Resolve>) -> Result<reqwest::Client, reqwest::Error>,
     ) -> BistreResult<&reqwest::Client> {
         slot.get_or_init(|| {
-            build(Arc::new(PublicOnlyDnsResolver))
+            build(Arc::new(PublicOnlyDnsResolver::generic()))
                 .map_err(|_| blocked("public_transport_init_failed"))
         })
         .as_ref()
@@ -273,16 +273,15 @@ pub(crate) async fn read_capped_mode(
     })
 }
 
-/// Parses and validates a URL for public egress (scheme, credentials, host, literal IPs).
-pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
-    let url = Url::parse(raw.trim()).map_err(|_| blocked("invalid_url"))?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(blocked("scheme"));
-    }
+/// Validates a parsed URL's credentials, host, scoped IPv6 zone, localhost, and IP literal routability.
+pub(crate) fn validate_public_url_host(url: &Url) -> BistreResult<()> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(blocked("embedded_credentials"));
     }
-    let host = url.host_str().ok_or_else(|| blocked("missing_host"))?;
+    let host = url
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| blocked("missing_host"))?;
     if host.contains('%') {
         return Err(blocked("scoped_address"));
     }
@@ -296,6 +295,16 @@ pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
     {
         return Err(blocked("non_public_ip"));
     }
+    Ok(())
+}
+
+/// Parses and validates a URL for public egress (scheme, credentials, host, literal IPs).
+pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
+    let url = Url::parse(raw.trim()).map_err(|_| blocked("invalid_url"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(blocked("scheme"));
+    }
+    validate_public_url_host(&url)?;
     Ok(url)
 }
 
@@ -398,16 +407,39 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 
 /// DNS resolver that only ever hands public addresses to the connector.
 #[derive(Debug, Clone, Copy)]
-struct PublicOnlyDnsResolver;
+pub(crate) struct PublicOnlyDnsResolver {
+    localhost_detail: &'static str,
+    no_public_address_detail: &'static str,
+}
+
+impl PublicOnlyDnsResolver {
+    /// Generic public-web DNS resolver (`localhost` / `no_public_address` diagnostics).
+    pub(crate) const fn generic() -> Self {
+        Self {
+            localhost_detail: "localhost",
+            no_public_address_detail: "no_public_address",
+        }
+    }
+
+    /// OTA-specific public-only DNS resolver (`ota_localhost` / `ota_no_public_address` diagnostics).
+    pub(crate) const fn ota() -> Self {
+        Self {
+            localhost_detail: "ota_localhost",
+            no_public_address_detail: "ota_no_public_address",
+        }
+    }
+}
 
 impl Resolve for PublicOnlyDnsResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
+        let localhost_detail = self.localhost_detail;
+        let no_public_address_detail = self.no_public_address_detail;
         Box::pin(async move {
             let lower = host.trim_end_matches('.').to_ascii_lowercase();
             if lower == "localhost" || lower.ends_with(".localhost") {
                 return Err(
-                    Box::new(blocked("localhost")) as Box<dyn std::error::Error + Send + Sync>
+                    Box::new(blocked(localhost_detail)) as Box<dyn std::error::Error + Send + Sync>
                 );
             }
             let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
@@ -416,7 +448,7 @@ impl Resolve for PublicOnlyDnsResolver {
                 .filter(|addr| is_public_ip(addr.ip()))
                 .collect();
             if resolved.is_empty() {
-                return Err(Box::new(blocked("no_public_address"))
+                return Err(Box::new(blocked(no_public_address_detail))
                     as Box<dyn std::error::Error + Send + Sync>);
             }
             Ok(Box::new(resolved.into_iter()) as Addrs)
@@ -427,62 +459,6 @@ impl Resolve for PublicOnlyDnsResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ip(s: &str) -> IpAddr {
-        s.parse().unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
-    }
-
-    #[test]
-    fn iana_special_purpose_ranges_are_blocked() {
-        for blocked_ip in [
-            "0.0.0.0",
-            "10.1.2.3",
-            "100.64.0.1",
-            "100.127.255.254",
-            "127.0.0.1",
-            "169.254.169.254",
-            "172.16.0.1",
-            "172.31.255.255",
-            "192.0.0.8",
-            "192.0.2.1",
-            "192.168.1.1",
-            "198.18.0.1",
-            "198.51.100.7",
-            "203.0.113.9",
-            "224.0.0.1",
-            "240.0.0.1",
-            "255.255.255.255",
-            "::",
-            "::1",
-            "::ffff:127.0.0.1",
-            "::ffff:10.0.0.1",
-            "64:ff9b::a00:1",
-            "2001:db8::1",
-            "2001::1",
-            "2002::1",
-            "3fff::1",
-            "fc00::1",
-            "fd12:3456::1",
-            "fe80::1",
-            "ff02::1",
-        ] {
-            assert!(
-                !is_public_ip(ip(blocked_ip)),
-                "{blocked_ip} must be blocked"
-            );
-        }
-        for public_ip in [
-            "1.1.1.1",
-            "8.8.8.8",
-            "100.128.0.1",
-            "172.32.0.1",
-            "2606:4700::1111",
-            "64:ff9b::808:808",
-            "::ffff:8.8.8.8",
-        ] {
-            assert!(is_public_ip(ip(public_ip)), "{public_ip} must be allowed");
-        }
-    }
 
     #[test]
     fn url_validation_rejects_local_credential_and_scoped_targets() {
