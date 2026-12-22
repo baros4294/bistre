@@ -405,7 +405,7 @@ bool FlutterWindow::QueueWav(
       }
       out_format_ = fmt;
     }
-    ReapCompletedPlayChunks(nullptr);
+    ReapCompletedPlayChunks(nullptr, /*close_if_idle=*/false);
     constexpr size_t kMaxQueuedChunks = 256;
     if (play_queue_.size() >= kMaxQueuedChunks) {
       return false;
@@ -445,7 +445,8 @@ bool FlutterWindow::QueueWav(
   return true;
 }
 
-void FlutterWindow::ReapCompletedPlayChunks(const WAVEHDR* done_hdr) {
+void FlutterWindow::ReapCompletedPlayChunks(const WAVEHDR* done_hdr,
+                                            bool close_if_idle) {
   if (wave_out_ == nullptr) {
     return;
   }
@@ -473,7 +474,7 @@ void FlutterWindow::ReapCompletedPlayChunks(const WAVEHDR* done_hdr) {
     }
   }
   // Release WAVE_MAPPER once idle so output device switches reopen on the new default device.
-  if (play_queue_.empty() && wave_out_ != nullptr) {
+  if (close_if_idle && play_queue_.empty() && wave_out_ != nullptr) {
     HWAVEOUT hwo = wave_out_;
     wave_out_ = nullptr;
     waveOutReset(hwo);
@@ -1255,7 +1256,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case MM_WOM_DONE: {
       if (wave_out_ != nullptr &&
           reinterpret_cast<HWAVEOUT>(wparam) == wave_out_) {
-        ReapCompletedPlayChunks(reinterpret_cast<const WAVEHDR*>(lparam));
+        ReapCompletedPlayChunks(reinterpret_cast<const WAVEHDR*>(lparam),
+                                /*close_if_idle=*/true);
       }
       return 0;
     }

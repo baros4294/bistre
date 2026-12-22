@@ -25,6 +25,7 @@ class FloatingVoicePill extends StatelessWidget {
       ctrl.dictatingActive ||
       ctrl.dictationPaused ||
       ctrl.liveVoiceActive ||
+      ctrl.liveVoiceConnecting ||
       ctrl.liveVoiceError != null;
 
   @override
@@ -43,7 +44,10 @@ class FloatingVoicePill extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final mediaWidth = MediaQuery.sizeOf(context).width;
     final scaledBody = MediaQuery.textScalerOf(context).scale(14);
-    final isLive = ctrl.liveVoiceActive || ctrl.liveVoiceError != null;
+    final isLive =
+        ctrl.liveVoiceActive ||
+        ctrl.liveVoiceConnecting ||
+        ctrl.liveVoiceError != null;
     final hasError = ctrl.liveVoiceError != null;
     final isActivelyListening = !hasError && !ctrl.dictationPaused;
     final showHandsFreeSeal =

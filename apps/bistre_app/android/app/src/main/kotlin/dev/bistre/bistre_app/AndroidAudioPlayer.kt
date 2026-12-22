@@ -61,6 +61,8 @@ class AndroidAudioPlayer(
 
     private val generation = AtomicLong(0L)
     private val destroyed = AtomicBoolean(false)
+    private val queuedWavChunks = ArrayDeque<ByteArray>()
+    private var wavPipelineBusy = false
     private var activePlayer: PlayerHandle? = null
     private var currentTempWav: File? = null
     private var pendingWavResult: MethodChannel.Result? = null
@@ -74,9 +76,18 @@ class AndroidAudioPlayer(
         result: MethodChannel.Result,
     ) {
         if (bytes.isEmpty() || destroyed.get()) {
-            result.success(!destroyed.get())
+            result.success(false)
             return
         }
+        if (!waitForCompletion && (wavPipelineBusy || activePlayer != null)) {
+            if (queuedWavChunks.size >= MAX_QUEUED_WAV_CHUNKS) {
+                queuedWavChunks.removeFirst()
+            }
+            queuedWavChunks.addLast(bytes.copyOf())
+            result.success(true)
+            return
+        }
+        queuedWavChunks.clear()
         val myGen = generation.incrementAndGet()
         releasePlayerInternal(completePendingWith = true)
         if (waitForCompletion) {
@@ -84,11 +95,19 @@ class AndroidAudioPlayer(
         } else {
             result.success(true)
         }
+        startWavChunk(bytes.copyOf(), myGen)
+    }
+
+    private fun startWavChunk(bytes: ByteArray, myGen: Long) {
+        wavPipelineBusy = true
         val cache = cacheDirProvider()
         ioExecutor.execute {
             if (destroyed.get() || generation.get() != myGen) {
                 mainHandler.post {
-                    if (generation.get() == myGen) completePendingWav(true)
+                    if (generation.get() == myGen) {
+                        wavPipelineBusy = false
+                        completePendingWav(true)
+                    }
                 }
                 return@execute
             }
@@ -99,14 +118,21 @@ class AndroidAudioPlayer(
             }.getOrNull()
             if (tmp == null) {
                 mainHandler.post {
-                    if (generation.get() == myGen) completePendingWav(false)
+                    if (generation.get() == myGen) {
+                        wavPipelineBusy = false
+                        completePendingWav(false)
+                        drainNextQueuedWav(myGen)
+                    }
                 }
                 return@execute
             }
             if (destroyed.get() || generation.get() != myGen) {
                 runCatching { tmp.delete() }
                 mainHandler.post {
-                    if (generation.get() == myGen) completePendingWav(true)
+                    if (generation.get() == myGen) {
+                        wavPipelineBusy = false
+                        completePendingWav(true)
+                    }
                 }
                 return@execute
             }
@@ -130,27 +156,45 @@ class AndroidAudioPlayer(
                     }
                     player.setOnCompletionListener {
                         releaseSpecificPlayer(player, tmp)
-                        if (generation.get() == myGen) completePendingWav(true)
+                        if (generation.get() == myGen) {
+                            wavPipelineBusy = false
+                            completePendingWav(true)
+                            drainNextQueuedWav(myGen)
+                        }
                     }
                     player.setOnErrorListener {
                         releaseSpecificPlayer(player, tmp)
                         if (!destroyed.get() && generation.get() == myGen) {
+                            wavPipelineBusy = false
                             onPlaybackFailed()
                             completePendingWav(false)
+                            drainNextQueuedWav(myGen)
                         }
                     }
                     player.prepareAsync()
                 }.isSuccess
                 if (!ok) {
                     releaseSpecificPlayer(player, tmp)
-                    if (generation.get() == myGen) completePendingWav(false)
+                    if (generation.get() == myGen) {
+                        wavPipelineBusy = false
+                        completePendingWav(false)
+                        drainNextQueuedWav(myGen)
+                    }
                 }
             }
         }
     }
 
+    private fun drainNextQueuedWav(myGen: Long) {
+        if (destroyed.get() || generation.get() != myGen) return
+        val next = queuedWavChunks.removeFirstOrNull() ?: return
+        startWavChunk(next, myGen)
+    }
+
     fun playSound(path: String): Boolean {
         if (destroyed.get()) return false
+        queuedWavChunks.clear()
+        wavPipelineBusy = false
         val myGen = generation.incrementAndGet()
         releasePlayerInternal(completePendingWith = true)
         val player = playerFactory()
@@ -181,12 +225,16 @@ class AndroidAudioPlayer(
     }
 
     fun stop() {
+        queuedWavChunks.clear()
+        wavPipelineBusy = false
         generation.incrementAndGet()
         releasePlayerInternal(completePendingWith = true)
     }
 
     fun destroy() {
         destroyed.set(true)
+        queuedWavChunks.clear()
+        wavPipelineBusy = false
         generation.incrementAndGet()
         releasePlayerInternal(completePendingWith = false)
     }
@@ -219,6 +267,8 @@ class AndroidAudioPlayer(
     }
 
     companion object {
+        private const val MAX_QUEUED_WAV_CHUNKS = 64
+
         internal fun speechAudioAttributes(): AudioAttributes =
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)

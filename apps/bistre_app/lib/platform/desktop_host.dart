@@ -827,19 +827,15 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays WAV audio bytes natively (Win32 `waveOut` / Android `MediaPlayer`).
+  /// Plays WAV audio bytes natively (Win32 `waveOut`, Android `MediaPlayer`, Linux audio CLI).
   static Future<bool> playWavBytes(
     List<int> wavBytes, {
     bool waitForCompletion = false,
-  }) async {
-    if (wavBytes.isEmpty || !(Platform.isWindows || Platform.isAndroid)) {
-      return false;
-    }
-    return _invokeBool('playWavBytes', {
-      'bytes': Uint8List.fromList(wavBytes),
-      'waitForCompletion': waitForCompletion,
-    });
-  }
+  }) => playWavBytesImpl(
+    _channel,
+    wavBytes,
+    waitForCompletion: waitForCompletion,
+  );
 
   /// Stops any playing sound or video, and OS speech synthesis.
   static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(_channel);
