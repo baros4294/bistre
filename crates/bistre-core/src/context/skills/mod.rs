@@ -148,11 +148,7 @@ pub(crate) fn serialize_safe_frontmatter(
     serialize_skill_frontmatter(&SkillFrontmatter {
         name: name.to_owned(),
         description: description.to_owned(),
-        globs: Vec::new(),
-        triggers: Vec::new(),
-        allowed_tools: Vec::new(),
-        disable_model_invocation: false,
-        read_only: false,
+        ..SkillFrontmatter::default()
     })
 }
 
