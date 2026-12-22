@@ -37,7 +37,7 @@ use bistre_core::daemon_serve::AttachedApps;
 use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
 use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
-use housekeeping::spawn_idle_and_cron_task;
+use housekeeping::{default_data_dir, spawn_idle_and_cron_task};
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::watch;
 
@@ -147,10 +147,7 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
 
 async fn run_health_check_and_exit(engine: &InProcessEngine) -> ExitCode {
     match engine.health().await {
-        Ok(snap) => match serde_json::to_string(&snap) {
-            Ok(json) => cli_out(&json),
-            Err(_) => ExitCode::SUCCESS,
-        },
+        Ok(snap) => serde_json::to_string(&snap).map_or(ExitCode::SUCCESS, |json| cli_out(&json)),
         Err(err) => {
             tracing::error!(diagnostic = %err, "health check failed");
             ExitCode::FAILURE
@@ -507,5 +504,3 @@ pub(crate) async fn race_stop<T>(
         val = fut => Some(val),
     }
 }
-
-use housekeeping::default_data_dir;

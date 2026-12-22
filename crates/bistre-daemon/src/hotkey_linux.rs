@@ -454,11 +454,8 @@ async fn drive_portal_signal_loop<S: Stream<Item = T> + Unpin, T>(
 ) -> bool {
     let mut disconnected = !*stop.borrow();
     if disconnected && let Some(ref mut events) = stream {
-        while let Some(next) = crate::race_stop(&mut stop, next_stream_item(events)).await {
-            match next {
-                Some(item) => handle_item(item),
-                None => break,
-            }
+        while let Some(Some(item)) = crate::race_stop(&mut stop, next_stream_item(events)).await {
+            handle_item(item);
         }
         disconnected = !*stop.borrow();
     }
