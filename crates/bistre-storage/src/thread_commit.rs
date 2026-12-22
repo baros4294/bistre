@@ -8,13 +8,14 @@ use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
     NodeRole, RunStatus, SpendPurpose,
 };
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 use crate::harness::{AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
 use crate::harness_recovery::{apply_agent_run_patch, write_agent_run_update};
+use crate::thread_repo::exec_cached;
 use crate::tool_commit::{append_event_log_on, publish_cursor_event, serialize_stripped_event};
 use crate::wallet_repo::{record_wallet_entry_on_conn, settle_wallet_reservation_on_tx};
 
@@ -30,7 +31,7 @@ pub(crate) fn verify_parent_belongs_to_thread(
         tx,
         "SELECT thread_id FROM nodes WHERE id = ?1",
         [pid],
-        |row| row.get(0),
+        |r| r.get(0),
     )?;
     if parent_thread.as_deref() != Some(thread_id) {
         return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
@@ -70,12 +71,6 @@ pub(crate) fn insert_node_and_advance_head(
     Ok(())
 }
 
-fn clear_run_stream_chunks(tx: &Transaction<'_>, run_id: &str) -> BistreResult<()> {
-    tx.execute("DELETE FROM agent_run_chunks WHERE run_id = ?1", [run_id])
-        .map_err(map_sqlite_err)?;
-    Ok(())
-}
-
 fn update_assistant_node_in_place(
     tx: &Transaction<'_>,
     id: &str,
@@ -84,17 +79,17 @@ fn update_assistant_node_in_place(
     provider_meta_json: Option<&str>,
     updated_at_ms: i64,
 ) -> BistreResult<()> {
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE nodes SET content = ?1, provider_meta_json = ?2 WHERE id = ?3 AND thread_id = ?4",
         params![content, provider_meta_json, id, thread_id],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     crate::schema_v22::sync_node_cjk_update_by_id(tx, thread_id, id, content)?;
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
         params![updated_at_ms, thread_id],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     Ok(())
 }
 
@@ -174,24 +169,13 @@ pub struct AtomicCommitResult {
 }
 
 /// Owned payload for [`StorageHandle::commit_assistant_turn_atomic`].
+/// When `source_node_id` is `Some`, executes manual-continue in-place update or sibling branch.
 #[derive(Debug, Clone)]
 pub struct AtomicAssistantCommit {
     pub run_id: String,
     pub thread_id: String,
     pub parent_id: Option<String>,
-    pub content: String,
-    pub provider_meta_json: Option<String>,
-    pub created_at_ms: i64,
-    pub finalization: AtomicTurnFinalization,
-}
-
-/// Owned payload for [`StorageHandle::commit_manual_continue_turn_atomic`].
-#[derive(Debug, Clone)]
-pub struct AtomicManualContinueCommit {
-    pub run_id: String,
-    pub thread_id: String,
-    pub source_node_id: String,
-    pub parent_id: String,
+    pub source_node_id: Option<String>,
     pub content: String,
     pub provider_meta_json: Option<String>,
     pub created_at_ms: i64,
@@ -204,14 +188,12 @@ fn apply_run_completion_tx(
     rc: &AtomicRunCompletion,
     now_ms: i64,
 ) -> BistreResult<Option<AgentRunRecord>> {
-    let Some(existing) = tx
-        .query_row(
-            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-            [run_id],
-            map_agent_run_row,
-        )
-        .optional()
-        .map_err(map_sqlite_err)?
+    let Some(existing) = crate::query_opt(
+        tx,
+        &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+        [run_id],
+        map_agent_run_row,
+    )?
     else {
         return Ok(None);
     };
@@ -283,95 +265,98 @@ fn finalize_turn_in_tx(
     fin: &AtomicTurnFinalization,
     now_ms: i64,
 ) -> BistreResult<FinalizeTxOutcome> {
-    clear_run_stream_chunks(tx, run_id)?;
-    let updated_run = match fin.run_completion.as_ref() {
-        Some(rc) => apply_run_completion_tx(tx, run_id, rc, now_ms)?,
-        None => None,
-    };
+    exec_cached(
+        tx,
+        "DELETE FROM agent_run_chunks WHERE run_id = ?1",
+        [run_id],
+    )?;
+    let updated_run = fin
+        .run_completion
+        .as_ref()
+        .map(|rc| apply_run_completion_tx(tx, run_id, rc, now_ms))
+        .transpose()?
+        .flatten();
     if let Some(ws) = fin.wallet_settlement.as_ref() {
         apply_wallet_settlement_tx(tx, ws, now_ms)?;
     }
     let mut logged = Vec::new();
     if fin.log_events {
-        let node_ev = EngineEvent::NodeCommitted { node: node.clone() };
-        let node_json = serialize_stripped_event(&node_ev)?;
-        let node_cursor = append_event_log_on(tx, Some(&node.thread_id), &node_json, now_ms)?;
-        logged.push((node_cursor, node_ev));
-        if let Some(run) = updated_run.as_ref() {
-            let run_ev = EngineEvent::RunStateChanged { run: run.clone() };
-            let run_json = serialize_stripped_event(&run_ev)?;
-            let run_cursor = append_event_log_on(tx, Some(&node.thread_id), &run_json, now_ms)?;
-            logged.push((run_cursor, run_ev));
+        let events = [
+            Some(EngineEvent::NodeCommitted { node: node.clone() }),
+            updated_run
+                .clone()
+                .map(|run| EngineEvent::RunStateChanged { run }),
+        ];
+        for ev in events.into_iter().flatten() {
+            let json = serialize_stripped_event(&ev)?;
+            let cursor = append_event_log_on(tx, Some(&node.thread_id), &json, now_ms)?;
+            logged.push((cursor, ev));
         }
     }
     crate::fail_point_bail!("turn_commit_before_commit");
     Ok((updated_run, logged))
 }
 
-impl StorageHandle {
-    fn publish_turn_events(&self, thread_id: &str, logged: Vec<(u64, EngineEvent)>, now_ms: i64) {
-        for (cursor, ev) in logged {
-            publish_cursor_event(
-                &self.latest_cursor,
-                &self.event_ring,
-                cursor,
-                Some(thread_id.to_owned()),
-                ev,
-                now_ms,
-            );
-        }
+fn persist_turn_node(
+    tx: &Transaction<'_>,
+    commit: &AtomicAssistantCommit,
+    new_id: String,
+) -> BistreResult<NodeRecord> {
+    let now_ms = commit.created_at_ms;
+    let (id, parent_id, created_at_ms, should_insert) =
+        if let Some(source_node_id) = commit.source_node_id.as_deref() {
+            let (source_parent, source_created_ms, has_children) =
+                load_manual_continue_source(tx, source_node_id, &commit.thread_id)?;
+            if has_children {
+                (new_id, commit.parent_id.clone(), now_ms, true)
+            } else {
+                update_assistant_node_in_place(
+                    tx,
+                    source_node_id,
+                    &commit.thread_id,
+                    &commit.content,
+                    commit.provider_meta_json.as_deref(),
+                    now_ms,
+                )?;
+                (
+                    source_node_id.to_owned(),
+                    source_parent,
+                    source_created_ms,
+                    false,
+                )
+            }
+        } else {
+            (new_id, commit.parent_id.clone(), now_ms, true)
+        };
+    let node = NodeRecord {
+        id,
+        thread_id: commit.thread_id.clone(),
+        parent_id,
+        role: NodeRole::Assistant,
+        content: commit.content.clone(),
+        provider_meta_json: commit.provider_meta_json.clone(),
+        created_at_ms,
+    };
+    if should_insert {
+        insert_node_and_advance_head(tx, &node)?;
     }
+    Ok(node)
+}
 
-    /// Atomically inserts an assistant node, advances `threads.active_head_node_id`/`updated_at_ms`,
-    /// clears staged `agent_run_chunks`, and optionally updates `agent_runs`, settles wallet spend,
-    /// and logs `NodeCommitted`/`RunStateChanged` inside ONE `BEGIN IMMEDIATE` transaction.
+impl StorageHandle {
+    /// Atomically commits an assistant turn (or manual `Continue` update/sibling when
+    /// `source_node_id` is `Some`), clears staged `agent_run_chunks`, and optionally updates
+    /// `agent_runs`, settles wallet spend, and logs events in ONE `BEGIN IMMEDIATE` transaction.
     pub fn commit_assistant_turn_atomic(
         &self,
         commit: AtomicAssistantCommit,
     ) -> BistreResult<AtomicCommitResult> {
-        let now_ms = commit.created_at_ms;
-        let thread_id = commit.thread_id.clone();
-        let node = NodeRecord {
-            id: Uuid::now_v7().to_string(),
-            thread_id: commit.thread_id,
-            parent_id: commit.parent_id,
-            role: NodeRole::Assistant,
-            content: commit.content,
-            provider_meta_json: commit.provider_meta_json,
-            created_at_ms: commit.created_at_ms,
-        };
-        let (result, logged) = self.write_node_change_tx(move |tx| {
-            insert_node_and_advance_head(tx, &node)?;
-            let (run, logged) =
-                finalize_turn_in_tx(tx, &commit.run_id, &node, &commit.finalization, now_ms)?;
-            Ok((
-                AtomicCommitResult {
-                    node: node.clone(),
-                    run,
-                },
-                logged,
-            ))
-        })?;
-        self.publish_turn_events(&thread_id, logged, now_ms);
-        crate::fail_point_bail!("turn_commit_after_commit");
-        Ok(result)
-    }
-
-    /// Legacy convenience wrapper returning only the committed [`NodeRecord`].
-    pub fn commit_assistant_node_and_clear_wal(
-        &self,
-        commit: AtomicAssistantCommit,
-    ) -> BistreResult<NodeRecord> {
-        Ok(self.commit_assistant_turn_atomic(commit)?.node)
-    }
-
-    /// Atomically commits a manual `Continue` turn, clears `agent_run_chunks`, and optionally
-    /// updates `agent_runs`, settles wallet spend, and logs events in ONE `BEGIN IMMEDIATE` TX.
-    pub fn commit_manual_continue_turn_atomic(
-        &self,
-        commit: AtomicManualContinueCommit,
-    ) -> BistreResult<AtomicCommitResult> {
-        if commit.parent_id.trim().is_empty() {
+        if commit.source_node_id.is_some()
+            && commit
+                .parent_id
+                .as_deref()
+                .is_none_or(|p| p.trim().is_empty())
+        {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_parent_id",
@@ -379,82 +364,24 @@ impl StorageHandle {
         }
         let now_ms = commit.created_at_ms;
         let thread_id = commit.thread_id.clone();
-        let sibling_id = Uuid::now_v7().to_string();
+        let new_id = Uuid::now_v7().to_string();
         let (result, logged) = self.write_node_change_tx(move |tx| {
-            let (source_parent, source_created_ms, has_children) =
-                load_manual_continue_source(tx, &commit.source_node_id, &commit.thread_id)?;
-
-            let (id, rec_parent, rec_created) = if has_children {
-                (sibling_id.clone(), Some(commit.parent_id.clone()), now_ms)
-            } else {
-                update_assistant_node_in_place(
-                    tx,
-                    &commit.source_node_id,
-                    &commit.thread_id,
-                    &commit.content,
-                    commit.provider_meta_json.as_deref(),
-                    now_ms,
-                )?;
-                (
-                    commit.source_node_id.clone(),
-                    source_parent,
-                    source_created_ms,
-                )
-            };
-            let committed = NodeRecord {
-                id,
-                thread_id: commit.thread_id.clone(),
-                parent_id: rec_parent,
-                role: NodeRole::Assistant,
-                content: commit.content.clone(),
-                provider_meta_json: commit.provider_meta_json.clone(),
-                created_at_ms: rec_created,
-            };
-            if has_children {
-                insert_node_and_advance_head(tx, &committed)?;
-            }
-
+            let node = persist_turn_node(tx, &commit, new_id.clone())?;
             let (run, logged) =
-                finalize_turn_in_tx(tx, &commit.run_id, &committed, &commit.finalization, now_ms)?;
-            Ok((
-                AtomicCommitResult {
-                    node: committed,
-                    run,
-                },
-                logged,
-            ))
+                finalize_turn_in_tx(tx, &commit.run_id, &node, &commit.finalization, now_ms)?;
+            Ok((AtomicCommitResult { node, run }, logged))
         })?;
-        self.publish_turn_events(&thread_id, logged, now_ms);
+        for (cursor, ev) in logged {
+            publish_cursor_event(
+                &self.latest_cursor,
+                &self.event_ring,
+                cursor,
+                Some(thread_id.clone()),
+                ev,
+                now_ms,
+            );
+        }
         crate::fail_point_bail!("turn_commit_after_commit");
         Ok(result)
-    }
-
-    /// Legacy convenience wrapper for manual `Continue` without run/wallet finalization.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Backward-compatible manual-continue wrapper delegating to AtomicManualContinueCommit."
-    )]
-    pub fn commit_manual_continue_atomic(
-        &self,
-        run_id: String,
-        thread_id: String,
-        source_node_id: String,
-        parent_id: String,
-        content: String,
-        provider_meta_json: Option<String>,
-        created_at_ms: i64,
-    ) -> BistreResult<NodeRecord> {
-        Ok(self
-            .commit_manual_continue_turn_atomic(AtomicManualContinueCommit {
-                run_id,
-                thread_id,
-                source_node_id,
-                parent_id,
-                content,
-                provider_meta_json,
-                created_at_ms,
-                finalization: AtomicTurnFinalization::default(),
-            })?
-            .node)
     }
 }

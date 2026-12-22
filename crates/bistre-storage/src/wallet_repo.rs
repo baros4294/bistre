@@ -28,12 +28,10 @@ pub(crate) fn extract_committed_meta_spend(
     expected_model: &str,
     expected_job_id: Option<&str>,
 ) -> Option<CommittedMetaSpend> {
-    let val: serde_json::Value = match serde_json::from_str(meta_json) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(error = %err, "unparseable node metadata during wallet reconciliation");
-            return None;
-        }
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(meta_json).inspect_err(|err| {
+        tracing::warn!(error = %err, "unparseable node metadata during wallet reconciliation");
+    }) else {
+        return None;
     };
     let request_id = val.get("request_id")?.as_str()?.trim();
     let mismatch = |key: &str, expected: &str, skip_if_empty: bool| {
@@ -52,10 +50,7 @@ pub(crate) fn extract_committed_meta_spend(
     {
         return None;
     }
-    let cost_micros = val
-        .get("cost_micros")
-        .and_then(serde_json::Value::as_i64)
-        .filter(|&c| c > 0)?;
+    let cost_micros = val.get("cost_micros")?.as_i64().filter(|&c| c > 0)?;
     let tok = |k| {
         val.get(k)
             .and_then(serde_json::Value::as_i64)

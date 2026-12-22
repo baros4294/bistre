@@ -93,7 +93,7 @@ fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResul
     // Inject a failpoint mid-migration (after v15->v16, before v16->v17) and verify full rollback.
     {
         let mut fp = failpoints::FailpointScope::new();
-        fp.arm_once("migration_between_steps", failpoints::FailAction::Error, 1);
+        fp.arm_once_current_thread("migration_between_steps", failpoints::FailAction::Error, 1);
         assert!(StorageHandle::open(&db_path).is_err());
     }
     {

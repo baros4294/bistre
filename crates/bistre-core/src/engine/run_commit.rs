@@ -8,8 +8,8 @@ use bistre_protocol::{
     UsageMetrics,
 };
 use bistre_storage::{
-    AtomicAssistantCommit, AtomicCommitResult, AtomicManualContinueCommit, AtomicRunCompletion,
-    AtomicTurnFinalization, AtomicWalletSettlement, StorageHandle,
+    AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
+    AtomicWalletSettlement, StorageHandle,
 };
 use tokio::sync::broadcast;
 
@@ -161,39 +161,42 @@ fn build_assistant_meta_json(
     Ok((meta_obj.to_string(), written_media))
 }
 
+fn insert_json<T: serde::Serialize>(
+    map: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    val: T,
+) {
+    if let Ok(v) = serde_json::to_value(val) {
+        map.insert(key.to_owned(), v);
+    }
+}
+
 fn insert_optional_meta_fields(
     args: &AssistantCommitArgs<'_>,
     res: &mut StreamOutcome,
     server_state: Option<ServerStateMeta>,
     map: &mut serde_json::Map<String, serde_json::Value>,
 ) -> BistreResult<Vec<PathBuf>> {
-    if let Some(ss) = server_state
-        && let Ok(v) = serde_json::to_value(ss)
-    {
-        map.insert("server_state".to_owned(), v);
+    if let Some(ss) = server_state {
+        insert_json(map, "server_state", ss);
     }
-    if res.continuation_segments.len() >= 2
-        && let Ok(v) = serde_json::to_value(&res.continuation_segments)
-    {
-        map.insert("continuation_segments".to_owned(), v);
-    } else if !res.reasoning_blocks.is_empty()
-        && let Ok(v) = serde_json::to_value(&res.reasoning_blocks)
-    {
-        map.insert("reasoning_blocks".to_owned(), v);
+    if res.continuation_segments.len() >= 2 {
+        insert_json(map, "continuation_segments", &res.continuation_segments);
+    } else if !res.reasoning_blocks.is_empty() {
+        insert_json(map, "reasoning_blocks", &res.reasoning_blocks);
     }
-    if !res.tool_calls.is_empty()
-        && let Ok(v) = serde_json::to_value(&res.tool_calls)
-    {
-        map.insert("tool_calls".to_owned(), v);
+    if !res.tool_calls.is_empty() {
+        insert_json(map, "tool_calls", &res.tool_calls);
     }
     let mut written_media = Vec::new();
     let media = core::mem::take(&mut res.media);
     if !media.is_empty() {
         match crate::media_gen::store_generated(&args.services.data_dir, media) {
             Ok(atts) => {
-                for att in &atts {
-                    written_media.push(args.services.data_dir.join(&att.blob_rel_path));
-                }
+                written_media.extend(
+                    atts.iter()
+                        .map(|a| args.services.data_dir.join(&a.blob_rel_path)),
+                );
                 map.insert("attachments".to_owned(), serde_json::json!(atts));
                 if bistre_storage::fail_point_hit!("turn_commit_after_media_write") {
                     cleanup_orphan_media(&written_media);
@@ -254,30 +257,17 @@ fn execute_atomic_commit(
     created_at_ms: i64,
     finalization: AtomicTurnFinalization,
 ) -> BistreResult<AtomicCommitResult> {
-    if let Some(source_id) = args.manual_continue_source_id {
-        args.storage
-            .commit_manual_continue_turn_atomic(AtomicManualContinueCommit {
-                run_id: args.run_id.to_owned(),
-                thread_id: args.thread_id.to_owned(),
-                source_node_id: source_id.to_owned(),
-                parent_id: args.parent_id.to_owned(),
-                content,
-                provider_meta_json: Some(meta),
-                created_at_ms,
-                finalization,
-            })
-    } else {
-        args.storage
-            .commit_assistant_turn_atomic(AtomicAssistantCommit {
-                run_id: args.run_id.to_owned(),
-                thread_id: args.thread_id.to_owned(),
-                parent_id: Some(args.parent_id.to_owned()),
-                content,
-                provider_meta_json: Some(meta),
-                created_at_ms,
-                finalization,
-            })
-    }
+    args.storage
+        .commit_assistant_turn_atomic(AtomicAssistantCommit {
+            run_id: args.run_id.to_owned(),
+            thread_id: args.thread_id.to_owned(),
+            parent_id: Some(args.parent_id.to_owned()),
+            source_node_id: args.manual_continue_source_id.map(str::to_owned),
+            content,
+            provider_meta_json: Some(meta),
+            created_at_ms,
+            finalization,
+        })
 }
 
 /// Persists a completed or partial assistant reply, WAL cleanup, optional terminal run status,

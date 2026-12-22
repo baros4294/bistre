@@ -121,6 +121,37 @@ pub(crate) fn materialize_continuation_turns(
     }
 }
 
+fn push_synthetic_pair(
+    history: &mut Vec<NodeRecord>,
+    thread_id: &str,
+    asst_id: String,
+    user_id: String,
+    asst_content: String,
+    asst_meta: Option<String>,
+    user_content: String,
+    ts: i64,
+) {
+    let parent_id = history.last().map(|n| n.id.clone());
+    history.push(NodeRecord {
+        id: asst_id.clone(),
+        thread_id: thread_id.to_owned(),
+        parent_id,
+        role: NodeRole::Assistant,
+        content: asst_content,
+        provider_meta_json: asst_meta,
+        created_at_ms: ts,
+    });
+    history.push(NodeRecord {
+        id: user_id,
+        thread_id: thread_id.to_owned(),
+        parent_id: Some(asst_id),
+        role: NodeRole::User,
+        content: user_content,
+        provider_meta_json: None,
+        created_at_ms: ts,
+    });
+}
+
 fn append_tier1d_carryover_turns(
     history: &mut Vec<NodeRecord>,
     thread_id: &str,
@@ -130,59 +161,38 @@ fn append_tier1d_carryover_turns(
     hop_index: u32,
     now_ms: i64,
 ) {
-    let parent_id = history.last().map(|n| n.id.clone());
-    let asst_id = format!("continuation-tier1d-asst-{hop_index}");
-    if attach_to_assistant_reasoning {
-        let meta = json!({
-            "origin": origin,
-            "thinking_text": thought_notes,
-            "replay_reasoning_content": true,
-        })
-        .to_string();
-        history.push(NodeRecord {
-            id: asst_id.clone(),
-            thread_id: thread_id.to_owned(),
-            parent_id,
-            role: NodeRole::Assistant,
-            content: String::new(),
-            provider_meta_json: Some(meta),
-            created_at_ms: now_ms,
-        });
-        history.push(NodeRecord {
-            id: format!("continuation-tier1d-user-{hop_index}"),
-            thread_id: thread_id.to_owned(),
-            parent_id: Some(asst_id),
-            role: NodeRole::User,
-            content: RESUME_PROMPT_THINKING_SIGNED.to_owned(),
-            provider_meta_json: None,
-            created_at_ms: now_ms,
-        });
-        return;
-    }
-    // Emit placeholder Assistant + separate User turn so role alternation NEVER merges into
-    // the original user message (preserving the byte-identical user prefix).
-    let meta = json!({ "origin": origin }).to_string();
-    history.push(NodeRecord {
-        id: asst_id.clone(),
-        thread_id: thread_id.to_owned(),
-        parent_id,
-        role: NodeRole::Assistant,
-        content: PLACEHOLDER_ASSISTANT_TEXT.to_owned(),
-        provider_meta_json: Some(meta),
-        created_at_ms: now_ms,
-    });
-    let user_prompt = format!(
-        "Your previous stream stopped after planning and before emitting the visible answer. Do not re-analyze from scratch; use your prior notes below and write the complete final response now.\n\n[Prior planning notes]\n{thought_notes}"
+    // Emit placeholder Assistant + separate User turn when not attaching reasoning_content so role
+    // alternation NEVER merges into the original user message (preserving the byte-identical prefix).
+    let (asst_content, meta, user_prompt) = if attach_to_assistant_reasoning {
+        (
+            String::new(),
+            json!({
+                "origin": origin,
+                "thinking_text": thought_notes,
+                "replay_reasoning_content": true,
+            })
+            .to_string(),
+            RESUME_PROMPT_THINKING_SIGNED.to_owned(),
+        )
+    } else {
+        (
+            PLACEHOLDER_ASSISTANT_TEXT.to_owned(),
+            json!({ "origin": origin }).to_string(),
+            format!(
+                "Your previous stream stopped after planning and before emitting the visible answer. Do not re-analyze from scratch; use your prior notes below and write the complete final response now.\n\n[Prior planning notes]\n{thought_notes}"
+            ),
+        )
+    };
+    push_synthetic_pair(
+        history,
+        thread_id,
+        format!("continuation-tier1d-asst-{hop_index}"),
+        format!("continuation-tier1d-user-{hop_index}"),
+        asst_content,
+        Some(meta),
+        user_prompt,
+        now_ms,
     );
-    history.push(NodeRecord {
-        id: format!("continuation-tier1d-user-{hop_index}"),
-        thread_id: thread_id.to_owned(),
-        parent_id: Some(asst_id),
-        role: NodeRole::User,
-        content: user_prompt,
-        provider_meta_json: None,
-        created_at_ms: now_ms,
-    });
 }
 
 fn append_segments_to_history(
@@ -211,8 +221,6 @@ fn append_segments_to_history(
     };
     let last_idx = segs.len().saturating_sub(1);
     for (seg_i, seg) in segs.iter().enumerate() {
-        let parent_id = history.last().map(|n| n.id.clone());
-        let asst_id = format!("continuation-seg-{seg_i}-asst");
         let content = if !seg.raw_text.is_empty() {
             seg.raw_text.clone()
         } else if let Some(ph) = seg.placeholder_assistant.as_deref() {
@@ -227,15 +235,6 @@ fn append_segments_to_history(
         } else {
             now_ms
         };
-        history.push(NodeRecord {
-            id: asst_id.clone(),
-            thread_id: thread_id.to_owned(),
-            parent_id,
-            role: NodeRole::Assistant,
-            content,
-            provider_meta_json: segment_node_meta(seg, Some(fallback_origin), None),
-            created_at_ms: ts,
-        });
         let resume = if seg_i == last_idx {
             final_resume_prompt.to_owned()
         } else {
@@ -243,15 +242,16 @@ fn append_segments_to_history(
                 .clone()
                 .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned())
         };
-        history.push(NodeRecord {
-            id: format!("continuation-seg-{seg_i}-user"),
-            thread_id: thread_id.to_owned(),
-            parent_id: Some(asst_id),
-            role: NodeRole::User,
-            content: resume,
-            provider_meta_json: None,
-            created_at_ms: ts,
-        });
+        push_synthetic_pair(
+            history,
+            thread_id,
+            format!("continuation-seg-{seg_i}-asst"),
+            format!("continuation-seg-{seg_i}-user"),
+            content,
+            segment_node_meta(seg, Some(fallback_origin), None),
+            resume,
+            ts,
+        );
     }
 }
 

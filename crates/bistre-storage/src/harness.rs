@@ -8,9 +8,10 @@ use bistre_protocol::{
 };
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use uuid::Uuid;
 
+use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
@@ -193,15 +194,13 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = tx
-                .query_row(
-                    &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                    [&run_id],
-                    map_agent_run_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                tx,
+                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+                [&run_id],
+                map_agent_run_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
                 || patch.status.is_some_and(|st| {
@@ -248,25 +247,16 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let sql = match (thread_id.is_some(), only_active) {
-            (true, true) => format!(
-                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 AND {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?2"
-            ),
-            (true, false) => format!(
-                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2"
-            ),
-            (false, true) => format!(
-                "{AGENT_RUN_SELECT} WHERE {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?1"
-            ),
-            (false, false) => {
-                format!("{AGENT_RUN_SELECT} ORDER BY updated_at_ms DESC LIMIT ?1")
-            }
-        };
-        let mut runs = if let Some(tid) = thread_id {
-            crate::query_all(&conn, &sql, params![tid, capped], map_agent_run_row)?
+        let active_clause = if only_active {
+            format!(" AND {ACTIVE_RUN_STATUS_SQL}")
         } else {
-            crate::query_all(&conn, &sql, params![capped], map_agent_run_row)?
+            String::new()
         };
+        let sql = format!(
+            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1){active_clause} ORDER BY updated_at_ms DESC LIMIT ?2"
+        );
+        let mut runs =
+            crate::query_all(&conn, &sql, params![thread_id, capped], map_agent_run_row)?;
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -275,14 +265,11 @@ impl StorageHandle {
     pub fn mark_active_runs_sleep_paused(&self) -> BistreResult<u32> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let changed = conn
-                .execute(
-                    "UPDATE agent_runs
-                     SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1
-                     WHERE status IN ('running', 'backoff_wait')",
-                    [now],
-                )
-                .map_err(map_sqlite_err)?;
+            let changed = exec_cached(
+                conn,
+                "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')",
+                [now],
+            )?;
             Ok(u32::try_from(changed).unwrap_or(u32::MAX))
         })
     }
@@ -541,28 +528,22 @@ impl StorageHandle {
 }
 
 pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
-    let mode_raw: String = row.get(4)?;
-    let status_raw: String = row.get(5)?;
-    let step_idx: i64 = row.get(6)?;
-    let max_steps: i64 = row.get(7)?;
-    let policy_raw: String = row.get(8)?;
-    let cost_raw: i64 = row.get(14)?;
     Ok(AgentRunRecord {
         id: row.get(0)?,
         thread_id: row.get(1)?,
         parent_run_id: row.get(2)?,
         root_node_id: row.get(3)?,
-        mode: ThreadMode::parse(&mode_raw),
-        status: RunStatus::parse(&status_raw),
-        step_index: u32::try_from(step_idx).unwrap_or(0),
-        max_steps: u32::try_from(max_steps).unwrap_or(40),
-        unattended_policy: UnattendedPolicy::parse(&policy_raw),
+        mode: ThreadMode::parse(&row.get::<_, String>(4)?),
+        status: RunStatus::parse(&row.get::<_, String>(5)?),
+        step_index: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
+        max_steps: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(40),
+        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(8)?),
         worktree_path: row.get(9)?,
         retry_after_ms: row.get(10)?,
         last_heartbeat_ms: row.get(11)?,
         partial_text_buffer: row.get(12)?,
         partial_thinking_buffer: row.get(13)?,
-        cost_micros: MoneyMicros::from_micros(cost_raw),
+        cost_micros: MoneyMicros::from_micros(row.get(14)?),
         error_key: row.get(15)?,
         created_at_ms: row.get(16)?,
         updated_at_ms: row.get(17)?,
@@ -575,16 +556,13 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
 }
 
 fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {
-    let step_idx: i64 = row.get(2)?;
-    let kind_raw: String = row.get(3)?;
-    let risk_raw: i64 = row.get(5)?;
     Ok(RunStepRecord {
         id: row.get(0)?,
         run_id: row.get(1)?,
-        step_index: u32::try_from(step_idx).unwrap_or(0),
-        kind: RunStepKind::parse(&kind_raw),
+        step_index: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+        kind: RunStepKind::parse(&row.get::<_, String>(3)?),
         tool_name: row.get(4)?,
-        risk_tier: ToolRiskTier::from_u8(u8::try_from(risk_raw).unwrap_or(3)),
+        risk_tier: ToolRiskTier::from_u8(u8::try_from(row.get::<_, i64>(5)?).unwrap_or(3)),
         idempotency_key: row.get(6)?,
         status: row.get(7)?,
         input_json: row.get(8)?,

@@ -17,7 +17,7 @@ use bistre_protocol::{
 use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
-use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
+use crate::harness::{AgentRunUpdate, map_agent_run_row};
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
@@ -67,49 +67,28 @@ pub(crate) fn write_agent_run_update(
     touch_buffers: bool,
     clear_chunks: bool,
 ) -> BistreResult<()> {
-    if touch_buffers {
-        tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = ?5, partial_thinking_buffer = ?6, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
-            params![
-                updated.status.as_str(),
-                i64::from(updated.step_index),
-                updated.retry_after_ms,
-                updated.updated_at_ms,
-                &updated.partial_text_buffer,
-                &updated.partial_thinking_buffer,
-                updated.cost_micros.as_micros(),
-                &updated.error_key,
-                &updated.worktree_path,
-                i64::from(updated.spawn_depth),
-                &updated.sub_run_id,
-                &updated.worktree_owner,
-                &updated.held_by,
-                &updated.stop_reason,
-                &updated.id
-            ],
-        )
-        .map_err(map_sqlite_err)?;
-    } else {
-        tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, cost_micros = ?5, error_key = ?6, worktree_path = ?7, updated_at_ms = ?4, spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10, held_by = ?11, stop_reason = ?12 WHERE id = ?13",
-            params![
-                updated.status.as_str(),
-                i64::from(updated.step_index),
-                updated.retry_after_ms,
-                updated.updated_at_ms,
-                updated.cost_micros.as_micros(),
-                &updated.error_key,
-                &updated.worktree_path,
-                i64::from(updated.spawn_depth),
-                &updated.sub_run_id,
-                &updated.worktree_owner,
-                &updated.held_by,
-                &updated.stop_reason,
-                &updated.id
-            ],
-        )
-        .map_err(map_sqlite_err)?;
-    }
+    tx.execute(
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
+        params![
+            updated.status.as_str(),
+            i64::from(updated.step_index),
+            updated.retry_after_ms,
+            updated.updated_at_ms,
+            &updated.partial_text_buffer,
+            &updated.partial_thinking_buffer,
+            updated.cost_micros.as_micros(),
+            &updated.error_key,
+            &updated.worktree_path,
+            i64::from(updated.spawn_depth),
+            &updated.sub_run_id,
+            &updated.worktree_owner,
+            &updated.held_by,
+            &updated.stop_reason,
+            &updated.id,
+            i64::from(touch_buffers),
+        ],
+    )
+    .map_err(map_sqlite_err)?;
     if clear_chunks {
         tx.execute(
             "DELETE FROM agent_run_chunks WHERE run_id = ?1",
@@ -376,12 +355,7 @@ fn fail_active_runs(tx: &rusqlite::Transaction<'_>, now: i64) -> BistreResult<()
     // Unfinished active subagent writers transition to `interrupted` while `stopped` children
     // stay parked with their durable mailbox intact.
     tx.execute(
-        "UPDATE agent_runs SET status = 'interrupted', stop_reason = 'daemon_restart', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE worktree_owner = 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
-        params![DiagnosticKey::RunInterrupted.as_key(), now],
-    )
-    .map_err(map_sqlite_err)?;
-    tx.execute(
-        "UPDATE agent_runs SET status = 'failed', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE COALESCE(worktree_owner, '') != 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
+        "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
         params![DiagnosticKey::RunInterrupted.as_key(), now],
     )
     .map_err(map_sqlite_err)?;
@@ -393,38 +367,18 @@ fn append_recovery_event_logs(
     runs: &[AgentRunRecord],
     now: i64,
 ) -> BistreResult<Vec<CursorEventRecord>> {
-    let mut insert = tx
-        .prepare_cached(
-            "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms)
-             VALUES (?1, ?2, ?3)",
-        )
-        .map_err(map_sqlite_err)?;
-    let mut last_cursor: Option<i64> = None;
     let mut records = Vec::with_capacity(runs.len());
     for run in runs {
         let full_event = EngineEvent::RunStateChanged { run: run.clone() };
         let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
-        insert
-            .execute(params![run.thread_id, event_json, now])
-            .map_err(map_sqlite_err)?;
-        let rowid = tx.last_insert_rowid();
-        last_cursor = Some(rowid);
+        let cursor =
+            crate::tool_commit::append_event_log_on(tx, Some(&run.thread_id), &event_json, now)?;
         records.push(CursorEventRecord {
-            cursor: u64::try_from(rowid).unwrap_or(0),
+            cursor,
             thread_id: Some(run.thread_id.clone()),
             event: full_event,
             created_at_ms: now,
         });
-    }
-    if let Some(cursor) = last_cursor
-        && cursor > MAX_RETAINED_EVENT_LOG_ROWS
-    {
-        let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-        tx.execute(
-            "DELETE FROM engine_events_log WHERE cursor <= ?1",
-            [prune_before],
-        )
-        .map_err(map_sqlite_err)?;
     }
     Ok(records)
 }

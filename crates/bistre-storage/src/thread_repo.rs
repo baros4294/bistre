@@ -10,10 +10,7 @@ use super::{
 };
 use crate::forensic_scrub::commit_node_delete_tx;
 
-pub(crate) const THREAD_COLUMNS: &str =
-    "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
-    provider_id_override, model_id_override, system_prompt_override,
-    temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
+pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
 pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
@@ -31,78 +28,65 @@ pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
 ];
 
 fn apply_thread_patch(
-    existing: ThreadSummary,
+    mut t: ThreadSummary,
     patch: ThreadPatch,
     now: i64,
 ) -> BistreResult<ThreadSummary> {
-    let title = match patch.title {
-        Some(raw) => {
-            let trimmed = raw.trim().to_owned();
-            if trimmed.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "empty_thread_title",
-                ));
-            }
-            trimmed
+    if let Some(raw) = patch.title {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "empty_thread_title",
+            ));
         }
-        None => existing.title,
-    };
-    let topic = patch
-        .topic
-        .as_deref()
-        .map(|t| normalize_topic(Some(t)))
-        .unwrap_or(existing.topic);
-    let assistant_id = patch
+        trimmed.clone_into(&mut t.title);
+    }
+    if let Some(topic) = patch.topic.as_deref() {
+        t.topic = normalize_topic(Some(topic));
+    }
+    if let Some(aid) = patch
         .assistant_id
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map_or(existing.assistant_id, ToOwned::to_owned);
-    let workspace_id = match patch.workspace_id {
-        Some(raw) => {
-            let trimmed = raw.trim().to_owned();
-            if trimmed.is_empty() {
-                DEFAULT_WORKSPACE_ID.to_owned()
-            } else {
-                trimmed
-            }
+    {
+        aid.clone_into(&mut t.assistant_id);
+    }
+    if let Some(raw) = patch.workspace_id {
+        let trimmed = raw.trim();
+        (if trimmed.is_empty() {
+            DEFAULT_WORKSPACE_ID
+        } else {
+            trimmed
+        })
+        .clone_into(&mut t.workspace_id);
+    }
+    t.mode = patch.mode.unwrap_or(t.mode);
+    t.is_pinned = patch.is_pinned.unwrap_or(t.is_pinned);
+    for (dst, src) in [
+        (&mut t.provider_id_override, patch.provider_id_override),
+        (&mut t.model_id_override, patch.model_id_override),
+        (&mut t.system_prompt_override, patch.system_prompt_override),
+    ] {
+        if let Some(opt) = src {
+            *dst = clean_opt_string(opt);
         }
-        None => existing.workspace_id,
-    };
-    Ok(ThreadSummary {
-        id: existing.id,
-        workspace_id,
-        title,
-        mode: patch.mode.unwrap_or(existing.mode),
-        topic,
-        assistant_id,
-        is_pinned: patch.is_pinned.unwrap_or(existing.is_pinned),
-        active_head_node_id: existing.active_head_node_id,
-        provider_id_override: patch
-            .provider_id_override
-            .map_or(existing.provider_id_override, clean_opt_string),
-        model_id_override: patch
-            .model_id_override
-            .map_or(existing.model_id_override, clean_opt_string),
-        system_prompt_override: patch
-            .system_prompt_override
-            .map_or(existing.system_prompt_override, clean_opt_string),
-        temperature_milli: patch
-            .temperature_milli
-            .unwrap_or(existing.temperature_milli)
-            .map(|v| v.clamp(0, 2000)),
-        max_output_tokens: patch
-            .max_output_tokens
-            .unwrap_or(existing.max_output_tokens)
-            .map(|v| v.clamp(1, 1_000_000)),
-        top_p_milli: patch
-            .top_p_milli
-            .unwrap_or(existing.top_p_milli)
-            .map(|v| v.clamp(0, 1000)),
-        created_at_ms: existing.created_at_ms,
-        updated_at_ms: now,
-    })
+    }
+    t.temperature_milli = patch
+        .temperature_milli
+        .unwrap_or(t.temperature_milli)
+        .map(|v| v.clamp(0, 2000));
+    t.max_output_tokens = patch
+        .max_output_tokens
+        .unwrap_or(t.max_output_tokens)
+        .map(|v| v.clamp(1, 1_000_000));
+    t.top_p_milli = patch
+        .top_p_milli
+        .unwrap_or(t.top_p_milli)
+        .map(|v| v.clamp(0, 1000));
+    t.updated_at_ms = now;
+    Ok(t)
 }
 
 impl StorageHandle {
@@ -133,7 +117,8 @@ impl StorageHandle {
         let now = now_unix_ms();
 
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, NULL, ?7, ?7)",
                 params![
                     id,
@@ -144,9 +129,7 @@ impl StorageHandle {
                     resolved_assistant,
                     now
                 ],
-            )
-            .map_err(map_sqlite_err)?;
-
+            )?;
             Ok(ThreadSummary {
                 id,
                 workspace_id: ws_id,
@@ -206,7 +189,8 @@ impl StorageHandle {
             {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE threads SET workspace_id = ?1, title = ?2, is_pinned = ?3, topic = ?4, mode = ?5, assistant_id = ?6, provider_id_override = ?7, model_id_override = ?8, system_prompt_override = ?9, temperature_milli = ?10, max_output_tokens = ?11, top_p_milli = ?12, updated_at_ms = ?13 WHERE id = ?14",
                 params![
                     updated.workspace_id,
@@ -224,8 +208,7 @@ impl StorageHandle {
                     now,
                     thread_id
                 ],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(updated)
         })
     }
@@ -273,39 +256,11 @@ impl StorageHandle {
         let event_ring = std::sync::Arc::clone(&self.event_ring);
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
-            let has_runs: bool = tx
-                .prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)")
-                .map_err(map_sqlite_err)?
-                .query_row([&thread_id], |r| r.get(0))
-                .map_err(map_sqlite_err)?;
-            if has_runs {
-                exec_cached(
-                    &tx,
-                    "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-                    [&thread_id],
-                )?;
-                exec_cached(
-                    &tx,
-                    "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-                    [&thread_id],
-                )?;
-                exec_cached(&tx, "DELETE FROM agent_runs WHERE thread_id = ?1", [&thread_id])?;
-            }
-            exec_cached(&tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", [&thread_id])?;
-            exec_cached(
-                &tx,
-                "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
-                [&thread_id],
-            )?;
-            let had_nodes: bool = tx
-                .prepare_cached("SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)")
-                .map_err(map_sqlite_err)?
-                .query_row([&thread_id], |r| r.get(0))
-                .map_err(map_sqlite_err)?;
-            if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", [&thread_id])? == 0 {
+            let Some(had_nodes) =
+                crate::thread_batch_repo::delete_thread_rows_in_tx(&tx, &thread_id)?
+            else {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            crate::boot_snapshot::delete_thread_kv_meta_batched(&tx, &thread_id)?;
+            };
             let committed = commit_node_delete_tx(tx, had_nodes)?;
             event_ring.purge_thread(&thread_id);
             Ok(committed)
@@ -455,28 +410,24 @@ impl StorageHandle {
                 params![&node_id, &thread_id],
             )?;
 
-            // Preserve the user's current branch whenever another branch was NOT deleted.
-            // Only move `active_head_node_id` if the deleted node itself was the active head.
-            let next_head = if current_head.as_deref() == Some(node_id.as_str()) {
-                if parent_id.is_some() {
-                    parent_id
-                } else {
-                    crate::query_opt(
-                        &tx,
-                        "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",
-                        [&thread_id],
-                        |row| row.get(0),
-                    )?
-                }
-            } else {
+            let next_head = if current_head.as_deref() != Some(node_id.as_str()) {
                 current_head
+            } else if parent_id.is_some() {
+                parent_id
+            } else {
+                crate::query_opt(
+                    &tx,
+                    "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",
+                    [&thread_id],
+                    |row| row.get(0),
+                )?
             };
 
-            tx.execute(
+            exec_cached(
+                &tx,
                 "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
                 params![next_head, now, &thread_id],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             commit_node_delete_tx(tx, true)
         })?;
         self.finish_node_delete(removed_nodes);
@@ -653,13 +604,12 @@ impl StorageHandle {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
-            let updated = tx
-                .execute(
-                    "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",
-                    params![now, &thread_id],
-                )
-                .map_err(map_sqlite_err)?;
-            if updated == 0 {
+            if exec_cached(
+                &tx,
+                "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",
+                params![now, &thread_id],
+            )? == 0
+            {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             exec_cached(

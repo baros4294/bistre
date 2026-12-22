@@ -9,9 +9,9 @@ use bistre_storage::wal_maintenance::{
     ChunkKind, StagedChunkWrite, StreamingWalCheckpointer, WAL_FLUSH_BYTES_HARD,
 };
 use bistre_storage::{
-    AgentRunUpdate, AtomicAssistantCommit, AtomicManualContinueCommit, AtomicRunCompletion,
-    AtomicTurnFinalization, AtomicWalletSettlement, CURRENT_SCHEMA_VERSION, CreateAgentRunParams,
-    StorageHandle, build_legacy_schema_fixture,
+    AgentRunUpdate, AtomicAssistantCommit, AtomicRunCompletion, AtomicTurnFinalization,
+    AtomicWalletSettlement, CURRENT_SCHEMA_VERSION, CreateAgentRunParams, StorageHandle,
+    build_legacy_schema_fixture,
 };
 use tempfile::tempdir;
 
@@ -69,6 +69,7 @@ fn failpoint_before_atomic_turn_commit_rolls_back_and_recovers_cleanly() -> Test
             run_id: run_id.clone(),
             thread_id: thread_id.clone(),
             parent_id: Some(user_id.clone()),
+            source_node_id: None,
             content: "full assistant reply".to_owned(),
             provider_meta_json: Some(r#"{"request_id":"req-1"}"#.to_owned()),
             created_at_ms: 1_000,
@@ -138,6 +139,7 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
             run_id: run_id.clone(),
             thread_id: thread_id.clone(),
             parent_id: Some(user_id.clone()),
+            source_node_id: None,
             content: "committed assistant reply".to_owned(),
             provider_meta_json: Some(r#"{"request_id":"req-2"}"#.to_owned()),
             created_at_ms: 2_000,
@@ -202,11 +204,11 @@ fn manual_continue_atomic_commit_unifies_run_status_and_wallet_settlement() -> T
         None,
     )?;
 
-    let committed = storage.commit_manual_continue_turn_atomic(AtomicManualContinueCommit {
+    let committed = storage.commit_assistant_turn_atomic(AtomicAssistantCommit {
         run_id: run_id.clone(),
         thread_id: thread_id.clone(),
-        source_node_id: initial.id.clone(),
-        parent_id: user_id,
+        parent_id: Some(user_id),
+        source_node_id: Some(initial.id.clone()),
         content: "part 1 + part 2".to_owned(),
         provider_meta_json: Some(r#"{"request_id":"req-mc"}"#.to_owned()),
         created_at_ms: 3_000,

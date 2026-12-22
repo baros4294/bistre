@@ -84,10 +84,11 @@ pub(crate) fn reconcile_stopped_transcript(
     let Some(last) = history.last_mut().filter(|n| n.role == NodeRole::Assistant) else {
         return;
     };
-    let Some(raw_meta) = last.provider_meta_json.as_deref() else {
-        return;
-    };
-    let Ok(mut meta) = serde_json::from_str::<Value>(raw_meta) else {
+    let Some(Ok(mut meta)) = last
+        .provider_meta_json
+        .as_deref()
+        .map(serde_json::from_str::<Value>)
+    else {
         return;
     };
     let Some(calls) = meta
@@ -402,12 +403,7 @@ pub(crate) fn record_subagent_worktree(
             },
         ),
     );
-    if bistre_storage::fail_point_hit!("subagent_after_worktree_create") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "failpoint:subagent_after_worktree_create",
-        ));
-    }
+    bistre_storage::fail_point_bail!("subagent_after_worktree_create");
     Ok(())
 }
 
@@ -417,22 +413,23 @@ pub(crate) async fn finish_subagent_worktree(
     state: &super::worktree::SubagentWorktreeState,
     succeeded: bool,
 ) -> bool {
-    let src_root = std::path::Path::new(&state.source_root);
-    let wt_path = std::path::Path::new(&state.worktree_path);
     if succeeded {
         match super::worktree::apply_worktree_diff(state).await {
             Ok(super::worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => return true,
-            Ok(_) => {
-                if let Err(err) =
-                    super::worktree::cleanup_subagent_worktree(src_root, wt_path).await
-                {
-                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
+                return false;
             }
-            Err(err) => tracing::warn!(key = err.key.as_key(), "worktree apply failed"),
         }
-    } else if let Err(err) = super::worktree::cleanup_subagent_worktree(src_root, wt_path).await {
-        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed on failure");
+    }
+    if let Err(err) = super::worktree::cleanup_subagent_worktree(
+        std::path::Path::new(&state.source_root),
+        std::path::Path::new(&state.worktree_path),
+    )
+    .await
+    {
+        tracing::warn!(key = err.key.as_key(), succeeded, "worktree cleanup failed");
     }
     false
 }

@@ -320,10 +320,7 @@ fn run_post_boot_pass(
     let has_task_logs = db_path.parent().is_some_and(|dir| {
         std::fs::symlink_metadata(dir.join("task_logs")).is_ok_and(|m| m.is_dir())
     });
-    if !has_task_logs && !need_deferred_integrity {
-        return;
-    }
-    if is_cancelled(signal) {
+    if (!has_task_logs && !need_deferred_integrity) || is_cancelled(signal) {
         return;
     }
     let Ok(ro_conn) = open_readonly_connection(db_path).inspect_err(|err| {

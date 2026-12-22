@@ -28,16 +28,6 @@ pub(crate) fn mark_forensic_scrub_pending(conn: &Connection) -> BistreResult<()>
     set_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY, "1")
 }
 
-/// Returns whether a deferred forensic scrub is pending in `kv_meta`.
-pub(crate) fn is_forensic_scrub_pending(conn: &Connection) -> BistreResult<bool> {
-    Ok(get_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)?.as_deref() == Some("1"))
-}
-
-/// Clears the pending forensic-scrub flag in `kv_meta`.
-pub(crate) fn clear_forensic_scrub_pending(conn: &Connection) -> BistreResult<()> {
-    delete_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)
-}
-
 /// Scrubs FTS5 shadow tables (`nodes_fts_tri`, and `nodes_fts` when `secure-delete = 1` was not
 /// enabled on it) by running `optimize` (falling back to `rebuild`), unless the index is stale.
 pub(crate) fn scrub_fts5_for_forensic_delete(
@@ -57,9 +47,12 @@ pub(crate) fn scrub_fts5_for_forensic_delete(
             continue;
         }
         let opt_sql = format!("INSERT INTO {table}({table}) VALUES('optimize')");
-        let reb_sql = format!("INSERT INTO {table}({table}) VALUES('rebuild')");
         if conn.execute(&opt_sql, []).is_err() {
-            conn.execute(&reb_sql, []).map_err(map_sqlite_err)?;
+            conn.execute(
+                &format!("INSERT INTO {table}({table}) VALUES('rebuild')"),
+                [],
+            )
+            .map_err(map_sqlite_err)?;
         }
     }
     Ok(())
@@ -76,11 +69,11 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     read_pool: Option<&ReadPool>,
     has_pre_migration_backups: Option<&AtomicBool>,
 ) -> BistreResult<bool> {
-    if !is_forensic_scrub_pending(conn)? {
+    if get_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)?.as_deref() != Some("1") {
         return Ok(false);
     }
     scrub_fts5_for_forensic_delete(conn, fts_word_secure_delete)?;
-    clear_forensic_scrub_pending(conn)?;
+    delete_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)?;
     let quiesce = read_pool.map(ReadPool::quiesce);
     let finalize_res =
         finalize_forensic_delete(conn, db_path, read_pool, has_pre_migration_backups);
@@ -153,26 +146,27 @@ pub(crate) fn run_writer_loop(
     flags: WriterLoopFlags,
 ) {
     let mut writer_conn = Some(writer_conn);
-    let fts_secure_delete = flags.fts_secure_delete;
     let mut clean_shutdown_active = flags.clean_shutdown_active;
+    let run_scrub = |conn: &Connection, pool: Option<&ReadPool>, label: &str| {
+        if let Err(err) = run_pending_forensic_scrub_with_quiesce(
+            conn,
+            db_path,
+            flags.fts_secure_delete,
+            pool,
+            Some(has_pre_migration_backups),
+        ) {
+            tracing::warn!(key = err.key.as_key(), "{label} forensic scrub failed");
+        }
+    };
     loop {
-        let wait = next_scrub_wait(scrub_deadline);
-        let msg = match wait {
+        let msg = match next_scrub_wait(scrub_deadline) {
             None => match writer_rx.recv() {
                 Ok(m) => m,
                 Err(_) => break,
             },
             Some(Duration::ZERO) => {
-                if let Some(conn) = writer_conn.as_ref()
-                    && let Err(err) = run_pending_forensic_scrub_with_quiesce(
-                        conn,
-                        db_path,
-                        fts_secure_delete,
-                        Some(read_pool),
-                        Some(has_pre_migration_backups),
-                    )
-                {
-                    tracing::warn!(key = err.key.as_key(), "background forensic scrub failed");
+                if let Some(conn) = writer_conn.as_ref() {
+                    run_scrub(conn, Some(read_pool), "background");
                 }
                 continue;
             }
@@ -199,18 +193,7 @@ pub(crate) fn run_writer_loop(
                 *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
                 let res = match writer_conn.as_ref() {
                     Some(conn) => {
-                        if let Err(err) = run_pending_forensic_scrub_with_quiesce(
-                            conn,
-                            db_path,
-                            fts_secure_delete,
-                            None,
-                            Some(has_pre_migration_backups),
-                        ) {
-                            tracing::warn!(
-                                key = err.key.as_key(),
-                                "pending forensic scrub during shutdown failed"
-                            );
-                        }
+                        run_scrub(conn, None, "shutdown");
                         let marker_res = match (mark_clean, clean_shutdown_active) {
                             (true, _) => mark_clean_shutdown_on(conn),
                             (false, true) => clear_clean_shutdown_on(conn),

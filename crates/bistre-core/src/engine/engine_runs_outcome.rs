@@ -12,7 +12,7 @@ use crate::engine::stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };
 use crate::events::{emit_logged, note_write};
-use crate::replay_policy::{StoredToolCall, TurnOriginMeta};
+use crate::replay_policy::StoredToolCall;
 use crate::turn_context::utc_now_unix_ms;
 use crate::{DiagnosticKey, EngineEvent, MoneyMicros, providers};
 
@@ -27,13 +27,12 @@ impl DurableRun<'_> {
     ) -> StreamOkOutcome {
         let (cost_known, pending_wallet) =
             self.record_step_usage_and_spend(step, request_id, step_rec_id, elapsed_ms, &mut res);
-        let hop_origin = TurnOriginMeta {
-            dialect: self.provider.dialect,
-            provider_id: self.provider.id.clone(),
-            model_id: self.model.to_owned(),
-            system_hash: step.replay_ctx.system_hash.clone(),
-            tools_hash: step.replay_ctx.tools_hash.clone(),
-        };
+        let hop_origin = crate::run_commit::fallback_origin(
+            self.provider,
+            self.model,
+            step.replay_ctx.system_hash.clone(),
+            step.replay_ctx.tools_hash.clone(),
+        );
         let mut combined = record_hop_segment_and_stitch(
             &mut self.accumulated_res,
             res,
@@ -92,6 +91,20 @@ impl DurableRun<'_> {
         }
     }
 
+    pub(super) fn emit_diagnostic(&self, key: DiagnosticKey, detail_code: Option<String>) {
+        emit_logged(
+            self.storage,
+            self.events_tx,
+            Some(self.thread_id.to_owned()),
+            EngineEvent::DiagnosticRaised { key, detail_code },
+        );
+    }
+
+    pub(super) fn fail_step_diagnostic(&mut self, key: DiagnosticKey, detail_code: String) {
+        self.failed_key = Some(key.as_key().to_owned());
+        self.emit_diagnostic(key, Some(detail_code));
+    }
+
     fn gate_tools_before_commit(
         &mut self,
         combined: &providers::StreamOutcome,
@@ -106,15 +119,9 @@ impl DurableRun<'_> {
             && self.step_index >= self.max_steps
             && (!pending.is_empty() || *paused_turn)
         {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+            self.fail_step_diagnostic(
+                DiagnosticKey::RunStepLimitReached,
+                format!("max_steps={}", self.max_steps),
             );
             *paused_turn = false;
             return (Vec::new(), true);
@@ -122,15 +129,9 @@ impl DurableRun<'_> {
         if !pending.is_empty() {
             let sig = canonical_tool_batch_signature(&pending);
             if detect_tool_cycle(&self.tool_batch_history, &sig) {
-                self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-                emit_logged(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::InternalError,
-                        detail_code: Some("tool_loop_breaker".to_owned()),
-                    },
+                self.fail_step_diagnostic(
+                    DiagnosticKey::InternalError,
+                    "tool_loop_breaker".to_owned(),
                 );
                 return (Vec::new(), true);
             }
@@ -233,16 +234,21 @@ impl DurableRun<'_> {
                 ),
             );
         }
-        let has_billed_usage = res.usage.input_tokens > 0
-            || res.usage.output_tokens > 0
-            || res.usage.reasoning_tokens > 0
-            || res.usage.cached_input_tokens > 0
-            || res.usage.cache_creation_input_tokens > 0
-            || res.usage.cache_creation_1h_input_tokens > 0
-            || res.usage.output_image_tokens > 0
-            || res.usage.output_audio_tokens > 0
-            || res.usage.web_searches > 0
-            || res.usage.code_sessions > 0;
+        let u = &res.usage;
+        let has_billed_usage = [
+            u.input_tokens,
+            u.output_tokens,
+            u.reasoning_tokens,
+            u.cached_input_tokens,
+            u.cache_creation_input_tokens,
+            u.cache_creation_1h_input_tokens,
+            u.output_image_tokens,
+            u.output_audio_tokens,
+            u.web_searches,
+            u.code_sessions,
+        ]
+        .into_iter()
+        .any(|n| n > 0);
         if has_billed_usage
             || res.dispatched
             || !res.full_text.trim().is_empty()
@@ -250,16 +256,15 @@ impl DurableRun<'_> {
             || !res.tool_calls.is_empty()
             || !res.media.is_empty()
         {
-            let settle_status = if res.cancelled {
-                "cancelled"
-            } else {
-                "settled"
-            };
             return Some(crate::run_commit::PendingWalletSettlement {
                 reservation: step.reservation.take(),
                 request_id: request_id.to_owned(),
                 usage: res.usage,
-                settle_status,
+                settle_status: if res.cancelled {
+                    "cancelled"
+                } else {
+                    "settled"
+                },
             });
         }
         None
@@ -335,17 +340,12 @@ impl DurableRun<'_> {
         }
         self.auto_continue_count = self.auto_continue_count.saturating_add(1);
         self.incomplete_reason = Some(reason);
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised {
-                key: DiagnosticKey::ProviderAutoContinuing,
-                detail_code: Some(format!(
-                    "{}/{MAX_AUTO_CONTINUATIONS}",
-                    self.auto_continue_count
-                )),
-            },
+        self.emit_diagnostic(
+            DiagnosticKey::ProviderAutoContinuing,
+            Some(format!(
+                "{}/{MAX_AUTO_CONTINUATIONS}",
+                self.auto_continue_count
+            )),
         );
         self.accumulated_res = Some(std::mem::take(combined));
         true
@@ -357,28 +357,15 @@ impl DurableRun<'_> {
         step_incomplete: Option<IncompleteReason>,
     ) -> (bool, bool) {
         if let Some(reason) = step_incomplete {
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: reason.diagnostic_key(),
-                    detail_code: reason.detail_code().map(ToOwned::to_owned),
-                },
+            self.emit_diagnostic(
+                reason.diagnostic_key(),
+                reason.detail_code().map(ToOwned::to_owned),
             );
             return (false, true);
         }
         match combined.finish {
             Some(crate::finish::FinishKind::Refusal) => {
-                emit_logged(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderReplyRefused,
-                        detail_code: None,
-                    },
-                );
+                self.emit_diagnostic(DiagnosticKey::ProviderReplyRefused, None);
                 (false, true)
             }
             Some(crate::finish::FinishKind::PauseTurn) => (true, false),
@@ -418,6 +405,42 @@ impl DurableRun<'_> {
                 step.replay_ctx.tools_hash.clone(),
             )
         });
+        let mut commit_fail = None;
+        let committed = self.commit_reply_with_origin(
+            request_id,
+            origin,
+            elapsed_ms,
+            cost_known,
+            combined,
+            manual_continue_source_id,
+            strip_unexecuted_tools,
+            run_completion,
+            pending_wallet,
+            &mut commit_fail,
+        );
+        if committed.is_none() && commit_fail.is_some() {
+            self.failed_key = commit_fail;
+        }
+        committed
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Shared atomic assistant reply commit wrapper on DurableRun."
+    )]
+    pub(super) fn commit_reply_with_origin(
+        &mut self,
+        request_id: &str,
+        origin: crate::replay_policy::TurnOriginMeta,
+        elapsed_ms: i64,
+        cost_known: bool,
+        combined: &mut providers::StreamOutcome,
+        manual_continue_source_id: Option<&str>,
+        strip_unexecuted_tools: bool,
+        run_completion: Option<bistre_storage::AtomicRunCompletion>,
+        pending_wallet: Option<crate::run_commit::PendingWalletSettlement>,
+        failed_key: &mut Option<String>,
+    ) -> Option<String> {
         let store_enabled = combined.store_enabled;
         let has_completion = run_completion.is_some();
         let committed = crate::run_commit::commit_assistant_reply(
@@ -441,7 +464,7 @@ impl DurableRun<'_> {
             },
             combined,
             pending_wallet,
-            &mut self.failed_key,
+            failed_key,
         );
         if committed.is_some() && has_completion {
             self.run_finalized_in_commit = true;

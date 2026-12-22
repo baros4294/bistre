@@ -318,7 +318,7 @@ fn verify_legacy_fixture_rollback_and_upgrade(
     }
     {
         let mut fp = bistre_storage::failpoints::FailpointScope::new();
-        fp.arm_once(
+        fp.arm_once_current_thread(
             "migration_between_steps",
             bistre_storage::failpoints::FailAction::Error,
             0,
@@ -623,16 +623,18 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
     let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
 
-    let committed =
-        storage.commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
+    let committed = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
             run_id: run_id.clone(),
             thread_id: thread_id.clone(),
             parent_id: Some(user_id.clone()),
+            source_node_id: None,
             content: "partial answer".to_owned(),
             provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
             created_at_ms: 1_000,
             finalization: bistre_storage::AtomicTurnFinalization::default(),
-        })?;
+        })?
+        .node;
     assert_eq!(
         storage
             .get_thread(&thread_id)?
@@ -652,15 +654,18 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
         seq: 1,
         payload: "more".to_owned(),
     }])?;
-    let in_place = storage.commit_manual_continue_atomic(
-        run_id.clone(),
-        thread_id,
-        committed.id.clone(),
-        user_id,
-        "partial answer more".to_owned(),
-        Some(r#"{"truncated":false}"#.to_owned()),
-        2_000,
-    )?;
+    let in_place = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id,
+            parent_id: Some(user_id),
+            source_node_id: Some(committed.id.clone()),
+            content: "partial answer more".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":false}"#.to_owned()),
+            created_at_ms: 2_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
+        })?
+        .node;
     assert_eq!(in_place.id, committed.id);
     assert_eq!(in_place.content, "partial answer more");
     assert_eq!(
@@ -679,16 +684,18 @@ fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_branch.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
-    let committed =
-        storage.commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
+    let committed = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
             run_id: run_id.clone(),
             thread_id: thread_id.clone(),
             parent_id: Some(user_id.clone()),
+            source_node_id: None,
             content: "partial answer".to_owned(),
             provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
             created_at_ms: 1_000,
             finalization: bistre_storage::AtomicTurnFinalization::default(),
-        })?;
+        })?
+        .node;
     let _child = storage.append_node(
         thread_id.clone(),
         Some(committed.id.clone()),
@@ -702,15 +709,18 @@ fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
         seq: 2,
         payload: "branch".to_owned(),
     }])?;
-    let sibling = storage.commit_manual_continue_atomic(
-        run_id.clone(),
-        thread_id.clone(),
-        committed.id.clone(),
-        user_id.clone(),
-        "branched continuation".to_owned(),
-        None,
-        3_000,
-    )?;
+    let sibling = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            source_node_id: Some(committed.id.clone()),
+            content: "branched continuation".to_owned(),
+            provider_meta_json: None,
+            created_at_ms: 3_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
+        })?
+        .node;
     assert_ne!(sibling.id, committed.id);
     assert_eq!(sibling.parent_id.as_deref(), Some(user_id.as_str()));
     assert_eq!(

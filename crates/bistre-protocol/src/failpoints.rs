@@ -43,9 +43,10 @@ macro_rules! fail_point_hit {
 #[cfg(feature = "failpoints")]
 mod imp {
     use std::collections::HashMap;
-    use std::sync::{Mutex, MutexGuard, OnceLock};
+    use std::sync::{LazyLock, Mutex, MutexGuard};
+    use std::thread::ThreadId;
 
-    use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+    use crate::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 
     /// Action executed when an armed failpoint fires.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,20 +57,16 @@ mod imp {
         Hit,
     }
 
-    #[derive(Debug, Clone)]
     struct FailRule {
         action: FailAction,
         skip: usize,
         remaining: Option<usize>,
         hits: usize,
+        thread_id: Option<ThreadId>,
     }
 
-    static REGISTRY: OnceLock<Mutex<HashMap<String, FailRule>>> = OnceLock::new();
-    static TEST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-
-    fn registry() -> &'static Mutex<HashMap<String, FailRule>> {
-        REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
-    }
+    static REGISTRY: LazyLock<Mutex<HashMap<String, FailRule>>> = LazyLock::new(Default::default);
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     /// RAII guard that serializes failpoint tests and clears all armed points on drop.
     #[derive(Debug)]
@@ -81,8 +78,8 @@ mod imp {
         /// Acquires exclusive failpoint control for the current test.
         #[must_use]
         pub fn new() -> Self {
-            let lock = lock_or_recover(TEST_LOCK.get_or_init(|| Mutex::new(())), "failpoint_lock");
-            lock_or_recover(registry(), "failpoint_registry").clear();
+            let lock = lock_or_recover(&TEST_LOCK, "failpoint_lock");
+            lock_or_recover(&REGISTRY, "failpoint_registry").clear();
             Self { _lock: lock }
         }
 
@@ -91,16 +88,37 @@ mod imp {
             self.arm(name, action, skip, Some(1));
         }
 
+        /// Arms `name` to fire once on the current thread only, preventing parallel-test leakage.
+        pub fn arm_once_current_thread(&mut self, name: &str, action: FailAction, skip: usize) {
+            Self::arm_scoped(
+                name,
+                action,
+                skip,
+                Some(1),
+                Some(std::thread::current().id()),
+            );
+        }
+
         /// Arms `name` to fire `count` times (or forever if `None`) after `skip` hits.
         pub fn arm(&mut self, name: &str, action: FailAction, skip: usize, count: Option<usize>) {
-            let mut map = lock_or_recover(registry(), "failpoint_registry");
-            map.insert(
+            Self::arm_scoped(name, action, skip, count, None);
+        }
+
+        fn arm_scoped(
+            name: &str,
+            action: FailAction,
+            skip: usize,
+            count: Option<usize>,
+            thread_id: Option<ThreadId>,
+        ) {
+            lock_or_recover(&REGISTRY, "failpoint_registry").insert(
                 name.to_owned(),
                 FailRule {
                     action,
                     skip,
                     remaining: count,
                     hits: 0,
+                    thread_id,
                 },
             );
         }
@@ -108,7 +126,7 @@ mod imp {
         /// Returns how many times `name` has fired in this scope.
         #[must_use]
         pub fn hit_count(&self, name: &str) -> usize {
-            lock_or_recover(registry(), "failpoint_registry")
+            lock_or_recover(&REGISTRY, "failpoint_registry")
                 .get(name)
                 .map_or(0, |r| r.hits)
         }
@@ -122,13 +140,18 @@ mod imp {
 
     impl Drop for FailpointScope {
         fn drop(&mut self) {
-            lock_or_recover(registry(), "failpoint_registry").clear();
+            lock_or_recover(&REGISTRY, "failpoint_registry").clear();
         }
     }
 
     fn eval(name: &str) -> Option<FailAction> {
-        let mut map = lock_or_recover(registry(), "failpoint_registry");
+        let mut map = lock_or_recover(&REGISTRY, "failpoint_registry");
         let rule = map.get_mut(name)?;
+        if let Some(tid) = rule.thread_id
+            && tid != std::thread::current().id()
+        {
+            return None;
+        }
         if rule.skip > 0 {
             rule.skip -= 1;
             return None;

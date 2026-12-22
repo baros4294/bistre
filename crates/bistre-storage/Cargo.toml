@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 test-support = []
-failpoints = []
+failpoints = ["bistre-protocol/failpoints"]
 
 [dependencies]
 bistre-protocol.workspace = true

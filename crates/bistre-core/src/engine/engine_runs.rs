@@ -155,34 +155,30 @@ impl DurableRun<'_> {
             let (outcome, elapsed_ms) = self.stream_one_llm_call(&mut step, &request_id).await;
 
             let (committed_id, pending_tools, paused_turn, abnormal_stop) = match outcome {
-                Ok(res) => {
-                    match self
-                        .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
-                        .await
-                    {
-                        StreamOkOutcome::ContinueLoop => continue,
-                        StreamOkOutcome::Done {
-                            committed_assistant_id,
-                            pending_tool_calls,
-                            paused_turn,
-                            abnormal_stop,
-                        } => (
-                            committed_assistant_id,
-                            pending_tool_calls,
-                            paused_turn,
-                            abnormal_stop,
-                        ),
-                    }
-                }
-                Err(err) => {
-                    match self
-                        .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
-                        .await
-                    {
-                        StreamErrOutcome::RetryLoop => continue,
-                        StreamErrOutcome::Stop => break,
-                    }
-                }
+                Ok(res) => match self
+                    .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
+                    .await
+                {
+                    StreamOkOutcome::ContinueLoop => continue,
+                    StreamOkOutcome::Done {
+                        committed_assistant_id,
+                        pending_tool_calls,
+                        paused_turn,
+                        abnormal_stop,
+                    } => (
+                        committed_assistant_id,
+                        pending_tool_calls,
+                        paused_turn,
+                        abnormal_stop,
+                    ),
+                },
+                Err(err) => match self
+                    .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
+                    .await
+                {
+                    StreamErrOutcome::RetryLoop => continue,
+                    StreamErrOutcome::Stop => break,
+                },
             };
 
             if self.cancelled
@@ -331,15 +327,9 @@ impl DurableRun<'_> {
             return false;
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+            self.fail_step_diagnostic(
+                DiagnosticKey::RunStepLimitReached,
+                format!("max_steps={}", self.max_steps),
             );
             return false;
         }

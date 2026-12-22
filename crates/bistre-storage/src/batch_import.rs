@@ -12,9 +12,10 @@ use uuid::Uuid;
 use crate::catalog_repo::{normalize_topic, upsert_assistant_on};
 use crate::harness::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
 use crate::project_repo::upsert_workspace_on;
+use crate::thread_repo::exec_cached;
 use crate::{
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, KV_APP_SETTINGS_KEY, StorageHandle, clamp_settings,
-    map_sqlite_err, now_unix_ms, upsert_kv_meta_on,
+    now_unix_ms, upsert_kv_meta_on,
 };
 
 /// One message node prepared for transactional archive import.
@@ -162,10 +163,9 @@ fn insert_imported_thread(
         Some(bundle.topic.as_str())
     });
     let thread_id = Uuid::now_v7().to_string();
-    tx.execute(
-        "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned,
-             active_head_node_id, created_at_ms, updated_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?8)",
+    exec_cached(
+        tx,
+        "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?8)",
         params![
             &thread_id,
             DEFAULT_WORKSPACE_ID,
@@ -176,8 +176,7 @@ fn insert_imported_thread(
             i64::from(bundle.is_pinned),
             now,
         ],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
 
     let ordered_indices = toposort_imported_nodes(&bundle.nodes)?;
     let mut id_map: HashMap<&str, String> = HashMap::with_capacity(bundle.nodes.len());
@@ -192,9 +191,9 @@ fn insert_imported_thread(
             .as_deref()
             .and_then(|old| id_map.get(old))
             .cloned();
-        tx.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        exec_cached(
+            tx,
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 &new_id,
                 &thread_id,
@@ -204,8 +203,7 @@ fn insert_imported_thread(
                 node.provider_meta_json.as_deref(),
                 now,
             ],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
         crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
         if !node.old_id.is_empty() {
             id_map.insert(node.old_id.as_str(), new_id.clone());
@@ -218,11 +216,11 @@ fn insert_imported_thread(
         .and_then(|old| id_map.get(old).cloned())
         .or(last_inserted_id);
     if let Some(head) = head_id {
-        tx.execute(
+        exec_cached(
+            tx,
             "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
             params![head, now, &thread_id],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
     Ok(())
 }
@@ -233,8 +231,7 @@ fn apply_kv_mutations(
     deletes: &[String],
 ) -> BistreResult<()> {
     for key in deletes {
-        tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
-            .map_err(map_sqlite_err)?;
+        exec_cached(tx, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
     }
     for (key, value) in sets {
         if key.trim().is_empty() {
@@ -246,11 +243,9 @@ fn apply_kv_mutations(
 }
 
 fn id_or_v7(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        Uuid::now_v7().to_string()
-    } else {
-        trimmed.to_owned()
+    match raw.trim() {
+        "" => Uuid::now_v7().to_string(),
+        trimmed => trimmed.to_owned(),
     }
 }
 
@@ -259,13 +254,19 @@ fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) ->
         if proj.name.trim().is_empty() || proj.id == DEFAULT_WORKSPACE_ID {
             continue;
         }
-        let id = id_or_v7(&proj.id);
         let created = if proj.created_at_ms > 0 {
             proj.created_at_ms
         } else {
             now
         };
-        upsert_workspace_on(tx, &id, proj.name.trim(), None, &proj.instructions, created)?;
+        upsert_workspace_on(
+            tx,
+            &id_or_v7(&proj.id),
+            proj.name.trim(),
+            None,
+            &proj.instructions,
+            created,
+        )?;
     }
     Ok(())
 }

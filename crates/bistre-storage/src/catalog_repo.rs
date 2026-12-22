@@ -55,7 +55,8 @@ pub(crate) fn upsert_assistant_on(
     if normalized.created_at_ms <= 0 {
         normalized.created_at_ms = now;
     }
-    conn.execute(
+    exec_cached(
+        conn,
         "INSERT INTO assistants ( id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(id) DO UPDATE SET name = excluded.name, role_subtitle = excluded.role_subtitle, system_prompt = excluded.system_prompt, default_mode = excluded.default_mode, badge_code = excluded.badge_code, icon_slug = excluded.icon_slug, default_provider_id = excluded.default_provider_id, default_model_id = excluded.default_model_id, temperature_milli = excluded.temperature_milli, max_output_tokens = excluded.max_output_tokens, top_p_milli = excluded.top_p_milli",
         params![
             normalized.id,
@@ -73,8 +74,7 @@ pub(crate) fn upsert_assistant_on(
             i64::from(normalized.is_builtin),
             normalized.created_at_ms,
         ],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     Ok(normalized)
 }
 
@@ -106,14 +106,8 @@ impl StorageHandle {
         icon_slug: &str,
         custom_icon_path: &str,
     ) -> BistreResult<ProviderProfile> {
-        let clean_name = name.trim().to_owned();
+        let clean_name = trim_non_empty(name, "empty_provider_name")?;
         let clean_url = normalize_base_url(base_url)?;
-        if clean_name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_provider_name",
-            ));
-        }
         let clean_model = default_model.trim().to_owned();
         let resolved_slug = if icon_slug.trim().is_empty() {
             dialect.default_icon_slug().to_owned()
@@ -125,7 +119,8 @@ impl StorageHandle {
         let now = now_unix_ms();
 
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, '', 1, 0, 0, ?6, ?7, ?8, ?8)",
                 params![
                     id,
@@ -137,9 +132,7 @@ impl StorageHandle {
                     clean_custom_icon,
                     now
                 ],
-            )
-            .map_err(map_sqlite_err)?;
-
+            )?;
             Ok(ProviderProfile {
                 id,
                 name: clean_name,
@@ -176,7 +169,8 @@ impl StorageHandle {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let updated = apply_provider_patch(existing, patch, now)?;
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE providers SET name = ?1, base_url = ?2, default_model = ?3, key_hint = ?4, is_enabled = ?5, use_server_state_cache = ?6, icon_slug = ?7, custom_icon_path = ?8, updated_at_ms = ?9 WHERE id = ?10",
                 params![
                     updated.name,
@@ -190,8 +184,7 @@ impl StorageHandle {
                     now,
                     provider_id
                 ],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(updated)
         })
     }
@@ -199,10 +192,7 @@ impl StorageHandle {
     /// Deletes ANY provider profile cleanly (nothing is forcibly locked against user deletion).
     pub fn delete_provider(&self, provider_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            let deleted = conn
-                .execute("DELETE FROM providers WHERE id = ?1", [&provider_id])
-                .map_err(map_sqlite_err)?;
-            if deleted == 0 {
+            if exec_cached(conn, "DELETE FROM providers WHERE id = ?1", [&provider_id])? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             Ok(())
@@ -224,51 +214,24 @@ impl StorageHandle {
         default_mode: ThreadMode,
         badge_code: &str,
     ) -> BistreResult<AssistantRecord> {
-        let clean_name = name.trim().to_owned();
-        if clean_name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_assistant_name",
-            ));
-        }
-        let clean_subtitle = role_subtitle.trim().to_owned();
-        let clean_prompt = system_prompt.trim().to_owned();
-        let clean_badge = normalize_badge(badge_code, &clean_name);
-        let id = format!("custom_{}", Uuid::now_v7());
         let now = now_unix_ms();
-
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', '', '', NULL, NULL, NULL, 0, ?7)",
-                params![
-                    id,
-                    clean_name,
-                    clean_subtitle,
-                    clean_prompt,
-                    default_mode.as_str(),
-                    clean_badge,
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-
-            Ok(AssistantRecord {
-                id,
-                name: clean_name,
-                role_subtitle: clean_subtitle,
-                system_prompt: clean_prompt,
-                default_mode,
-                badge_code: clean_badge,
-                icon_slug: String::new(),
-                default_provider_id: String::new(),
-                default_model_id: String::new(),
-                temperature_milli: None,
-                max_output_tokens: None,
-                top_p_milli: None,
-                is_builtin: false,
-                created_at_ms: now,
-            })
-        })
+        let record = AssistantRecord {
+            id: format!("custom_{}", Uuid::now_v7()),
+            name: trim_non_empty(name, "empty_assistant_name")?,
+            role_subtitle: role_subtitle.to_owned(),
+            system_prompt: system_prompt.to_owned(),
+            default_mode,
+            badge_code: badge_code.to_owned(),
+            icon_slug: String::new(),
+            default_provider_id: String::new(),
+            default_model_id: String::new(),
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            is_builtin: false,
+            created_at_ms: now,
+        };
+        self.write(move |conn| upsert_assistant_on(conn, &record, now))
     }
 
     /// Updates mutable fields of an assistant persisted in SQLite.
@@ -285,27 +248,8 @@ impl StorageHandle {
                 map_assistant_row,
             )?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-
             let updated = apply_assistant_patch(existing, patch)?;
-            tx.execute(
-                "UPDATE assistants SET name = ?1, role_subtitle = ?2, system_prompt = ?3, default_mode = ?4, badge_code = ?5, icon_slug = ?6, default_provider_id = ?7, default_model_id = ?8, temperature_milli = ?9, max_output_tokens = ?10, top_p_milli = ?11 WHERE id = ?12",
-                params![
-                    updated.name,
-                    updated.role_subtitle,
-                    updated.system_prompt,
-                    updated.default_mode.as_str(),
-                    updated.badge_code,
-                    updated.icon_slug,
-                    updated.default_provider_id,
-                    updated.default_model_id,
-                    updated.temperature_milli.map(i64::from),
-                    updated.max_output_tokens.map(i64::from),
-                    updated.top_p_milli.map(i64::from),
-                    assistant_id
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(updated)
+            upsert_assistant_on(tx, &updated, updated.created_at_ms)
         })
     }
 
@@ -334,15 +278,12 @@ impl StorageHandle {
                 ));
             };
 
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE threads SET assistant_id = ?1 WHERE assistant_id = ?2",
                 params![fallback_id, assistant_id],
-            )
-            .map_err(map_sqlite_err)?;
-            let deleted = tx
-                .execute("DELETE FROM assistants WHERE id = ?1", [&assistant_id])
-                .map_err(map_sqlite_err)?;
-            if deleted == 0 {
+            )?;
+            if exec_cached(tx, "DELETE FROM assistants WHERE id = ?1", [&assistant_id])? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             Ok(())
@@ -421,12 +362,8 @@ impl StorageHandle {
 }
 
 pub(crate) fn map_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderProfile> {
-    let dialect_raw: String = row.get(2)?;
-    let dialect = ProviderDialect::parse(&dialect_raw);
+    let dialect = ProviderDialect::parse(&row.get::<_, String>(2)?);
     let key_hint: String = row.get(5)?;
-    let enabled_int: i64 = row.get(6)?;
-    let builtin_int: i64 = row.get(7)?;
-    let cache_int: i64 = row.get(8)?;
     let icon_slug_raw: String = row.get(9)?;
     let icon_slug = if icon_slug_raw.trim().is_empty() {
         dialect.default_icon_slug().to_owned()
@@ -441,9 +378,9 @@ pub(crate) fn map_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Prov
         default_model: row.get(4)?,
         has_api_key: !key_hint.is_empty(),
         key_hint,
-        is_enabled: enabled_int != 0,
-        is_builtin: builtin_int != 0,
-        use_server_state_cache: cache_int != 0,
+        is_enabled: row.get::<_, i64>(6)? != 0,
+        is_builtin: row.get::<_, i64>(7)? != 0,
+        use_server_state_cache: row.get::<_, i64>(8)? != 0,
         icon_slug,
         custom_icon_path: row.get(10)?,
         created_at_ms: row.get(11)?,
@@ -463,25 +400,20 @@ pub(crate) fn normalize_base_url(raw: &str) -> BistreResult<String> {
 }
 
 pub(crate) fn map_assistant_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssistantRecord> {
-    let mode_raw: String = row.get(4)?;
-    let temp: Option<i64> = row.get(9)?;
-    let max_tok: Option<i64> = row.get(10)?;
-    let top_p: Option<i64> = row.get(11)?;
-    let builtin_int: i64 = row.get(12)?;
     Ok(AssistantRecord {
         id: row.get(0)?,
         name: row.get(1)?,
         role_subtitle: row.get(2)?,
         system_prompt: row.get(3)?,
-        default_mode: ThreadMode::parse(&mode_raw),
+        default_mode: ThreadMode::parse(&row.get::<_, String>(4)?),
         badge_code: row.get(5)?,
         icon_slug: row.get(6)?,
         default_provider_id: row.get(7)?,
         default_model_id: row.get(8)?,
-        temperature_milli: opt_i64_to_u32(temp),
-        max_output_tokens: opt_i64_to_u32(max_tok),
-        top_p_milli: opt_i64_to_u32(top_p),
-        is_builtin: builtin_int != 0,
+        temperature_milli: opt_i64_to_u32(row.get(9)?),
+        max_output_tokens: opt_i64_to_u32(row.get(10)?),
+        top_p_milli: opt_i64_to_u32(row.get(11)?),
+        is_builtin: row.get::<_, i64>(12)? != 0,
         created_at_ms: row.get(13)?,
     })
 }
@@ -528,91 +460,75 @@ fn trim_non_empty(raw: &str, detail: &'static str) -> BistreResult<String> {
 }
 
 fn apply_provider_patch(
-    existing: ProviderProfile,
+    mut p: ProviderProfile,
     patch: ProviderPatch,
     now: i64,
 ) -> BistreResult<ProviderProfile> {
-    let name = match patch.name.as_deref() {
-        Some(raw) => trim_non_empty(raw, "empty_provider_name")?,
-        None => existing.name,
-    };
-    let base_url = match patch.base_url {
-        Some(raw) => normalize_base_url(&raw)?,
-        None => existing.base_url,
-    };
-    Ok(ProviderProfile {
-        id: existing.id,
-        name,
-        dialect: existing.dialect,
-        base_url,
-        default_model: patch
-            .default_model
-            .map_or(existing.default_model, |m| m.trim().to_owned()),
-        key_hint: patch.key_hint.unwrap_or(existing.key_hint),
-        has_api_key: existing.has_api_key,
-        is_enabled: patch.is_enabled.unwrap_or(existing.is_enabled),
-        is_builtin: existing.is_builtin,
-        use_server_state_cache: patch
-            .use_server_state_cache
-            .unwrap_or(existing.use_server_state_cache),
-        icon_slug: patch
-            .icon_slug
-            .map_or(existing.icon_slug, |s| s.trim().to_lowercase()),
-        custom_icon_path: patch
-            .custom_icon_path
-            .map_or(existing.custom_icon_path, |s| s.trim().to_owned()),
-        created_at_ms: existing.created_at_ms,
-        updated_at_ms: now,
-    })
+    if let Some(raw) = patch.name.as_deref() {
+        p.name = trim_non_empty(raw, "empty_provider_name")?;
+    }
+    if let Some(raw) = patch.base_url.as_deref() {
+        p.base_url = normalize_base_url(raw)?;
+    }
+    if let Some(m) = patch.default_model {
+        m.trim().clone_into(&mut p.default_model);
+    }
+    if let Some(k) = patch.key_hint {
+        p.key_hint = k;
+    }
+    if let Some(v) = patch.is_enabled {
+        p.is_enabled = v;
+    }
+    if let Some(v) = patch.use_server_state_cache {
+        p.use_server_state_cache = v;
+    }
+    if let Some(s) = patch.icon_slug {
+        p.icon_slug = s.trim().to_lowercase();
+    }
+    if let Some(s) = patch.custom_icon_path {
+        s.trim().clone_into(&mut p.custom_icon_path);
+    }
+    p.updated_at_ms = now;
+    Ok(p)
 }
 
 fn apply_assistant_patch(
-    existing: AssistantRecord,
+    mut a: AssistantRecord,
     patch: AssistantPatch,
 ) -> BistreResult<AssistantRecord> {
-    let name = match patch.name.as_deref() {
-        Some(raw) => trim_non_empty(raw, "empty_assistant_name")?,
-        None => existing.name,
-    };
-    let badge_code = match patch.badge_code {
-        Some(raw) => normalize_badge(&raw, &name),
-        None => existing.badge_code,
-    };
-    let icon_slug = match patch.icon_slug {
-        Some(raw) => normalize_assistant_icon(&raw)?,
-        None => existing.icon_slug,
-    };
-    Ok(AssistantRecord {
-        id: existing.id,
-        name,
-        role_subtitle: patch
-            .role_subtitle
-            .map_or(existing.role_subtitle, |s| s.trim().to_owned()),
-        system_prompt: patch
-            .system_prompt
-            .map_or(existing.system_prompt, |p| p.trim().to_owned()),
-        default_mode: patch.default_mode.unwrap_or(existing.default_mode),
-        badge_code,
-        icon_slug,
-        default_provider_id: patch
-            .default_provider_id
-            .map_or(existing.default_provider_id, |s| s.trim().to_owned()),
-        default_model_id: patch
-            .default_model_id
-            .map_or(existing.default_model_id, |s| s.trim().to_owned()),
-        temperature_milli: patch
-            .temperature_milli
-            .unwrap_or(existing.temperature_milli)
-            .map(|v| v.clamp(0, 2000)),
-        max_output_tokens: patch
-            .max_output_tokens
-            .unwrap_or(existing.max_output_tokens)
-            .map(|v| v.clamp(1, 1_000_000)),
-        top_p_milli: patch
-            .top_p_milli
-            .unwrap_or(existing.top_p_milli)
-            .map(|v| v.clamp(0, 1000)),
-        is_builtin: existing.is_builtin,
-        created_at_ms: existing.created_at_ms,
-    })
+    if let Some(raw) = patch.name.as_deref() {
+        a.name = trim_non_empty(raw, "empty_assistant_name")?;
+    }
+    if let Some(raw) = patch.badge_code.as_deref() {
+        a.badge_code = normalize_badge(raw, &a.name);
+    }
+    if let Some(raw) = patch.icon_slug.as_deref() {
+        a.icon_slug = normalize_assistant_icon(raw)?;
+    }
+    if let Some(v) = patch.default_mode {
+        a.default_mode = v;
+    }
+    for (dst, src) in [
+        (&mut a.role_subtitle, patch.role_subtitle),
+        (&mut a.system_prompt, patch.system_prompt),
+        (&mut a.default_provider_id, patch.default_provider_id),
+        (&mut a.default_model_id, patch.default_model_id),
+    ] {
+        if let Some(s) = src {
+            s.trim().clone_into(dst);
+        }
+    }
+    a.temperature_milli = patch
+        .temperature_milli
+        .unwrap_or(a.temperature_milli)
+        .map(|v| v.clamp(0, 2000));
+    a.max_output_tokens = patch
+        .max_output_tokens
+        .unwrap_or(a.max_output_tokens)
+        .map(|v| v.clamp(1, 1_000_000));
+    a.top_p_milli = patch
+        .top_p_milli
+        .unwrap_or(a.top_p_milli)
+        .map(|v| v.clamp(0, 1000));
+    Ok(a)
 }

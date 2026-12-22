@@ -13,7 +13,7 @@ use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYT
 use super::engine_runs::{DurableRun, PreparedStep, StreamErrOutcome};
 use crate::continuation::{IncompleteReason, classify_incomplete};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
-use crate::events::{emit, emit_logged, note_write};
+use crate::events::{emit, note_write};
 use crate::provider_backoff::ProviderBackoff;
 use crate::turn_context::{
     DELTA_FRAME, emit_delta, is_auto_retryable, reserve_paid_request, utc_now_unix_ms,
@@ -101,17 +101,12 @@ impl DurableRun<'_> {
         match self.storage.append_agent_run_chunks_queued(batch.clone()) {
             Ok(true) => {}
             Ok(false) => {
-                let should_warn = {
-                    let mut last =
-                        lock_or_recover(&self.last_wal_backpressure_warn, "wal_backpressure_warn");
-                    let now = Instant::now();
-                    let due = last.is_none_or(|prev| now.duration_since(prev).as_secs() >= 5);
-                    if due {
-                        *last = Some(now);
-                    }
-                    due
-                };
-                if should_warn {
+                let now = Instant::now();
+                let mut last =
+                    lock_or_recover(&self.last_wal_backpressure_warn, "wal_backpressure_warn");
+                if last.is_none_or(|prev| now.duration_since(prev).as_secs() >= 5) {
+                    *last = Some(now);
+                    drop(last);
                     tracing::warn!(
                         run_id = self.run_id,
                         chunks = batch.len(),
@@ -349,15 +344,7 @@ impl DurableRun<'_> {
         if !self.cancelled && self.failed_key.is_none() {
             self.failed_key = Some(err.key.as_key().to_owned());
             self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms);
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            );
+            self.emit_diagnostic(err.key, err.detail_code);
         }
         StreamErrOutcome::Stop
     }
@@ -393,7 +380,7 @@ impl DurableRun<'_> {
             self.reset_turn_wal();
         }
         self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms);
-        match compaction::recover_overflow_compaction(
+        let fatal = match compaction::recover_overflow_compaction(
             self.storage,
             self.events_tx,
             self.thread_id,
@@ -401,17 +388,13 @@ impl DurableRun<'_> {
         ) {
             Ok(Some(summary_id)) => {
                 self.current_parent_id = summary_id;
-                StreamErrOutcome::RetryLoop
+                return StreamErrOutcome::RetryLoop;
             }
-            Ok(None) => {
-                self.emit_fatal(err, None);
-                StreamErrOutcome::Stop
-            }
-            Err(read_err) => {
-                self.emit_fatal(read_err, None);
-                StreamErrOutcome::Stop
-            }
-        }
+            Ok(None) => err,
+            Err(read_err) => read_err,
+        };
+        self.emit_fatal(fatal, None);
+        StreamErrOutcome::Stop
     }
 
     fn commit_partial_on_err(
@@ -431,14 +414,9 @@ impl DurableRun<'_> {
             .or_else(|| classify_incomplete(&partial))
             .unwrap_or(IncompleteReason::StreamInterrupted);
         self.incomplete_reason = Some(reason);
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised {
-                key: reason.diagnostic_key(),
-                detail_code: reason.detail_code().map(ToOwned::to_owned),
-            },
+        self.emit_diagnostic(
+            reason.diagnostic_key(),
+            reason.detail_code().map(ToOwned::to_owned),
         );
         let manual_src = self.manual_continue_source_id.take();
         let disp = crate::continuation::RunDisposition::classify(
@@ -454,12 +432,11 @@ impl DurableRun<'_> {
             &mut partial,
             manual_src.as_deref(),
             true,
-            Some(bistre_storage::AtomicRunCompletion {
-                status: disp.run_status(),
-                step_index: self.step_index,
-                cost_micros: self.total_cost,
-                error_key: disp.error_key(),
-            }),
+            Some(crate::run_commit::atomic_completion(
+                &disp,
+                self.step_index,
+                self.total_cost,
+            )),
             None,
         ));
         self.reset_turn_wal();

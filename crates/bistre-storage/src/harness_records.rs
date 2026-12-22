@@ -2,8 +2,8 @@
 
 use super::{
     BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
-    WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row,
-    map_sqlite_err, now_unix_ms, params,
+    WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row, now_unix_ms,
+    params,
 };
 
 /// Conflict policy for `memory_entries.source_thread_id` on `id` collision.
@@ -162,31 +162,24 @@ impl StorageHandle {
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        if let Some(sc) = scope {
-            crate::query_all(
-                &conn,
-                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
-                [sc],
-                map_memory_row,
-            )
-        } else {
-            crate::query_all(
-                &conn,
-                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
-                [],
-                map_memory_row,
-            )
-        }
+        crate::query_all(
+            &conn,
+            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+             FROM memory_entries WHERE (?1 IS NULL OR scope = ?1) ORDER BY pinned DESC, updated_at_ms DESC",
+            [scope],
+            map_memory_row,
+        )
     }
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
         self.write_node_change(move |conn| {
-            conn.execute("DELETE FROM memory_entries WHERE id = ?1", [&entry_id])
-                .map_err(map_sqlite_err)?;
-            Ok(())
+            crate::thread_repo::exec_cached(
+                conn,
+                "DELETE FROM memory_entries WHERE id = ?1",
+                [&entry_id],
+            )
+            .map(|_| ())
         })
     }
 
@@ -210,12 +203,12 @@ impl StorageHandle {
         last_status: String,
     ) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute(
+            crate::thread_repo::exec_cached(
+                conn,
                 "UPDATE cron_jobs SET last_run_id = ?2, last_status = ?3 WHERE id = ?1",
                 params![job_id, last_run_id, last_status],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -281,7 +274,7 @@ impl StorageHandle {
                  ) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
                 params![id, thread_id, byte_len, sha256, storage_rel_path, extracted_text, now],
             )
-            .map_err(map_sqlite_err)?;
+            .map_err(super::map_sqlite_err)?;
             Ok(())
         })
     }

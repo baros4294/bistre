@@ -143,11 +143,7 @@ pub(crate) async fn run_helpers(
     let host_resources = scheduler::HostResources::probe_live();
     let writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let _build_env = services.subagent_scheduler.build_env(host_resources);
-    if let Some(note) = services
-        .workspace_env
-        .unavailable_summary(run_id)
-        .as_deref()
-    {
+    if let Some(note) = services.workspace_env.unavailable_summary(run_id) {
         tracing::debug!(run_id, note, "workspace env negative-cache note");
     }
     let tools = ActiveToolCatalog {
@@ -703,7 +699,6 @@ impl Helper<'_> {
             {
                 emit(self.events_tx, EngineEvent::RunStateChanged { run });
             }
-            let last = step + 1 == MAX_HELPER_STEPS;
             let (reservation, estimated_input) = if is_local {
                 (None, 0)
             } else {
@@ -731,7 +726,7 @@ impl Helper<'_> {
                 &tools_canonical,
                 Some(&cache_seed),
             );
-            if last {
+            if step + 1 == MAX_HELPER_STEPS {
                 history.push(self.node(
                     NodeRole::User,
                     "Final step: do not call any more tools. Reply now with your concise factual summary naming exact file paths and line numbers.".to_owned(),
@@ -785,10 +780,8 @@ impl Helper<'_> {
             }
             let mut meta = json!({ "tool_calls": res.tool_calls });
             if !res.reasoning_blocks.is_empty()
-                && let (Some(obj), Ok(blocks)) = (
-                    meta.as_object_mut(),
-                    serde_json::to_value(&res.reasoning_blocks),
-                )
+                && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
+                && let Some(obj) = meta.as_object_mut()
             {
                 obj.insert("reasoning_blocks".to_owned(), blocks);
             }
@@ -838,10 +831,8 @@ impl Helper<'_> {
     }
 
     async fn call_tool(&self, name: &str, raw_args: &str) -> BistreResult<ToolExecutionOutput> {
-        let raw = Some(raw_args.trim())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("{}");
-        let args: Value = serde_json::from_str(raw)
+        let trimmed = raw_args.trim();
+        let args: Value = serde_json::from_str(if trimmed.is_empty() { "{}" } else { trimmed })
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?;
         let in_catalog = self
             .tools

@@ -12,7 +12,8 @@ mod bg_tasks;
 mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
-pub mod failpoints;
+pub use bistre_protocol::failpoints;
+pub use bistre_protocol::{fail_point_bail, fail_point_hit};
 mod fork_plan;
 mod grounding_queries;
 pub mod harness;
@@ -92,8 +93,8 @@ pub use schema::build_legacy_schema_fixture;
 pub use schema_v17::PendingRemoteDeletion;
 pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
 pub use thread_commit::{
-    AtomicAssistantCommit, AtomicCommitResult, AtomicManualContinueCommit, AtomicRunCompletion,
-    AtomicTurnFinalization, AtomicWalletSettlement,
+    AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
+    AtomicWalletSettlement,
 };
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
@@ -400,13 +401,11 @@ impl StorageHandle {
     pub fn save_draft(&self, thread_id: String, text: String) -> BistreResult<DraftRecord> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO drafts (thread_id, text, updated_at_ms)
-                 VALUES (?1, ?2, ?3)
-                 ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
+            thread_repo::exec_cached(
+                conn,
+                "INSERT INTO drafts (thread_id, text, updated_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
                 params![thread_id, text, now],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(DraftRecord {
                 thread_id,
                 text,
@@ -417,14 +416,12 @@ impl StorageHandle {
 
     /// Loads the persisted unsent draft for `thread_id`, if present.
     pub fn load_draft(&self, thread_id: &str) -> BistreResult<Option<DraftRecord>> {
-        let conn = self.open_reader()?;
-        load_draft_on(&conn, thread_id)
+        load_draft_on(&*self.open_reader()?, thread_id)
     }
 
     /// Loads persisted application settings from `kv_meta`, returning defaults when absent.
     pub fn load_settings(&self) -> BistreResult<AppSettings> {
-        let conn = self.open_reader()?;
-        load_settings_on(&conn)
+        load_settings_on(&*self.open_reader()?)
     }
 
     /// Saves validated application settings atomically in `kv_meta`.
@@ -573,33 +570,28 @@ where
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    match val.map(u32::try_from) {
-        Some(Ok(v)) => Some(v),
-        Some(Err(_)) | None => None,
-    }
+    let Ok(v) = u32::try_from(val?) else {
+        return None;
+    };
+    Some(v)
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
-    let mode_raw: String = row.get(3)?;
-    let pinned_int: i64 = row.get(6)?;
-    let temp: Option<i64> = row.get(11)?;
-    let max_tok: Option<i64> = row.get(12)?;
-    let top_p: Option<i64> = row.get(13)?;
     Ok(ThreadSummary {
         id: row.get(0)?,
         workspace_id: row.get(1)?,
         title: row.get(2)?,
-        mode: ThreadMode::parse(&mode_raw),
+        mode: ThreadMode::parse(&row.get::<_, String>(3)?),
         topic: row.get(4)?,
         assistant_id: row.get(5)?,
-        is_pinned: pinned_int != 0,
+        is_pinned: row.get::<_, i64>(6)? != 0,
         active_head_node_id: row.get(7)?,
         provider_id_override: row.get(8)?,
         model_id_override: row.get(9)?,
         system_prompt_override: row.get(10)?,
-        temperature_milli: opt_i64_to_u32(temp),
-        max_output_tokens: opt_i64_to_u32(max_tok),
-        top_p_milli: opt_i64_to_u32(top_p),
+        temperature_milli: opt_i64_to_u32(row.get(11)?),
+        max_output_tokens: opt_i64_to_u32(row.get(12)?),
+        top_p_milli: opt_i64_to_u32(row.get(13)?),
         created_at_ms: row.get(14)?,
         updated_at_ms: row.get(15)?,
     })

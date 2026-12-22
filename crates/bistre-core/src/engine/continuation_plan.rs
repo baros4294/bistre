@@ -132,27 +132,27 @@ pub(crate) fn tier1d_carryover_budget_chars(remaining_context_tokens: Option<u64
 /// Evaluates the continuation tier hierarchy with strict gating.
 #[must_use]
 pub(crate) fn plan_continuation(inputs: &ContinuationInputs<'_>) -> ContinuationPlan {
-    let stop = ContinuationPlan {
-        tier: ContinuationTier::Stop,
+    ContinuationPlan {
+        tier: plan_continuation_tier(inputs),
         reason: inputs.reason,
         hop_index: inputs.auto_continue_count,
-    };
+    }
+}
+
+fn plan_continuation_tier(inputs: &ContinuationInputs<'_>) -> ContinuationTier {
     if inputs.acc.cancelled
         || inputs.auto_continue_count >= inputs.max_auto_continuations
         || inputs.reason == IncompleteReason::ContextWindowExceeded
     {
-        return stop;
+        return ContinuationTier::Stop;
     }
     let clean_sid = inputs.server_id.filter(|s| !s.is_empty());
-    if let Some(plan) = plan_transport_or_token_tier(inputs, clean_sid) {
-        return plan;
-    }
-    if inputs.acc.background_in_progress {
-        return stop;
+    if let Some(tier) = plan_transport_or_token_tier(inputs, clean_sid) {
+        return tier;
     }
     // CRITICAL GATE: Completed tool calls never enter plain-user Tiers 1A..1D.
-    if !inputs.acc.tool_calls.is_empty() {
-        return stop;
+    if inputs.acc.background_in_progress || !inputs.acc.tool_calls.is_empty() {
+        return ContinuationTier::Stop;
     }
     let has_text = !inputs.acc.full_text.is_empty();
     let has_signed = has_signed_reasoning(&inputs.acc.reasoning_blocks)
@@ -163,7 +163,6 @@ pub(crate) fn plan_continuation(inputs: &ContinuationInputs<'_>) -> Continuation
             .any(|s| has_signed_reasoning(&s.reasoning_blocks));
     if inputs.store_enabled
         && inputs.can_use_server_chain
-        && !inputs.acc.background_in_progress
         && matches!(
             inputs.dialect,
             ProviderDialect::OpenAi | ProviderDialect::GoogleGemini
@@ -171,31 +170,23 @@ pub(crate) fn plan_continuation(inputs: &ContinuationInputs<'_>) -> Continuation
         && let Some(sid) = clean_sid
         && (has_text || has_signed)
     {
-        return ContinuationPlan {
-            tier: ContinuationTier::Tier1AServerChain {
-                previous_id: sid.to_owned(),
-                resume_prompt: resume_prompt_for(inputs.reason, has_text),
-            },
-            reason: inputs.reason,
-            hop_index: inputs.auto_continue_count,
+        return ContinuationTier::Tier1AServerChain {
+            previous_id: sid.to_owned(),
+            resume_prompt: resume_prompt_for(inputs.reason, has_text),
         };
     }
     if has_text || has_signed {
-        return ContinuationPlan {
-            tier: ContinuationTier::Tier1BCStatelessReplay {
-                resume_prompt: resume_prompt_for(inputs.reason, has_text),
-            },
-            reason: inputs.reason,
-            hop_index: inputs.auto_continue_count,
+        return ContinuationTier::Tier1BCStatelessReplay {
+            resume_prompt: resume_prompt_for(inputs.reason, has_text),
         };
     }
-    plan_tier1d(inputs, stop)
+    plan_tier1d(inputs)
 }
 
 fn plan_transport_or_token_tier(
     inputs: &ContinuationInputs<'_>,
     clean_sid: Option<&str>,
-) -> Option<ContinuationPlan> {
+) -> Option<ContinuationTier> {
     if inputs.dialect == ProviderDialect::GoogleGemini
         && inputs.acc.finish == Some(FinishKind::Continuation)
         && let Some(token) = inputs
@@ -204,16 +195,12 @@ fn plan_transport_or_token_tier(
             .as_deref()
             .filter(|t| !t.is_empty())
     {
-        return Some(ContinuationPlan {
-            tier: ContinuationTier::GeminiContinuationToken {
-                token: token.to_owned(),
-                previous_interaction_id: inputs
-                    .store_enabled
-                    .then(|| clean_sid.map(ToOwned::to_owned))
-                    .flatten(),
-            },
-            reason: inputs.reason,
-            hop_index: inputs.auto_continue_count,
+        return Some(ContinuationTier::GeminiContinuationToken {
+            token: token.to_owned(),
+            previous_interaction_id: inputs
+                .store_enabled
+                .then(|| clean_sid.map(ToOwned::to_owned))
+                .flatten(),
         });
     }
     // Tier 0: Evaluated BEFORE `acc.tool_calls.is_empty()`, gated strictly on `store_enabled`.
@@ -226,47 +213,34 @@ fn plan_transport_or_token_tier(
         )
         && let Some(sid) = clean_sid
     {
-        return Some(ContinuationPlan {
-            tier: ContinuationTier::Tier0TransportResume {
-                server_id: sid.to_owned(),
-                last_sequence_number: inputs.acc.last_sequence_number,
-                last_event_id: inputs.acc.last_event_id.clone(),
-            },
-            reason: inputs.reason,
-            hop_index: inputs.auto_continue_count,
+        return Some(ContinuationTier::Tier0TransportResume {
+            server_id: sid.to_owned(),
+            last_sequence_number: inputs.acc.last_sequence_number,
+            last_event_id: inputs.acc.last_event_id.clone(),
         });
     }
     None
 }
 
-fn plan_tier1d(inputs: &ContinuationInputs<'_>, stop: ContinuationPlan) -> ContinuationPlan {
+fn plan_tier1d(inputs: &ContinuationInputs<'_>) -> ContinuationTier {
     let thought_chars = inputs.acc.thinking_text.trim().chars().count();
     if thought_chars < MIN_UNSIGNED_CARRYOVER_CHARS {
         let deterministic_length = inputs.reason == IncompleteReason::LengthTruncated
             || matches!(inputs.acc.finish, Some(FinishKind::Length));
         if deterministic_length || inputs.short_retry_count >= MAX_TIER1D_CLEAN_RETRIES {
-            return stop;
+            return ContinuationTier::Stop;
         }
-        return ContinuationPlan {
-            tier: ContinuationTier::Tier1DCleanRetry,
-            reason: inputs.reason,
-            hop_index: inputs.auto_continue_count,
-        };
+        return ContinuationTier::Tier1DCleanRetry;
     }
     let budget = tier1d_carryover_budget_chars(inputs.remaining_context_tokens);
     let thought_notes = extract_thought_tail(&inputs.acc.thinking_text, budget);
     if thought_notes.is_empty() {
-        return stop;
+        return ContinuationTier::Stop;
     }
-    let attach_to_assistant_reasoning =
-        inputs.dialect == ProviderDialect::CustomOpenAi && !inputs.is_openrouter;
-    ContinuationPlan {
-        tier: ContinuationTier::Tier1DUnsignedCarryover {
-            thought_notes,
-            attach_to_assistant_reasoning,
-        },
-        reason: inputs.reason,
-        hop_index: inputs.auto_continue_count,
+    ContinuationTier::Tier1DUnsignedCarryover {
+        thought_notes,
+        attach_to_assistant_reasoning: inputs.dialect == ProviderDialect::CustomOpenAi
+            && !inputs.is_openrouter,
     }
 }
 
@@ -361,7 +335,6 @@ impl super::engine_runs::DurableRun<'_> {
                     String::new(),
                 )
             });
-            let store_enabled = partial.store_enabled;
             let manual_src = self.manual_continue_source_id.take();
             let pre_disp = crate::continuation::RunDisposition::classify(
                 self.cancelled,
@@ -369,37 +342,24 @@ impl super::engine_runs::DurableRun<'_> {
                 self.incomplete_reason,
             );
             let mut commit_fail = None;
-            let saved = crate::run_commit::commit_assistant_reply(
-                &crate::run_commit::AssistantCommitArgs {
-                    storage: self.storage,
-                    services: self.services,
-                    events_tx: self.events_tx,
-                    thread_id: self.thread_id,
-                    run_id: self.run_id,
-                    parent_id: &self.current_parent_id,
-                    provider: self.provider,
-                    model: self.model,
-                    request_id: &format!("{}:llm:{}:partial", self.run_id, self.step_index),
-                    origin,
-                    store_enabled,
-                    elapsed_ms: i64::try_from(self.run_started.elapsed().as_millis())
-                        .unwrap_or(i64::MAX),
-                    cost_known: self.any_cost_known,
-                    manual_continue_source_id: manual_src.as_deref(),
-                    strip_unexecuted_tools: true,
-                    run_completion: Some(crate::run_commit::atomic_completion(
-                        &pre_disp,
-                        self.step_index,
-                        self.total_cost,
-                    )),
-                },
+            let request_id = format!("{}:llm:{}:partial", self.run_id, self.step_index);
+            let elapsed_ms =
+                i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
+            let completion =
+                crate::run_commit::atomic_completion(&pre_disp, self.step_index, self.total_cost);
+            let saved = self.commit_reply_with_origin(
+                &request_id,
+                origin,
+                elapsed_ms,
+                self.any_cost_known,
                 &mut partial,
+                manual_src.as_deref(),
+                true,
+                Some(completion),
                 None,
                 &mut commit_fail,
             );
-            if saved.is_some() {
-                self.run_finalized_in_commit = true;
-            } else if self.failed_key.is_none() {
+            if saved.is_none() && self.failed_key.is_none() {
                 self.failed_key = commit_fail;
             }
         }
