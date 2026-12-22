@@ -1,7 +1,7 @@
 //! Tests for Schema v21 (`prompt_templates` table, `prompt_presets_json` migration,
-//! one-time built-in starter seeding, integrity checks, and prompt repository CRUD).
+//! legacy built-in starter cleanup, integrity checks, and prompt repository CRUD).
 
-use bistre_protocol::{AppSettings, DiagnosticKey, PromptScope, PromptTemplateRecord};
+use bistre_protocol::{AppSettings, PromptScope, PromptTemplateRecord};
 use tempfile::tempdir;
 
 use crate::durability::{open_writer_connection, verify_db_integrity};
@@ -10,7 +10,8 @@ use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v20_to_v21_migrates_prompt_presets_and_seeds_builtins_once() -> TestResult {
+fn v20_to_v21_migrates_prompt_presets_without_hardcoded_starters_and_purges_legacy_builtins()
+-> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v20.sqlite");
 
@@ -56,10 +57,47 @@ fn v20_to_v21_migrates_prompt_presets_and_seeds_builtins_once() -> TestResult {
         && p.body == "Explain with short examples."
         && !p.is_builtin));
 
-    let user_prompts = upgraded.list_prompt_templates(Some(PromptScope::User), false)?;
-    assert!(user_prompts.len() >= 6);
-    assert!(user_prompts.iter().all(|p| p.is_builtin && !p.is_hidden));
+    let user_prompts = upgraded.list_prompt_templates(Some(PromptScope::User), true)?;
+    assert_eq!(user_prompts, []);
+
+    // Save a custom user prompt, then simulate a legacy v21 database containing old
+    // hardcoded `is_builtin = 1` rows and verify reopen purges only the legacy rows.
+    let custom = upgraded.save_prompt_template(PromptTemplateRecord {
+        id: String::new(),
+        title: "My custom prompt".to_owned(),
+        body: "Keep this user prompt.".to_owned(),
+        tags: vec!["personal".to_owned()],
+        scope: PromptScope::User,
+        is_builtin: false,
+        is_hidden: false,
+        usage_count: 0,
+        created_at_ms: 0,
+        updated_at_ms: 0,
+    })?;
     upgraded.shutdown()?;
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute_batch(
+            "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
+             VALUES ('legacy_starter', 'Legacy', 'Old hardcoded text', '[]', 'user', 1, 0, 0, 1, 1);
+             INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('prompts_builtin_seeded_v1', '1');",
+        )?;
+    }
+
+    let reopened = StorageHandle::open(&db_path)?;
+    let user_after_purge = reopened.list_prompt_templates(Some(PromptScope::User), true)?;
+    assert_eq!(user_after_purge.len(), 1);
+    assert_eq!(
+        user_after_purge.first().map(|p| p.id.as_str()),
+        Some(custom.id.as_str())
+    );
+    assert_eq!(
+        reopened
+            .list_prompt_templates(Some(PromptScope::System), false)?
+            .len(),
+        2
+    );
+    reopened.shutdown()?;
     Ok(())
 }
 
@@ -124,26 +162,15 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
         .ok_or("saved prompt missing")?;
     assert_eq!(found.usage_count, 1);
 
-    // Built-in prompts cannot be deleted directly, but can be hidden and unhidden.
-    let builtin_id = listed
-        .iter()
-        .find(|p| p.is_builtin)
-        .map(|p| p.id.clone())
-        .ok_or("missing builtin starter")?;
-    let Err(del_err) = storage.delete_prompt_template(builtin_id.clone()) else {
-        return Err("builtin delete must fail".into());
-    };
-    assert_eq!(del_err.key, DiagnosticKey::InvalidInput);
-
-    let hidden = storage.set_prompt_template_hidden(builtin_id.clone(), true)?;
+    let hidden = storage.set_prompt_template_hidden(created.id.clone(), true)?;
     assert!(hidden.is_hidden);
     let visible = storage.list_prompt_templates(Some(PromptScope::User), false)?;
-    assert!(!visible.iter().any(|p| p.id == builtin_id));
+    assert!(!visible.iter().any(|p| p.id == created.id));
     let with_hidden = storage.list_prompt_templates(Some(PromptScope::User), true)?;
     assert!(
         with_hidden
             .iter()
-            .any(|p| p.id == builtin_id && p.is_hidden)
+            .any(|p| p.id == created.id && p.is_hidden)
     );
 
     // Custom prompts can be deleted cleanly.
@@ -155,20 +182,14 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
 }
 
 #[test]
-fn prompt_templates_import_batch_handles_builtins_and_timestamps() -> TestResult {
+fn prompt_templates_import_batch_handles_ids_and_timestamps() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("prompts_import.sqlite");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;
-    let builtin_id = storage
-        .list_prompt_templates(Some(PromptScope::User), false)?
-        .into_iter()
-        .find(|p| p.is_builtin)
-        .map(|p| p.id)
-        .ok_or("missing builtin starter")?;
 
     let imported = storage.import_prompt_templates_batch(vec![
         PromptTemplateRecord {
-            id: builtin_id.clone(),
+            id: "custom-import-id".to_owned(),
             title: "Imported copy".to_owned(),
             body: "Hello {{name}}".to_owned(),
             tags: vec!["imported".to_owned()],
@@ -208,7 +229,7 @@ fn prompt_templates_import_batch_handles_builtins_and_timestamps() -> TestResult
     let after_import = storage.list_prompt_templates(Some(PromptScope::User), true)?;
     let zero_rec = after_import
         .iter()
-        .find(|p| p.title == "Imported copy" && p.id != builtin_id)
+        .find(|p| p.title == "Imported copy" && p.id == "custom-import-id")
         .ok_or("missing imported zero-ts prompt")?;
     assert!(zero_rec.created_at_ms > 0 && zero_rec.updated_at_ms > 0);
     let neg_rec = after_import

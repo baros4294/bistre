@@ -553,4 +553,16 @@ void main() {
       handle.dispose();
     }
   });
+
+  testWidgets('empty prompt library renders empty state without tag bar', (
+    t,
+  ) async {
+    await withShell(t, (s) async {
+      await t.tap(find.byKey(const Key('composer_prompts_button')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('composer_prompts_popover')), findsOneWidget);
+      expect(find.text('No saved prompts yet.'), findsOneWidget);
+      expect(find.widgetWithText(InkChip, 'All'), findsNothing);
+    });
+  });
 }
