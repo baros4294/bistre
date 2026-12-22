@@ -414,6 +414,12 @@ pub(crate) async fn open_engine(
     }
     #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]
     {
+        let wipe_dir = std::path::PathBuf::from(data_dir);
+        let _wiped =
+            tokio::task::spawn_blocking(move || bistre_core::data_wipe::run_pending(&wipe_dir))
+                .await
+                .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+                .map_err(ffi_err)?;
         let key = bistre_core::vault_key::resolve_vault_key(std::path::Path::new(data_dir)).await;
         open_in_process_engine(data_dir, key).await
     }

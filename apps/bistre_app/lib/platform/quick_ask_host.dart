@@ -36,11 +36,10 @@ class BistreQuickAskHost {
                   ? L10nKey.shortcutsQuickEntryUnsupported
                   : null));
 
-  static final Set<VoidCallback> _quickAskShownListeners = <VoidCallback>{};
-  static final Set<void Function(QuickAskWindowBounds bounds)>
-  _quickAskBoundsListeners = <void Function(QuickAskWindowBounds bounds)>{};
-  static final Set<void Function(String threadId)>
-  _openThreadFromQuickAskListeners = <void Function(String threadId)>{};
+  static final _quickAskShownListeners = <VoidCallback>{};
+  static final _quickAskBoundsListeners =
+      <void Function(QuickAskWindowBounds)>{};
+  static final _openThreadFromQuickAskListeners = <void Function(String)>{};
 
   @visibleForTesting
   static Future<bool> Function(String method, Map<String, Object?>? args)?
@@ -91,15 +90,18 @@ class BistreQuickAskHost {
         }
         return true;
       case 'onQuickAskBoundsChanged':
-        final bounds = QuickAskWindowBounds.tryParseMap(call.arguments);
-        if (bounds != null) _notify(_quickAskBoundsListeners, bounds);
+        if (QuickAskWindowBounds.tryParseMap(call.arguments) case final b?) {
+          _notify(_quickAskBoundsListeners, b);
+        }
         return true;
       case 'onOpenThreadFromQuickAsk':
         final raw = call.arguments;
-        final threadId = raw is Map<Object?, Object?>
-            ? (raw['threadId'] as String? ?? '')
-            : '';
-        _notify(_openThreadFromQuickAskListeners, threadId);
+        _notify(
+          _openThreadFromQuickAskListeners,
+          raw is Map<Object?, Object?>
+              ? (raw['threadId'] as String? ?? '')
+              : '',
+        );
         return true;
       default:
         return false;
@@ -133,7 +135,6 @@ class BistreQuickAskHost {
     'openInMainWindow',
     <String, Object?>{'threadId': threadId ?? ''},
   );
-
   static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
     await _invokeBool('setQuickAskBounds', bounds.toHostMap());
