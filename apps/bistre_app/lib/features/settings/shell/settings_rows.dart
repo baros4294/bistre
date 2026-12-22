@@ -171,11 +171,10 @@ class SettingsLabeledInput extends StatelessWidget {
   final FocusNode focusNode;
   final Key? inputKey;
   final int maxLines;
-  final bool obscureText;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
   final String? errorText;
-  final bool hasError, technical;
+  final bool obscureText, hasError, technical;
   final TextDirection? textDirection;
 
   @override

@@ -345,7 +345,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -360,26 +360,26 @@ class _FolioComposerState extends State<FolioComposer> {
 
     final info = ctrl.activeModelInfo;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    Widget attachButton() => BistreIconButton(
-      icon: BistreUiIcon.paperclip,
-      size: 15,
-      dimension: 30,
-      semanticsLabel: attachLabel,
-      onPressed: () => unawaited(
-        ctrl.pickComposerAttachment(
-          title: attachLabel,
-          filterLabel: attachLabel,
+    final baseButtons = <Widget>[
+      BistreIconButton(
+        icon: BistreUiIcon.paperclip,
+        size: 15,
+        dimension: 30,
+        semanticsLabel: attachLabel,
+        onPressed: () => unawaited(
+          ctrl.pickComposerAttachment(
+            title: attachLabel,
+            filterLabel: attachLabel,
+          ),
         ),
       ),
-    );
-    Widget promptsButton() =>
-        buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
+      buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
+      ComposerFolderButton(controller: ctrl),
+    ];
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          attachButton(),
-          promptsButton(),
-          ComposerFolderButton(controller: ctrl),
+          ...baseButtons,
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
@@ -833,13 +833,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           children: [
-                                            attachButton(),
-                                            promptsButton(),
-                                            ComposerFolderButton(
-                                              controller: ctrl,
-                                            ),
+                                            ...baseButtons,
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              liveButton(),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
