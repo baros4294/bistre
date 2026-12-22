@@ -200,6 +200,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           ),
         },
         child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
           child: bistrePanel(
             theme.bgCanvas,
             child: ListenableBuilder(

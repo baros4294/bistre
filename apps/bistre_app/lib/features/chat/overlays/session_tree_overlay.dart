@@ -6,6 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -135,6 +136,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
                                       .isNotEmpty
                                 ? ctrl.settings.userDisplayName.trim()
                                 : l10n.t(L10nKey.shellRoleUser),
+                            forkLabel: l10n.t(L10nKey.chatActionBranchNewChat),
                             onSelect: () {
                               final activeId = ctrl.activeThread?.id;
                               widget.onClose();
@@ -144,6 +146,12 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
                                 ctrl.focusBranchNode(node.id);
                               }
                             },
+                            onFork: ctrl.isStreaming
+                                ? null
+                                : () {
+                                    widget.onClose();
+                                    unawaited(ctrl.branchIntoNewChat(node.id));
+                                  },
                           );
                         },
                       ),
@@ -174,7 +182,9 @@ Widget _treeNodeRow(
   required bool onActivePath,
   required String summary,
   required String roleLabel,
+  required String forkLabel,
   required VoidCallback onSelect,
+  VoidCallback? onFork,
 }) => BistreSpacing.steb((depth.clamp(0, 4) * 14).toDouble(), 3, 0, 3).pad(
   BistreInteractive(
     semanticsLabel: '$roleLabel: $summary',
@@ -220,6 +230,15 @@ Widget _treeNodeRow(
                 ),
               ],
             ).exp,
+            if (onFork != null)
+              BistreIconButton(
+                icon: BistreUiIcon.branchTree,
+                size: 14,
+                dimension: 28,
+                color: theme.inkSecondary,
+                semanticsLabel: forkLabel,
+                onPressed: onFork,
+              ),
           ],
         ),
       ),
