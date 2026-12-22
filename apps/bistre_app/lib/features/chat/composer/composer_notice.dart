@@ -21,9 +21,17 @@ import 'wallet_cap_bump_bar.dart';
 /// which stays on its chat until it is tried again or closed. Actions sit beside the sentence
 /// and drop below it when both do not fit (phone, large text).
 class ComposerNotice extends StatefulWidget {
-  const ComposerNotice({super.key, required this.controller});
+  const ComposerNotice({
+    super.key,
+    required this.controller,
+    this.onOpenMainWindow,
+  });
 
   final FolioController controller;
+
+  /// Optional host handoff invoked when a Settings or Studio fix link is tapped
+  /// inside a detached window (such as Quick Ask) instead of mutating hidden shell state.
+  final VoidCallback? onOpenMainWindow;
 
   /// Whether there is anything to show.
   static bool shows(FolioController ctrl) =>
@@ -213,7 +221,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       };
 
   /// Fixable notices jump straight to the fix via a declarative action table.
-  static Widget? _fixFor(
+  Widget? _fixFor(
     String diag,
     bool interrupted,
     bool isChatCapBlock,
@@ -238,9 +246,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (_settingsLinkFor(diag) case (final label, final tab, final anchor)) {
       return button(
         label,
-        () => anchor != null
-            ? ctrl.openSettingsAt(tab, anchorKey: anchor)
-            : ctrl.openSettings(tab),
+        widget.onOpenMainWindow ??
+            () => anchor != null
+                ? ctrl.openSettingsAt(tab, anchorKey: anchor)
+                : ctrl.openSettings(tab),
       );
     }
     return switch (diag) {
@@ -272,7 +281,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       }),
       'diag.run.indeterminate_halt' => button(
         L10nKey.chatFixReviewRun,
-        ctrl.openStudioPane,
+        widget.onOpenMainWindow ?? ctrl.openStudioPane,
       ),
       'diag.run.step_limit_reached' ||
       'diag.provider.reply_truncated' ||

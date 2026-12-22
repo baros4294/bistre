@@ -402,17 +402,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     final key = (look, highContrast);
     if (cached != null && _themeKey == key) return cached;
     _themeKey = key;
-    return _theme = BistreThemeData.resolve(
-      isDark: look.isDark,
-      themeId: look.themeId,
-      accentPreset: look.accentPreset,
-      customAccentHex: look.customAccentHex,
-      typography: look.typography,
-      reducedEffects: look.reducedEffects,
-      syntaxThemeId: look.syntaxThemeId,
-      customTheme: look.customTheme,
-      highContrast: highContrast,
-    );
+    return _theme = look.resolveTheme(highContrast: highContrast);
   }
 
   /// `<chat title> - Bistre`, `Settings - Bistre`, or a live `Replying · …` caption.

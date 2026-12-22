@@ -703,6 +703,8 @@ enum L10nKey {
   quickAskOpenInMain('quick_ask.open_in_main'),
   quickAskPin('quick_ask.pin'),
   quickAskPlaceholder('quick_ask.placeholder'),
+  quickAskScreenshotFailed('quick_ask.screenshot_failed'),
+  quickAskTakeScreenshot('quick_ask.take_screenshot'),
   quickAskTitle('quick_ask.title'),
   quickAskUnpin('quick_ask.unpin'),
   rewindActionDelete('rewind.action_delete'),

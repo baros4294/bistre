@@ -28,6 +28,20 @@ class AppAppearance {
   final String syntaxThemeId;
   final BistreCustomThemeOverrides customTheme;
 
+  /// Resolves the active [BistreThemeData] for this appearance configuration.
+  BistreThemeData resolveTheme({required bool highContrast}) =>
+      BistreThemeData.resolve(
+        isDark: isDark,
+        themeId: themeId,
+        accentPreset: accentPreset,
+        customAccentHex: customAccentHex,
+        typography: typography,
+        reducedEffects: reducedEffects,
+        syntaxThemeId: syntaxThemeId,
+        customTheme: customTheme,
+        highContrast: highContrast,
+      );
+
   @override
   bool operator ==(Object other) =>
       other is AppAppearance &&

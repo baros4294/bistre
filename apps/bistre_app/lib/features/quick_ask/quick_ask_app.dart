@@ -3,10 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../../app/app_appearance.dart';
-import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/smooth_scroll.dart';
-import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -53,6 +50,7 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
         _onBoundsChanged,
       );
     }
+    BistreDesktopHost.attachFilesDroppedListener(_onFilesDropped);
   }
 
   @override
@@ -63,7 +61,14 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
       BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
       _detachBounds?.call();
     }
+    BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     super.dispose();
+  }
+
+  void _onFilesDropped(List<String> paths) {
+    for (final path in paths) {
+      widget.folioController.attachLocalFile(path);
+    }
   }
 
   void _onControllerChanged() {
@@ -129,19 +134,6 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
     }
   }
 
-  BistreThemeData _resolveTheme(AppAppearance look, bool highContrast) =>
-      BistreThemeData.resolve(
-        isDark: look.isDark,
-        themeId: look.themeId,
-        accentPreset: look.accentPreset,
-        customAccentHex: look.customAccentHex,
-        typography: look.typography,
-        reducedEffects: look.reducedEffects,
-        syntaxThemeId: look.syntaxThemeId,
-        customTheme: look.customTheme,
-        highContrast: highContrast,
-      );
-
   @override
   Widget build(BuildContext context) {
     return BistreLocalizations(
@@ -160,7 +152,7 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
                   .platformDispatcher
                   .accessibilityFeatures
                   .highContrast;
-          final themeData = _resolveTheme(look, highContrast);
+          final themeData = look.resolveTheme(highContrast: highContrast);
           final title = widget.l10nController.t(L10nKey.quickAskTitle);
           _syncDesktopChrome(themeData, title);
 
@@ -193,48 +185,6 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp>
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class QuickAskAttachmentChip extends StatelessWidget {
-  const QuickAskAttachmentChip({
-    super.key,
-    required this.name,
-    required this.onRemove,
-  });
-
-  final String name;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(BistreRadius.r6),
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: BistreTypography.captionMeta(theme.inkSecondary),
-          ).constrain(maxWidth: 160),
-          const SizedBox(width: 4),
-          BistreInteractive(
-            onTap: onRemove,
-            semanticsLabel: name,
-            builder: (context, _, _) =>
-                BistreUiIcon.close.glyph(12, theme.inkMuted),
-          ),
-        ],
       ),
     );
   }
