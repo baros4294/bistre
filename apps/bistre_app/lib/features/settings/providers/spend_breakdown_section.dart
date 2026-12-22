@@ -203,6 +203,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     return BistreSpacing.xy(16, 12).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
         children: [
           wrap(spread: true, [
             wrap([
@@ -221,7 +222,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               status: badgeStatus,
             ),
           ]),
-          const SizedBox(height: 8),
           wrap(spread: true, [
             wrap([
               for (final g in SpendBreakdownGrouping.values)
@@ -371,6 +371,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       Column(
         key: const ValueKey<String>('spend_daily_strip'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
         children: [
           Wrap(
             spacing: 8,
@@ -390,13 +391,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
           SizedBox(
             height: 44,
             child: Row(
               spacing: 4,
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: [for (final r in days) Expanded(child: bar(r))],
+              children: [for (final r in days) bar(r).exp],
             ),
           ),
         ],
@@ -441,15 +441,13 @@ class BudgetTodaySpendCard extends StatelessWidget {
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.shield),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: SettingsPageHeader(
-                      title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                    role: InkTextRole.titleMedium,
+                  ).flexible,
                 ],
               ),
               WaxSealBadge(

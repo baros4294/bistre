@@ -83,8 +83,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           f,
           onOpen: () => ctrl.openSentAttachment(f.attachment),
           onShowInChat: () {
-            final threadId = ctrl.activeThread?.id;
-            if (threadId != null) {
+            if (ctrl.activeThread?.id case final threadId?) {
               unawaited(ctrl.revealNode(threadId, f.nodeId));
             }
           },
@@ -97,16 +96,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final shown = <EngineChatFile>[
-      for (final f in ctrl.chatFiles)
-        if (switch (_filter) {
-          ChatFileFilter.all => true,
-          ChatFileFilter.sent => f.fromUser,
-          ChatFileFilter.made => !f.fromUser,
-          ChatFileFilter.edited => false,
-        })
-          f,
-    ];
+    final shown = switch (_filter) {
+      ChatFileFilter.all => ctrl.chatFiles,
+      ChatFileFilter.sent => ctrl.chatFiles.where((f) => f.fromUser).toList(),
+      ChatFileFilter.made => ctrl.chatFiles.where((f) => !f.fromUser).toList(),
+      ChatFileFilter.edited => const <EngineChatFile>[],
+    };
     final checkpoints = switch (_filter) {
       ChatFileFilter.all => ctrl.checkpoints,
       ChatFileFilter.sent => const <EngineCheckpoint>[],
@@ -152,14 +147,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           semanticsLabel: l10n.t(L10nKey.studioTabFiles),
           selected: _filter,
           onSelected: (v) => setState(() => _filter = v),
-          options: <BistreDropdownOption<ChatFileFilter>>[
-            for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
+          options: [
+            for (final (v, k) in const [
               (ChatFileFilter.all, L10nKey.studioFilesAll),
               (ChatFileFilter.sent, L10nKey.studioFilesSent),
               (ChatFileFilter.made, L10nKey.studioFilesMade),
               (ChatFileFilter.edited, L10nKey.studioFilesEdited),
             ])
-              BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
+              BistreDropdownOption(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
         const SizedBox(height: BistreSpacing.s12),
@@ -209,12 +204,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            spacing: 7,
             children: [
               (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
                 13,
                 accent,
               ),
-              const SizedBox(width: 7),
               InkText.label(
                 cp.filePath,
                 singleLine: true,
@@ -280,9 +275,9 @@ Widget _chatFileRow(
   borderRadius: 8,
   padding: BistreSpacing.steb(10, 6, 4, 6),
   child: Row(
+    spacing: 8,
     children: [
       attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
-      const SizedBox(width: 8),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -335,14 +330,16 @@ String? _rangeFromDiffText(String? diff) {
 
 String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
   if (rawJson.trim().isEmpty) return null;
-  Object? decoded;
+  final Map<String, Object?> map;
   try {
-    decoded = jsonDecode(rawJson);
+    if (jsonDecode(rawJson) case final Map<String, Object?> m) {
+      map = m;
+    } else {
+      return null;
+    }
   } on FormatException {
     return null;
   }
-  if (decoded is! Map<String, Object?>) return null;
-  final map = decoded;
   if (requiredPath != null) {
     final argPath = (map['path'] ?? map['file_path'] ?? map['file'])
         ?.toString()
@@ -362,21 +359,17 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
     return null;
   }
 
-  final start = numField(const <String>[
-    'start_line',
-    'line_start',
-    'startLine',
-    'offset',
-    'line',
+  final start = numField(const [
+    'start_line', 'line_start', 'startLine', 'offset', 'line', //
   ]);
   if (start == null || start < 1) return null;
-  final end = numField(const <String>['end_line', 'line_end', 'endLine']);
+  final end = numField(const ['end_line', 'line_end', 'endLine']);
   if (end != null && end >= start) return _formatLineSpan(start, end);
-  final limit = numField(const <String>['limit', 'lines', 'count']);
-  if (limit != null && limit > 0) {
-    return _formatLineSpan(start, start + limit - 1);
-  }
-  return _formatLineSpan(start, start);
+  final limit = numField(const ['limit', 'lines', 'count']);
+  return _formatLineSpan(
+    start,
+    limit != null && limit > 0 ? start + limit - 1 : start,
+  );
 }
 
 /// Derives actual read/edited line bounds for [cp] from live tool activities or committed
@@ -386,31 +379,27 @@ String resolveCheckpointLineRange(
   List<ToolActivityEntry> activities,
   List<EngineNode> nodes,
 ) {
-  for (final entry in activities.reversed) {
-    if (entry.checkpointId == cp.id) {
+  for (final e in activities.reversed) {
+    if (e.checkpointId == cp.id) {
       final r =
-          _rangeFromDiffText(entry.diffText) ??
-          _rangeFromArgsJson(entry.argumentsJson);
+          _rangeFromDiffText(e.diffText) ?? _rangeFromArgsJson(e.argumentsJson);
       if (r != null) return r;
     }
   }
   final normPath = cp.filePath.replaceAll(r'\', '/');
-  for (final entry in activities.reversed) {
+  for (final e in activities.reversed) {
     final r =
-        _rangeFromArgsJson(entry.argumentsJson, requiredPath: normPath) ??
-        (entry.argumentsJson.replaceAll(r'\', '/').contains(normPath)
-            ? _rangeFromDiffText(entry.diffText)
+        _rangeFromArgsJson(e.argumentsJson, requiredPath: normPath) ??
+        (e.argumentsJson.replaceAll(r'\', '/').contains(normPath)
+            ? _rangeFromDiffText(e.diffText)
             : null);
     if (r != null) return r;
   }
   for (final node in nodes.reversed) {
-    final content = node.content;
-    if (content.isEmpty || !content.replaceAll(r'\', '/').contains(normPath)) {
-      continue;
-    }
+    final c = node.content;
+    if (c.isEmpty || !c.replaceAll(r'\', '/').contains(normPath)) continue;
     final r =
-        _rangeFromDiffText(content) ??
-        _rangeFromArgsJson(content, requiredPath: normPath);
+        _rangeFromDiffText(c) ?? _rangeFromArgsJson(c, requiredPath: normPath);
     if (r != null) return r;
   }
   return '';

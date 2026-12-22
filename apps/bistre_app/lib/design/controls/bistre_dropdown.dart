@@ -51,17 +51,7 @@ class BistreDropdown<T> extends StatefulWidget {
   final String? semanticsLabel;
   final double minMenuWidth;
 
-  /// Aligns the menu's start edge with the trigger's start edge when true, else aligns their
-  /// trailing edges (ideal for trailing controls in `BistreSettingRow`).
-  final bool alignStart;
-
-  /// Opens upward above the trigger whenever there is room, so live previews placed directly
-  /// below the control remain visible while picking.
-  final bool preferAbove;
-
-  /// Expands the trigger row to fill its parent width with the chevron pinned to the trailing edge.
-  final bool expand;
-  final bool reduceMotionOverride;
+  final bool alignStart, preferAbove, expand, reduceMotionOverride;
 
   @override
   State<BistreDropdown<T>> createState() => _BistreDropdownState<T>();

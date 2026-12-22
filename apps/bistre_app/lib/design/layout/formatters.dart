@@ -25,21 +25,16 @@ String formatMicrosUsd(
   final abs = micros == -0x8000000000000000 ? 0x7fffffffffffffff : micros.abs();
   final dollars = abs ~/ 1000000;
   final rem = abs % 1000000;
-  final String formatted;
-  if (exact) {
-    final frac = rem
-        .toString()
-        .padLeft(6, '0')
-        .replaceFirst(_trailingZerosPattern, '')
-        .padRight(2, '0');
-    formatted = '$sign$symbol$dollars.$frac';
-  } else if (showSubCent && abs > 0 && abs < 10000) {
-    final frac4 = (abs ~/ 100).toString().padLeft(4, '0');
-    formatted = '$sign$symbol$dollars.$frac4';
-  } else {
-    final cents = (rem ~/ 10000).toString().padLeft(2, '0');
-    formatted = '$sign$symbol$dollars.$cents';
-  }
+  final frac = exact
+      ? rem
+            .toString()
+            .padLeft(6, '0')
+            .replaceFirst(_trailingZerosPattern, '')
+            .padRight(2, '0')
+      : showSubCent && abs > 0 && abs < 10000
+      ? (abs ~/ 100).toString().padLeft(4, '0')
+      : (rem ~/ 10000).toString().padLeft(2, '0');
+  final formatted = '$sign$symbol$dollars.$frac';
   return isolateLtr ? bidiIsolateLtr(formatted) : formatted;
 }
 

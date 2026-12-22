@@ -120,10 +120,7 @@ mixin FolioSearchMixin on FolioControllerBase {
     final seq = ++threadStore.searchSeq;
     final trimmed = query.trim();
     final tid = threadStore.activeThread?.id;
-    if (trimmed.isEmpty) {
-      search.clear();
-      return;
-    }
+    if (trimmed.isEmpty) return search.clear();
     final (immediate, immediateIdx) = _publishInlineMatches(
       trimmed,
       ftsHits: const [],

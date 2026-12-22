@@ -192,9 +192,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   ) {
     final t = l10n.t;
     final hasFilters =
-        _selectedProjectId != null ||
-        _selectedRole != null ||
-        _selectedDays != null;
+        (_selectedProjectId ?? _selectedRole ?? _selectedDays) != null;
     return BistreSpacing.xy(14, 8).pad(
       Row(
         key: const ValueKey('global_search_filter_bar'),

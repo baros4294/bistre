@@ -42,8 +42,10 @@ class FolioAsyncPanel<T> extends StatelessWidget {
   final WidgetBuilder emptyBuilder;
   final WidgetBuilder? loadingBuilder;
   final VoidCallback? onRetry;
-  final String? errorMessage, loadingAnnouncement, emptyAnnouncement;
-  final String? errorAnnouncement;
+  final String? errorMessage,
+      loadingAnnouncement,
+      emptyAnnouncement,
+      errorAnnouncement;
   final int skeletonRows;
   final FolioSkeletonStyle skeletonStyle;
   final bool reduceMotionOverride, wrapErrorInSurface;
@@ -75,9 +77,9 @@ class FolioAsyncPanel<T> extends StatelessWidget {
         ],
       ],
     );
-    if (wrapErrorInSurface)
-      return FolioSurface(tone: FolioTone.elevated, child: body);
-    return BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
+    return wrapErrorInSurface
+        ? FolioSurface(tone: FolioTone.elevated, child: body)
+        : BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
   }
 
   @override
