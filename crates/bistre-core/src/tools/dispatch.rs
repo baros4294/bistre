@@ -25,7 +25,8 @@ pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 pub(crate) use crate::tool_call_ids::sanitize_tool_call_id;
 pub(crate) use crate::tools::secret_paths::{
     atomic_write_in_workspace, has_forbidden_tool_path, is_forbidden_secret_path, normalize_rel,
-    open_workspace_file_confined, read_workspace_file_confined, verify_no_reparse_ancestors,
+    open_workspace_file_confined, read_workspace_file_confined, shell_command_targets_secret_path,
+    verify_no_reparse_ancestors,
 };
 pub(crate) use crate::web_tools::tool_web_fetch;
 
@@ -190,17 +191,12 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             ToolRiskTier::Tier1ReversibleEdit
         }
         "shell" => {
-            if let Some(cmd) = args.get("command").and_then(Value::as_str) {
-                let lower = cmd.to_ascii_lowercase();
-                if lower.contains("bistre_vault")
-                    || lower.contains("bistre.sqlite")
-                    || lower.contains("vault.bin")
-                    || lower.contains("id_rsa")
-                    || lower.contains("id_ed25519")
-                    || lower.contains("cryptunprotectdata")
-                {
-                    return ToolRiskTier::Tier3Blocked;
-                }
+            if args
+                .get("command")
+                .and_then(Value::as_str)
+                .is_some_and(shell_command_targets_secret_path)
+            {
+                return ToolRiskTier::Tier3Blocked;
             }
             ToolRiskTier::Tier2ExternalSideEffect
         }
