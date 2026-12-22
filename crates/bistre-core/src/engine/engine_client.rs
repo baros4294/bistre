@@ -165,6 +165,8 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn request_data_wipe() -> ();
             Work Mutating fn cancel_data_wipe() -> bool;
             Reply Idempotent fn data_wipe_pending() -> bool;
+            Work Mutating fn unlock_vault(key_base64: Option<String>) -> bistre_protocol::VaultState;
+            Work Mutating fn reset_vault(confirm: bool, key_base64: Option<String>) -> bistre_protocol::VaultState;
             Work Idempotent fn export_thread(thread_id: String, format: String) -> String;
             Work Mutating fn backup_database(dest_path: String) -> ();
             Reply Idempotent fn storage_stats() -> StorageStats;

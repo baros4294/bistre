@@ -659,41 +659,29 @@ class BistreDesktopHost {
       await file.readAsBytes(),
     );
     debugOnCopyPictureBuffer?.call(buffer);
-    final ui.Image image;
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    ui.Image? image;
     try {
-      final ui.ImageDescriptor descriptor;
       try {
         descriptor = await ui.ImageDescriptor.encoded(buffer);
       } on Exception {
         return false;
       }
-      try {
-        final w = descriptor.width;
-        final h = descriptor.height;
-        final side = w > h ? w : h;
-        final scale = side > kMaxCopiedPictureSidePx
-            ? kMaxCopiedPictureSidePx / side
-            : 1.0;
-        final codec = await descriptor.instantiateCodec(
-          targetWidth: side <= 0
-              ? w
-              : (w * scale).round().clamp(1, kMaxCopiedPictureSidePx),
-          targetHeight: side <= 0
-              ? h
-              : (h * scale).round().clamp(1, kMaxCopiedPictureSidePx),
-        );
-        try {
-          image = (await codec.getNextFrame()).image;
-        } finally {
-          codec.dispose();
-        }
-      } finally {
-        descriptor.dispose();
-      }
-    } finally {
-      buffer.dispose();
-    }
-    try {
+      final w = descriptor.width, h = descriptor.height;
+      final side = w > h ? w : h;
+      final scale = side > kMaxCopiedPictureSidePx
+          ? kMaxCopiedPictureSidePx / side
+          : 1.0;
+      codec = await descriptor.instantiateCodec(
+        targetWidth: side <= 0
+            ? w
+            : (w * scale).round().clamp(1, kMaxCopiedPictureSidePx),
+        targetHeight: side <= 0
+            ? h
+            : (h * scale).round().clamp(1, kMaxCopiedPictureSidePx),
+      );
+      image = (await codec.getNextFrame()).image;
       final rgba = await image.toByteData(
         format: ui.ImageByteFormat.rawStraightRgba,
       );
@@ -708,7 +696,10 @@ class BistreDesktopHost {
         if (png != null) 'png': png.buffer.asUint8List(),
       });
     } finally {
-      image.dispose();
+      image?.dispose();
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer.dispose();
     }
   }
 
