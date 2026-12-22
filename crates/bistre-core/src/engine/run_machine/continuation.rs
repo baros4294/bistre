@@ -74,7 +74,7 @@ impl ContinuationDispatch {
 ///
 /// Evaluates [`plan_continuation`] exactly once per hop and returns the resulting plan.
 #[must_use]
-pub(crate) fn plan_hop_continuation(inputs: &ContinuationInputs<'_>) -> ContinuationPlan {
+pub fn plan_hop_continuation(inputs: &ContinuationInputs<'_>) -> ContinuationPlan {
     plan_continuation(inputs)
 }
 

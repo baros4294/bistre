@@ -12,41 +12,12 @@ use tokio::sync::broadcast;
 use crate::events::emit;
 use crate::replay_policy::{StoredToolCall, StoredToolResult};
 
-/// Canonical read-only observation tools safe to re-run without duplicating side effects.
-const REPLAY_SAFE_TOOLS: [&str; 8] = [
-    "read",
-    "grep",
-    "glob",
-    "diff",
-    "skill_load",
-    "mcp_schema",
-    "history_search",
-    "history_open",
-];
-
-/// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolReplaySafety {
-    /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
-    /// `mcp_schema`, `history_search`, `history_open`): safe to replay without duplicating side effects.
-    ReplaySafe,
-    /// Side-effecting or external (`edit`, `shell`, `web_fetch`, `web_search`, `computer_use`,
-    /// `agent_memory`, `mcp:*`): never auto-replayed after a crash.
-    NonIdempotent,
-}
-
-/// Classifies whether `tool_name` may be safely replayed after an unexpected process crash.
-#[must_use]
-pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
-    if REPLAY_SAFE_TOOLS.contains(&tool_name) {
-        ToolReplaySafety::ReplaySafe
-    } else {
-        ToolReplaySafety::NonIdempotent
-    }
-}
+use bistre_protocol::run_machine::REPLAY_SAFE_TOOLS;
+pub(crate) use bistre_protocol::run_machine::{ToolReplaySafety, classify_tool_replay_safety};
 
 /// Input for [`begin_tool_pre_dispatch`].
-pub(crate) struct ToolPreDispatchInput<'a> {
+#[derive(Debug)]
+pub struct ToolPreDispatchInput<'a> {
     pub run_id: &'a str,
     pub step_index: u32,
     pub call_id: &'a str,
@@ -57,7 +28,8 @@ pub(crate) struct ToolPreDispatchInput<'a> {
 }
 
 /// Outcome of [`begin_tool_pre_dispatch`] when execution may proceed.
-pub(crate) struct ToolPreDispatchOutcome {
+#[derive(Debug)]
+pub struct ToolPreDispatchOutcome {
     /// Persisted `run_steps.id`, or `None` when a replay-safe call proceeded fail-open.
     pub step_id: Option<String>,
     pub replay_safe: bool,
@@ -68,7 +40,7 @@ pub(crate) struct ToolPreDispatchOutcome {
 ///
 /// Fails closed (`Err`) for non-idempotent tools when the pre-dispatch commit fails; fails open
 /// (`Ok` with `step_id: None`) for replay-safe tools.
-pub(crate) fn begin_tool_pre_dispatch(
+pub fn begin_tool_pre_dispatch(
     storage: &StorageHandle,
     input: &ToolPreDispatchInput<'_>,
 ) -> BistreResult<ToolPreDispatchOutcome> {
@@ -102,7 +74,8 @@ pub(crate) fn begin_tool_pre_dispatch(
 }
 
 /// Parameters for [`finish_tool_post_dispatch`].
-pub(crate) struct PostDispatchCommit<'a> {
+#[derive(Debug)]
+pub struct PostDispatchCommit<'a> {
     pub thread_id: &'a str,
     pub run_id: &'a str,
     pub parent_id: &'a str,
@@ -174,7 +147,7 @@ fn build_tool_result_meta(
 /// Atomically commits intent transition, step settlement, `NodeRole::Tool` append, and
 /// `EngineEvent::NodeCommitted` event log entry in one SQLite transaction, then broadcasts
 /// `NodeCommitted` to live subscribers.
-pub(crate) fn finish_tool_post_dispatch(
+pub fn finish_tool_post_dispatch(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     spec: PostDispatchCommit<'_>,

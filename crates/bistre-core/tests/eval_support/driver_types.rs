@@ -1,15 +1,12 @@
 //! Report, trace, and configuration types for [`super::driver::KernelDriver`].
 
+use bistre_core::run_machine::{ContinuationTier, RunMachineState, RunPhase, StreamOutcome};
 use bistre_protocol::{ProviderDialect, RunStatus};
 use serde::{Deserialize, Serialize};
 
-use super::{RunMachineState, RunPhase};
-use crate::engine::continuation_plan::ContinuationTier;
-use crate::wire_stream::StreamOutcome;
-
 /// One recorded transition in a deterministic replay trace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TraceEntry {
+pub(crate) struct TraceEntry {
     pub phase: RunPhase,
     pub status: RunStatus,
     pub step_index: u32,
@@ -20,7 +17,7 @@ pub struct TraceEntry {
 /// Complete deterministic execution transcript and trace returned by
 /// [`super::driver::KernelDriver::run`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KernelRunReport {
+pub(crate) struct KernelRunReport {
     pub final_status: RunStatus,
     pub trace: Vec<TraceEntry>,
     pub request_ids: Vec<String>,
@@ -36,7 +33,7 @@ pub struct KernelRunReport {
     reason = "Mirrors independent provider continuation feature flags."
 )]
 #[derive(Debug, Clone)]
-pub struct KernelContinuationConfig {
+pub(crate) struct KernelContinuationConfig {
     pub dialect: ProviderDialect,
     pub store_enabled: bool,
     pub background_long_decode: bool,
@@ -73,7 +70,10 @@ pub(super) struct DriverLoopState {
 }
 
 impl DriverLoopState {
-    pub(super) fn new(config: super::RunMachineConfig, parent_id: String) -> Self {
+    pub(super) fn new(
+        config: bistre_core::run_machine::RunMachineConfig,
+        parent_id: String,
+    ) -> Self {
         Self {
             machine: RunMachineState::new(config),
             parent_id,

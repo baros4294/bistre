@@ -12,7 +12,6 @@ use bistre_core::InProcessEngine;
 use bistre_core::run_machine::continuation::{
     ContinuationDispatch, materialize_continuation_dispatch,
 };
-use bistre_core::run_machine::driver::{KernelContinuationConfig, KernelRunReport};
 use bistre_core::run_machine::recovery::consume_boot_recovery_report;
 use bistre_core::run_machine::transitions::{transition_agent_run, validate_run_status_transition};
 use bistre_core::run_machine::{
@@ -26,6 +25,7 @@ use bistre_protocol::{
     ToolRiskTier,
 };
 use bistre_storage::{AgentRunUpdate, AtomicToolPreDispatch, ToolIntentState};
+use eval_support::driver::{KernelContinuationConfig, KernelRunReport};
 use eval_support::{
     ContinuationFixture, EvalResult, PrefetchFixture, RecoveryFixture, RunFixture, build_turns,
     create_eval_run, load_fixture, make_driver, parse_dialect, setup_storage_and_thread,

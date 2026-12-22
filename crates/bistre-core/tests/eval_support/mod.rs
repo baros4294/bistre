@@ -1,13 +1,13 @@
 //! Shared fixture definitions and deterministic test ports for `agent_replay_eval`.
 
+pub(crate) mod driver;
+mod driver_types;
+pub(crate) mod ports;
+
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bistre_core::run_machine::driver::{KernelContinuationConfig, KernelDriver};
-use bistre_core::run_machine::ports::{
-    LlmStepRequest, LlmTransport, ManualClock, SequentialIdGen, ToolExecutionOutput, ToolRuntime,
-};
 use bistre_core::run_machine::{ContinuationPlan, FinishKind, StoredToolCall, StreamOutcome};
 use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRole,
@@ -16,6 +16,11 @@ use bistre_protocol::{
 use bistre_storage::{CreateAgentRunParams, StorageHandle};
 use serde::Deserialize;
 use tokio::sync::{Mutex, broadcast};
+
+use driver::{KernelContinuationConfig, KernelDriver};
+use ports::{
+    LlmStepRequest, LlmTransport, ManualClock, SequentialIdGen, ToolExecutionOutput, ToolRuntime,
+};
 
 pub(crate) type EvalResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

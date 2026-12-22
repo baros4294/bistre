@@ -1,11 +1,43 @@
-//! Pure state, event, and effect data structures for [`super::AgentRunMachine`].
+//! Pure state, event, effect, and tool replay safety data structures for [`super::AgentRunMachine`].
 
-use bistre_protocol::{DiagnosticKey, MoneyMicros, RunStatus};
 use serde::{Deserialize, Serialize};
 
-use crate::continuation::IncompleteReason;
-use crate::engine::continuation_plan::ContinuationPlan;
-use crate::replay_policy::StoredToolCall;
+use super::continuation_types::{ContinuationPlan, IncompleteReason};
+use crate::replay_types::StoredToolCall;
+use crate::{DiagnosticKey, MoneyMicros, RunStatus};
+
+/// Canonical read-only observation tools safe to re-run without duplicating side effects.
+pub const REPLAY_SAFE_TOOLS: [&str; 8] = [
+    "read",
+    "grep",
+    "glob",
+    "diff",
+    "skill_load",
+    "mcp_schema",
+    "history_search",
+    "history_open",
+];
+
+/// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolReplaySafety {
+    /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
+    /// `mcp_schema`, `history_search`, `history_open`): safe to replay without duplicating side effects.
+    ReplaySafe,
+    /// Side-effecting or external (`edit`, `shell`, `web_fetch`, `web_search`, `computer_use`,
+    /// `agent_memory`, `mcp:*`): never auto-replayed after a crash.
+    NonIdempotent,
+}
+
+/// Classifies whether `tool_name` may be safely replayed after an unexpected process crash.
+#[must_use]
+pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
+    if REPLAY_SAFE_TOOLS.contains(&tool_name) {
+        ToolReplaySafety::ReplaySafe
+    } else {
+        ToolReplaySafety::NonIdempotent
+    }
+}
 
 /// Whether a run is a top-level user conversation run or a delegated subagent helper run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

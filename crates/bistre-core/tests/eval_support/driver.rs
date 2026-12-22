@@ -4,34 +4,33 @@
 use std::sync::Arc;
 
 use bistre_protocol::{
-    BistreResult, EngineEvent, NodeRecord, NodeRole, RunStatus, RunStepKind, ToolRiskTier,
+    BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStatus, RunStepKind,
+    ToolRiskTier,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState, ToolStepSettlement};
 use serde_json::json;
 use tokio::sync::broadcast;
 
-use super::continuation::{
+use bistre_core::run_machine::continuation::{
     ContinuationDispatch, materialize_continuation_dispatch, plan_hop_continuation,
 };
+use bistre_core::run_machine::transitions::{
+    apply_run_metadata_update, transition_agent_run_and_emit,
+};
+use bistre_core::run_machine::{
+    AgentRunMachine, ContinuationInputs, ContinuationTier, MAX_AUTO_CONTINUATIONS,
+    PostDispatchCommit, RunEffect, RunEvent, RunMachineConfig, RunPhase, StoredToolCall,
+    StreamHopResult, StreamOutcome, ToolBatchResult, ToolPreDispatchInput, TurnOriginMeta,
+    begin_tool_pre_dispatch, classify_incomplete, finish_tool_post_dispatch,
+    record_hop_segment_and_stitch,
+};
+
 use super::driver_types::{DriverLoopState, tier_label};
-pub use super::driver_types::{KernelContinuationConfig, KernelRunReport, TraceEntry};
+pub(crate) use super::driver_types::{KernelContinuationConfig, KernelRunReport};
 use super::ports::{Clock, IdGen, LlmStepRequest, LlmTransport, ToolRuntime};
-use super::transitions::{apply_run_metadata_update, transition_agent_run_and_emit};
-use super::{
-    AgentRunMachine, RunEffect, RunEvent, RunMachineConfig, RunPhase, StreamHopResult,
-    ToolBatchResult,
-};
-use crate::continuation::{MAX_AUTO_CONTINUATIONS, classify_incomplete};
-use crate::durability::{
-    PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
-};
-use crate::engine::continuation_plan::{ContinuationInputs, ContinuationTier};
-use crate::engine::continuation_segments::record_hop_segment_and_stitch;
-use crate::providers::StreamOutcome;
-use crate::replay_policy::{StoredToolCall, TurnOriginMeta};
 
 /// Deterministic kernel driver parameterized by injected runtime ports.
-pub struct KernelDriver<C, I, L, T> {
+pub(crate) struct KernelDriver<C, I, L, T> {
     pub storage: Arc<StorageHandle>,
     pub events_tx: broadcast::Sender<EngineEvent>,
     pub clock: C,
@@ -52,7 +51,7 @@ impl<C, I, L, T> std::fmt::Debug for KernelDriver<C, I, L, T> {
 impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, T> {
     /// Drives a run from initial `Preparing` state to terminal completion using only
     /// [`AgentRunMachine::step`] and the injected ports.
-    pub async fn run(
+    pub(crate) async fn run(
         &self,
         config: RunMachineConfig,
         initial_parent_id: String,
@@ -113,10 +112,12 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
                     Box::pin(self.execute_effects(st, follow_effects)).await?;
                 }
                 RunEffect::EmitDiagnostic { key, detail_code } => {
-                    crate::events::emit(
-                        &self.events_tx,
-                        EngineEvent::DiagnosticRaised { key, detail_code },
-                    );
+                    if let Err(err) = self
+                        .events_tx
+                        .send(EngineEvent::DiagnosticRaised { key, detail_code })
+                    {
+                        tracing::debug!(%err, "no diagnostic event subscribers");
+                    }
                 }
                 RunEffect::FinalizeRun {
                     final_status,
@@ -173,8 +174,8 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
         st: &mut DriverLoopState,
         request_id: String,
         idempotency_key: String,
-        step_index: u32,
-        continuation: Option<crate::engine::continuation_plan::ContinuationPlan>,
+        _step_index: u32,
+        continuation: Option<bistre_core::run_machine::ContinuationPlan>,
     ) -> BistreResult<()> {
         st.request_ids.push(request_id.clone());
         let step_rec = self.storage.record_run_step(
@@ -183,7 +184,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
             RunStepKind::LlmCall,
             self.continuation_cfg.model_id.clone(),
             ToolRiskTier::Tier0ReadOnly,
-            idempotency_key.clone(),
+            idempotency_key,
             "running".to_owned(),
             json!({ "request_id": request_id }).to_string(),
             "{}".to_owned(),
@@ -206,12 +207,6 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
             }
         }
         let req = LlmStepRequest {
-            run_id: st.machine.config.run_id.clone(),
-            thread_id: st.machine.config.thread_id.clone(),
-            step_index,
-            request_id: request_id.clone(),
-            idempotency_key,
-            history,
             continuation: continuation.clone(),
         };
         let outcome = self.llm.stream_step(&req).await;
@@ -227,7 +222,21 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
                     json!({ "error": err.key.as_key() }).to_string(),
                     0,
                 )?;
-                let retryable = crate::turn_context::is_auto_retryable(&err);
+                let retryable = match err.key {
+                    DiagnosticKey::ProviderRateLimited
+                    | DiagnosticKey::ProviderStreamInterrupted => true,
+                    DiagnosticKey::ProviderRequestFailed => {
+                        err.detail_code.as_deref().is_some_and(|d| {
+                            d == "connect"
+                                || d.contains("transient")
+                                || d.starts_with("http_5")
+                                || d.starts_with("http_408")
+                                || d.starts_with("http_409")
+                                || d.starts_with("http_425")
+                        })
+                    }
+                    _ => false,
+                };
                 let (next, follow) = AgentRunMachine::step(
                     st.machine.clone(),
                     RunEvent::StreamFailed {
@@ -248,7 +257,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
         st: &mut DriverLoopState,
         step_rec_id: &str,
         res: StreamOutcome,
-        active_plan: Option<&crate::engine::continuation_plan::ContinuationPlan>,
+        active_plan: Option<&bistre_core::run_machine::ContinuationPlan>,
     ) -> BistreResult<()> {
         self.storage.complete_run_step(
             step_rec_id.to_owned(),
@@ -371,7 +380,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
         call: &StoredToolCall,
     ) -> BistreResult<(String, bool)> {
         st.machine.run_step_seq = st.machine.run_step_seq.saturating_add(1);
-        let risk = crate::tools::classify_tool_risk(&call.name, &json!({}));
+        let risk = bistre_core::classify_tool_risk(&call.name, &json!({}));
         let pre = begin_tool_pre_dispatch(
             &self.storage,
             &ToolPreDispatchInput {

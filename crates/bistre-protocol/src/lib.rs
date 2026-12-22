@@ -18,6 +18,7 @@ pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
 };
+pub mod finish;
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;
@@ -30,12 +31,15 @@ mod prompts;
 pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, PromptTemplateRecord};
 mod queries;
 mod records;
+pub mod replay_types;
 mod rewind;
 mod rpc_meta;
+pub mod run_machine;
 mod search_filter;
 mod settings;
 pub mod spend;
 pub mod stage_handoff;
+pub mod stream_stitch;
 mod subagent;
 mod sync;
 mod text_utils;
