@@ -67,16 +67,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     super.dispose();
   }
 
-  void _clearHits() => setState(() {
-    _hits = const <EngineSearchHit>[];
+  void _setHits(List<EngineSearchHit> hits) => setState(() {
+    _hits = hits;
     selectedIndex = 0;
   });
 
   void _scheduleSearch() {
     _debounce?.cancel();
     if (!_canDispatch(queryController.text.trim())) {
-      _searchSeq++;
-      _clearHits();
+      unawaited(_runSearch());
       return;
     }
     _debounce = Timer(_kDebounce, () => unawaited(_runSearch()));
@@ -87,7 +86,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     final q = queryController.text.trim();
     final seq = ++_searchSeq;
     if (!_canDispatch(q)) {
-      if (mounted) _clearHits();
+      if (mounted) _setHits(const <EngineSearchHit>[]);
       return;
     }
     final createdAfterMs = _selectedDays == null
@@ -101,10 +100,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       createdAfterMs: createdAfterMs,
     );
     if (!mounted || seq != _searchSeq) return;
-    setState(() {
-      _hits = hits;
-      selectedIndex = 0;
-    });
+    _setHits(hits);
   }
 
   void _activateHit(EngineSearchHit hit) {
@@ -220,12 +216,13 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   ) {
     final trimmed = queryController.text.trim();
     if (!_canDispatch(trimmed)) {
-      final key = trimmed.isEmpty
-          ? L10nKey.searchEmptyPrompt
-          : L10nKey.searchMinCharsPrompt;
       return (const EdgeInsetsDirectional.all(BistreSpacing.s24)).pad(
         InkText.compact(
-          l10n.t(key),
+          l10n.t(
+            trimmed.isEmpty
+                ? L10nKey.searchEmptyPrompt
+                : L10nKey.searchMinCharsPrompt,
+          ),
           color: theme.inkMuted,
           textAlign: TextAlign.center,
         ),

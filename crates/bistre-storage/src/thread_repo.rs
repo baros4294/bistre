@@ -513,11 +513,11 @@ impl StorageHandle {
                     BistreError::with_detail(DiagnosticKey::StorageNotFound, "not_a_compaction_node")
                 })?;
             crate::schema_v22::sync_node_cjk_update_by_id(tx, &thread_id, &node_id, &content)?;
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
                 params![now, &thread_id],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(node)
         })
     }
@@ -635,20 +635,12 @@ impl StorageHandle {
                 "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
                 [&thread_id],
             )?;
-            tx.execute("DELETE FROM doomed_nodes", [])
-                .map_err(map_sqlite_err)?;
-            if head_gone {
-                tx.execute(
-                    "UPDATE threads SET active_head_node_id = ?1 WHERE id = ?2",
-                    params![&parent_id, &thread_id],
-                )
-                .map_err(map_sqlite_err)?;
-            }
-            tx.execute(
-                "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
-                params![now, &thread_id],
-            )
-            .map_err(map_sqlite_err)?;
+            exec_cached(&tx, "DELETE FROM doomed_nodes", [])?;
+            exec_cached(
+                &tx,
+                "UPDATE threads SET active_head_node_id = CASE WHEN ?1 THEN ?2 ELSE active_head_node_id END, updated_at_ms = ?3 WHERE id = ?4",
+                params![head_gone, &parent_id, now, &thread_id],
+            )?;
             commit_node_delete_tx(tx, true)
         })?;
         self.finish_node_delete(removed_nodes);
