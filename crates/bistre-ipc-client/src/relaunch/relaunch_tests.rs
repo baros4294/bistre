@@ -86,6 +86,8 @@ async fn handle_mock_connection<S>(
             node_count: 0,
             active_runs: 0,
             status_key: DiagnosticKey::Ok,
+            vault_state: bistre_protocol::VaultState::Unlocked,
+            vault_detail: None,
         };
         let Ok(payload) = serde_json::to_value(snap) else {
             return;

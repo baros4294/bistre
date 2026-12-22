@@ -28,14 +28,15 @@ struct BistreTray {
 impl BistreTray {
     fn from_runtime(runtime: &Arc<TrayRuntime>, labels: TrayLabels) -> Self {
         let (width, height, data) = fallback_argb32_icon_24();
+        let icon = ksni::Icon {
+            width,
+            height,
+            data,
+        };
         Self {
             runtime: Arc::clone(runtime),
             labels,
-            icon_pixmap: vec![ksni::Icon {
-                width,
-                height,
-                data,
-            }],
+            icon_pixmap: vec![icon],
         }
     }
 
@@ -222,14 +223,8 @@ pub(crate) fn spawn_linux_tray_task(
                 () = tray_stop.notified() => break,
             }
         }
-        reconcile_tray_with(
-            &backend,
-            &runtime.tray_active,
-            false,
-            TrayLabels::default(),
-            &mut handle,
-        )
-        .await;
+        let off = TrayLabels::default();
+        reconcile_tray_with(&backend, &runtime.tray_active, false, off, &mut handle).await;
     })
 }
 

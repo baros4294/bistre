@@ -413,7 +413,10 @@ void main() {
     });
 
     // Non-Android never invokes the channel.
-    expect(await obtainAndroidVaultKey(isAndroidOverride: false), isNull);
+    expect(
+      await obtainAndroidVaultKey(isAndroidOverride: false),
+      isA<AndroidVaultKeyNotApplicable>(),
+    );
 
     // Success returns key bytes from obtainDataKey.
     messenger.setMockMethodCallHandler(vaultChannel, (call) async {
@@ -423,17 +426,25 @@ void main() {
     });
     final key = await obtainAndroidVaultKey(isAndroidOverride: true);
     expect(invoked, 1);
-    expect(key, Uint8List.fromList(<int>[1, 2, 3, 4]));
+    expect(
+      (key as AndroidVaultKeyReady).bytes,
+      Uint8List.fromList(<int>[1, 2, 3, 4]),
+    );
 
-    // PlatformException and MissingPluginException return null.
+    // PlatformException and MissingPluginException return typed failures.
     messenger.setMockMethodCallHandler(
       vaultChannel,
       (_) async => throw PlatformException(code: 'vault_key', message: 'bad'),
     );
-    expect(await obtainAndroidVaultKey(isAndroidOverride: true), isNull);
+    final err = await obtainAndroidVaultKey(isAndroidOverride: true);
+    expect((err as AndroidVaultKeyFailure).code, 'vault_key');
 
     messenger.setMockMethodCallHandler(vaultChannel, null);
-    expect(await obtainAndroidVaultKey(isAndroidOverride: true), isNull);
+    final missing = await obtainAndroidVaultKey(isAndroidOverride: true);
+    expect(
+      (missing as AndroidVaultKeyFailure).code,
+      'vault_key_channel_missing',
+    );
 
     // wipeVaultKeyBytes zeroes mutable buffers and tolerates null, empty, and unmodifiable views.
     wipeVaultKeyBytes(null);
