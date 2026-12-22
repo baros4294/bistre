@@ -272,12 +272,11 @@ class _FolioComposerState extends State<FolioComposer> {
 
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) => buildComposerTriggerItems(
     prefix: _triggerPrefix,
     query: _triggerQuery,
     l10n: l10n,
-    ctrl: ctrl,
+    ctrl: widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -299,7 +298,7 @@ class _FolioComposerState extends State<FolioComposer> {
           _imeGuard.recentlyEndedComposing()) {
         return;
       }
-      final items = _buildTriggerItems(l10n, widget.controller);
+      final items = _buildTriggerItems(l10n);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -345,7 +344,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -429,7 +428,7 @@ class _FolioComposerState extends State<FolioComposer> {
           return KeyEventResult.handled;
         }
         if (_triggerPrefix.isEmpty) return KeyEventResult.ignored;
-        final items = _buildTriggerItems(l10n, ctrl);
+        final items = _buildTriggerItems(l10n);
         if (items.isEmpty) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.escape:
@@ -625,7 +624,7 @@ class _FolioComposerState extends State<FolioComposer> {
                             ListenableBuilder(
                               listenable: ctrl.catalog,
                               builder: (context, _) {
-                                final items = _buildTriggerItems(l10n, ctrl);
+                                final items = _buildTriggerItems(l10n);
                                 if (items.isEmpty)
                                   return const SizedBox.shrink();
                                 final safeIdx = _triggerSelectedIndex.clamp(
@@ -839,7 +838,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               controller: ctrl,
                                             ),
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              liveButton(),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
