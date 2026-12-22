@@ -66,6 +66,8 @@ fn is_work_rpc(method: &str) -> bool {
             | "import_chats_zip"
             | "request_data_wipe"
             | "cancel_data_wipe"
+            | "unlock_vault"
+            | "reset_vault"
             | "export_thread"
             | "export_wallet_ledger"
             | "backup_database"
