@@ -438,7 +438,6 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
       ),
       child: FolioFadeSlide(
         beginOffset: Offset(0, p.openBelow ? -0.05 : 0.05),
-        fade: false,
         reduceMotionOverride: widget.reduceMotionOverride,
         child: BistreOverlayFocusTrap(
           focusScopeNode: _scope,
