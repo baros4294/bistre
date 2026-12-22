@@ -118,7 +118,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       color: theme.bgCanvas,
       child: FolioFadeSlide(
         beginOffset: const Offset(0, 0.015),
-        fade: false,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -179,7 +178,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                             child: FolioFadeSlide(
                               key: ValueKey<SettingsTab>(ctrl.settingsTab),
                               beginOffset: const Offset(0, 0.012),
-                              fade: false,
                               reduceMotionOverride: ctrl.reduceMotionOverride,
                               child: buildActivePage(ctrl, ctrl.settingsTab),
                             ),

@@ -302,7 +302,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 onKeyEvent: (_, e) => _handleMapKey(entries, e, rowExtent),
                 child: FolioFadeSlide(
                   beginOffset: const Offset(0.04, 0),
-                  fade: false,
                   reduceMotionOverride: widget.reduceMotionOverride,
                   child:
                       FolioSurface(
