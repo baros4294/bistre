@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::agent::subagent::profiles::{
     ChildCapabilities, SubagentIsolation, SubagentProfile, attenuate_capabilities,
-    load_subagent_profile, sanitize_blind_verifier_prompt,
+    load_subagent_profile,
 };
 use crate::agent::subagent::runner::run_helper_task;
 use crate::agent::subagent::runtime::{
@@ -30,9 +30,10 @@ use crate::agent::subagent::runtime::{
 use crate::agent::subagent::scheduler::{BuildCommandEnv, HostResources};
 use crate::agent_tools::ActiveToolCatalog;
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
+use crate::compaction::{StageHandoffLedgers, prepare_subagent_handoff};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
-use crate::subagents::{cap_subagent_summary, format_helper_results};
+use crate::subagents::{cap_subagent_summary, format_helper_results, join_in_order};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -45,6 +46,7 @@ pub(crate) struct HelperConfig {
     pub(crate) system_prompt: String,
     pub(crate) max_steps: u32,
     pub(crate) build_env: Option<BuildCommandEnv>,
+    pub(crate) handoff_ledgers: StageHandoffLedgers,
     pub(crate) initial_cost: MoneyMicros,
     pub(crate) deadline: Option<Duration>,
 }
@@ -98,25 +100,7 @@ pub(crate) fn schema() -> Value {
         "description": format!(
             "Start up to {MAX_HELPERS} subagent helpers in parallel. Defaults to the read-only 'explore' profile; select 'worker' for isolated git worktree edits, 'verifier' for blind read-only verification, or a custom .agents/agents/<name>.md profile."
         ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "tasks": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "One self-contained instruction per helper."
-                },
-                "profile": {
-                    "type": "string",
-                    "description": "Subagent profile slug: 'explore' (default, read-only), 'verifier' (blind read-only), 'worker' (read-write in isolated git worktree), or a custom .agents/agents/<name>.md slug."
-                },
-                "background": {
-                    "type": "boolean",
-                    "description": "When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."
-                }
-            },
-            "required": ["tasks"]
-        }
+        "parameters": serde_json::from_str::<Value>(r#"{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"string"},"description":"One self-contained instruction per helper."},"profile":{"type":"string","description":"Subagent profile slug: 'explore' (default, read-only), 'verifier' (blind read-only), 'worker' (read-write in isolated git worktree), or a custom .agents/agents/<name>.md slug."},"background":{"type":"boolean","description":"When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."},"solved_locked":{"type":"array","items":{"type":"string"},"description":"Optional verified facts, locked decisions, or constraints for helpers to preserve."},"dismissed":{"type":"array","items":{"type":"string"},"description":"Optional ruled-out approaches or working-as-intended items helpers should not repeat."}},"required":["tasks"]}"#).unwrap_or(Value::Null)
     })
 }
 
@@ -187,14 +171,8 @@ pub(crate) async fn run_helpers(
         parent_depth,
         &profile,
     )?;
-    let tasks: Vec<String> = if profile.blind_verifier {
-        tasks
-            .into_iter()
-            .map(|t| sanitize_blind_verifier_prompt(&t, &[]))
-            .collect()
-    } else {
-        tasks
-    };
+    let (tasks, handoff_ledgers) =
+        prepare_subagent_handoff(storage, thread_id, args, profile.blind_verifier, tasks);
     let host_resources = HostResources::probe_live();
     let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let build_env = services.subagent_scheduler.build_env(host_resources);
@@ -213,6 +191,7 @@ pub(crate) async fn run_helpers(
         system_prompt,
         max_steps: caps.max_steps,
         build_env: Some(build_env),
+        handoff_ledgers,
         initial_cost: MoneyMicros::ZERO,
         deadline: None,
     };
@@ -327,17 +306,31 @@ pub(crate) async fn run_helpers(
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
-    Ok(ToolExecutionOutput {
+    Ok(delegate_tool_output(
+        any_ok,
+        format!("{} helpers reported", tasks.len()),
+        text,
+        started,
+    ))
+}
+
+fn delegate_tool_output(
+    ok: bool,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
         tool_name: "agent_delegate".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: any_ok,
-        summary: format!("{} helpers reported", tasks.len()),
-        output_text: text,
+        ok,
+        summary,
+        output_text,
         diff_text: None,
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         media_attachments: Vec::new(),
-    })
+    }
 }
 
 struct BgHelperJob {
@@ -494,20 +487,15 @@ fn launch_background_helpers(
         }));
         lines.push(format!("- {display_id} ({title})"));
     }
-    ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("{} background helpers started", lines.len()),
-        output_text: format!(
+    delegate_tool_output(
+        true,
+        format!("{} background helpers started", lines.len()),
+        format!(
             "Background subagents launched:\n{}\n\nEnd your turn now without polling; Bistre will wake you automatically with their summaries when they finish.",
             lines.join("\n")
         ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+        started,
+    )
 }
 
 #[expect(
@@ -656,30 +644,10 @@ pub(crate) fn finish_helper_run_record(
     (bg_status, summary_text)
 }
 
-/// Runs every future concurrently and returns their outputs in input order.
-async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
-    let mut set: Vec<std::pin::Pin<Box<F>>> = futures.map(Box::pin).collect();
-    let mut done: Vec<Option<F::Output>> = (0..set.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut pending = false;
-        for (slot, fut) in done.iter_mut().zip(set.iter_mut()) {
-            if slot.is_none() {
-                match fut.as_mut().poll(cx) {
-                    std::task::Poll::Ready(out) => *slot = Some(out),
-                    std::task::Poll::Pending => pending = true,
-                }
-            }
-        }
-        if pending {
-            std::task::Poll::Pending
-        } else {
-            std::task::Poll::Ready(())
-        }
-    })
-    .await;
-    done.into_iter().flatten().collect()
-}
-
 #[cfg(test)]
 #[path = "delegate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "subagent/handoff_delegate_tests.rs"]
+mod handoff_tests;

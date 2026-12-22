@@ -21,9 +21,11 @@ use crate::agent::subagent::tool_exec::{
     stream_with_combined_cancel,
 };
 use crate::agent_tools::ActiveToolCatalog;
+use crate::compaction::{compact_subagent_history_summary, format_subagent_task_prompt};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
-use crate::replay_policy::StoredToolResult;
+use crate::providers::StreamRequestOptions;
+use crate::replay_policy::{ReplayContext, StoredToolCall, StoredToolResult};
 
 const HELPER_WALL_CLOCK_DEADLINE: Duration = Duration::from_mins(10);
 const MAX_MAILBOX_DRAIN_PER_STEP: usize = 8;
@@ -70,11 +72,10 @@ pub(crate) async fn run_helper_task(
         child_run_id,
         index,
     };
-    let history = vec![helper.node(NodeRole::User, task.to_owned(), None)];
-    if let Some(first) = history.first() {
-        helper.persist_transcript_node(first, 0);
-    }
-    helper.run_loop(history, 0).await
+    let prompt = format_subagent_task_prompt(task, &helper.cfg.handoff_ledgers);
+    let first = helper.node(NodeRole::User, prompt, None);
+    helper.persist_transcript_node(&first, 0);
+    helper.run_loop(vec![first], 0).await
 }
 
 /// Entry point used by `ControlCtx::continue_run` to resume a hydrated subagent history.
@@ -97,7 +98,7 @@ pub(crate) async fn run_helper_with_history(
     history: Vec<NodeRecord>,
     start_step: u32,
 ) -> HelperRunOutcome {
-    let helper = Helper {
+    Helper {
         storage,
         services,
         events_tx,
@@ -109,8 +110,9 @@ pub(crate) async fn run_helper_with_history(
         sub_run_id,
         child_run_id,
         index,
-    };
-    helper.run_loop(history, start_step).await
+    }
+    .run_loop(history, start_step)
+    .await
 }
 
 struct Helper<'a> {
@@ -289,8 +291,7 @@ impl Helper<'_> {
             self.drain_mailbox(history, step);
             if history.len() > 24 {
                 let keep_tail = history.split_off(history.len().saturating_sub(10));
-                let refs: Vec<&NodeRecord> = history.iter().collect();
-                let summary = crate::compaction::synthesize_local_summary(&refs);
+                let summary = compact_subagent_history_summary(history, &self.cfg.handoff_ledgers);
                 *history = vec![self.node(NodeRole::User, summary, None)];
                 history.extend(keep_tail);
             }
@@ -328,7 +329,7 @@ impl Helper<'_> {
                 (Some(r), est)
             };
             let cache_seed = format!("{}:subagent:{child_scope}", self.thread_id);
-            let replay_ctx = crate::replay_policy::ReplayContext::new(
+            let replay_ctx = ReplayContext::new(
                 provider.dialect,
                 &provider.id,
                 model,
@@ -343,7 +344,7 @@ impl Helper<'_> {
                     None,
                 ));
             }
-            let options = crate::providers::StreamRequestOptions {
+            let options = StreamRequestOptions {
                 replay_ctx: Some(&replay_ctx),
                 tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
                 allow_insecure_http: adv.allow_insecure_http,
@@ -352,7 +353,7 @@ impl Helper<'_> {
                 disable_legacy_fallback: !adv.use_legacy_fallback,
                 extra_headers: overrides.headers.clone(),
                 extra_body_fields: overrides.body_fields.clone(),
-                ..crate::providers::StreamRequestOptions::default()
+                ..StreamRequestOptions::default()
             };
             let helper_gen = GenerationParams {
                 reasoning_effort: bistre_protocol::ReasoningEffort::Low,
@@ -439,7 +440,7 @@ impl Helper<'_> {
     async fn append_tool_results(
         &self,
         history: &mut Vec<NodeRecord>,
-        calls: Vec<crate::replay_policy::StoredToolCall>,
+        calls: Vec<StoredToolCall>,
         step_index: u32,
         combined_cancel: &Arc<AtomicBool>,
         child_stop: &Arc<AtomicBool>,

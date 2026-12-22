@@ -21,7 +21,8 @@ use crate::agent::delegate::{
     HelperConfig, HelperContext, build_child_catalog, finish_helper_run_record,
 };
 use crate::agent::subagent::profiles::{
-    SubagentIsolation, attenuate_capabilities, load_subagent_profile,
+    ChildCapabilities, SubagentIsolation, SubagentProfile, attenuate_capabilities,
+    load_subagent_profile,
 };
 use crate::agent::subagent::runner::run_helper_with_history;
 use crate::agent::subagent::scheduler::{EnvProbeStatus, HostResources};
@@ -287,10 +288,7 @@ async fn finish_resumed_run(
 fn resolve_resume_profile_and_caps(
     env: &SubagentResumeEnv,
     run: &AgentRunRecord,
-) -> BistreResult<(
-    crate::agent::subagent::profiles::SubagentProfile,
-    crate::agent::subagent::profiles::ChildCapabilities,
-)> {
+) -> BistreResult<(SubagentProfile, ChildCapabilities)> {
     let profile_slug = run.profile_name.as_deref().unwrap_or("explore");
     let profile = load_subagent_profile(profile_slug, env.catalog.workspace_root.as_deref())?;
     let parent_tool_names: Vec<String> = env
@@ -300,13 +298,9 @@ fn resolve_resume_profile_and_caps(
         .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
         .collect();
     let parent_mode = match env.storage.get_thread(&run.thread_id) {
-        Ok(Some(t)) => t.mode,
-        Ok(None) => ThreadMode::Act,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "failed to read thread mode for resume"
-            );
+        Ok(t) => t.map_or(ThreadMode::Act, |t| t.mode),
+        Err(e) => {
+            tracing::warn!(key = e.key.as_key(), "read thread mode failed");
             ThreadMode::Act
         }
     };
@@ -386,8 +380,8 @@ fn build_resume_helper_config(
     env: &SubagentResumeEnv,
     run: &AgentRunRecord,
     parent_run_id: &str,
-    profile: crate::agent::subagent::profiles::SubagentProfile,
-    caps: &crate::agent::subagent::profiles::ChildCapabilities,
+    profile: SubagentProfile,
+    caps: &ChildCapabilities,
 ) -> (String, HelperConfig) {
     let build_env = env
         .services
@@ -407,10 +401,18 @@ fn build_resume_helper_config(
         .max_steps
         .max(caps.max_steps)
         .max(run.step_index.saturating_add(1));
+    let (_, handoff_ledgers) = crate::compaction::prepare_subagent_handoff(
+        &env.storage,
+        &run.thread_id,
+        &Value::Null,
+        profile.blind_verifier,
+        Vec::new(),
+    );
     let cfg = HelperConfig {
         system_prompt,
         max_steps,
         build_env: Some(build_env),
+        handoff_ledgers,
         initial_cost: run.cost_micros,
         deadline: None,
     };
