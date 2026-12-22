@@ -533,6 +533,10 @@ async fn generate(
     Ok((media, None))
 }
 
+fn req_err(detail: impl Into<String>) -> BistreError {
+    fail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
 /// Starts a video job and keeps it (`media_jobs`) until its turn resolves it.
 async fn submit_video_job(
     turn: &MediaTurn<'_>,
@@ -584,14 +588,8 @@ async fn submit_video_job(
             Err(err) => return Err(err),
         }
     }
-    let (api, reply) = started.ok_or_else(|| {
-        fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_video_api_missing",
-        )
-    })?;
-    let job = crate::media_wire::job_id(&reply)
-        .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "media_job_id_missing"))?;
+    let (api, reply) = started.ok_or_else(|| req_err("media_video_api_missing"))?;
+    let job = crate::media_wire::job_id(&reply).ok_or_else(|| req_err("media_job_id_missing"))?;
     let kept = crate::media_jobs::keep(
         turn.storage,
         crate::media_jobs::VideoJob {
@@ -627,10 +625,7 @@ async fn await_video_job(
     let deadline = tokio::time::Instant::now() + VIDEO_JOB_DEADLINE;
     while state == JobState::Pending {
         if tokio::time::Instant::now() >= deadline {
-            return Err(fail(
-                DiagnosticKey::ProviderRequestFailed,
-                "media_job_timeout",
-            ));
+            return Err(req_err("media_job_timeout"));
         }
         tokio::time::sleep(VIDEO_POLL_INTERVAL).await;
         let status = send_json(
@@ -658,14 +653,8 @@ async fn await_video_job(
             let files = download_all(turn, base, media).await?;
             Ok((files, cost_micros.map(MoneyMicros::from_micros)))
         }
-        JobState::Failed(reason) => Err(fail(
-            DiagnosticKey::ProviderRequestFailed,
-            format!("media_job_failed;reason={reason}"),
-        )),
-        JobState::Pending => Err(fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_job_timeout",
-        )),
+        JobState::Failed(reason) => Err(req_err(format!("media_job_failed;reason={reason}"))),
+        JobState::Pending => Err(req_err("media_job_timeout")),
     }
 }
 

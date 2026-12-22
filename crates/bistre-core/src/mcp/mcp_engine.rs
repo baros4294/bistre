@@ -18,50 +18,16 @@ use crate::mcp_era::{
 use crate::process_util::is_blocked_overlay_env_key;
 
 /// Long CLI flags (case-insensitive) whose value argument must be redacted on export (`A-001`).
-const SECRET_LONG_FLAGS: &[&str] = &[
-    "--token",
-    "--api-key",
-    "--apikey",
-    "--password",
-    "--passwd",
-    "--passphrase",
-    "--secret",
-    "--client-secret",
-    "--access-token",
-    "--refresh-token",
-    "--auth",
-    "--auth-token",
-    "--authorization",
-    "--bearer",
-    "--header",
-    "--env",
-    "--key",
-    "--private-key",
-    "--pat",
-    "--cookie",
-];
+const SECRET_LONG_FLAGS: &str = "--token --api-key --apikey --password --passwd --passphrase --secret --client-secret --access-token --refresh-token --auth --auth-token --authorization --bearer --header --env --key --private-key --pat --cookie";
 
 /// Short CLI flags (case-sensitive) whose value argument must be redacted on export (`A-001`).
 const SECRET_SHORT_FLAGS: &[&str] = &["-k", "-p", "-e", "-H"];
 
 fn is_sensitive_key_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [
-        "key",
-        "token",
-        "secret",
-        "auth",
-        "password",
-        "passwd",
-        "passphrase",
-        "cookie",
-        "bearer",
-        "sig",
-        "pat",
-        "cred",
-    ]
-    .iter()
-    .any(|tok| lower.contains(tok))
+    "key token secret auth password passwd passphrase cookie bearer sig pat cred"
+        .split_ascii_whitespace()
+        .any(|tok| lower.contains(tok))
 }
 
 fn is_env_assignment_key(lhs: &str) -> bool {
@@ -107,13 +73,19 @@ fn scrub_url_arg(raw: &str) -> Option<String> {
 
 fn scrub_cli_arg(arg: &str) -> (String, bool) {
     let lower = arg.to_ascii_lowercase();
-    if SECRET_SHORT_FLAGS.contains(&arg) || SECRET_LONG_FLAGS.contains(&lower.as_str()) {
+    if SECRET_SHORT_FLAGS.contains(&arg)
+        || SECRET_LONG_FLAGS
+            .split_ascii_whitespace()
+            .any(|f| f == lower)
+    {
         return (arg.to_owned(), true);
     }
     if let Some((flag, _val)) = arg.split_once('=') {
         let flag_lower = flag.to_ascii_lowercase();
         if SECRET_SHORT_FLAGS.contains(&flag)
-            || SECRET_LONG_FLAGS.contains(&flag_lower.as_str())
+            || SECRET_LONG_FLAGS
+                .split_ascii_whitespace()
+                .any(|f| f == flag_lower)
             || is_env_assignment_key(flag)
         {
             return (format!("{flag}=[REDACTED]"), false);

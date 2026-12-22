@@ -24,6 +24,10 @@ use crate::wire_history::{
     format_plain_tool_result, prepare_user_turn_attachments, replay_tool_input,
 };
 
+fn text_step(kind: &str, text: &str) -> Value {
+    json!({ "type": kind, "content": [{ "type": "text", "text": text }] })
+}
+
 /// Builds Google Gemini Interactions API (`/v1beta/interactions`) input items with modality gating.
 pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
@@ -76,10 +80,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                 if let Some(res) = meta.tool_result.as_ref() {
                     if !has_tools {
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
-                        out.push(json!({
-                            "type": "user_input",
-                            "content": [{ "type": "text", "text": txt }],
-                        }));
+                        out.push(text_step("user_input", &txt));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
                         out.push(json!({
                             "type": "function_result",
@@ -94,10 +95,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                             &res.media_attachments,
                         );
                         if !media.is_empty() {
-                            out.push(json!({
-                                "type": "user_input",
-                                "content": media,
-                            }));
+                            out.push(json!({ "type": "user_input", "content": media }));
                         }
                     }
                 }
@@ -157,10 +155,7 @@ fn push_gemini_interactions_assistant_steps(
         has_tools,
     );
     if !text.is_empty() {
-        out.push(json!({
-            "type": "model_output",
-            "content": [{ "type": "text", "text": text }],
-        }));
+        out.push(text_step("model_output", &text));
     }
     if has_tools {
         for call in &meta.tool_calls {
@@ -174,10 +169,7 @@ fn push_gemini_interactions_assistant_steps(
                     if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
                         && emitted_sigs.insert(sig.to_owned())
                     {
-                        out.push(json!({
-                            "type": "thought",
-                            "signature": sig,
-                        }));
+                        out.push(json!({ "type": "thought", "signature": sig }));
                     }
                 }
                 out.push(json!({
@@ -190,10 +182,7 @@ fn push_gemini_interactions_assistant_steps(
         }
     }
     if out.len() == before_len && !node.content.is_empty() {
-        out.push(json!({
-            "type": "model_output",
-            "content": [{ "type": "text", "text": node.content }],
-        }));
+        out.push(text_step("model_output", &node.content));
     }
 }
 

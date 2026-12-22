@@ -203,14 +203,13 @@ pub(crate) async fn execute_tool_batch(
             text
         };
         *run_step_seq = run_step_seq.saturating_add(1);
+        let mut reject = |risk_tier: ToolRiskTier, output_text: &str| {
+            parent_id = commit_rejected(&parent_id, call, risk_tier, output_text);
+        };
         // Arguments are parsed once; anything but a JSON object (an empty string means
         // no arguments) is an error result with no permit, never an empty `{}` call.
-        let parsed_args: Value = if let Some(args) = parse_tool_arguments(&call.arguments_json) {
-            args
-        } else {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
+        let Some(parsed_args) = parse_tool_arguments(&call.arguments_json) else {
+            reject(
                 ToolRiskTier::Tier0ReadOnly,
                 "Tool arguments are not valid JSON; the call was not run.",
             );
@@ -230,13 +229,11 @@ pub(crate) async fn execute_tool_batch(
             } else {
                 "Cancelled by user before tool execution."
             };
-            parent_id = commit_rejected(&parent_id, call, risk, msg);
+            reject(risk, msg);
             continue;
         }
         if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
+            reject(
                 risk,
                 "Refused: this chat is in read-only Plan mode, so only tools that read may run.",
             );
@@ -249,9 +246,7 @@ pub(crate) async fn execute_tool_batch(
             || explicit_perm == Some(ToolPermission::Off)
             || (catalog.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
         {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
+            reject(
                 risk,
                 "Tool execution blocked by security policy or trust preset.",
             );
@@ -268,9 +263,7 @@ pub(crate) async fn execute_tool_batch(
             )
         };
         if denied_earlier {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
+            reject(
                 risk,
                 "Tool call already denied by user earlier in this run.",
             );
@@ -290,9 +283,7 @@ pub(crate) async fn execute_tool_batch(
         // A scheduled run follows its job's policy for a call that would wait for approval.
         let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
         if unattended == Some(UnattendedApproval::Skip) {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
+            reject(
                 risk,
                 "Not run: this scheduled run skips actions that need approval.",
             );
@@ -389,7 +380,7 @@ pub(crate) async fn execute_tool_batch(
                             response.feedback.as_deref(),
                             !cancelled || is_stop,
                         );
-                        parent_id = commit_rejected(&parent_id, call, risk, &msg);
+                        reject(risk, &msg);
                         continue;
                     }
                 }
@@ -399,12 +390,7 @@ pub(crate) async fn execute_tool_batch(
             .broker
             .claim(&permit, thread_id, tool_name, &parsed_args)
         {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
-                risk,
-                &format!("Approval permit rejected: {err}"),
-            );
+            reject(risk, &format!("Approval permit rejected: {err}"));
             continue;
         }
 

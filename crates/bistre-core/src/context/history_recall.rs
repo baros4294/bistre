@@ -50,33 +50,21 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
 }
 
 fn search_schema() -> Value {
-    json!({
-        "name": SEARCH,
-        "description": format!("Search the earlier messages of this chat that a summary condensed; their full text is still saved. Defaults strictly to this chat; set cross_thread=true to explicitly recall non-private chats in the same workspace. Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": { "type": "string", "description": "Words to find." },
-                "cross_thread": { "type": "boolean", "description": "Optional explicit opt-in to search other non-private chats in the same workspace (default false)." }
-            },
-            "required": ["query"]
-        }
-    })
+    crate::tools::schema_with_desc(
+        r#"{"name":"history_search","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Words to find."},"cross_thread":{"type":"boolean","description":"Optional explicit opt-in to search other non-private chats in the same workspace (default false)."}},"required":["query"]}}"#,
+        format!(
+            "Search the earlier messages of this chat that a summary condensed; their full text is still saved. Defaults strictly to this chat; set cross_thread=true to explicitly recall non-private chats in the same workspace. Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."
+        ),
+    )
 }
 
 fn open_schema() -> Value {
-    json!({
-        "name": OPEN,
-        "description": format!("Open one saved message of this chat in full by its id (from {SEARCH}). Long messages come in parts of {MAX_OPEN_CHARS} characters; pass the offset the last part names to read on."),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "id": { "type": "string" },
-                "offset": { "type": "integer", "minimum": 0 }
-            },
-            "required": ["id"]
-        }
-    })
+    crate::tools::schema_with_desc(
+        r#"{"name":"history_open","parameters":{"type":"object","properties":{"id":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["id"]}}"#,
+        format!(
+            "Open one saved message of this chat in full by its id (from {SEARCH}). Long messages come in parts of {MAX_OPEN_CHARS} characters; pass the offset the last part names to read on."
+        ),
+    )
 }
 
 /// Runs `history_search` or `history_open` on the chat's active branch.
@@ -97,17 +85,13 @@ pub(crate) fn dispatch(
             ));
         }
     };
-    Ok(ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
+    Ok(ToolExecutionOutput::simple(
+        tool_name,
+        ToolRiskTier::Tier0ReadOnly,
+        true,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    ))
 }
 
 /// The branch ending at the chat's active head (a run's tool results extend it), filtered for

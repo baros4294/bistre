@@ -194,11 +194,10 @@ fn prepare_stt(
 }
 
 fn format_video_note(name: &str, frames: usize, audio_tr: Option<&str>) -> String {
+    let head = format!("[Video fallback for {name}: extracted {frames} keyframes]");
     match audio_tr {
-        Some(tr) => format!(
-            "[Video fallback for {name}: extracted {frames} keyframes]\n[Video audio transcript]\n{tr}"
-        ),
-        None => format!("[Video fallback for {name}: extracted {frames} keyframes]"),
+        Some(tr) => format!("{head}\n[Video audio transcript]\n{tr}"),
+        None => head,
     }
 }
 
@@ -288,6 +287,7 @@ async fn call_stt_trimmed(
     bytes: &[u8],
 ) -> BistreResult<(Option<u64>, UsageMetrics, String)> {
     let (provider, keys, model, cfg) = (&stt.provider, &stt.keys, &stt.model, &stt.cfg);
+    let stt_err = |d| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, d);
     let resp = match cfg.dialect {
         ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
             transcribe_openai_audio(client, provider, keys, model, att, bytes, cfg).await?
@@ -295,12 +295,7 @@ async fn call_stt_trimmed(
         ProviderDialect::GoogleGemini => {
             transcribe_gemini_audio(client, provider, keys, model, att, bytes, cfg).await?
         }
-        ProviderDialect::Anthropic => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "stt_unsupported_dialect",
-            ));
-        }
+        ProviderDialect::Anthropic => return Err(stt_err("stt_unsupported_dialect")),
     };
     let trimmed: String = resp
         .text
@@ -309,10 +304,7 @@ async fn call_stt_trimmed(
         .take(MAX_TRANSCRIPT_BYTES)
         .collect();
     if trimmed.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "stt_empty_text",
-        ));
+        return Err(stt_err("stt_empty_text"));
     }
     Ok((resp.reported_seconds, resp.usage, trimmed))
 }

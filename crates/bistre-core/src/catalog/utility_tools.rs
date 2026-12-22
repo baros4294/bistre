@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::agent_tools::ToolPermission;
 use crate::tools::ToolExecutionOutput;
@@ -114,18 +114,12 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
 }
 
 fn ask_user_schema() -> Value {
-    json!({
-        "name": "ask_user",
-        "description": format!("Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "question": { "type": "string" },
-                "options": { "type": "array", "items": { "type": "string" } }
-            },
-            "required": ["question"]
-        }
-    })
+    crate::tools::schema_with_desc(
+        r#"{"name":"ask_user","parameters":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}}"#,
+        format!(
+            "Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."
+        ),
+    )
 }
 
 /// Dispatches `ask_user`.
@@ -148,17 +142,13 @@ fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
         .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "question"))?;
     check_ask_options(args.get("options"))?;
-    Ok(ToolExecutionOutput {
-        tool_name: "ask_user".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: question.chars().take(MAX_OPTION_CHARS).collect(),
-        output_text: ASK_USER_RESULT.to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "ask_user",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        question.chars().take(MAX_OPTION_CHARS).collect::<String>(),
+        ASK_USER_RESULT,
+    ))
 }
 
 /// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.
@@ -188,6 +178,7 @@ fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn ask_user_validates_question_and_options() -> Result<(), Box<dyn std::error::Error>> {

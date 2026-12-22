@@ -68,19 +68,19 @@ pub(crate) fn resolved_gemini_api_revision() -> Option<&'static str> {
 pub(crate) fn validate_protocol_version_headers(
     headers: &HeaderMap,
 ) -> bistre_protocol::BistreResult<()> {
+    let invalid = |detail| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::InvalidInput,
+            detail,
+        )
+    };
     for name in ["anthropic-version", "api-revision"] {
         if let Some(val) = headers.get(name) {
-            let Ok(text) = val.to_str() else {
-                return Err(bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::InvalidInput,
-                    "protocol_version_encoding",
-                ));
-            };
+            let text = val
+                .to_str()
+                .map_err(|_| invalid("protocol_version_encoding"))?;
             if !is_verified_protocol_date(text) {
-                return Err(bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::InvalidInput,
-                    "protocol_version_unverified",
-                ));
+                return Err(invalid("protocol_version_unverified"));
             }
         }
     }
@@ -183,12 +183,14 @@ pub(crate) fn build_stream_request(
 }
 
 fn is_official_openai_base(base: &str) -> bool {
-    match reqwest::Url::parse(base) {
-        Ok(u) => u
-            .host_str()
-            .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com")),
-        Err(_) => false,
-    }
+    reqwest::Url::parse(base).is_ok_and(|u| {
+        u.host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com"))
+    })
+}
+
+fn put(obj: &mut serde_json::Map<String, Value>, k: &str, v: impl Into<Value>) {
+    obj.insert(k.to_owned(), v.into());
 }
 
 /// Full dialect-specific streaming request builder with replay context, tools, caching, and options.
@@ -424,47 +426,43 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
             obj.insert("tools".to_owned(), Value::Array(tools));
         }
     }
-    obj.insert("model".to_owned(), Value::String(model.to_owned()));
-    obj.insert("input".to_owned(), Value::Array(input));
-    obj.insert("stream".to_owned(), Value::Bool(true));
-    obj.insert("store".to_owned(), Value::Bool(store));
+    put(&mut obj, "model", model);
+    put(&mut obj, "input", input);
+    put(&mut obj, "stream", true);
+    put(&mut obj, "store", store);
     if store && let Some(prev_id) = options.previous_server_id {
-        obj.insert(
-            "previous_response_id".to_owned(),
-            Value::String(prev_id.to_owned()),
-        );
+        put(&mut obj, "previous_response_id", prev_id);
     }
     if options.disable_prompt_cache {
         // Explicit mode with no breakpoints disables automatic cache writes on one-off utility calls.
-        obj.insert(
-            "prompt_cache_options".to_owned(),
+        put(
+            &mut obj,
+            "prompt_cache_options",
             json!({ "mode": "explicit" }),
         );
     } else if !options.private_requests
         && let Some(ctx) = options.replay_ctx
     {
-        obj.insert(
-            "prompt_cache_key".to_owned(),
-            Value::String(ctx.openai_prompt_cache_key()),
-        );
+        put(&mut obj, "prompt_cache_key", ctx.openai_prompt_cache_key());
     }
     insert_sampling_params(&mut obj, gen_params, Some("max_output_tokens"), "top_p");
     if let Some(effort) = openai_effort(&gen_params.reasoning_effort) {
-        obj.insert(
-            "reasoning".to_owned(),
+        put(
+            &mut obj,
+            "reasoning",
             json!({ "effort": effort, "summary": "auto" }),
         );
     }
     // Request encrypted reasoning blobs whenever reasoning is not explicitly disabled (including
     // `store: true`) so stateless turns AND Tier-1A -> Tier-1B/1C chain fallbacks stay lossless.
     if gen_params.reasoning_effort != ReasoningEffort::Off {
-        obj.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
+        put(&mut obj, "include", json!(["reasoning.encrypted_content"]));
     }
     if let Some(tier_str) = service_tier_wire(options.service_tier, "default") {
-        obj.insert("service_tier".to_owned(), json!(tier_str));
+        put(&mut obj, "service_tier", tier_str);
     }
     if store && options.background_long_decode {
-        obj.insert("background".to_owned(), Value::Bool(true));
+        put(&mut obj, "background", true);
     }
     Value::Object(obj)
 }
@@ -557,27 +555,21 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
         }
     }
     let clean_model = model.strip_prefix("models/").unwrap_or(model);
-    obj.insert("model".to_owned(), Value::String(clean_model.to_owned()));
+    put(&mut obj, "model", clean_model);
     if !system_prompt.trim().is_empty() {
-        obj.insert(
-            "system_instruction".to_owned(),
-            Value::String(system_prompt.to_owned()),
-        );
+        put(&mut obj, "system_instruction", system_prompt);
     }
-    obj.insert("input".to_owned(), Value::Array(turns));
-    obj.insert("stream".to_owned(), Value::Bool(true));
-    obj.insert("store".to_owned(), Value::Bool(store));
+    put(&mut obj, "input", turns);
+    put(&mut obj, "stream", true);
+    put(&mut obj, "store", store);
     if store && let Some(prev_id) = options.previous_server_id {
-        obj.insert(
-            "previous_interaction_id".to_owned(),
-            Value::String(prev_id.to_owned()),
-        );
+        put(&mut obj, "previous_interaction_id", prev_id);
     }
     if store && options.background_long_decode {
-        obj.insert("background".to_owned(), Value::Bool(true));
+        put(&mut obj, "background", true);
     }
     if let Some(tier_str) = service_tier_wire(options.service_tier, "standard") {
-        obj.insert("service_tier".to_owned(), json!(tier_str));
+        put(&mut obj, "service_tier", tier_str);
     }
     let mut gen_cfg = serde_json::Map::new();
     insert_sampling_params(&mut gen_cfg, gen_params, Some("max_output_tokens"), "top_p");
@@ -588,19 +580,15 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
         GeminiThinking::Omit => {}
         mode => {
             match mode {
-                GeminiThinking::Level(level) => {
-                    gen_cfg.insert("thinking_level".to_owned(), Value::from(level));
-                }
-                GeminiThinking::Budget(budget) => {
-                    gen_cfg.insert("thinking_budget".to_owned(), Value::from(budget));
-                }
+                GeminiThinking::Level(level) => put(&mut gen_cfg, "thinking_level", level),
+                GeminiThinking::Budget(budget) => put(&mut gen_cfg, "thinking_budget", budget),
                 GeminiThinking::Dynamic | GeminiThinking::Omit => {}
             }
-            gen_cfg.insert("thinking_summaries".to_owned(), Value::from("auto"));
+            put(&mut gen_cfg, "thinking_summaries", "auto");
         }
     }
     if !gen_cfg.is_empty() {
-        obj.insert("generation_config".to_owned(), Value::Object(gen_cfg));
+        put(&mut obj, "generation_config", Value::Object(gen_cfg));
     }
     let mut body = Value::Object(obj);
     if options.media_out.contains(Modality::Image) {
@@ -644,12 +632,13 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         }
     }
     if !system_prompt.trim().is_empty() {
-        obj.insert(
-            "systemInstruction".to_owned(),
+        put(
+            &mut obj,
+            "systemInstruction",
             json!({ "parts": [{ "text": system_prompt }] }),
         );
     }
-    obj.insert("contents".to_owned(), Value::Array(contents));
+    put(&mut obj, "contents", contents);
     let mut gen_cfg = serde_json::Map::new();
     insert_sampling_params(&mut gen_cfg, gen_params, Some("maxOutputTokens"), "topP");
     match gemini_thinking(
@@ -661,24 +650,19 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
             let mut tc = serde_json::Map::from_iter([("includeThoughts".to_owned(), json!(true))]);
             match mode {
                 GeminiThinking::Level(level) => {
-                    tc.insert(
-                        "thinkingLevel".to_owned(),
-                        json!(level.to_ascii_uppercase()),
-                    );
+                    put(&mut tc, "thinkingLevel", level.to_ascii_uppercase());
                 }
-                GeminiThinking::Budget(budget) => {
-                    tc.insert("thinkingBudget".to_owned(), json!(budget));
-                }
+                GeminiThinking::Budget(budget) => put(&mut tc, "thinkingBudget", budget),
                 GeminiThinking::Dynamic | GeminiThinking::Omit => {}
             }
-            gen_cfg.insert("thinkingConfig".to_owned(), Value::Object(tc));
+            put(&mut gen_cfg, "thinkingConfig", Value::Object(tc));
         }
     }
     if let Some(tier_str) = service_tier_wire(options.service_tier, "standard") {
-        obj.insert("serviceTier".to_owned(), json!(tier_str));
+        put(&mut obj, "serviceTier", tier_str);
     }
     if !gen_cfg.is_empty() {
-        obj.insert("generationConfig".to_owned(), Value::Object(gen_cfg));
+        put(&mut obj, "generationConfig", Value::Object(gen_cfg));
     }
     let mut body = Value::Object(obj);
     if options.media_out.contains(Modality::Image) {
@@ -837,12 +821,12 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             obj.insert("tools".to_owned(), Value::Array(t_arr));
         }
     }
-    obj.insert("model".to_owned(), Value::String(model.to_owned()));
-    obj.insert("max_tokens".to_owned(), Value::from(max_tokens));
+    put(&mut obj, "model", model);
+    put(&mut obj, "max_tokens", max_tokens);
     // Default 5-minute ephemeral prompt caching (1.25x write / 0.1x read); omitted on one-off
     // utility calls and automatically downgraded/stripped if a proxy rejects top-level `cache_control`.
     if !options.disable_prompt_cache {
-        obj.insert("cache_control".to_owned(), cc.clone());
+        put(&mut obj, "cache_control", cc.clone());
     }
     if !system_prompt.trim().is_empty() {
         let sys_block = if options.disable_prompt_cache {
@@ -850,26 +834,20 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         } else {
             json!([{ "type": "text", "text": system_prompt, "cache_control": cc }])
         };
-        obj.insert("system".to_owned(), sys_block);
+        put(&mut obj, "system", sys_block);
     }
-    obj.insert("messages".to_owned(), Value::Array(messages));
-    obj.insert("stream".to_owned(), Value::Bool(true));
+    put(&mut obj, "messages", messages);
+    put(&mut obj, "stream", true);
     if options.anthropic_server_compaction
         && history.len() >= 8
         && history
             .iter()
             .any(|n| n.role == bistre_protocol::NodeRole::Tool)
     {
-        obj.insert(
-            "context_management".to_owned(),
-            json!({
-                "edits": [
-                    {
-                        "type": "clear_tool_uses_20250919",
-                        "exclude_tools": ["tool_search"]
-                    }
-                ]
-            }),
+        put(
+            &mut obj,
+            "context_management",
+            json!({ "edits": [{ "type": "clear_tool_uses_20250919", "exclude_tools": ["tool_search"] }] }),
         );
     }
     apply_anthropic_thinking_and_tier(&mut obj, gen_params, effective_budget, options);
@@ -883,36 +861,29 @@ fn apply_anthropic_thinking_and_tier(
     options: &StreamRequestOptions<'_>,
 ) {
     let mut emitted_thinking = false;
+    let adaptive = || json!({ "type": "adaptive", "display": "summarized" });
     match &gen_params.reasoning_effort {
         // Omit `thinking` for `Off` instead of sending `{"type":"disabled"}` (rejected with 400
         // on newer always-thinking models).
         ReasoningEffort::Off => {}
         ReasoningEffort::Adaptive if options.model_supports_reasoning == Some(false) => {}
         ReasoningEffort::Adaptive => {
-            obj.insert(
-                "thinking".to_owned(),
-                json!({ "type": "adaptive", "display": "summarized" }),
-            );
+            put(obj, "thinking", adaptive());
             emitted_thinking = true;
         }
         effort if effort.budget_tokens().is_some() => {
             if let Some(budget) = effective_budget {
-                obj.insert(
-                    "thinking".to_owned(),
+                put(
+                    obj,
+                    "thinking",
                     json!({ "type": "enabled", "budget_tokens": budget }),
                 );
                 emitted_thinking = true;
             }
         }
         effort => {
-            obj.insert(
-                "thinking".to_owned(),
-                json!({ "type": "adaptive", "display": "summarized" }),
-            );
-            obj.insert(
-                "output_config".to_owned(),
-                json!({ "effort": effort.as_str() }),
-            );
+            put(obj, "thinking", adaptive());
+            put(obj, "output_config", json!({ "effort": effort.as_str() }));
             emitted_thinking = true;
         }
     }
@@ -922,12 +893,10 @@ fn apply_anthropic_thinking_and_tier(
     }
     match options.service_tier {
         bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Flex => {}
-        bistre_protocol::ServiceTier::Standard => {
-            obj.insert("service_tier".to_owned(), json!("standard_only"));
-        }
+        bistre_protocol::ServiceTier::Standard => put(obj, "service_tier", "standard_only"),
         bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
-            obj.insert("service_tier".to_owned(), json!("auto"));
-            obj.insert("speed".to_owned(), json!("fast"));
+            put(obj, "service_tier", "auto");
+            put(obj, "speed", "fast");
         }
     }
 }
@@ -969,32 +938,26 @@ pub(crate) fn openai_compat_chat_body(
     {
         obj.insert("tools".to_owned(), Value::Array(tools.to_vec()));
     }
-    obj.insert("model".to_owned(), Value::String(model.to_owned()));
-    obj.insert("messages".to_owned(), Value::Array(messages));
-    obj.insert("stream".to_owned(), Value::Bool(true));
+    put(&mut obj, "model", model);
+    put(&mut obj, "messages", messages);
+    put(&mut obj, "stream", true);
     if options.private_requests {
-        obj.insert("store".to_owned(), Value::Bool(false));
+        put(&mut obj, "store", false);
     }
-    obj.insert(
-        "stream_options".to_owned(),
-        json!({ "include_usage": true }),
-    );
+    put(&mut obj, "stream_options", json!({ "include_usage": true }));
     if openrouter {
         let provider_pref = if !options.private_requests && options.store {
             json!({ "data_collection": "deny" })
         } else {
             json!({ "data_collection": "deny", "zdr": true })
         };
-        obj.insert("provider".to_owned(), provider_pref);
+        put(&mut obj, "provider", provider_pref);
         if !options.disable_prompt_cache {
-            obj.insert("cache_control".to_owned(), json!({ "type": "ephemeral" }));
+            put(&mut obj, "cache_control", json!({ "type": "ephemeral" }));
             if !options.private_requests
                 && let Some(ctx) = options.replay_ctx
             {
-                obj.insert(
-                    "session_id".to_owned(),
-                    Value::String(ctx.openai_prompt_cache_key()),
-                );
+                put(&mut obj, "session_id", ctx.openai_prompt_cache_key());
             }
         }
     }

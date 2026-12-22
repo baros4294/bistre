@@ -63,6 +63,23 @@ pub fn is_positive_cron_worktree_path(path: &Path, cron_root: &Path) -> bool {
             })
 }
 
+fn cron_err(key: DiagnosticKey, detail: &str) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
+fn cron_sandbox(
+    source_root: String,
+    sandbox_path: String,
+    used_git_worktree: bool,
+) -> SubagentSandbox {
+    SubagentSandbox {
+        sandbox_id: String::new(),
+        source_root,
+        sandbox_path,
+        used_git_worktree,
+    }
+}
+
 /// Loads registered cron worktrees from SQLite `kv_meta["cron.worktrees"]`.
 pub fn load_registered_cron_worktrees(
     storage: &StorageHandle,
@@ -74,7 +91,7 @@ pub fn load_registered_cron_worktrees(
         return Ok(Vec::new());
     };
     serde_json::from_str(&raw).map_err(|_| {
-        BistreError::with_detail(
+        cron_err(
             DiagnosticKey::InvalidInput,
             "cron_worktrees_registry_corrupt",
         )
@@ -86,9 +103,8 @@ pub fn save_registered_cron_worktrees(
     storage: &StorageHandle,
     entries: &[RegisteredCronWorktree],
 ) -> BistreResult<()> {
-    let encoded = serde_json::to_string(entries).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "cron_worktrees_serialize")
-    })?;
+    let encoded = serde_json::to_string(entries)
+        .map_err(|_| cron_err(DiagnosticKey::InternalError, "cron_worktrees_serialize"))?;
     storage.set_kv_meta(CRON_WORKTREES_META_KEY.to_owned(), encoded)
 }
 
@@ -108,20 +124,19 @@ pub fn register_cron_worktree(
 
 fn prepare_cron_worktree_dirs_sync(source_root: &Path, cron_root: &Path) -> BistreResult<bool> {
     let src_meta = std::fs::symlink_metadata(source_root).map_err(|_| {
-        BistreError::with_detail(
+        cron_err(
             DiagnosticKey::StorageNotFound,
             "cron_workspace_root_missing",
         )
     })?;
     if src_meta.is_symlink() || !src_meta.is_dir() {
-        return Err(BistreError::with_detail(
+        return Err(cron_err(
             DiagnosticKey::StorageNotFound,
             "cron_workspace_root_invalid",
         ));
     }
-    ensure_private_dir(cron_root).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "cron_worktree_root_create")
-    })?;
+    ensure_private_dir(cron_root)
+        .map_err(|_| cron_err(DiagnosticKey::InternalError, "cron_worktree_root_create"))?;
     Ok(std::fs::symlink_metadata(source_root.join(".git")).is_ok())
 }
 
@@ -152,22 +167,21 @@ async fn cleanup_partial_worktree_dir(path: PathBuf) {
 }
 
 async fn create_git_cron_worktree(source_root: &Path, target_dir: &Path) -> BistreResult<()> {
-    let git_exe = resolve_trusted_system_exe("git").ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "cron_worktree_git_missing")
-    })?;
+    let git_exe = resolve_trusted_system_exe("git")
+        .ok_or_else(|| cron_err(DiagnosticKey::InternalError, "cron_worktree_git_missing"))?;
     let mut cmd = git_cmd(&git_exe, source_root);
     cmd.args(["worktree", "add", "--detach"])
         .arg(target_dir)
         .arg("HEAD");
-    let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "cron_worktree_git_failed")
-    })?;
+    let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
+        .await
+        .map_err(|_| cron_err(DiagnosticKey::InternalError, "cron_worktree_git_failed"))?;
     let target_verify = target_dir.to_path_buf();
     let created =
         crate::off_worker::blocking(move || Ok(verify_dir_created_sync(&target_verify))).await?;
     if !out.status.success() || !created {
         cleanup_partial_worktree_dir(target_dir.to_path_buf()).await;
-        return Err(BistreError::with_detail(
+        return Err(cron_err(
             DiagnosticKey::InternalError,
             "cron_worktree_git_failed",
         ));
@@ -216,12 +230,11 @@ pub async fn create_isolated_cron_worktree(
         created_at_ms: crate::turn_context::utc_now_unix_ms(),
     };
     if let Err(err) = register_cron_worktree(storage, entry) {
-        let sandbox = SubagentSandbox {
-            sandbox_id: String::new(),
-            source_root: source_root.display().to_string(),
-            sandbox_path: target_dir.display().to_string(),
+        let sandbox = cron_sandbox(
+            source_root.display().to_string(),
+            target_dir.display().to_string(),
             used_git_worktree,
-        };
+        );
         if let Err(clean_err) = cleanup_worktree_sandbox(&sandbox).await {
             tracing::warn!(
                 key = clean_err.key.as_key(),
@@ -283,12 +296,11 @@ pub async fn prune_completed_cron_worktrees(
         if idx >= excess {
             continue;
         }
-        let sandbox = SubagentSandbox {
-            sandbox_id: String::new(),
-            source_root: entry.source_root.clone(),
-            sandbox_path: entry.path.clone(),
-            used_git_worktree: entry.used_git_worktree,
-        };
+        let sandbox = cron_sandbox(
+            entry.source_root.clone(),
+            entry.path.clone(),
+            entry.used_git_worktree,
+        );
         if let Err(err) = cleanup_worktree_sandbox(&sandbox).await {
             tracing::warn!(
                 key = err.key.as_key(),

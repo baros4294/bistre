@@ -12,7 +12,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, ensure_target_absent, read_workspace_file_confined,
@@ -44,45 +44,20 @@ pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
     if !include_write_tools {
         return Vec::new();
     }
-    vec![json!({
-        "name": "write",
-        "description": "Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string" },
-                "content": { "type": "string" }
-            },
-            "required": ["path", "content"]
-        }
-    })]
+    vec![crate::tools::dispatch::parse_schema(
+        r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
+    )]
 }
 
 /// Optional `fs_move` and `fs_delete` schemas for environments without shell or explicit opt-in.
 pub(crate) fn extra_manage_schemas() -> Vec<Value> {
-    vec![
-        json!({
-            "name": "fs_delete",
-            "description": "Delete one workspace file (saves rewind checkpoint).",
-            "parameters": {
-                "type": "object",
-                "properties": { "path": { "type": "string" } },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "fs_move",
-            "description": "Move or rename one workspace file without overwriting.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "from": { "type": "string" },
-                    "to": { "type": "string" }
-                },
-                "required": ["from", "to"]
-            }
-        }),
+    [
+        r#"{"name":"fs_delete","description":"Delete one workspace file (saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#,
+        r#"{"name":"fs_move","description":"Move or rename one workspace file without overwriting.","parameters":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}}"#,
     ]
+    .into_iter()
+    .map(crate::tools::dispatch::parse_schema)
+    .collect()
 }
 
 /// Lists one folder inside `workspace_root` (used by both `read` on a directory and `fs_list`).

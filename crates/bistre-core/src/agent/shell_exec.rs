@@ -78,9 +78,9 @@ fn normalize_exe_stem(exe_raw: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).to_owned()
 }
 
-fn has_flag_prefix(arg: &str, flags: &[&str]) -> bool {
-    flags.iter().any(|flag| {
-        arg == *flag
+fn has_flag_prefix(arg: &str, flags: &str) -> bool {
+    flags.split_ascii_whitespace().any(|flag| {
+        arg == flag
             || arg
                 .strip_prefix(flag)
                 .is_some_and(|rest| rest.starts_with('='))
@@ -93,38 +93,25 @@ fn has_short_flag(arg: &str, blocked_shorts: &[char]) -> bool {
         .is_some_and(|rest| rest.chars().any(|ch| blocked_shorts.contains(&ch)))
 }
 
-fn has_blocked_flag(argv: &[&str], long_flags: &[&str], short_flags: &[char]) -> bool {
+fn has_blocked_flag(argv: &[&str], long_flags: &str, short_flags: &[char]) -> bool {
     argv.iter()
         .any(|a| has_flag_prefix(a, long_flags) || has_short_flag(a, short_flags))
 }
 
-fn has_long_flag_or_abbrev(arg: &str, blocked_longs: &[&str], allowed_exact: &[&str]) -> bool {
+fn has_long_flag_or_abbrev(arg: &str, blocked_longs: &str, allowed_exact: &[&str]) -> bool {
     has_flag_prefix(arg, blocked_longs)
         || arg.split('=').next().is_some_and(|name| {
             name.starts_with("--")
                 && name.len() > 2
                 && !allowed_exact.contains(&name)
-                && blocked_longs.iter().any(|b| b.starts_with(name))
+                && blocked_longs
+                    .split_ascii_whitespace()
+                    .any(|b| b.starts_with(name))
         })
 }
 
 fn has_dangerous_git_arg(argv: &[&str]) -> bool {
-    const BLOCKED_GIT_LONG_FLAGS: &[&str] = &[
-        "--config",
-        "--config-env",
-        "--git-dir",
-        "--work-tree",
-        "--exec-path",
-        "--upload-pack",
-        "--receive-pack",
-        "--output",
-        "--ext-diff",
-        "--textconv",
-        "--paginate",
-        "--pager",
-        "--open-files-in-pager",
-        "--no-index",
-    ];
+    const BLOCKED_GIT_LONG_FLAGS: &str = "--config --config-env --git-dir --work-tree --exec-path --upload-pack --receive-pack --output --ext-diff --textconv --paginate --pager --open-files-in-pager --no-index";
     argv.iter().any(|arg| {
         has_long_flag_or_abbrev(arg, BLOCKED_GIT_LONG_FLAGS, &["--text"])
             || has_short_flag(arg, &['c', 'C', 'o', 'O'])
@@ -150,20 +137,8 @@ fn has_unsafe_path_arg(argv: &[&str]) -> bool {
 }
 
 fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String> {
-    const RG_LONG: &[&str] = &[
-        "--pre",
-        "--pre-glob",
-        "--preprocessor",
-        "--follow",
-        "--search-zip",
-    ];
-    const FD_LONG: &[&str] = &[
-        "--exec",
-        "--exec-batch",
-        "--follow",
-        "--base-directory",
-        "--search-path",
-    ];
+    const RG_LONG: &str = "--pre --pre-glob --preprocessor --follow --search-zip";
+    const FD_LONG: &str = "--exec --exec-batch --follow --base-directory --search-path";
     if argv.is_empty() {
         return None;
     }
@@ -182,23 +157,13 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
 }
 
 fn validate_git_args(argv: &[&str]) -> Option<String> {
-    const SAFE_SUBS: &[&str] = &[
-        "status",
-        "diff",
-        "log",
-        "show",
-        "branch",
-        "rev-parse",
-        "ls-files",
-        "grep",
-        "blame",
-        "describe",
-        "shortlog",
-        "tag",
-    ];
+    const SAFE_SUBS: &str =
+        "status diff log show branch rev-parse ls-files grep blame describe shortlog tag";
     let sub = *argv.first()?;
-    (SAFE_SUBS.contains(&sub) && !has_dangerous_git_arg(argv) && !has_unsafe_path_arg(argv))
-        .then(|| format!("git {sub}"))
+    (SAFE_SUBS.split_ascii_whitespace().any(|s| s == sub)
+        && !has_dangerous_git_arg(argv)
+        && !has_unsafe_path_arg(argv))
+    .then(|| format!("git {sub}"))
 }
 
 fn validate_cargo_args(argv: &[&str]) -> Option<String> {
@@ -207,7 +172,7 @@ fn validate_cargo_args(argv: &[&str]) -> Option<String> {
         sub,
         "test" | "check" | "clippy" | "build" | "doc" | "fmt" | "tree" | "metadata" | "nextest"
     );
-    let bad = has_blocked_flag(argv, &["--config", "--config-env"], &['Z']);
+    let bad = has_blocked_flag(argv, "--config --config-env", &['Z']);
     (safe_sub && !bad).then(|| format!("cargo {sub}"))
 }
 
@@ -253,13 +218,7 @@ fn validate_go_args(argv: &[&str]) -> Option<String> {
 }
 
 fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &[&str] = &[
-        "--file",
-        "--justfile",
-        "--eval",
-        "--environment-overrides",
-        "--directory",
-    ];
+    const BLOCKED_LONG: &str = "--file --justfile --eval --environment-overrides --directory";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let bad = argv.iter().any(|a| {
         a.contains('=')
@@ -271,7 +230,7 @@ fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
 
 fn validate_pytest_args(argv: &[&str]) -> Option<String> {
     let bad = argv.iter().any(|a| {
-        has_long_flag_or_abbrev(a, &["--override-ini", "--confcutdir", "--rootdir"], &[])
+        has_long_flag_or_abbrev(a, "--override-ini --confcutdir --rootdir", &[])
             || has_short_flag(a, &['o', 'c', 'p'])
     });
     let first = argv.first().copied().filter(|s| !s.starts_with('-'))?;
@@ -296,13 +255,8 @@ fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
 }
 
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
-    const BLOCKED_NPM: &[&str] = &[
-        "--script-shell",
-        "--scripts-prepend-node-path",
-        "--userconfig",
-        "--globalconfig",
-        "--registry",
-    ];
+    const BLOCKED_NPM: &str =
+        "--script-shell --scripts-prepend-node-path --userconfig --globalconfig --registry";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let blocked = match exe {
         "npm" | "pnpm" | "yarn" => {
@@ -314,9 +268,9 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
                 || has_dangerous_dotnet_arg(argv)
         }
         "gradle" | "gradlew" => {
-            has_blocked_flag(argv, &["--init-script", "--build-file"], &['I', 'b', 'D'])
+            has_blocked_flag(argv, "--init-script --build-file", &['I', 'b', 'D'])
         }
-        "rustc" => has_blocked_flag(argv, &["--sysroot", "--remap-path-prefix"], &['C', 'L']),
+        "rustc" => has_blocked_flag(argv, "--sysroot --remap-path-prefix", &['C', 'L']),
         "rustup" => match sub {
             "show" | "which" | "check" => false,
             "toolchain" | "target" | "component" => argv.get(1).copied() != Some("list"),

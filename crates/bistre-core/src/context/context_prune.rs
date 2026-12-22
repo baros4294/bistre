@@ -243,17 +243,13 @@ fn dispatch_mask(
 }
 
 fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    ToolExecutionOutput::simple(
+        CONTEXT_PRUNE,
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    )
 }
 
 fn dispatch_fold(

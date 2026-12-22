@@ -93,17 +93,13 @@ pub(crate) fn dispatch_mcp_search(
         })
         .collect();
 
-    Ok(ToolExecutionOutput {
-        tool_name: "mcp_search".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("{} deferred MCP matches", payload.len()),
-        output_text: serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "[]".to_owned()),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "mcp_search",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        format!("{} deferred MCP matches", payload.len()),
+        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "[]".to_owned()),
+    ))
 }
 
 fn tokenize(text: &str) -> Vec<String> {

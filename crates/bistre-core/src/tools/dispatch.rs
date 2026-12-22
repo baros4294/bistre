@@ -226,7 +226,15 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
-fn parse_schema(raw: &str) -> Value {
+pub(crate) fn schema_with_desc(raw: &str, desc: impl Into<String>) -> Value {
+    let mut v = parse_schema(raw);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("description".to_owned(), Value::String(desc.into()));
+    }
+    v
+}
+
+pub(crate) fn parse_schema(raw: &str) -> Value {
     serde_json::from_str(raw).unwrap_or(Value::Null)
 }
 
@@ -765,17 +773,14 @@ fn read_only_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
+    ToolExecutionOutput::simple(
+        tool_name,
+        ToolRiskTier::Tier0ReadOnly,
+        true,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    }
+    )
+    .with_elapsed(started)
 }
 
 /// Zero-fork in-process workspace search honoring `.gitignore`.

@@ -51,48 +51,15 @@ impl FailureKind {
     }
 }
 
-const QUOTA_MARKERS: [&str; 7] = [
-    "insufficient_quota",
-    "billing_hard_limit_reached",
-    "billing_not_active",
-    "exceeded your current quota",
-    "perday",
-    "credit balance is too low",
-    "enforced_spend_limit_reached",
-];
-const OVERFLOW_MARKERS: [&str; 7] = [
-    "context_length_exceeded",
-    "maximum context length",
-    "context window",
-    "prompt is too long",
-    "input is too long",
-    "too many tokens",
-    "request_too_large",
-];
-const TRANSIENT_MARKERS: [&str; 7] = [
-    "overloaded",
-    "temporarily",
-    "try again later",
-    "try again in",
-    "please try again later",
-    "server is busy",
-    "capacity",
-];
+const QUOTA_MARKERS: &str = "insufficient_quota|billing_hard_limit_reached|billing_not_active|exceeded your current quota|perday|credit balance is too low|enforced_spend_limit_reached";
+const OVERFLOW_MARKERS: &str = "context_length_exceeded|maximum context length|context window|prompt is too long|input is too long|too many tokens|request_too_large";
+const TRANSIENT_MARKERS: &str = "overloaded|temporarily|try again later|try again in|please try again later|server is busy|capacity";
 /// Markers that prove an HTTP 400 is a deterministic client/schema rejection even when the
 /// provider appends generic advice like "Change the request as described, then try again."
-const CLIENT_ERROR_MARKERS: [&str; 8] = [
-    "unknown parameter",
-    "invalid argument",
-    "change the request",
-    "change the model",
-    "choose another model",
-    "not available for this model",
-    "step_list",
-    "turn_list",
-];
+const CLIENT_ERROR_MARKERS: &str = "unknown parameter|invalid argument|change the request|change the model|choose another model|not available for this model|step_list|turn_list";
 
-fn has_any(haystack: &str, needles: &[&str]) -> bool {
-    needles.iter().any(|n| haystack.contains(n))
+fn has_any(haystack: &str, needles: &str) -> bool {
+    needles.split('|').any(|n| haystack.contains(n))
 }
 
 fn remove_keys(obj: &mut serde_json::Map<String, Value>, keys: &[&str]) -> bool {
@@ -121,10 +88,10 @@ fn scan(body: &str) -> String {
 /// Classifies an HTTP failure from status + (bounded) body text.
 pub(crate) fn classify_http_failure(status: u16, body: &str) -> FailureKind {
     let lower = scan(body);
-    if has_any(&lower, &QUOTA_MARKERS) || status == 402 {
+    if has_any(&lower, QUOTA_MARKERS) || status == 402 {
         return FailureKind::QuotaExhausted;
     }
-    if status == 413 || has_any(&lower, &OVERFLOW_MARKERS) {
+    if status == 413 || has_any(&lower, OVERFLOW_MARKERS) {
         return FailureKind::ContextOverflow;
     }
     match status {
@@ -132,7 +99,7 @@ pub(crate) fn classify_http_failure(status: u16, body: &str) -> FailureKind {
         429 => FailureKind::RateLimited,
         404 => FailureKind::NotFound,
         408 | 409 | 425 => FailureKind::Transient,
-        400 if has_any(&lower, &TRANSIENT_MARKERS) && !has_any(&lower, &CLIENT_ERROR_MARKERS) => {
+        400 if has_any(&lower, TRANSIENT_MARKERS) && !has_any(&lower, CLIENT_ERROR_MARKERS) => {
             FailureKind::Transient
         }
         400 | 405..=412 | 414..=428 => FailureKind::BadRequest,
@@ -647,95 +614,81 @@ fn fallback_input_files_map<S: BuildHasher>(
 }
 
 fn targeted_http_400_heals(dialect: ProviderDialect, lower: &str) -> [(bool, Http400Heal); 16] {
-    let gemini = dialect == ProviderDialect::GoogleGemini;
-    let anthropic = dialect == ProviderDialect::Anthropic;
+    use Http400Heal as H;
+    let (gemini, anthropic) = (
+        dialect == ProviderDialect::GoogleGemini,
+        dialect == ProviderDialect::Anthropic,
+    );
     [
         (
-            gemini
-                && has_any(lower, &["step_list", "steps-based"])
-                && !lower.contains("use turn_list"),
-            Http400Heal::ConvertGeminiTurnsToSteps,
+            gemini && has_any(lower, "step_list|steps-based") && !lower.contains("use turn_list"),
+            H::ConvertGeminiTurnsToSteps,
         ),
         (
-            gemini
-                && lower.contains("turn_list")
-                && !has_any(lower, &["use step_list", "steps-based"]),
-            Http400Heal::ConvertGeminiStepsToTurns,
+            gemini && lower.contains("turn_list") && !has_any(lower, "use step_list|steps-based"),
+            H::ConvertGeminiStepsToTurns,
         ),
         (
-            has_any(
-                lower,
-                &["signature", "encrypted_content", "thought_signature"],
-            ) || (lower.contains("thinking") && lower.contains("cannot be modified")),
-            Http400Heal::StripOpaqueThoughtSignatures,
+            has_any(lower, "signature|encrypted_content|thought_signature")
+                || (lower.contains("thinking") && lower.contains("cannot be modified")),
+            H::StripOpaqueThoughtSignatures,
         ),
         (
-            has_any(lower, &["context_management", "anthropic-beta"]),
-            Http400Heal::StripContextManagement,
+            has_any(lower, "context_management|anthropic-beta"),
+            H::StripContextManagement,
         ),
-        (lower.contains("prefill"), Http400Heal::StripReplyPrefill),
+        (lower.contains("prefill"), H::StripReplyPrefill),
         (
             anthropic && lower.contains("cache_control"),
-            Http400Heal::DowngradeAnthropicTopLevelCacheToBlock,
+            H::DowngradeAnthropicTopLevelCacheToBlock,
         ),
         (
-            has_any(lower, &["cache_control", "prompt_cache", "session_id"]),
-            Http400Heal::StripPromptCacheControl,
+            has_any(lower, "cache_control|prompt_cache|session_id"),
+            H::StripPromptCacheControl,
         ),
         (
             lower.contains("include") && !lower.contains("include_usage"),
-            Http400Heal::StripInclude,
+            H::StripInclude,
         ),
         (
-            has_any(lower, &["input_file", "file_data"]),
-            Http400Heal::FallbackInputFileToExtractedText,
+            has_any(lower, "input_file|file_data"),
+            H::FallbackInputFileToExtractedText,
         ),
         (
-            has_any(lower, &["service_tier", "servicetier", "speed"]),
-            Http400Heal::StripServiceTier,
+            has_any(lower, "service_tier|servicetier|speed"),
+            H::StripServiceTier,
         ),
         (
-            has_any(lower, &["temperature", "top_p", "topp"]),
-            Http400Heal::StripSamplingParams,
+            has_any(lower, "temperature|top_p|topp"),
+            H::StripSamplingParams,
         ),
         (
             anthropic && lower.contains("display") && lower.contains("thinking"),
-            Http400Heal::StripAnthropicThinkingDisplay,
+            H::StripAnthropicThinkingDisplay,
         ),
         (
             anthropic
                 && (lower.contains("adaptive")
                     || (lower.contains("budget_tokens") && lower.contains("max_tokens"))),
-            Http400Heal::StripAnthropicAdaptiveThinking,
+            H::StripAnthropicAdaptiveThinking,
         ),
         (
             gemini
                 && lower.contains("thinking_level")
-                && has_any(
-                    lower,
-                    &["unknown", "unrecognized", "unsupported", "not supported"],
-                ),
-            Http400Heal::GeminiThinkingLevelToBudget,
+                && has_any(lower, "unknown|unrecognized|unsupported|not supported"),
+            H::GeminiThinkingLevelToBudget,
         ),
         (
             has_any(
                 lower,
-                &[
-                    "web_search",
-                    "url_context",
-                    "code_execution",
-                    "code_interpreter",
-                    "google_search",
-                ],
+                "web_search|url_context|code_execution|code_interpreter|google_search",
             ),
-            Http400Heal::StripBuiltinTools,
+            H::StripBuiltinTools,
         ),
         (
-            has_any(
-                lower,
-                &["reasoning", "thinking", "output_config", "thinking_config"],
-            ) && !is_effort_value_rejection(lower),
-            Http400Heal::DropReasoning,
+            has_any(lower, "reasoning|thinking|output_config|thinking_config")
+                && !is_effort_value_rejection(lower),
+            H::DropReasoning,
         ),
     ]
 }
@@ -902,9 +855,9 @@ pub(crate) fn try_heal_header_error(
 ) -> bool {
     let lower_err = body_text.to_ascii_lowercase();
     if wire.dialect == ProviderDialect::Anthropic && wire.headers.contains_key("anthropic-beta") {
-        let mut stripped_ctx = has_any(&lower_err, &["context_management", "context-management"])
+        let mut stripped_ctx = has_any(&lower_err, "context_management|context-management")
             && strip_anthropic_beta_prefixes(&mut wire.headers, &["context-management"]);
-        let stripped_files = has_any(&lower_err, &["files-api", "files_api"])
+        let stripped_files = has_any(&lower_err, "files-api|files_api")
             && strip_anthropic_beta_prefixes(&mut wire.headers, &["files-api"]);
         if !stripped_ctx && !stripped_files && lower_err.contains("beta") {
             stripped_ctx = strip_anthropic_beta_prefixes(&mut wire.headers, &[]);
@@ -947,30 +900,12 @@ pub(crate) fn should_fallback_wire(dialect: ProviderDialect, status: u16, body_t
 fn is_effort_value_rejection(lower: &str) -> bool {
     has_any(
         lower,
-        &[
-            "invalid value",
-            "invalid_value",
-            "must be one of",
-            "valid values",
-            "allowed values",
-            "not a valid",
-            "invalid reasoning_effort",
-            "invalid effort",
-            "invalid thinking_level",
-            "budget_tokens",
-            "thinking_budget",
-        ],
-    ) || (lower.contains("thinking_level") && !has_any(lower, &["unknown", "unrecognized"]))
+        "invalid value|invalid_value|must be one of|valid values|allowed values|not a valid|invalid reasoning_effort|invalid effort|invalid thinking_level|budget_tokens|thinking_budget",
+    ) || (lower.contains("thinking_level") && !has_any(lower, "unknown|unrecognized"))
 }
 
-const UNSUPPORTED_MARKERS: [&str; 6] = [
-    "not supported",
-    "unsupported",
-    "unrecognized",
-    "unknown parameter",
-    "not available",
-    "does not support",
-];
+const UNSUPPORTED_MARKERS: &str =
+    "not supported|unsupported|unrecognized|unknown parameter|not available|does not support";
 
 /// Whether a 400 says the model does not take reasoning at all (as opposed to a stale
 /// signature, `thinking.display`, `adaptive`, `disabled` syntax, or explicit effort rejection).
@@ -979,16 +914,11 @@ pub(crate) fn says_reasoning_unsupported(error_body: &str) -> bool {
     let lower = scan(error_body);
     let about = has_any(
         &lower,
-        &[
-            "reasoning",
-            "thinking",
-            "reasoning_effort",
-            "thinking_config",
-        ],
+        "reasoning|thinking|reasoning_effort|thinking_config",
     );
-    let syntax_only = has_any(&lower, &["signature", "disabled", "display", "adaptive"])
-        || is_effort_value_rejection(&lower);
-    about && has_any(&lower, &UNSUPPORTED_MARKERS) && !syntax_only
+    let syntax_only =
+        has_any(&lower, "signature|disabled|display|adaptive") || is_effort_value_rejection(&lower);
+    about && has_any(&lower, UNSUPPORTED_MARKERS) && !syntax_only
 }
 
 /// Decides whether a failed Google Gemini Interactions request may fall back to
@@ -1005,29 +935,15 @@ pub(crate) fn should_fallback_gemini_to_generate_content(status: u16, error_body
         return false;
     }
     let lower = scan(error_body);
-    if has_any(
-        &lower,
-        &[
-            "step_list",
-            "turn_list",
-            "steps-based",
-            "api key",
-            "api_key",
-        ],
-    ) || is_effort_value_rejection(&lower)
+    if has_any(&lower, "step_list|turn_list|steps-based|api key|api_key")
+        || is_effort_value_rejection(&lower)
     {
         return false;
     }
-    has_any(&lower, &UNSUPPORTED_MARKERS)
+    has_any(&lower, UNSUPPORTED_MARKERS)
         || has_any(
             &lower,
-            &[
-                "interactions",
-                "not found",
-                "unknown name",
-                "cannot find",
-                "unimplemented",
-            ],
+            "interactions|not found|unknown name|cannot find|unimplemented",
         )
 }
 

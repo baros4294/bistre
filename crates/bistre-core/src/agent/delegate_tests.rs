@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 use super::*;
 use crate::agent::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, control_subagent};
+use crate::agent::subagent::profiles::{attenuate_capabilities, load_subagent_profile};
 use crate::agent::subagent::runtime::SubagentResumeEnv;
 use crate::tests::test_support::{MockServer, Scripted, provider as test_provider_profile};
 
@@ -216,14 +217,9 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
     let sub_id = start_helper_run_record(
         &storage,
         &events_tx,
-        &thread.id,
-        &parent.id,
-        "fix parser",
-        12,
-        2,
-        Some("worker"),
-        Some("/tmp/wt-1".to_owned()),
-        Some("deadbeef".to_owned()),
+        (&thread.id, &parent.id, "fix parser"),
+        (12, 2, Some("worker")),
+        Some(("/tmp/wt-1".to_owned(), Some("deadbeef".to_owned()))),
     )
     .ok_or("expected sub_run_id")?;
 

@@ -22,6 +22,20 @@ use crate::tools::secret_paths::{
 
 const MAX_REWIND_CHECKPOINTS: u32 = 500;
 
+fn not_found() -> BistreError {
+    BistreError::new(DiagnosticKey::StorageNotFound)
+}
+
+fn ensure_not_secret(path: &str) -> BistreResult<()> {
+    if is_forbidden_secret_path(path) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "tier3_secret_path_blocked",
+        ));
+    }
+    Ok(())
+}
+
 struct FilePlan {
     file_path: String,
     earliest: CheckpointMetadata,
@@ -117,7 +131,7 @@ pub(crate) fn rewind_single_checkpoint(
 ) -> BistreResult<String> {
     let cp = storage
         .get_workspace_checkpoint(checkpoint_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        .ok_or_else(not_found)?;
     let empty = HashSet::new();
     let target = RewindTarget::Checkpoint {
         checkpoint_id: cp.id,
@@ -148,12 +162,8 @@ fn build_file_plans(
             let start = all
                 .iter()
                 .position(|cp| cp.id == *checkpoint_id)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let path = all
-                .get(start)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-                .file_path
-                .as_str();
+                .ok_or_else(not_found)?;
+            let path = all.get(start).ok_or_else(not_found)?.file_path.as_str();
             all.iter()
                 .enumerate()
                 .skip(start)
@@ -172,12 +182,7 @@ fn build_file_plans(
     let mut by_path: HashMap<String, FilePlan> = HashMap::new();
     for idx in selected {
         let Some(cp) = all.get(idx) else { continue };
-        if is_forbidden_secret_path(&cp.file_path) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "tier3_secret_path_blocked",
-            ));
-        }
+        ensure_not_secret(&cp.file_path)?;
         let latest = latest_by_path
             .get(cp.file_path.as_str())
             .copied()
@@ -211,7 +216,7 @@ fn select_turn_checkpoint_indices(
     let target_ms = nodes
         .iter()
         .find(|n| n.id == target_node_id)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
+        .ok_or_else(not_found)?
         .created_at_ms;
     let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
     for node in &nodes {
@@ -255,12 +260,7 @@ fn read_disk_state(
     workspace_root: &Path,
     rel_path: &str,
 ) -> BistreResult<(Option<Vec<u8>>, String)> {
-    if is_forbidden_secret_path(rel_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
-    }
+    ensure_not_secret(rel_path)?;
     match read_workspace_file_confined(
         workspace_root,
         rel_path,
@@ -293,7 +293,7 @@ fn load_target_bytes(
     }
     storage
         .get_checkpoint_blob(&earliest.id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
+        .ok_or_else(not_found)
 }
 
 fn build_file_preview(

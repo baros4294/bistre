@@ -82,7 +82,8 @@ mixin FrbSubagentRpcMixin {
   );
 
   Future<String> getSubagentConflictDiff(String subRunId) async =>
-      ((await _subRaw('get_subagent_conflict_diff', [subRunId])) as String?) ??
+      ((await frbRpcRaw('get_subagent_conflict_diff', [subRunId]))
+          as String?) ??
       '';
 
   Future<int> gcSubagentWorktrees() async =>

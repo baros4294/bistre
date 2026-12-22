@@ -79,24 +79,25 @@ impl UtilitySlot {
     }
 
     fn slot_override(self, prefs: &DefaultModelsPrefs) -> (bool, &str, &str) {
-        match self {
+        let (f, p, m) = match self {
             Self::Title => (
                 prefs.title_follow_global,
-                prefs.title_provider_id.trim(),
-                prefs.title_model_id.trim(),
+                &prefs.title_provider_id,
+                &prefs.title_model_id,
             ),
             Self::Summary => (
                 prefs.summary_follow_global,
-                prefs.summary_provider_id.trim(),
-                prefs.summary_model_id.trim(),
+                &prefs.summary_provider_id,
+                &prefs.summary_model_id,
             ),
             Self::Translation => (
                 prefs.translation_follow_global,
-                prefs.translation_provider_id.trim(),
-                prefs.translation_model_id.trim(),
+                &prefs.translation_provider_id,
+                &prefs.translation_model_id,
             ),
-            Self::SideQuestion => (true, "", ""),
-        }
+            Self::SideQuestion => return (true, "", ""),
+        };
+        (f, p.trim(), m.trim())
     }
 }
 
@@ -239,30 +240,36 @@ impl InProcessEngine {
             .then(|| non_empty(slot_model))
             .flatten()
             .or_else(|| {
-                match_model(
-                    &selected.id,
-                    &defaults.global_provider_id,
-                    &defaults.global_model_id,
-                )
-            })
-            .or_else(|| {
-                let t = thread.as_ref()?;
-                match_model(
-                    &selected.id,
-                    t.provider_id_override.as_deref().unwrap_or(""),
-                    t.model_id_override.as_deref().unwrap_or(""),
-                )
-            })
-            .or_else(|| {
-                let a = assistant.as_ref()?;
-                match_model(&selected.id, &a.default_provider_id, &a.default_model_id)
-            })
-            .or_else(|| {
-                match_model(
-                    &selected.id,
-                    &settings.active_provider_id,
-                    &settings.active_model_id,
-                )
+                [
+                    (
+                        defaults.global_provider_id.as_str(),
+                        defaults.global_model_id.as_str(),
+                    ),
+                    (
+                        thread
+                            .as_ref()
+                            .and_then(|t| t.provider_id_override.as_deref())
+                            .unwrap_or(""),
+                        thread
+                            .as_ref()
+                            .and_then(|t| t.model_id_override.as_deref())
+                            .unwrap_or(""),
+                    ),
+                    (
+                        assistant
+                            .as_ref()
+                            .map_or("", |a| a.default_provider_id.as_str()),
+                        assistant
+                            .as_ref()
+                            .map_or("", |a| a.default_model_id.as_str()),
+                    ),
+                    (
+                        settings.active_provider_id.as_str(),
+                        settings.active_model_id.as_str(),
+                    ),
+                ]
+                .into_iter()
+                .find_map(|(pid, mdl)| match_model(&selected.id, pid, mdl))
             })
             .unwrap_or_else(|| selected.default_model.trim())
             .to_owned();
@@ -390,20 +397,9 @@ impl InProcessEngine {
                     providers::trigger_cancel(&cancel);
                     let partial = bistre_protocol::lock_or_recover(&partial_out, "utility_partial").clone();
                     self.settle_utility_timeout(
-                        reservation,
-                        slot,
-                        thread_id,
-                        &provider,
-                        &model,
-                        rates.clone(),
-                        est_input,
-                        &partial,
-                        is_local,
+                        reservation, slot, thread_id, &provider, &model, rates.clone(), est_input, &partial, is_local,
                     );
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "title_timeout",
-                    ));
+                    return Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "title_timeout"));
                 }
             }
         } else {
@@ -487,7 +483,7 @@ impl InProcessEngine {
 
         let defaults = load_default_models(&self.storage);
         let prompt = title_prompt(&defaults.title_prompt_template);
-        let out = match self
+        let out = self
             .run_utility_completion(
                 UtilitySlot::Title,
                 Some(thread_id),
@@ -496,21 +492,14 @@ impl InProcessEngine {
                 TITLE_MAX_OUTPUT_TOKENS,
             )
             .await
-        {
-            Ok(out) => out,
-            Err(err) => {
+            .inspect_err(|err| {
+                let d = err.detail_code.as_deref().unwrap_or("");
                 crate::diag_log::record(
                     "warn",
                     "title",
-                    &format!(
-                        "generate failed key={} detail={}",
-                        err.key.as_key(),
-                        err.detail_code.as_deref().unwrap_or("")
-                    ),
+                    &format!("generate failed key={} detail={d}", err.key.as_key()),
                 );
-                return Err(err);
-            }
-        };
+            })?;
         let clean = sanitize_generated_title(&out.text);
         if clean.is_empty() {
             crate::diag_log::record(

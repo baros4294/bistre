@@ -14,27 +14,7 @@ use cap_std::fs::Dir;
 
 const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];
 
-const FORBIDDEN_SECRET_FILES: &[&str] = &[
-    ".env",
-    ".envrc",
-    ".gitmodules",
-    "vault.bin",
-    "id_rsa",
-    "id_ed25519",
-    "id_ecdsa",
-    "id_dsa",
-    ".npmrc",
-    ".netrc",
-    ".pypirc",
-    "kubeconfig",
-    "minisign.key",
-    "key.properties",
-    "secrets.yaml",
-    "secrets.yml",
-    "secrets.json",
-    "credentials.json",
-    ".htpasswd",
-];
+const FORBIDDEN_SECRET_FILES: &str = ".env .envrc .gitmodules vault.bin id_rsa id_ed25519 id_ecdsa id_dsa .npmrc .netrc .pypirc kubeconfig minisign.key key.properties secrets.yaml secrets.yml secrets.json credentials.json .htpasswd";
 
 const FORBIDDEN_SECRET_EXTENSIONS: &[&str] =
     &["pem", "key", "p12", "pfx", "jks", "keystore", "kdbx"];
@@ -156,7 +136,9 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
 fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
     if is_suspicious_short_name(win_clean_lower)
         || FORBIDDEN_SECRET_DIRS.contains(&win_clean_lower)
-        || FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
+        || FORBIDDEN_SECRET_FILES
+            .split_ascii_whitespace()
+            .any(|f| f == win_clean_lower)
         || win_clean_lower.starts_with(".env.")
         || win_clean_lower.starts_with(".envrc.")
         || win_clean_lower.starts_with("bistre_vault")
@@ -183,16 +165,12 @@ fn has_forbidden_secret_segment(raw: &str) -> bool {
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
 pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
-    const BLOCKED_SUBSTRS: &[&str] = &[
-        "bistre_vault",
-        "bistre.sqlite",
-        "vault.bin",
-        "id_rsa",
-        "id_ed25519",
-        "cryptunprotectdata",
-    ];
+    const BLOCKED_SUBSTRS: &str =
+        "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();
-    BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle))
+    BLOCKED_SUBSTRS
+        .split_ascii_whitespace()
+        .any(|needle| lower.contains(needle))
         || cmd
             .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
             .any(|raw_tok| {
@@ -211,23 +189,20 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
             })
 }
 
+fn err_detail(key: DiagnosticKey, detail: &str) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
     match err.kind() {
-        io::ErrorKind::NotFound => {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail)
-        }
-        io::ErrorKind::PermissionDenied => BistreError::with_detail(
+        io::ErrorKind::PermissionDenied => err_detail(
             DiagnosticKey::ToolTierBlocked,
             "tier3_symlink_or_hardlink_blocked",
         ),
-        io::ErrorKind::InvalidData => {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "file_too_large")
-        }
-        io::ErrorKind::InvalidInput => {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "not_a_file")
-        }
-        _ => BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail),
+        io::ErrorKind::InvalidData => err_detail(DiagnosticKey::InvalidInput, "file_too_large"),
+        io::ErrorKind::InvalidInput => err_detail(DiagnosticKey::InvalidInput, "not_a_file"),
+        _ => err_detail(DiagnosticKey::StorageNotFound, not_found_detail),
     }
 }
 
@@ -253,7 +228,7 @@ pub fn open_workspace_file_confined(
 ) -> BistreResult<std::fs::File> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(BistreError::with_detail(
+        return Err(err_detail(
             DiagnosticKey::ToolTierBlocked,
             "tier3_secret_path_blocked",
         ));
@@ -263,24 +238,21 @@ pub fn open_workspace_file_confined(
             .map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str) {
-        return Err(BistreError::with_detail(
+        return Err(err_detail(
             DiagnosticKey::ToolTierBlocked,
             "tier3_secret_path_blocked",
         ));
     }
     let meta = file
         .metadata()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
+        .map_err(|_| err_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
     if !meta.is_file() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "not_a_file",
-        ));
+        return Err(err_detail(DiagnosticKey::InvalidInput, "not_a_file"));
     }
     let links =
         file_link_count(&file).map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     if links > 1 {
-        return Err(BistreError::with_detail(
+        return Err(err_detail(
             DiagnosticKey::ToolTierBlocked,
             "tier3_hardlink_blocked",
         ));
@@ -308,15 +280,15 @@ pub(crate) fn verify_no_reparse_ancestors(
 ) -> BistreResult<PathBuf> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(BistreError::with_detail(
+        return Err(err_detail(
             DiagnosticKey::ToolTierBlocked,
             "tier3_secret_path_blocked",
         ));
     }
-    let canon_root =
-        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open")
-        })?);
+    let canon_root = normalize_windows_verbatim(
+        std::fs::canonicalize(workspace_root)
+            .map_err(|_| err_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?,
+    );
     let mut cur = canon_root.clone();
     for comp in Path::new(trimmed).components() {
         match comp {
@@ -324,7 +296,7 @@ pub(crate) fn verify_no_reparse_ancestors(
                 cur.push(seg);
                 match is_path_reparse_or_symlink(&cur) {
                     Ok(true) => {
-                        return Err(BistreError::with_detail(
+                        return Err(err_detail(
                             DiagnosticKey::ToolTierBlocked,
                             "tier3_symlink_escape_blocked",
                         ));
@@ -332,7 +304,7 @@ pub(crate) fn verify_no_reparse_ancestors(
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
                     Err(_) => {
-                        return Err(BistreError::with_detail(
+                        return Err(err_detail(
                             DiagnosticKey::InternalError,
                             "write_target_check",
                         ));
@@ -341,7 +313,7 @@ pub(crate) fn verify_no_reparse_ancestors(
             }
             Component::CurDir => {}
             _ => {
-                return Err(BistreError::with_detail(
+                return Err(err_detail(
                     DiagnosticKey::ToolTierBlocked,
                     "tier3_secret_path_blocked",
                 ));
@@ -378,8 +350,8 @@ pub(crate) fn atomic_write_in_workspace(
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let rand_hex = random_hex(16)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_rng"))?;
+    let rand_hex =
+        random_hex(16).map_err(|_| err_detail(DiagnosticKey::InternalError, "temp_rng"))?;
     let tmp_name = format!(".{file_name}.{rand_hex}.tmp");
     let tmp_rel = if parent.as_os_str().is_empty() {
         PathBuf::from(tmp_name)
@@ -392,16 +364,13 @@ pub(crate) fn atomic_write_in_workspace(
         &tmp_rel,
         ConfinedOpen::CreateNew { private: false },
     )
-    .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_create"))?;
+    .map_err(|_| err_detail(DiagnosticKey::InternalError, "temp_create"))?;
     if tmp.write_all(bytes).and_then(|()| tmp.sync_all()).is_err() {
         drop(tmp);
         if dir.remove_file(&tmp_rel).is_err() {
             tracing::debug!("atomic edit temp file cleanup skipped after write error");
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "temp_write",
-        ));
+        return Err(err_detail(DiagnosticKey::InternalError, "temp_write"));
     }
     drop(tmp);
 
@@ -419,7 +388,7 @@ pub(crate) fn atomic_write_in_workspace(
                 if dir.remove_file(&tmp_rel).is_err() {
                     tracing::debug!("atomic edit temp file was already gone");
                 }
-                return Err(BistreError::with_detail(
+                return Err(err_detail(
                     DiagnosticKey::InternalError,
                     "atomic_rename_failed",
                 ));
@@ -433,14 +402,11 @@ pub(crate) fn atomic_write_in_workspace(
 pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
     match dir.symlink_metadata(to) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Ok(_) => Err(BistreError::with_detail(
+        Ok(_) => Err(err_detail(
             DiagnosticKey::InvalidInput,
             "move_target_exists",
         )),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "move_target",
-        )),
+        Err(_) => Err(err_detail(DiagnosticKey::InternalError, "move_target")),
     }
 }
 
@@ -456,7 +422,7 @@ pub(crate) fn rename_with_rollback(
     let created_parent = parent.is_some_and(|p| dir.symlink_metadata(p).is_err());
     if let Some(p) = parent {
         dir.create_dir_all(p)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "parent_create"))?;
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, "parent_create"))?;
     }
     let Err(err) = bistre_crypto::fs_confinement::rename_noreplace(
         &canon_root.join(from),
@@ -471,14 +437,11 @@ pub(crate) fn rename_with_rollback(
         tracing::debug!("move rollback left non-empty parent directory");
     }
     if err.kind() == io::ErrorKind::AlreadyExists {
-        Err(BistreError::with_detail(
+        Err(err_detail(
             DiagnosticKey::InvalidInput,
             "move_target_exists",
         ))
     } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "move_failed",
-        ))
+        Err(err_detail(DiagnosticKey::InternalError, "move_failed"))
     }
 }

@@ -14,6 +14,34 @@ use uuid::Uuid;
 use crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES;
 use crate::tools::ToolExecutionOutput;
 
+impl ToolExecutionOutput {
+    /// Builds a standard tool output with no diff, checkpoint, duration, or media attachments.
+    pub(crate) fn simple(
+        tool_name: impl Into<String>,
+        risk_tier: ToolRiskTier,
+        ok: bool,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self {
+            tool_name: tool_name.into(),
+            risk_tier,
+            ok,
+            summary: summary.into(),
+            output_text: output_text.into(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_elapsed(mut self, started: std::time::Instant) -> Self {
+        self.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        self
+    }
+}
+
 const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
 /// Upper bound on bytes streamed when scanning one spilled tool blob (`64 MiB`, `A-124`).
@@ -146,17 +174,13 @@ pub(crate) fn read_thread_blob(
         out.push_str(&stop_line.to_string());
         out.push_str("]\n");
     }
-    Ok(ToolExecutionOutput {
-        tool_name: "read".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("read blob:{name} L{from}-{actual_to}"),
-        output_text: out,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "read",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        format!("read blob:{name} L{from}-{actual_to}"),
+        out,
+    ))
 }
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
@@ -322,17 +346,13 @@ pub(crate) fn grep_thread_blob(
     } else if truncated {
         out.push_str("[truncated]\n");
     }
-    Ok(ToolExecutionOutput {
-        tool_name: "blob_grep".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("blob_grep {name}: {matched} match(es)"),
-        output_text: out,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "blob_grep",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        format!("blob_grep {name}: {matched} match(es)"),
+        out,
+    ))
 }
 
 /// Removes all spilled tool blobs owned by `thread_id` (invoked on thread delete/wipe).

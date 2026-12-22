@@ -70,55 +70,31 @@ pub(crate) fn write_agent_run_update(
     touch_buffers: bool,
     clear_chunks: bool,
 ) -> BistreResult<()> {
-    if touch_buffers {
-        tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = ?5, partial_thinking_buffer = ?6, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14, base_commit_sha = ?15, conflict_diff = ?16, profile_name = ?17 WHERE id = ?18",
-            params![
-                updated.status.as_str(),
-                i64::from(updated.step_index),
-                updated.retry_after_ms,
-                updated.updated_at_ms,
-                &updated.partial_text_buffer,
-                &updated.partial_thinking_buffer,
-                updated.cost_micros.as_micros(),
-                &updated.error_key,
-                &updated.worktree_path,
-                i64::from(updated.spawn_depth),
-                &updated.sub_run_id,
-                &updated.worktree_owner,
-                &updated.held_by,
-                &updated.stop_reason,
-                &updated.base_commit_sha,
-                &updated.conflict_diff,
-                &updated.profile_name,
-                &updated.id
-            ],
-        )
-        .map_err(map_sqlite_err)?;
-    } else {
-        tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, cost_micros = ?5, error_key = ?6, worktree_path = ?7, updated_at_ms = ?4, spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10, held_by = ?11, stop_reason = ?12, base_commit_sha = ?13, conflict_diff = ?14, profile_name = ?15 WHERE id = ?16",
-            params![
-                updated.status.as_str(),
-                i64::from(updated.step_index),
-                updated.retry_after_ms,
-                updated.updated_at_ms,
-                updated.cost_micros.as_micros(),
-                &updated.error_key,
-                &updated.worktree_path,
-                i64::from(updated.spawn_depth),
-                &updated.sub_run_id,
-                &updated.worktree_owner,
-                &updated.held_by,
-                &updated.stop_reason,
-                &updated.base_commit_sha,
-                &updated.conflict_diff,
-                &updated.profile_name,
-                &updated.id
-            ],
-        )
-        .map_err(map_sqlite_err)?;
-    }
+    tx.execute(
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?18 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?18 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14, base_commit_sha = ?15, conflict_diff = ?16, profile_name = ?17 WHERE id = ?19",
+        params![
+            updated.status.as_str(),
+            i64::from(updated.step_index),
+            updated.retry_after_ms,
+            updated.updated_at_ms,
+            &updated.partial_text_buffer,
+            &updated.partial_thinking_buffer,
+            updated.cost_micros.as_micros(),
+            &updated.error_key,
+            &updated.worktree_path,
+            i64::from(updated.spawn_depth),
+            &updated.sub_run_id,
+            &updated.worktree_owner,
+            &updated.held_by,
+            &updated.stop_reason,
+            &updated.base_commit_sha,
+            &updated.conflict_diff,
+            &updated.profile_name,
+            i64::from(touch_buffers),
+            &updated.id
+        ],
+    )
+    .map_err(map_sqlite_err)?;
     if clear_chunks {
         tx.execute(
             "DELETE FROM agent_run_chunks WHERE run_id = ?1",

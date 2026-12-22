@@ -185,57 +185,51 @@ impl<'a> SttReservation<'a> {
             .div_ceil(1_000)
             .max(1)
             .saturating_mul(TRANSCRIPT_OUT_TOKENS_PER_SECOND);
-        if crate::net::is_loopback_url(&provider.base_url) {
-            return Ok(Self {
-                storage,
-                id: None,
-                dialect: provider.dialect,
-                rates: None,
-                model_id: model_id.to_owned(),
-                estimated_input_tokens: est_in,
-                estimated_cost: MoneyMicros::ZERO,
-                is_local: true,
-            });
-        }
-        let settings = load_wallet_settings(storage)?;
-        let adv = load_provider_advanced(storage, &provider.id);
-        let rates = adv.resolve_rates(model_id, catalog_rates);
-        let est_usage = UsageMetrics {
-            input_tokens: est_in,
-            output_tokens: est_out,
-            ..UsageMetrics::default()
+        let is_local = crate::net::is_loopback_url(&provider.base_url);
+        let (id, rates, estimated_cost) = if is_local {
+            (None, None, MoneyMicros::ZERO)
+        } else {
+            let settings = load_wallet_settings(storage)?;
+            let adv = load_provider_advanced(storage, &provider.id);
+            let rates = adv.resolve_rates(model_id, catalog_rates);
+            let est_usage = UsageMetrics {
+                input_tokens: est_in,
+                output_tokens: est_out,
+                ..UsageMetrics::default()
+            };
+            let estimate = rates
+                .as_ref()
+                .and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
+            if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::WalletPriceUnknown,
+                    "price_unknown",
+                ));
+            }
+            let reserved_cost = estimate.unwrap_or(MoneyMicros::ZERO);
+            let id = storage
+                .reserve_wallet_spend_with_chat_cap(
+                    None,
+                    provider.id.clone(),
+                    model_id.to_owned(),
+                    reserved_cost,
+                    settings.wallet_daily_ceiling_micros,
+                    crate::engine_runs::utc_day_start_unix_ms(),
+                    None,
+                    SpendPurpose::Voice,
+                )
+                .map_err(map_wallet_reserve_err)?;
+            (Some(id), rates, reserved_cost)
         };
-        let estimate = rates
-            .as_ref()
-            .and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
-        if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::WalletPriceUnknown,
-                "price_unknown",
-            ));
-        }
-        let reserved_cost = estimate.unwrap_or(MoneyMicros::ZERO);
-        let id = storage
-            .reserve_wallet_spend_with_chat_cap(
-                None,
-                provider.id.clone(),
-                model_id.to_owned(),
-                reserved_cost,
-                settings.wallet_daily_ceiling_micros,
-                crate::engine_runs::utc_day_start_unix_ms(),
-                None,
-                SpendPurpose::Voice,
-            )
-            .map_err(map_wallet_reserve_err)?;
         Ok(Self {
             storage,
-            id: Some(id),
+            id,
             dialect: provider.dialect,
             rates,
             model_id: model_id.to_owned(),
             estimated_input_tokens: est_in,
-            estimated_cost: reserved_cost,
-            is_local: false,
+            estimated_cost,
+            is_local,
         })
     }
 
@@ -404,22 +398,15 @@ impl LiveVoiceBilling {
     }
 
     pub(crate) fn record_reported_usage(&mut self, delta: &UsageMetrics) {
-        self.reported_usage.input_tokens = self
-            .reported_usage
-            .input_tokens
-            .saturating_add(delta.input_tokens);
-        self.reported_usage.output_tokens = self
-            .reported_usage
-            .output_tokens
-            .saturating_add(delta.output_tokens);
-        self.reported_usage.output_audio_tokens = self
-            .reported_usage
-            .output_audio_tokens
-            .saturating_add(delta.output_audio_tokens);
-        self.reported_usage.cached_input_tokens = self
-            .reported_usage
-            .cached_input_tokens
-            .saturating_add(delta.cached_input_tokens);
+        let u = &mut self.reported_usage;
+        for (dst, add) in [
+            (&mut u.input_tokens, delta.input_tokens),
+            (&mut u.output_tokens, delta.output_tokens),
+            (&mut u.output_audio_tokens, delta.output_audio_tokens),
+            (&mut u.cached_input_tokens, delta.cached_input_tokens),
+        ] {
+            *dst = dst.saturating_add(add);
+        }
     }
 
     /// Computes final billable usage, micro-USD cost, and settlement status for the session.

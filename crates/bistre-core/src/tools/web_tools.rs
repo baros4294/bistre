@@ -65,19 +65,14 @@ pub(crate) async fn tool_web_fetch(
         .to_ascii_lowercase();
     let rendered = format_fetched_body(&mime, &fetched.final_url, &fetched.body, fetched.truncated);
     let url_out = &fetched.final_url;
-    Ok(ToolExecutionOutput {
-        tool_name: "web_fetch".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: (200..300).contains(&fetched.status),
-        summary: format!("fetch {url_out} ({})", fetched.status),
-        output_text: format!(
-            "<untrusted_web_content url=\"{url_out}\">\n{rendered}\n</untrusted_web_content>"
-        ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "web_fetch",
+        ToolRiskTier::Tier0ReadOnly,
+        (200..300).contains(&fetched.status),
+        format!("fetch {url_out} ({})", fetched.status),
+        format!("<untrusted_web_content url=\"{url_out}\">\n{rendered}\n</untrusted_web_content>"),
+    )
+    .with_elapsed(started))
 }
 
 fn format_fetched_body(mime: &str, final_url: &str, bytes: &[u8], net_truncated: bool) -> String {

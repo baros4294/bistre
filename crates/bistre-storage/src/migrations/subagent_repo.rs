@@ -12,12 +12,8 @@ use crate::{StorageHandle, now_unix_ms, query_all, query_one, query_opt};
 /// Applies the backward-compatible `v22 -> v23` Expand migration adding nullable subagent
 /// worktree and profile columns to `agent_runs`.
 pub(crate) fn apply_v22_to_v23_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    for (col, def) in [
-        ("base_commit_sha", "TEXT"),
-        ("conflict_diff", "TEXT"),
-        ("profile_name", "TEXT"),
-    ] {
-        add_column_if_missing(tx, "agent_runs", col, def)?;
+    for col in ["base_commit_sha", "conflict_diff", "profile_name"] {
+        add_column_if_missing(tx, "agent_runs", col, "TEXT")?;
     }
     Ok(())
 }
@@ -98,18 +94,8 @@ impl StorageHandle {
         self.write(move |conn| {
             exec_cached(
                 conn,
-                "INSERT INTO subagent_transcript_nodes
-                     (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    insert.id,
-                    insert.sub_run_id,
-                    insert.thread_id,
-                    insert.role.as_str(),
-                    insert.content,
-                    insert.provider_meta_json,
-                    insert.created_at_ms,
-                ],
+                "INSERT INTO subagent_transcript_nodes (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![insert.id, insert.sub_run_id, insert.thread_id, insert.role.as_str(), insert.content, insert.provider_meta_json, insert.created_at_ms],
             )?;
             Ok(())
         })?;
@@ -124,10 +110,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         query_all(
             &conn,
-            "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms
-             FROM subagent_transcript_nodes
-             WHERE sub_run_id = ?1
-             ORDER BY rowid ASC",
+            "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid ASC",
             [sub_run_id],
             map_transcript_row,
         )
@@ -246,14 +229,7 @@ impl StorageHandle {
         self.write(move |conn| {
             exec_cached(
                 conn,
-                "UPDATE subagent_transcript_nodes
-                 SET provider_meta_json = ?2
-                 WHERE rowid = (
-                     SELECT rowid FROM subagent_transcript_nodes
-                     WHERE sub_run_id = ?1
-                     ORDER BY rowid DESC
-                     LIMIT 1
-                 )",
+                "UPDATE subagent_transcript_nodes SET provider_meta_json = ?2 WHERE rowid = (SELECT rowid FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid DESC LIMIT 1)",
                 params![sub_run_id, provider_meta_json],
             )?;
             Ok(())
@@ -266,14 +242,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         query_all(
             &conn,
-            "SELECT DISTINCT worktree_path
-             FROM agent_runs
-             WHERE worktree_path IS NOT NULL
-               AND status IN (
-                   'running', 'waiting_approval', 'waiting_for_tasks',
-                   'backoff_wait', 'sleep_paused', 'indeterminate_halt',
-                   'stopped', 'conflict_preserved'
-               )",
+            "SELECT DISTINCT worktree_path FROM agent_runs WHERE worktree_path IS NOT NULL AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'stopped', 'conflict_preserved')",
             [],
             |row| row.get(0),
         )

@@ -78,16 +78,17 @@ pub(crate) enum ComputerUseAction {
     },
 }
 
+fn invalid_err(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
 fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args
         .get(field)
         .and_then(Value::as_i64)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_coord"))?;
+        .ok_or_else(|| invalid_err("invalid_coord"))?;
     if !(0..=MAX_COORD).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "coord_out_of_bounds",
-        ));
+        return Err(invalid_err("coord_out_of_bounds"));
     }
     Ok(v)
 }
@@ -95,10 +96,7 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
 fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
     if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "scroll_out_of_bounds",
-        ));
+        return Err(invalid_err("scroll_out_of_bounds"));
     }
     Ok(v)
 }
@@ -109,7 +107,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .get("action")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_action"))?;
+        .ok_or_else(|| invalid_err("missing_action"))?;
     let xy = || -> BistreResult<(i64, i64)> {
         Ok((bounded_coord(args, "x")?, bounded_coord(args, "y")?))
     };
@@ -120,23 +118,18 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         "right_click" => xy().map(|(x, y)| ComputerUseAction::RightClick { x, y }),
         "move" => xy().map(|(x, y)| ComputerUseAction::Move { x, y }),
         "type" => {
-            let text = args.get("text").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_text")
-            })?;
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid_err("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "text_out_of_bounds",
-                ));
+                return Err(invalid_err("text_out_of_bounds"));
             }
             if text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
             {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "control_chars_forbidden",
-                ));
+                return Err(invalid_err("control_chars_forbidden"));
             }
             Ok(ComputerUseAction::Type {
                 text: text.to_owned(),
@@ -148,14 +141,9 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_key")
-                })?;
+                .ok_or_else(|| invalid_err("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "key_out_of_bounds",
-                ));
+                return Err(invalid_err("key_out_of_bounds"));
             }
             Ok(ComputerUseAction::Key {
                 key: key.to_owned(),
@@ -167,10 +155,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             delta_x: bounded_scroll(args, "delta_x")?,
             delta_y: bounded_scroll(args, "delta_y")?,
         }),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_computer_action",
-        )),
+        _ => Err(invalid_err("unknown_computer_action")),
     }
 }
 
@@ -207,26 +192,13 @@ pub(crate) fn computer_use_schema(is_android: bool) -> Value {
     } else {
         "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval."
     };
-    json!({
-        "name": "computer_use",
-        "description": description,
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": ["screenshot", "click", "double_click", "right_click", "move", "type", "key", "scroll"]
-                },
-                "x": { "type": "integer", "minimum": 0, "maximum": MAX_COORD },
-                "y": { "type": "integer", "minimum": 0, "maximum": MAX_COORD },
-                "text": { "type": "string", "maxLength": MAX_TYPE_CHARS },
-                "key": { "type": "string", "maxLength": MAX_KEY_LEN },
-                "delta_x": { "type": "integer", "minimum": -MAX_SCROLL_DELTA, "maximum": MAX_SCROLL_DELTA },
-                "delta_y": { "type": "integer", "minimum": -MAX_SCROLL_DELTA, "maximum": MAX_SCROLL_DELTA }
-            },
-            "required": ["action"]
-        }
-    })
+    let mut v = crate::tools::dispatch::parse_schema(
+        r#"{"name":"computer_use","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]},"x":{"type":"integer","minimum":0,"maximum":16384},"y":{"type":"integer","minimum":0,"maximum":16384},"text":{"type":"string","maxLength":4000},"key":{"type":"string","maxLength":64},"delta_x":{"type":"integer","minimum":-5000,"maximum":5000},"delta_y":{"type":"integer","minimum":-5000,"maximum":5000}},"required":["action"]}}"#,
+    );
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("description".to_owned(), description.into());
+    }
+    v
 }
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).

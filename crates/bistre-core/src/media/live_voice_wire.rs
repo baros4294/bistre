@@ -216,6 +216,14 @@ fn emit_transcript(
     );
 }
 
+fn ptr_u64(val: &Value, ptr: &str) -> u64 {
+    val.pointer(ptr).and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn ptr_str<'a>(val: &'a Value, ptr: &str) -> Option<&'a str> {
+    val.pointer(ptr).and_then(Value::as_str)
+}
+
 pub(crate) fn handle_gemini_live_json(
     session_id: &str,
     val: &Value,
@@ -235,14 +243,8 @@ pub(crate) fn handle_gemini_live_json(
         && let Some(b) = billing.as_deref_mut()
     {
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: meta
-                .get("promptTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            output_tokens: meta
-                .get("candidatesTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
+            input_tokens: ptr_u64(meta, "/promptTokenCount"),
+            output_tokens: ptr_u64(meta, "/candidatesTokenCount"),
             ..UsageMetrics::default()
         });
     }
@@ -252,16 +254,10 @@ pub(crate) fn handle_gemini_live_json(
     if sc.get("interrupted").and_then(Value::as_bool) == Some(true) {
         state.on_barge_in(session_id, false, events_tx);
     }
-    if let Some(t) = sc
-        .pointer("/inputTranscription/text")
-        .and_then(Value::as_str)
-    {
+    if let Some(t) = ptr_str(sc, "/inputTranscription/text") {
         emit_transcript(events_tx, session_id, "user", t, false);
     }
-    if let Some(t) = sc
-        .pointer("/outputTranscription/text")
-        .and_then(Value::as_str)
-    {
+    if let Some(t) = ptr_str(sc, "/outputTranscription/text") {
         emit_transcript(events_tx, session_id, "assistant", t, false);
     }
     if let Some(parts) = sc.pointer("/modelTurn/parts").and_then(Value::as_array) {
@@ -291,24 +287,12 @@ fn record_openai_response_usage(val: &Value, billing: Option<&mut LiveVoiceBilli
     if let Some(u) = val.pointer("/response/usage")
         && let Some(b) = billing
     {
-        let in_tok = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-        let in_audio = u
-            .pointer("/input_token_details/audio_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let in_cached = u
-            .pointer("/input_token_details/cached_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let out_tok = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
-        let out_audio = u
-            .pointer("/output_token_details/audio_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+        let in_audio = ptr_u64(u, "/input_token_details/audio_tokens");
+        let out_audio = ptr_u64(u, "/output_token_details/audio_tokens");
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: in_tok.max(in_audio),
-            cached_input_tokens: in_cached,
-            output_tokens: out_tok.max(out_audio),
+            input_tokens: ptr_u64(u, "/input_tokens").max(in_audio),
+            cached_input_tokens: ptr_u64(u, "/input_token_details/cached_tokens"),
+            output_tokens: ptr_u64(u, "/output_tokens").max(out_audio),
             output_audio_tokens: out_audio,
             ..UsageMetrics::default()
         });
@@ -397,14 +381,8 @@ pub(crate) fn handle_openai_live_json(
         "conversation.item.added" => emit_openai_added_item(session_id, val, events_tx),
         "input_audio_buffer.speech_started" => state.on_barge_in(session_id, true, events_tx),
         "error" => {
-            let code = val
-                .pointer("/error/code")
-                .and_then(Value::as_str)
-                .unwrap_or("live_server_error");
-            let msg = val
-                .pointer("/error/message")
-                .and_then(Value::as_str)
-                .unwrap_or(code);
+            let code = ptr_str(val, "/error/code").unwrap_or("live_server_error");
+            let msg = ptr_str(val, "/error/message").unwrap_or(code);
             state.fatal_error = Some(format!("live_error:{code};reason={msg}"));
         }
         _ => {}

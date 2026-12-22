@@ -258,6 +258,7 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
       '+    conn.pragma_update(None, "wal_autocheckpoint", 1000)?;\n'
       '     Ok(())\n'
       ' }';
+  gw.on<String>('getSubagentConflictDiff', (_) => conflictDiff);
   gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {
     final subRunId = (c.named['subRunId'] as String?) ?? 'sub-worker-1';
     final mode = (c.named['mode'] as String?) ?? 'slice';

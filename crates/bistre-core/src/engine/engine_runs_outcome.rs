@@ -17,6 +17,25 @@ use crate::turn_context::utc_now_unix_ms;
 use crate::{DiagnosticKey, EngineEvent, MoneyMicros, providers};
 
 impl DurableRun<'_> {
+    pub(super) fn emit_diag(&self, key: DiagnosticKey, detail_code: Option<String>) {
+        emit_logged(
+            self.storage,
+            self.events_tx,
+            Some(self.thread_id.to_owned()),
+            EngineEvent::DiagnosticRaised { key, detail_code },
+        );
+    }
+
+    fn hop_origin(&self, step: &PreparedStep) -> TurnOriginMeta {
+        TurnOriginMeta {
+            dialect: self.provider.dialect,
+            provider_id: self.provider.id.clone(),
+            model_id: self.model.to_owned(),
+            system_hash: step.replay_ctx.system_hash.clone(),
+            tools_hash: step.replay_ctx.tools_hash.clone(),
+        }
+    }
+
     pub(super) async fn handle_stream_ok(
         &mut self,
         step: &mut PreparedStep,
@@ -27,17 +46,11 @@ impl DurableRun<'_> {
     ) -> StreamOkOutcome {
         let cost_known =
             self.record_step_usage_and_spend(step, request_id, step_rec_id, elapsed_ms, &mut res);
-        let hop_origin = TurnOriginMeta {
-            dialect: self.provider.dialect,
-            provider_id: self.provider.id.clone(),
-            model_id: self.model.to_owned(),
-            system_hash: step.replay_ctx.system_hash.clone(),
-            tools_hash: step.replay_ctx.tools_hash.clone(),
-        };
+        let origin = self.hop_origin(step);
         let mut combined = record_hop_segment_and_stitch(
             &mut self.accumulated_res,
             res,
-            hop_origin,
+            origin,
             step.store_enabled,
             step.active_continuation_plan.as_ref(),
             utc_now_unix_ms(),
@@ -98,14 +111,9 @@ impl DurableRun<'_> {
             && (!pending.is_empty() || *paused_turn)
         {
             self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+            self.emit_diag(
+                DiagnosticKey::RunStepLimitReached,
+                Some(format!("max_steps={}", self.max_steps)),
             );
             *paused_turn = false;
             return (Vec::new(), true);
@@ -114,14 +122,9 @@ impl DurableRun<'_> {
             let sig = canonical_tool_batch_signature(&pending);
             if detect_tool_cycle(&self.tool_batch_history, &sig) {
                 self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-                emit_logged(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::InternalError,
-                        detail_code: Some("tool_loop_breaker".to_owned()),
-                    },
+                self.emit_diag(
+                    DiagnosticKey::InternalError,
+                    Some("tool_loop_breaker".to_owned()),
                 );
                 return (Vec::new(), true);
             }
@@ -223,16 +226,21 @@ impl DurableRun<'_> {
                 ),
             );
         }
-        let has_billed_usage = res.usage.input_tokens > 0
-            || res.usage.output_tokens > 0
-            || res.usage.reasoning_tokens > 0
-            || res.usage.cached_input_tokens > 0
-            || res.usage.cache_creation_input_tokens > 0
-            || res.usage.cache_creation_1h_input_tokens > 0
-            || res.usage.output_image_tokens > 0
-            || res.usage.output_audio_tokens > 0
-            || res.usage.web_searches > 0
-            || res.usage.code_sessions > 0;
+        let u = &res.usage;
+        let has_billed_usage = [
+            u.input_tokens,
+            u.output_tokens,
+            u.reasoning_tokens,
+            u.cached_input_tokens,
+            u.cache_creation_input_tokens,
+            u.cache_creation_1h_input_tokens,
+            u.output_image_tokens,
+            u.output_audio_tokens,
+            u.web_searches,
+            u.code_sessions,
+        ]
+        .into_iter()
+        .any(|n| n > 0);
         if has_billed_usage
             || res.dispatched
             || !res.full_text.trim().is_empty()
@@ -317,17 +325,12 @@ impl DurableRun<'_> {
         }
         self.auto_continue_count = self.auto_continue_count.saturating_add(1);
         self.incomplete_reason = Some(reason);
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised {
-                key: DiagnosticKey::ProviderAutoContinuing,
-                detail_code: Some(format!(
-                    "{}/{MAX_AUTO_CONTINUATIONS}",
-                    self.auto_continue_count
-                )),
-            },
+        self.emit_diag(
+            DiagnosticKey::ProviderAutoContinuing,
+            Some(format!(
+                "{}/{MAX_AUTO_CONTINUATIONS}",
+                self.auto_continue_count
+            )),
         );
         self.accumulated_res = Some(std::mem::take(combined));
         true
@@ -339,28 +342,15 @@ impl DurableRun<'_> {
         step_incomplete: Option<IncompleteReason>,
     ) -> (bool, bool) {
         if let Some(reason) = step_incomplete {
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: reason.diagnostic_key(),
-                    detail_code: reason.detail_code().map(ToOwned::to_owned),
-                },
+            self.emit_diag(
+                reason.diagnostic_key(),
+                reason.detail_code().map(ToOwned::to_owned),
             );
             return (false, true);
         }
         match combined.finish {
             Some(crate::finish::FinishKind::Refusal) => {
-                emit_logged(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderReplyRefused,
-                        detail_code: None,
-                    },
-                );
+                self.emit_diag(DiagnosticKey::ProviderReplyRefused, None);
                 (false, true)
             }
             Some(crate::finish::FinishKind::PauseTurn) => (true, false),
@@ -389,13 +379,10 @@ impl DurableRun<'_> {
         {
             return None;
         }
-        let origin = combined.origin.clone().unwrap_or_else(|| TurnOriginMeta {
-            dialect: self.provider.dialect,
-            provider_id: self.provider.id.clone(),
-            model_id: self.model.to_owned(),
-            system_hash: step.replay_ctx.system_hash.clone(),
-            tools_hash: step.replay_ctx.tools_hash.clone(),
-        });
+        let origin = combined
+            .origin
+            .clone()
+            .unwrap_or_else(|| self.hop_origin(step));
         let store_enabled = combined.store_enabled;
         crate::run_commit::commit_assistant_reply(
             &crate::run_commit::AssistantCommitArgs {

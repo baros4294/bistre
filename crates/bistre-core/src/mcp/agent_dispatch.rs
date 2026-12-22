@@ -42,6 +42,13 @@ pub(crate) fn resolve_mcp_tool_permission(
 
 /// Builds the static `mcp_schema` and `mcp_call` schemas emitted whenever any MCP tools are
 /// deferred past `MAX_DIRECT_MCP_TOOLS` (`3B-P0-1`).
+fn with_desc(mut v: Value, desc: String) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.insert("description".to_owned(), Value::String(desc));
+    }
+    v
+}
+
 pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Vec<Value> {
     if deferred.is_empty() {
         return Vec::new();
@@ -49,39 +56,23 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
     let mut names: Vec<&str> = deferred.keys().map(String::as_str).collect();
     names.sort_unstable();
     let listed = names.join(", ");
-    let out = vec![
-        crate::context::mcp_defer::mcp_search_schema(),
-        json!({
-            "name": "mcp_schema",
-            "description": format!(
-                "Inspect the full parameter schema for deferred MCP tools before calling them. Available deferred tools: {listed}"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "tool_name": { "type": "string", "description": "Deferred MCP wire name (e.g. mcp__server__tool) or remote tool name when paired with server_id." },
-                    "server_id": { "type": "string", "description": "Optional MCP server ID when inspecting by (server_id, tool_name)." }
-                },
-                "required": ["tool_name"]
-            }
-        }),
-        json!({
-            "name": "mcp_call",
-            "description": format!(
-                "Call any enabled MCP tool (including deferred tools) without changing the active tool schema prefix. Pass either {{\"tool\": \"mcp__...\", \"arguments\": {{...}}}} or {{\"server_id\": \"...\", \"tool_name\": \"...\", \"arguments\": {{...}}}}. Deferred tools: {listed}"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "tool": { "type": "string", "description": "Exposed MCP wire tool name (e.g. mcp__server__tool)." },
-                    "server_id": { "type": "string", "description": "MCP server ID when calling by (server_id, tool_name)." },
-                    "tool_name": { "type": "string", "description": "Remote MCP tool name when paired with server_id." },
-                    "arguments": { "type": "object", "description": "JSON object of arguments for the target MCP tool." }
-                }
-            }
-        }),
-    ];
-    out
+    let schema = with_desc(
+        crate::tools::parse_schema(
+            r#"{"name":"mcp_schema","parameters":{"type":"object","properties":{"tool_name":{"type":"string","description":"Deferred MCP wire name (e.g. mcp__server__tool) or remote tool name when paired with server_id."},"server_id":{"type":"string","description":"Optional MCP server ID when inspecting by (server_id, tool_name)."}},"required":["tool_name"]}}"#,
+        ),
+        format!(
+            "Inspect the full parameter schema for deferred MCP tools before calling them. Available deferred tools: {listed}"
+        ),
+    );
+    let call = with_desc(
+        crate::tools::parse_schema(
+            r#"{"name":"mcp_call","parameters":{"type":"object","properties":{"tool":{"type":"string","description":"Exposed MCP wire tool name (e.g. mcp__server__tool)."},"server_id":{"type":"string","description":"MCP server ID when calling by (server_id, tool_name)."},"tool_name":{"type":"string","description":"Remote MCP tool name when paired with server_id."},"arguments":{"type":"object","description":"JSON object of arguments for the target MCP tool."}}}}"#,
+        ),
+        format!(
+            "Call any enabled MCP tool (including deferred tools) without changing the active tool schema prefix. Pass either {{\"tool\": \"mcp__...\", \"arguments\": {{...}}}} or {{\"server_id\": \"...\", \"tool_name\": \"...\", \"arguments\": {{...}}}}. Deferred tools: {listed}"
+        ),
+    );
+    vec![crate::context::mcp_defer::mcp_search_schema(), schema, call]
 }
 
 fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
@@ -120,17 +111,13 @@ pub(crate) fn dispatch_mcp_schema(
                 .find(|s| s.get("name").and_then(Value::as_str) == Some(resolved_name))
         })
         .ok_or_else(unknown_mcp_tool)?;
-    Ok(ToolExecutionOutput {
-        tool_name: "mcp_schema".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("Loaded schema for {resolved_name}"),
-        output_text: serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string()),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "mcp_schema",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        format!("Loaded schema for {resolved_name}"),
+        serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string()),
+    ))
 }
 
 /// Resolves the effective user permission for a tool call, applying the three-tier MCP

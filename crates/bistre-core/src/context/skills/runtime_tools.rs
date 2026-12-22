@@ -27,17 +27,13 @@ fn req_arg<'a>(args: &'a Value, key: &str, detail: &str) -> BistreResult<&'a str
 }
 
 fn readonly_output(tool_name: &str, summary: String, output_text: String) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
+    ToolExecutionOutput::simple(
+        tool_name,
+        ToolRiskTier::Tier0ReadOnly,
+        true,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    )
 }
 
 /// Ephemeral-overlay `skill_unload(slug)`: marks a skill unloaded for `thread_id` without

@@ -441,3 +441,50 @@ fn emit_user_control_wakeup(bg_tasks: &BackgroundTaskManager, run: &AgentRunReco
         },
     );
 }
+
+/// Dispatches the parent-agent `subagent_control` tool call, attaching `SubagentResumeEnv` on Continue.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit storage, services, events, helper context, catalog, caller identity, and args."
+)]
+pub(crate) fn dispatch_subagent_control_tool(
+    storage: &Arc<StorageHandle>,
+    services: &crate::engine_runs::StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    helper: &crate::agent::delegate::HelperContext<'_>,
+    catalog: &crate::agent::agent_tools::ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    args: &Value,
+) -> BistreResult<crate::tools::ToolExecutionOutput> {
+    let req: SubagentControlRequest = serde_json::from_value(args.clone()).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_subagent_control")
+    })?;
+    let resume_env = (req.action == SubagentControlAction::Continue).then(|| SubagentResumeEnv {
+        storage: Arc::clone(storage),
+        services: services.clone(),
+        events_tx: events_tx.clone(),
+        provider: helper.provider.clone(),
+        keys: helper.keys.clone(),
+        model: helper.model.to_owned(),
+        catalog: catalog.clone(),
+        parent_cancel_flag: Arc::clone(helper.cancel_flag),
+    });
+    let res = control_subagent(
+        storage,
+        events_tx,
+        &services.subagent_registry,
+        &services.bg_tasks,
+        resume_env,
+        ControlActor::Parent { thread_id, run_id },
+        &req,
+    )?;
+    let output_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
+    Ok(crate::tools::ToolExecutionOutput::simple(
+        "subagent_control",
+        bistre_protocol::ToolRiskTier::Tier1ReversibleEdit,
+        res.ok,
+        res.message,
+        output_text,
+    ))
+}
