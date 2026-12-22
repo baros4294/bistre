@@ -512,6 +512,7 @@ impl StorageHandle {
                 .ok_or_else(|| {
                     BistreError::with_detail(DiagnosticKey::StorageNotFound, "not_a_compaction_node")
                 })?;
+            crate::schema_v22::sync_node_cjk_update_by_id(tx, &thread_id, &node_id, &content)?;
             tx.execute(
                 "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
                 params![now, &thread_id],
@@ -593,6 +594,7 @@ impl StorageHandle {
                     now
                 ],
             )?;
+            crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &text)?;
             Ok(summary)
         })
     }

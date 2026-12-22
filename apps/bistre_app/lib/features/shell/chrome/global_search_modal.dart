@@ -37,6 +37,13 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     with PaletteModalStateMixin<GlobalSearchModal> {
   static const Duration _kDebounce = Duration(milliseconds: 120);
 
+  static final _kCjkChar = RegExp(
+    r'[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF66-\uFF9F\u{20000}-\u{2CEAF}]',
+    unicode: true,
+  );
+  static bool _canDispatch(String q) =>
+      q.runes.length >= 2 || (q.runes.length == 1 && _kCjkChar.hasMatch(q));
+
   @override
   String get initialPaletteQuery => widget.initialQuery;
   @override
@@ -51,7 +58,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   @override
   void initState() {
     super.initState();
-    if (widget.initialQuery.trim().isNotEmpty) unawaited(_runSearch());
+    if (_canDispatch(widget.initialQuery.trim())) unawaited(_runSearch());
   }
 
   @override
@@ -67,7 +74,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
 
   void _scheduleSearch() {
     _debounce?.cancel();
-    if (queryController.text.trim().isEmpty) {
+    if (!_canDispatch(queryController.text.trim())) {
       _searchSeq++;
       _clearHits();
       return;
@@ -79,7 +86,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     _debounce?.cancel();
     final q = queryController.text.trim();
     final seq = ++_searchSeq;
-    if (q.isEmpty) {
+    if (!_canDispatch(q)) {
       if (mounted) _clearHits();
       return;
     }
@@ -211,10 +218,14 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     BistreLocalizationController l10n,
     int clampedIndex,
   ) {
-    if (queryController.text.trim().isEmpty) {
+    final trimmed = queryController.text.trim();
+    if (!_canDispatch(trimmed)) {
+      final key = trimmed.isEmpty
+          ? L10nKey.searchEmptyPrompt
+          : L10nKey.searchMinCharsPrompt;
       return (const EdgeInsetsDirectional.all(BistreSpacing.s24)).pad(
         InkText.compact(
-          l10n.t(L10nKey.searchEmptyPrompt),
+          l10n.t(key),
           color: theme.inkMuted,
           textAlign: TextAlign.center,
         ),
