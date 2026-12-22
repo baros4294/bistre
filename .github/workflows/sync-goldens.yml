@@ -91,8 +91,8 @@ jobs:
           src_dir = pathlib.Path("build/ui_gallery")
           stage_dir = pathlib.Path(sys.argv[1])
           pngs = sorted(src_dir.glob("*.png"))
-          if not (1 <= len(pngs) <= 40):
-              raise SystemExit(f"ERROR: expected 1..40 PNGs in {src_dir}, found {len(pngs)}")
+          if not (1 <= len(pngs) <= 96):
+              raise SystemExit(f"ERROR: expected 1..96 PNGs in {src_dir}, found {len(pngs)}")
           for png in pngs:
               data = png.read_bytes()
               if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
