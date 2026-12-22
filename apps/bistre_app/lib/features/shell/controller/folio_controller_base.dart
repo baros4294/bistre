@@ -94,6 +94,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
+  ValueNotifier<({String? subRunId, int rev})> get subagentTranscriptRevision =>
+      session.subagentTranscriptRevision;
   ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
 
   void reconcileStagedAttachments() {}

@@ -349,8 +349,7 @@ class FolioController extends FolioControllerBase
       gateway.listAgentRuns(onlyActive: true),
       gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
     ).wait;
-    session.agentRuns = SessionStore.mergeActiveAndRecentRuns(active, recent);
-    session.syncLiveRunsFromAgentRuns(session.agentRuns);
+    session.updateAgentRuns(active, recent);
     return true;
   }, false);
 
