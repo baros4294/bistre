@@ -58,9 +58,7 @@ class BistreTypography {
               'Liberation Mono,Noto Sans Mono,Inter,BistreArabicFallback'
           .split(',');
 
-  static const List<FontFeature> _tabular = <FontFeature>[
-    FontFeature.tabularFigures(),
-  ];
+  static const _tabular = [FontFeature.tabularFigures()];
 
   static TextStyle _style(
     Color color,

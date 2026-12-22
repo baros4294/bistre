@@ -93,14 +93,12 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return BistreRootAppShell(
-      l10nController: widget.l10nController,
-      folioController: widget.folioController,
-      appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
-      home: QuickAskScreen(controller: widget.folioController),
-    );
-  }
+  Widget build(BuildContext context) => BistreRootAppShell(
+    l10nController: widget.l10nController,
+    folioController: widget.folioController,
+    appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
+    home: QuickAskScreen(controller: widget.folioController),
+  );
 }
 
 class QuickAskAttachmentChip extends StatelessWidget {
@@ -116,29 +114,28 @@ class QuickAskAttachmentChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(BistreRadius.r6),
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          InkText.caption(
-            name,
-            color: theme.inkSecondary,
-            singleLine: true,
-          ).constrain(maxWidth: 160),
-          const SizedBox(width: 4),
-          BistreInteractive(
-            onTap: onRemove,
-            semanticsLabel: name,
-            builder: (context, _, _) =>
-                BistreUiIcon.close.glyph(12, theme.inkMuted),
-          ),
-        ],
+    return bistrePanel(
+      theme.bgCanvas,
+      radius: BistreRadius.chip,
+      border: theme.borderHairline,
+      child: BistreSpacing.xy(8, 3).pad(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText.caption(
+              name,
+              color: theme.inkSecondary,
+              singleLine: true,
+            ).constrain(maxWidth: 160),
+            const SizedBox(width: 4),
+            BistreInteractive(
+              onTap: onRemove,
+              semanticsLabel: name,
+              builder: (context, _, _) =>
+                  BistreUiIcon.close.glyph(12, theme.inkMuted),
+            ),
+          ],
+        ),
       ),
     );
   }

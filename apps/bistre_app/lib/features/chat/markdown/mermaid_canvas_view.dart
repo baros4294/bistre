@@ -60,34 +60,19 @@ class MermaidCanvasView extends StatefulWidget {
       BistreThemeData.warmSepia.inkPrimary,
       config: typography,
     );
+    double measureH(String t, double w) =>
+        measureMermaidTextHeight(t, w, labelStyle, textScaler: scaler);
     final maxW = diagram.kind == 'sequence'
         ? 112.0
         : (diagram.horizontal ? 118.0 : 138.0);
     var maxNodeH = 0.0;
     for (final node in diagram.nodes.take(64)) {
-      maxNodeH = math.max(
-        maxNodeH,
-        measureMermaidTextHeight(
-              node.label,
-              maxW,
-              labelStyle,
-              textScaler: scaler,
-            ) +
-            16.0,
-      );
+      maxNodeH = math.max(maxNodeH, measureH(node.label, maxW) + 16.0);
     }
     var maxEdgeH = 0.0;
     for (final edge in diagram.edges.take(64)) {
       if (edge.label.isNotEmpty) {
-        maxEdgeH = math.max(
-          maxEdgeH,
-          measureMermaidTextHeight(
-            edge.label,
-            140.0,
-            labelStyle,
-            textScaler: scaler,
-          ),
-        );
+        maxEdgeH = math.max(maxEdgeH, measureH(edge.label, 140.0));
       }
     }
     final seqH = math.max(38.0, maxNodeH.ceilToDouble());
@@ -135,14 +120,6 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     }
   }
 
-  static String _formatDiagramHeader(
-    BistreLocalizationController l10n,
-    ParsedMermaidDiagram diagram,
-  ) => l10n.joinMeta(<String>[
-    l10n.t(L10nKey.chatMermaidDiagramTitle),
-    l10n.t(diagram.kindLabelKey),
-  ]);
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -160,7 +137,10 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     }
     final layout = _layout!;
     final canvasSize = layout.canvasSize;
-    final headerText = _formatDiagramHeader(l10n, diagram);
+    final headerText = l10n.joinMeta([
+      l10n.t(L10nKey.chatMermaidDiagramTitle),
+      l10n.t(diagram.kindLabelKey),
+    ]);
 
     return buildMarkdownCardFrame(
       theme,
@@ -413,18 +393,16 @@ class _MermaidPainter extends CustomPainter {
 
   void _drawArrowhead(Canvas canvas, Offset from, Offset to, Paint paint) {
     final angle = math.atan2(to.dy - from.dy, to.dx - from.dx);
-    const len = 8.0;
-    const spread = 0.45;
-    final p1 = Offset(
-      to.dx - len * math.cos(angle - spread),
-      to.dy - len * math.sin(angle - spread),
-    );
-    final p2 = Offset(
-      to.dx - len * math.cos(angle + spread),
-      to.dy - len * math.sin(angle + spread),
-    );
-    canvas.drawLine(to, p1, paint);
-    canvas.drawLine(to, p2, paint);
+    for (final sign in const [-1, 1]) {
+      canvas.drawLine(
+        to,
+        Offset(
+          to.dx - 8.0 * math.cos(angle + sign * 0.45),
+          to.dy - 8.0 * math.sin(angle + sign * 0.45),
+        ),
+        paint,
+      );
+    }
   }
 
   void _drawCenteredText(
