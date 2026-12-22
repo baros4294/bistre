@@ -228,19 +228,6 @@ final class FuzzySearchIndex<T> {
   }
 }
 
-/// Scores how well [query] matches [candidate] (`0` for empty query, `null` for no match).
-int? fuzzyMatchScore(String query, String candidate) {
-  final qNorm = normalizeFuzzyText(query.trim());
-  if (qNorm.isEmpty) return 0;
-  final cNorm = normalizeFuzzyText(candidate.trim());
-  if (cNorm.isEmpty) return null;
-  final tokens = qNorm
-      .split(' ')
-      .where((t) => t.isNotEmpty)
-      .toList(growable: false);
-  return FuzzySearchIndex._scoreEntry(qNorm, tokens, <String>[cNorm]);
-}
-
 /// Filters and ranks [items] across [fields]. Empty queries keep original order.
 List<T> fuzzyFilter<T>(
   Iterable<T> items,

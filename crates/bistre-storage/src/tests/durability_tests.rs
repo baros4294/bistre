@@ -723,3 +723,30 @@ fn clean_shutdown_fast_path_skips_sync_integrity_and_log_cleanup() -> TestResult
     reopened.shutdown()?;
     Ok(())
 }
+
+/// `prune_pre_migration_backups` retains highest numeric versions, supports `keep_latest == 0`,
+/// ignores non-numeric suffixes, and leaves `.pre-restore-*.bak` files untouched.
+#[test]
+fn prune_pre_migration_backups_enforces_numeric_order_and_isolation() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("mig.sqlite");
+    let files = [
+        "mig.sqlite.pre-v2.bak",
+        "mig.sqlite.pre-v9.bak",
+        "mig.sqlite.pre-v10.bak",
+        "mig.sqlite.pre-vabc.bak",
+        "mig.sqlite.pre-v-1.bak",
+        "mig.sqlite.pre-restore-100.bak",
+    ];
+    for name in files {
+        bistre_protocol::atomic_write_bytes(&dir.path().join(name), b"x")?;
+    }
+    let exists = |name: &str| std::fs::symlink_metadata(dir.path().join(name)).is_ok();
+    crate::backup::prune_pre_migration_backups(&db_path, 1);
+    assert!(!exists("mig.sqlite.pre-v2.bak") && !exists("mig.sqlite.pre-v9.bak"));
+    assert!(exists("mig.sqlite.pre-v10.bak") && exists("mig.sqlite.pre-vabc.bak"));
+    assert!(exists("mig.sqlite.pre-v-1.bak") && exists("mig.sqlite.pre-restore-100.bak"));
+    crate::backup::prune_pre_migration_backups(&db_path, 0);
+    assert!(!exists("mig.sqlite.pre-v10.bak") && exists("mig.sqlite.pre-restore-100.bak"));
+    Ok(())
+}

@@ -258,7 +258,6 @@ class EngineAgentRun {
       status == 'backoff_wait' ||
       status == 'sleep_paused';
   bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
-  bool get isIndeterminateHalt => status == 'indeterminate_halt';
   bool get isConflictPreserved => status == 'conflict_preserved';
 
   static EngineAgentRun fromJson(Map<String, Object?> m) => EngineAgentRun(
@@ -343,6 +342,24 @@ class EnginePowerGuardStatus {
       );
 }
 
+/// Shared JSON-RPC call helper for FRB gateway mixins.
+Future<Object?> frbRpcRaw(
+  String method, [
+  List<Object?> params = const [],
+]) async => jsonDecode(
+  await frb.rpcCall(
+    method: method,
+    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+  ),
+);
+
+/// Shared typed-object JSON-RPC call helper for FRB gateway mixins.
+Future<T> frbRpcObj<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
+
 /// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
 mixin FrbSearchRpcMixin {
   Future<List<EngineSearchHit>> searchNodes(
@@ -359,24 +376,23 @@ mixin FrbSearchRpcMixin {
         role != null ||
         createdAfterMs != null ||
         createdBeforeMs != null;
-    final params = <Object?>[
-      query,
-      threadId,
-      limit,
-      if (filtered)
-        <String, Object?>{
-          'workspace_id': workspaceId,
-          'role': role,
-          'created_after_ms': createdAfterMs,
-          'created_before_ms': createdBeforeMs,
-        },
-    ];
-    final raw = await frb.rpcCall(
-      method: filtered ? 'search_nodes_filtered' : 'search_nodes',
-      paramsJson: jsonEncode(params),
+    final raw = await frbRpcRaw(
+      filtered ? 'search_nodes_filtered' : 'search_nodes',
+      [
+        query,
+        threadId,
+        limit,
+        if (filtered)
+          <String, Object?>{
+            'workspace_id': workspaceId,
+            'role': role,
+            'created_after_ms': createdAfterMs,
+            'created_before_ms': createdBeforeMs,
+          },
+      ],
     );
     return [
-      for (final e in jsonDecode(raw)! as List<Object?>)
+      for (final e in raw! as List<Object?>)
         EngineSearchHit.fromJson(e! as Map<String, Object?>),
     ];
   }
