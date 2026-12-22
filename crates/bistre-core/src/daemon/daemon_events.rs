@@ -82,58 +82,10 @@ where
     // First tick completes immediately; consume it so heartbeats fire every `IPC_HEARTBEAT_INTERVAL`.
     heartbeat.tick().await;
     loop {
-        let shutting_down = async {
-            match shutdown_rx.as_mut() {
-                Some(rx) => {
-                    if *rx.borrow() {
-                        return;
-                    }
-                    if rx.changed().await.is_err() {
-                        tracing::debug!("shutdown watch channel closed");
-                    }
-                }
-                None => std::future::pending::<()>().await,
-            }
-        };
         tokio::select! {
             recv = rx.recv() => match recv {
                 Ok(event) => {
-                    if is_streamed_only(&event) {
-                        send(&mut writer, cursor, Some(event)).await?;
-                    } else {
-                        // R2-E3: advance `cursor` strictly to each delivered event's own log
-                        // cursor instead of jumping to `engine.latest_event_cursor()`.
-                        let logged = engine.replay_events_after(cursor, REPLAY_PAGE).await?;
-                        if logged.is_empty() {
-                            send(&mut writer, cursor, Some(event)).await?;
-                        } else {
-                            let encode_event = |ev: &EngineEvent| match serde_json::to_string(ev) {
-                                Ok(s) => Some(s),
-                                Err(err) => {
-                                    tracing::trace!(
-                                        error = %err,
-                                        "event serialization skipped for cursor match"
-                                    );
-                                    None
-                                }
-                            };
-                            let ev_json = encode_event(&event);
-                            let mut matched = false;
-                            for record in logged {
-                                if !matched
-                                    && ev_json.is_some()
-                                    && encode_event(&record.event) == ev_json
-                                {
-                                    matched = true;
-                                }
-                                cursor = record.cursor;
-                                send(&mut writer, cursor, Some(record.event)).await?;
-                            }
-                            if !matched {
-                                send(&mut writer, cursor, Some(event)).await?;
-                            }
-                        }
-                    }
+                    forward_live_event(engine, &mut writer, &mut cursor, event).await?;
                 }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "event stream fell behind; replaying the log");
@@ -144,11 +96,71 @@ where
             _ = heartbeat.tick() => {
                 send(&mut writer, cursor, None).await?;
             }
-            () = shutting_down => return Ok(()),
+            () = wait_for_shutdown(&mut shutdown_rx) => return Ok(()),
             // The app never writes after its request: any read result means it left.
             _ = reader.read(&mut probe) => return Ok(()),
         }
     }
+}
+
+async fn wait_for_shutdown(shutdown_rx: &mut Option<watch::Receiver<bool>>) {
+    match shutdown_rx.as_mut() {
+        Some(rx) => {
+            if *rx.borrow() {
+                return;
+            }
+            if rx.changed().await.is_err() {
+                tracing::debug!("shutdown watch channel closed");
+            }
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+fn encode_event_for_match(ev: &EngineEvent) -> Option<String> {
+    match serde_json::to_string(ev) {
+        Ok(s) => Some(s),
+        Err(err) => {
+            tracing::trace!(
+                error = %err,
+                "event serialization skipped for cursor match"
+            );
+            None
+        }
+    }
+}
+
+async fn forward_live_event<W>(
+    engine: &dyn EngineClient,
+    writer: &mut W,
+    cursor: &mut u64,
+    event: EngineEvent,
+) -> BistreResult<()>
+where
+    W: AsyncWrite + Unpin + Send,
+{
+    if is_streamed_only(&event) {
+        return send(writer, *cursor, Some(event)).await;
+    }
+    // R2-E3: advance `cursor` strictly to each delivered event's own log
+    // cursor instead of jumping to `engine.latest_event_cursor()`.
+    let logged = engine.replay_events_after(*cursor, REPLAY_PAGE).await?;
+    if logged.is_empty() {
+        return send(writer, *cursor, Some(event)).await;
+    }
+    let ev_json = encode_event_for_match(&event);
+    let mut matched = false;
+    for record in logged {
+        if !matched && ev_json.is_some() && encode_event_for_match(&record.event) == ev_json {
+            matched = true;
+        }
+        *cursor = record.cursor;
+        send(writer, *cursor, Some(record.event)).await?;
+    }
+    if !matched {
+        send(writer, *cursor, Some(event)).await?;
+    }
+    Ok(())
 }
 
 /// Sends the newest [`MAX_REPLAY_EVENTS`] events logged after `after` and returns the cursor
