@@ -640,3 +640,89 @@ fn i18n_glossary_rejects_expanded_jargon_and_ignores_icu_placeholders() {
     validate_plain_words(&en_ctx, "Storage format v{schema}", &mut placeholder_ok);
     assert!(placeholder_ok.is_empty(), "{placeholder_ok:?}");
 }
+
+#[test]
+fn i18n_glossary_rejects_new_terms_and_non_english_leaks() {
+    use crate::guard::gates::i18n_catalog::EntryRef;
+    use crate::guard::gates::i18n_icu::validate_plain_words;
+
+    let en_ctx = EntryRef {
+        rel: "l10n/catalog/en.bistre-l10n.json",
+        locale: "en",
+        key: "sample.key",
+    };
+    for (sample, term) in [
+        ("Subagent transcript", "subagent"),
+        ("Subagents", "subagents"),
+        ("Fork this chat", "fork"),
+        ("Mount folder", "mount"),
+        ("Exponential backoff", "backoff"),
+        ("Cache read tokens", "cache read"),
+        ("Cache write tokens", "cache write"),
+        ("Utility requests", "utility requests"),
+        ("Compact now", "compact"),
+    ] {
+        let mut hits = Vec::new();
+        validate_plain_words(&en_ctx, sample, &mut hits);
+        assert!(
+            hits.iter().any(|f| f.message.contains(term)),
+            "expected glossary violation for '{term}' in '{sample}', got {hits:?}"
+        );
+    }
+
+    for (locale, sample, term) in [
+        ("ar", "حالة Subagent", "subagent"),
+        ("vi", "Trạng thái endpoint", "endpoint"),
+    ] {
+        let ctx = EntryRef {
+            rel: "l10n/catalog/non_en.bistre-l10n.json",
+            locale,
+            key: "sample.leak",
+        };
+        let mut hits = Vec::new();
+        validate_plain_words(&ctx, sample, &mut hits);
+        assert!(
+            hits.iter().any(|f| f.message.contains(term)),
+            "expected non-English glossary violation for '{term}' in [{locale}] '{sample}', got {hits:?}"
+        );
+    }
+}
+
+#[test]
+fn i18n_arabic_plural_validation_enforces_six_cldr_categories() {
+    use crate::guard::gates::i18n_catalog::EntryRef;
+    use crate::guard::gates::i18n_icu::validate_arabic_plurals;
+
+    let ar_ctx = EntryRef {
+        rel: "l10n/catalog/ar.bistre-l10n.json",
+        locale: "ar",
+        key: "sample.plural",
+    };
+    let mut missing_hits = Vec::new();
+    validate_arabic_plurals(
+        &ar_ctx,
+        "{n, plural, one{طلب واحد} other{{n} طلبات}}",
+        &mut missing_hits,
+    );
+    assert_eq!(missing_hits.len(), 1, "{missing_hits:?}");
+    assert!(
+        missing_hits[0].message.contains("zero, two, few, many"),
+        "{missing_hits:?}"
+    );
+
+    let mut full_ok = Vec::new();
+    validate_arabic_plurals(
+        &ar_ctx,
+        "{n, plural, zero{لا طلبات} one{طلب واحد} two{طلبان} few{{n} طلبات} many{{n} طلبًا} other{{n} طلب}}",
+        &mut full_ok,
+    );
+    assert!(full_ok.is_empty(), "{full_ok:?}");
+
+    let mut exact_ok = Vec::new();
+    validate_arabic_plurals(
+        &ar_ctx,
+        "{n, plural, =0{0 دور} =1{دور واحد} =2{دوران} few{{n} أدوار} many{{n} دورًا} other{{n} دور}}",
+        &mut exact_ok,
+    );
+    assert!(exact_ok.is_empty(), "{exact_ok:?}");
+}

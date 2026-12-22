@@ -692,5 +692,27 @@ void main() {
     },
   );
 
+  test('Arabic breakdown_daily_bar_semantics renders all six CLDR forms', () {
+    final l10n = loadShellCatalogs()..setLocale('ar');
+    final expected = <int, String>{
+      0: '2026-01-01، \$0.10، لا طلبات',
+      1: '2026-01-01، \$0.10، طلب واحد',
+      2: '2026-01-01، \$0.10، طلبان',
+      3: '2026-01-01، \$0.10، 3 طلبات',
+      11: '2026-01-01، \$0.10، 11 طلبًا',
+      100: '2026-01-01، \$0.10، 100 طلب',
+    };
+    for (final entry in expected.entries) {
+      expect(
+        l10n.t(L10nKey.settingsBudgetBreakdownDailyBarSemantics, {
+          'day': '2026-01-01',
+          'cost': r'$0.10',
+          'requests': entry.key,
+        }),
+        entry.value,
+      );
+    }
+  });
+
   registerApprovalControlsTests();
 }

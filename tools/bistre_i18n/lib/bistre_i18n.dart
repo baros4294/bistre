@@ -275,6 +275,7 @@ void _validateEntry(
     errors.add('[$locale][$key] unclosed opening brace "{" in ICU message');
     return;
   }
+  validateArabicPlurals(locale, key, message, errors);
 
   // Verify declared placeholder names & types match master `en`.
   final masterPlaceholders =
