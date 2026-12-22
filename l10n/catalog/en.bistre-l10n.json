@@ -687,6 +687,18 @@
         }
       }
     },
+    "chat.activity.diff_more_lines": {
+      "message": "{count, plural, one{... (1 more line)} other{... ({count} more lines)}}",
+      "context": "Truncation footer in synthesized pending edit diff preview when content exceeds 80 lines",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
     "chat.activity.edited_file": {
       "message": "Edited {file}",
       "context": "Consequence-ranked collapsed header when one file was edited",
@@ -1866,6 +1878,18 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.math.spoken.capital": {
+      "message": "capital {letter}",
+      "context": "Screen reader announcement for an uppercase Greek letter in a math formula",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "letter": {
+          "type": "string",
+          "example": "sigma"
+        }
+      }
+    },
     "chat.math.spoken.cubed": {
       "message": "{base} cubed",
       "context": "Screen reader announcement for a mathematical expression raised to the third power",
@@ -2040,6 +2064,286 @@
           "example": "n"
         }
       }
+    },
+    "chat.math.spoken.sym.approx": {
+      "message": "approximately equal to",
+      "context": "Screen reader label for the approximately equal math symbol (≈)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.complex_numbers": {
+      "message": "complex numbers",
+      "context": "Screen reader label for the complex numbers set symbol (ℂ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.contour_integral": {
+      "message": "contour integral",
+      "context": "Screen reader label for the contour integral math symbol (∮)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.divided_by": {
+      "message": "divided by",
+      "context": "Screen reader label for the division math symbol (÷)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.dot": {
+      "message": "dot",
+      "context": "Screen reader label for the multiplication dot math symbol (·)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.element_of": {
+      "message": "element of",
+      "context": "Screen reader label for the set membership math symbol (∈)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.equals": {
+      "message": "equals",
+      "context": "Screen reader label for the equals math symbol (=)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.equivalent_to": {
+      "message": "equivalent to",
+      "context": "Screen reader label for the equivalence math symbol (≡)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.for_all": {
+      "message": "for all",
+      "context": "Screen reader label for the universal quantifier math symbol (∀)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.greater_than": {
+      "message": "greater than",
+      "context": "Screen reader label for the greater than math symbol (>)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.greater_than_or_equal": {
+      "message": "greater than or equal to",
+      "context": "Screen reader label for the greater than or equal math symbol (≥)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.if_and_only_if": {
+      "message": "if and only if",
+      "context": "Screen reader label for the biconditional math symbol (⇔)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.implied_by": {
+      "message": "implied by",
+      "context": "Screen reader label for the reverse implication math symbol (⇐)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.implies": {
+      "message": "implies",
+      "context": "Screen reader label for the logical implication math symbol (⇒)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.infinity": {
+      "message": "infinity",
+      "context": "Screen reader label for the infinity math symbol (∞)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.integers": {
+      "message": "integers",
+      "context": "Screen reader label for the integers set symbol (ℤ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.integral": {
+      "message": "integral",
+      "context": "Screen reader label for the integral math symbol (∫)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.intersection": {
+      "message": "intersection",
+      "context": "Screen reader label for the set intersection math symbol (∩)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.left_arrow": {
+      "message": "left arrow",
+      "context": "Screen reader label for the left arrow math symbol (←)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.less_than": {
+      "message": "less than",
+      "context": "Screen reader label for the less than math symbol (<)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.less_than_or_equal": {
+      "message": "less than or equal to",
+      "context": "Screen reader label for the less than or equal math symbol (≤)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.minus": {
+      "message": "minus",
+      "context": "Screen reader label for the minus math symbol (-)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.minus_or_plus": {
+      "message": "minus or plus",
+      "context": "Screen reader label for the minus or plus math symbol (∓)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.natural_numbers": {
+      "message": "natural numbers",
+      "context": "Screen reader label for the natural numbers set symbol (ℕ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.not_element_of": {
+      "message": "not an element of",
+      "context": "Screen reader label for the negated set membership math symbol (∉)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.not_equal": {
+      "message": "not equal to",
+      "context": "Screen reader label for the not equal math symbol (≠)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.partial_derivative": {
+      "message": "partial derivative",
+      "context": "Screen reader label for the partial derivative math symbol (∂)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.plus": {
+      "message": "plus",
+      "context": "Screen reader label for the plus math symbol (+)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.plus_or_minus": {
+      "message": "plus or minus",
+      "context": "Screen reader label for the plus or minus math symbol (±)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.product": {
+      "message": "product",
+      "context": "Screen reader label for the n-ary product math symbol (∏)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.proportional_to": {
+      "message": "proportional to",
+      "context": "Screen reader label for the proportional to math symbol (∝)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.real_numbers": {
+      "message": "real numbers",
+      "context": "Screen reader label for the real numbers set symbol (ℝ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.right_arrow": {
+      "message": "right arrow",
+      "context": "Screen reader label for the right arrow math symbol (→)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.similar_to": {
+      "message": "similar to",
+      "context": "Screen reader label for the similar to math symbol (∼)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.subset_of": {
+      "message": "subset of",
+      "context": "Screen reader label for the subset math symbol (⊂)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.subset_or_equal": {
+      "message": "subset or equal to",
+      "context": "Screen reader label for the subset or equal math symbol (⊆)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.sum": {
+      "message": "sum",
+      "context": "Screen reader label for the n-ary summation math symbol (∑)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.there_exists": {
+      "message": "there exists",
+      "context": "Screen reader label for the existential quantifier math symbol (∃)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.times": {
+      "message": "times",
+      "context": "Screen reader label for the multiplication cross math symbol (×)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.union": {
+      "message": "union",
+      "context": "Screen reader label for the set union math symbol (∪)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
     },
     "chat.media.background": {
       "placeholders": {},
@@ -4239,6 +4543,62 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "host.action.failed": {
+      "message": "Host action failed.",
+      "context": "Fallback error reply when a native host action throws a PlatformException without a message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.action.malformed_payload": {
+      "message": "Malformed host action payload.",
+      "context": "Error reply when an incoming host action event contains invalid JSON",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.action.no_result": {
+      "message": "Native host bridge returned no result.",
+      "context": "Error reply when the native host bridge returns null for a computer-use or phone-use action",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "host.action.screen_bridge_unavailable": {
+      "message": "Native screen-control bridge is unavailable on this host.",
+      "context": "Error reply when the native screen-control method channel is unavailable on the host",
+      "tone": "diagnostic",
+      "max_chars": 110,
+      "placeholders": {}
+    },
+    "host.termux.android_only": {
+      "message": "Termux is only available on Android.",
+      "context": "Error reply when a Termux shell command is requested on a non-Android platform",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.channel_unavailable": {
+      "message": "Termux channel unavailable.",
+      "context": "Error reply when the Android Termux method channel is not registered",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.invocation_failed": {
+      "message": "Termux invocation failed.",
+      "context": "Fallback error reply when a Termux shell invocation throws a PlatformException without a message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.no_response": {
+      "message": "Termux bridge returned no response.",
+      "context": "Error reply when the Termux bridge returns null instead of a result map",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "memory.add_action": {
       "message": "Save memory",
       "context": "Button to save a new memory entry",
@@ -5502,6 +5862,13 @@
       "context": "Hover hint for the OAuth 2.1 MCP authentication mode chip",
       "tone": "calm_editorial",
       "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.imported_default": {
+      "message": "Imported MCP",
+      "context": "Fallback display name for an MCP server imported from JSON without a name",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "settings.agent.mcp_add": {
@@ -11293,6 +11660,13 @@
       "context": "Button to open the 3-way diff and conflict preview sheet",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.resolve_prompt": {
+      "message": "Resolve merge conflict in preserved worktree.",
+      "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
+      "tone": "concise_action",
+      "max_chars": 96,
       "placeholders": {}
     },
     "subagent.conflict.test_status": {

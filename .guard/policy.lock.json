@@ -281,7 +281,7 @@
     "tools/bistre_lints/lib/src/forbid_complex_functions.dart": "7d7046da2453410a35ee964347f11462a99ebf78405cc1fcc27b31d3961ec6cd",
     "tools/bistre_lints/lib/src/forbid_empty_catch.dart": "ae436369003d68c1fe4fb20a9b6e57574f437dab5bf1c8d5f5ffbca5c6951d32",
     "tools/bistre_lints/lib/src/forbid_folio_controller_extension.dart": "39c85e3e20eb904d1b8155185b666a49e2cf067378d7b2caf8fc3d01273a9704",
-    "tools/bistre_lints/lib/src/forbid_hardcoded_ui_strings.dart": "4080413f3b811e70c514aa4a204a350e733567ae6d0edb469fe34a9436ac3c85",
+    "tools/bistre_lints/lib/src/forbid_hardcoded_ui_strings.dart": "233372ec5129ca4217836e462a81a9f941309673a386e940a8c5ec225d4a11ba",
     "tools/bistre_lints/lib/src/forbid_layout_animations.dart": "cf57504a4410fe09fbc4ffdd812462955550d244222640fe9abf61ea4eb533dc",
     "tools/bistre_lints/lib/src/forbid_non_directional_geometry.dart": "47d7a045cca111985b3415910658e6388a08aa553fd0473d61be590398a8418b",
     "tools/bistre_lints/lib/src/forbid_perf_slop_widgets.dart": "6c4125eb0b67197af47bbad296ea7a22c6762e8caf9f030a6f90f8f79e3208c6",
@@ -295,7 +295,7 @@
     "tools/bistre_lints/lib/src/require_mounted_before_notifier_write.dart": "0c1e783eac66741217d7a5c369bf9840c0441092266ed8572335a766e8531180",
     "tools/bistre_lints/lib/src/target_path.dart": "ca2ac302e2b9223e36612ddb1ce19d87eebac82cd583ac7dc9bd6faede1b0977",
     "tools/bistre_lints/pubspec.yaml": "a75b219c45a5554b92b2c193ebb7e9e33508475a52ad185fce437833da65b241",
-    "tools/bistre_lints/test/bistre_lints_test.dart": "fef4165956a4ebf2c62d49fa9835f7c59c7f36a49501a4a517d970476219ebc9",
+    "tools/bistre_lints/test/bistre_lints_test.dart": "ed95aaa2da44dd5c8518bdbb77ef8a476ec6fee206a639761819007235a063ea",
     "tools/cli_ui/terminal_spec.md": "cf8fa9cb75fbb35dcf0bdc90ad898eebd93932965d8f0032e8e9188fc151cfe5",
     "tools/cli_ui/tokens.json": "2f0801ed75e7b533576d23507d2528606382c1565b56548c72ca43b185ff21b8"
   }

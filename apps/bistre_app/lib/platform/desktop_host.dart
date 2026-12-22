@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
+import '../l10n/l10n_keys.g.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
@@ -892,6 +893,12 @@ class BistreDesktopHost {
   /// Executes one approved `computer_use` (desktop) or `phone_use` (Android) host action
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.
   static Future<Map<String, Object?>> runComputerUseAction(
-    Map<String, Object?> action,
-  ) => runComputerUseActionImpl(_channel, _phoneUseChannel, action);
+    Map<String, Object?> action, {
+    String Function(L10nKey key)? translateKey,
+  }) => runComputerUseActionImpl(
+    _channel,
+    _phoneUseChannel,
+    action,
+    translateKey: translateKey,
+  );
 }

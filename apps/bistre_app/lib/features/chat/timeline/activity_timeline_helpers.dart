@@ -341,7 +341,11 @@ String consequenceHeaderLabel({
 
 /// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
 /// tool call when core has not emitted `diffText` yet (prevents raw JSON dumps on approval).
-String? synthesizePendingEditDiff(String toolName, Map<String, Object?> args) {
+String? synthesizePendingEditDiff(
+  String toolName,
+  Map<String, Object?> args,
+  BistreLocalizationController l10n,
+) {
   final lower = toolName.toLowerCase();
   if (!isEditTool(lower)) return null;
   final path = (args['path'] as String? ?? '').trim();
@@ -358,7 +362,9 @@ String? synthesizePendingEditDiff(String toolName, Map<String, Object?> args) {
       buf.writeln('$prefix$line');
     }
     if (lines.length > 80) {
-      buf.writeln('... (${lines.length - 80} more lines)');
+      buf.writeln(
+        l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
+      );
     }
   }
 

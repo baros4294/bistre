@@ -97,6 +97,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     _closeConflict();
     final overlay = Overlay.maybeOf(context);
     if (overlay == null) return;
+    final resolvePrompt = BistreLocalizations.of(context)
+        .t(L10nKey.subagentConflictResolvePrompt);
     final details = SubagentConflictDetails(
       subRunId: subRunId,
       unifiedDiff: unifiedDiff,
@@ -123,7 +125,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
             EngineSubagentControlRequest(
               subRunId: subRunId,
               action: 'continue',
-              message: 'Resolve merge conflict in preserved worktree.',
+              message: resolvePrompt,
             ),
           );
           await widget.controller.refreshAgentRuns();

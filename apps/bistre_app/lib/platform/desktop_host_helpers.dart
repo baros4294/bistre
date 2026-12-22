@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
+import '../l10n/l10n_keys.g.dart';
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
 
@@ -153,8 +154,10 @@ Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
 Future<Map<String, Object?>> runComputerUseActionImpl(
   MethodChannel desktopChannel,
   MethodChannel phoneUseChannel,
-  Map<String, Object?> action,
-) async {
+  Map<String, Object?> action, {
+  String Function(L10nKey key)? translateKey,
+}) async {
+  String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
   try {
     final res = Platform.isAndroid
         ? await phoneUseChannel.invokeMethod<Map<Object?, Object?>>(
@@ -166,9 +169,9 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
             action,
           );
     if (res == null) {
-      return const <String, Object?>{
+      return <String, Object?>{
         'ok': false,
-        'outputText': 'Native host bridge returned no result.',
+        'outputText': tr(L10nKey.hostActionNoResult),
       };
     }
     return <String, Object?>{
@@ -180,12 +183,12 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
   } on PlatformException catch (e) {
     return <String, Object?>{
       'ok': false,
-      'outputText': e.message ?? 'Host action failed.',
+      'outputText': e.message ?? tr(L10nKey.hostActionFailed),
     };
   } on MissingPluginException {
-    return const <String, Object?>{
+    return <String, Object?>{
       'ok': false,
-      'outputText': 'Native screen-control bridge is unavailable on this host.',
+      'outputText': tr(L10nKey.hostActionScreenBridgeUnavailable),
     };
   }
 }

@@ -133,12 +133,39 @@ void main() {
         'path': 'lib/main.dart',
         'old_string': 'oldLine()',
         'new_string': 'newLine()',
-      }),
+      }, l),
       allOf(
         contains('--- lib/main.dart'),
         contains('-oldLine()'),
         contains('+newLine()'),
       ),
+    );
+    String makeLines(int n) => List.generate(n, (i) => 'line $i').join('\n');
+    final ar = loadShellCatalogs()..setLocale('ar');
+    final vi = loadShellCatalogs()..setLocale('vi');
+    expect(
+      synthesizePendingEditDiff('edit', {'new_string': makeLines(81)}, l),
+      contains('... (1 more line)'),
+    );
+    expect(
+      synthesizePendingEditDiff('edit', {'new_string': makeLines(85)}, l),
+      contains('... (5 more lines)'),
+    );
+    expect(
+      synthesizePendingEditDiff('edit', {'new_string': makeLines(82)}, ar),
+      contains('... (سطران إضافيان)'),
+    );
+    expect(
+      synthesizePendingEditDiff('edit', {'new_string': makeLines(85)}, ar),
+      contains('... (5 أسطر إضافية)'),
+    );
+    expect(
+      synthesizePendingEditDiff('edit', {'new_string': makeLines(92)}, ar),
+      contains('... (12 سطرًا إضافيًا)'),
+    );
+    expect(
+      synthesizePendingEditDiff('edit', {'new_string': makeLines(85)}, vi),
+      contains('... (5 dòng nữa)'),
     );
     final hits = parseWebSearchResults(
       '1. [Flutter Docs](https://docs.flutter.dev/ui)\n2. [Rust Book](https://doc.rust-lang.org/book/)\n',

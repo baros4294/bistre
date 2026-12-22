@@ -687,6 +687,18 @@
         }
       }
     },
+    "chat.activity.diff_more_lines": {
+      "message": "{count, plural, other{... ({count} dòng nữa)}}",
+      "context": "Truncation footer in synthesized pending edit diff preview when content exceeds 80 lines",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
     "chat.activity.edited_file": {
       "message": "Đã sửa {file}",
       "context": "Consequence-ranked collapsed header when one file was edited",
@@ -1866,6 +1878,18 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.math.spoken.capital": {
+      "message": "{letter} viết hoa",
+      "context": "Screen reader announcement for an uppercase Greek letter in a math formula",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "letter": {
+          "type": "string",
+          "example": "sigma"
+        }
+      }
+    },
     "chat.math.spoken.cubed": {
       "message": "{base} lập phương",
       "context": "Screen reader announcement for a mathematical expression raised to the third power",
@@ -2040,6 +2064,286 @@
           "example": "n"
         }
       }
+    },
+    "chat.math.spoken.sym.approx": {
+      "message": "xấp xỉ bằng",
+      "context": "Screen reader label for the approximately equal math symbol (≈)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.complex_numbers": {
+      "message": "số phức",
+      "context": "Screen reader label for the complex numbers set symbol (ℂ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.contour_integral": {
+      "message": "tích phân đường cong kín",
+      "context": "Screen reader label for the contour integral math symbol (∮)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.divided_by": {
+      "message": "chia cho",
+      "context": "Screen reader label for the division math symbol (÷)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.dot": {
+      "message": "nhân chấm",
+      "context": "Screen reader label for the multiplication dot math symbol (·)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.element_of": {
+      "message": "thuộc",
+      "context": "Screen reader label for the set membership math symbol (∈)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.equals": {
+      "message": "bằng",
+      "context": "Screen reader label for the equals math symbol (=)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.equivalent_to": {
+      "message": "tương đương với",
+      "context": "Screen reader label for the equivalence math symbol (≡)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.for_all": {
+      "message": "với mọi",
+      "context": "Screen reader label for the universal quantifier math symbol (∀)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.greater_than": {
+      "message": "lớn hơn",
+      "context": "Screen reader label for the greater than math symbol (>)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.greater_than_or_equal": {
+      "message": "lớn hơn hoặc bằng",
+      "context": "Screen reader label for the greater than or equal math symbol (≥)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.if_and_only_if": {
+      "message": "khi và chỉ khi",
+      "context": "Screen reader label for the biconditional math symbol (⇔)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.implied_by": {
+      "message": "được suy ra từ",
+      "context": "Screen reader label for the reverse implication math symbol (⇐)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.implies": {
+      "message": "suy ra",
+      "context": "Screen reader label for the logical implication math symbol (⇒)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.infinity": {
+      "message": "vô cực",
+      "context": "Screen reader label for the infinity math symbol (∞)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.integers": {
+      "message": "số nguyên",
+      "context": "Screen reader label for the integers set symbol (ℤ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.integral": {
+      "message": "tích phân",
+      "context": "Screen reader label for the integral math symbol (∫)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.intersection": {
+      "message": "giao",
+      "context": "Screen reader label for the set intersection math symbol (∩)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.left_arrow": {
+      "message": "mũi tên trái",
+      "context": "Screen reader label for the left arrow math symbol (←)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.less_than": {
+      "message": "nhỏ hơn",
+      "context": "Screen reader label for the less than math symbol (<)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.less_than_or_equal": {
+      "message": "nhỏ hơn hoặc bằng",
+      "context": "Screen reader label for the less than or equal math symbol (≤)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.minus": {
+      "message": "trừ",
+      "context": "Screen reader label for the minus math symbol (-)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.minus_or_plus": {
+      "message": "trừ hoặc cộng",
+      "context": "Screen reader label for the minus or plus math symbol (∓)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.natural_numbers": {
+      "message": "số tự nhiên",
+      "context": "Screen reader label for the natural numbers set symbol (ℕ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.not_element_of": {
+      "message": "không thuộc",
+      "context": "Screen reader label for the negated set membership math symbol (∉)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.not_equal": {
+      "message": "khác",
+      "context": "Screen reader label for the not equal math symbol (≠)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.partial_derivative": {
+      "message": "đạo hàm riêng",
+      "context": "Screen reader label for the partial derivative math symbol (∂)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.plus": {
+      "message": "cộng",
+      "context": "Screen reader label for the plus math symbol (+)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.plus_or_minus": {
+      "message": "cộng trừ",
+      "context": "Screen reader label for the plus or minus math symbol (±)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.product": {
+      "message": "tích",
+      "context": "Screen reader label for the n-ary product math symbol (∏)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.proportional_to": {
+      "message": "tỉ lệ thuận với",
+      "context": "Screen reader label for the proportional to math symbol (∝)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.real_numbers": {
+      "message": "số thực",
+      "context": "Screen reader label for the real numbers set symbol (ℝ)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.right_arrow": {
+      "message": "mũi tên phải",
+      "context": "Screen reader label for the right arrow math symbol (→)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.similar_to": {
+      "message": "tương tự",
+      "context": "Screen reader label for the similar to math symbol (∼)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.subset_of": {
+      "message": "tập con của",
+      "context": "Screen reader label for the subset math symbol (⊂)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.subset_or_equal": {
+      "message": "tập con hoặc bằng",
+      "context": "Screen reader label for the subset or equal math symbol (⊆)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.sum": {
+      "message": "tổng",
+      "context": "Screen reader label for the n-ary summation math symbol (∑)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.there_exists": {
+      "message": "tồn tại",
+      "context": "Screen reader label for the existential quantifier math symbol (∃)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.times": {
+      "message": "nhân",
+      "context": "Screen reader label for the multiplication cross math symbol (×)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.math.spoken.sym.union": {
+      "message": "hợp",
+      "context": "Screen reader label for the set union math symbol (∪)",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
     },
     "chat.media.background": {
       "message": "Nền",
@@ -4239,6 +4543,62 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "host.action.failed": {
+      "message": "Thao tác trên máy chủ thất bại.",
+      "context": "Fallback error reply when a native host action throws a PlatformException without a message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.action.malformed_payload": {
+      "message": "Dữ liệu thao tác máy chủ không hợp lệ.",
+      "context": "Error reply when an incoming host action event contains invalid JSON",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.action.no_result": {
+      "message": "Cầu nối máy chủ gốc không trả về kết quả nào.",
+      "context": "Error reply when the native host bridge returns null for a computer-use or phone-use action",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "host.action.screen_bridge_unavailable": {
+      "message": "Cầu nối điều khiển màn hình gốc không khả dụng trên máy chủ này.",
+      "context": "Error reply when the native screen-control method channel is unavailable on the host",
+      "tone": "diagnostic",
+      "max_chars": 110,
+      "placeholders": {}
+    },
+    "host.termux.android_only": {
+      "message": "Termux chỉ khả dụng trên Android.",
+      "context": "Error reply when a Termux shell command is requested on a non-Android platform",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.channel_unavailable": {
+      "message": "Kênh Termux không khả dụng.",
+      "context": "Error reply when the Android Termux method channel is not registered",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.invocation_failed": {
+      "message": "Gọi Termux thất bại.",
+      "context": "Fallback error reply when a Termux shell invocation throws a PlatformException without a message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "host.termux.no_response": {
+      "message": "Cầu nối Termux không trả về phản hồi nào.",
+      "context": "Error reply when the Termux bridge returns null instead of a result map",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "memory.add_action": {
       "message": "Lưu ghi nhớ",
       "context": "Button to save a new memory entry",
@@ -5502,6 +5862,13 @@
       "context": "Hover hint for the OAuth 2.1 MCP authentication mode chip",
       "tone": "calm_editorial",
       "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.imported_default": {
+      "message": "MCP đã nhập",
+      "context": "Fallback display name for an MCP server imported from JSON without a name",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "settings.agent.mcp_add": {
@@ -11293,6 +11660,13 @@
       "context": "Button to open the 3-way diff and conflict preview sheet",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.resolve_prompt": {
+      "message": "Giải quyết xung đột hợp nhất trong thư mục làm việc đã giữ lại.",
+      "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
+      "tone": "concise_action",
+      "max_chars": 96,
       "placeholders": {}
     },
     "subagent.conflict.test_status": {

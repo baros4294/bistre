@@ -82,7 +82,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final rawDiff = e.diffText?.trim() ?? '';
     final effectiveDiff = rawDiff.isNotEmpty
         ? rawDiff
-        : (awaiting ? synthesizePendingEditDiff(e.toolName, args) : null);
+        : (awaiting ? synthesizePendingEditDiff(e.toolName, args, l10n) : null);
     final hasDiff = effectiveDiff != null && effectiveDiff.isNotEmpty;
     final diffCounts = hasDiff
         ? memoizedDiffLineCounts(e.id, effectiveDiff)

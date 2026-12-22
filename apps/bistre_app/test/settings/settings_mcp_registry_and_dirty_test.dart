@@ -451,9 +451,18 @@ void main() {
             },
           }),
           isAndroid: true,
+          fallbackName: s.t(L10nKey.settingsAgentMcpImportedDefault),
         );
         expect(androidEntries.length, 1);
         expect(androidEntries.single.server.name, 'http-ok');
+
+        final unnamedEntries = parseMcpJsonEntries(
+          jsonEncode(<Object?>[
+            <String, Object?>{'url': 'https://mcp.example/unnamed'},
+          ]),
+          fallbackName: 'MCP đã nhập',
+        );
+        expect(unnamedEntries.single.server.name, 'MCP đã nhập');
 
         final count = await t.runAsync(
           () => s.controller.importMcpJsonFile(file.path),

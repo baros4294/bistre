@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
+
+import '../l10n/l10n_keys.g.dart';
 
 /// Live Android foreground-service and universal AOSP background-restriction state from `MainActivity`.
 class AndroidPowerState {
@@ -197,9 +200,12 @@ class BistrePowerGuardHost {
     required String command,
     String? workDir,
     int timeoutMs = 30000,
+    String Function(L10nKey key)? translateKey,
+    @visibleForTesting bool? isAndroidOverride,
   }) async {
-    if (!Platform.isAndroid) {
-      return (ok: false, outputText: 'Termux is only available on Android.');
+    String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
+    if (!(isAndroidOverride ?? Platform.isAndroid)) {
+      return (ok: false, outputText: tr(L10nKey.hostTermuxAndroidOnly));
     }
     try {
       final raw = await _termuxChannel.invokeMethod<Map<Object?, Object?>>(
@@ -211,16 +217,19 @@ class BistrePowerGuardHost {
         },
       );
       if (raw == null) {
-        return (ok: false, outputText: 'Termux bridge returned no response.');
+        return (ok: false, outputText: tr(L10nKey.hostTermuxNoResponse));
       }
       return (
         ok: raw['ok'] as bool? ?? false,
         outputText: raw['outputText'] as String? ?? '',
       );
     } on PlatformException catch (e) {
-      return (ok: false, outputText: e.message ?? 'Termux invocation failed.');
+      return (
+        ok: false,
+        outputText: e.message ?? tr(L10nKey.hostTermuxInvocationFailed),
+      );
     } on MissingPluginException {
-      return (ok: false, outputText: 'Termux channel unavailable.');
+      return (ok: false, outputText: tr(L10nKey.hostTermuxChannelUnavailable));
     }
   }
 
