@@ -89,13 +89,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
-          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool)
+            if (hasActiveTool) ...[
+              const SizedBox(width: 4),
               SizedBox.square(
                 dimension: 6,
                 child: DecoratedBox(
@@ -105,6 +105,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   ),
                 ),
               ),
+            ],
           ],
         ),
         onPressed: () {
@@ -127,9 +128,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final hasOverride = ctrl.activeAssistantHasToolOverrides;
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
-    const div = FolioDivider();
-    Widget row(Widget a, Widget b, {double gap = 8}) =>
-        Row(spacing: gap, children: [a.exp, b]);
+    const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
+    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
+      children: [
+        a.exp,
+        if (gap > 0) SizedBox(width: gap),
+        b,
+      ],
+    );
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
@@ -142,7 +148,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
         children: [
           row(
             InkText.label(l10n.t(L10nKey.chatToolsTitle)),
@@ -158,13 +163,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
             gap: 0,
           ),
-          div,
+          ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
             InkText.caption(
               l10n.t(L10nKey.chatModeHeading),
               color: theme.inkSecondary,
             ),
+            const SizedBox(height: 6),
             BistreSegmentedControl(
               expand: true,
               semanticsLabel: l10n.t(L10nKey.chatModeHeading),
@@ -178,16 +184,17 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   BistreSegmentedOption<String>(value: v, label: l10n.t(k)),
               ],
             ),
+            const SizedBox(height: BistreSpacing.s8),
             row(
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
-                spacing: 2,
                 children: [
                   InkText.caption(
                     l10n.t(L10nKey.chatPersistentMode),
                     color: theme.inkPrimary,
                   ),
+                  const SizedBox(height: 2),
                   InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                 ],
               ),
@@ -197,7 +204,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
               ),
             ),
-            div,
+            ...div,
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
           row(
@@ -213,7 +220,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               options: trustPresetOptions(l10n),
             ),
           ),
-          if (hasOverride && asst != null)
+          if (hasOverride && asst != null) ...[
+            const SizedBox(height: 6),
             row(
               InkText.caption(
                 l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
@@ -229,8 +237,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 ),
               ),
             ),
+          ],
+          const SizedBox(height: 5),
           InkText.caption(l10n.t(trustPresetDescriptionKey(effectivePreset))),
-          div,
+          ...div,
           // 3. Workspace folder with native OS folder picker
           row(
             _StatusRow(
@@ -253,6 +263,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
             gap: 6,
           ),
+          const SizedBox(height: BistreSpacing.s8),
           // 4. Web search toggle (keyless Free default or configured endpoint)
           row(
             _StatusRow(
@@ -280,11 +291,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
             gap: 6,
           ),
-          div,
+          ...div,
           InkText.caption(
             l10n.t(L10nKey.chatToolsPrefillLabel),
             color: theme.inkSecondary,
           ),
+          const SizedBox(height: BistreSpacing.s4),
           QuillInput(
             controller: _prefillCtrl,
             focusNode: _prefillFocus,
@@ -323,9 +335,9 @@ class _StatusRow extends StatelessWidget {
     Widget line(String s, Color c) =>
         InkText.caption(s, color: c, singleLine: true);
     return Row(
-      spacing: BistreSpacing.s8,
       children: [
         BistreIcon(icon, size: 13, color: accent),
+        const SizedBox(width: BistreSpacing.s8),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

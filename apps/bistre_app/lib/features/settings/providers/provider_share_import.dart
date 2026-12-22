@@ -61,15 +61,16 @@ Widget buildProviderSidebarList({
   );
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: BistreSpacing.s8,
     children: [
       if (phone)
         BistreActionBar(secondary: [addBtn, importBtn])
       else ...[
         addBtn,
+        const SizedBox(height: BistreSpacing.s8),
         importBtn,
       ],
-      if (showSearch)
+      if (showSearch) ...[
+        const SizedBox(height: BistreSpacing.s8),
         SettingsSearchField(
           fieldKey: const ValueKey('providers_sidebar_search'),
           controller: searchCtrl,
@@ -77,6 +78,8 @@ Widget buildProviderSidebarList({
           placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
           onChanged: onSearchChanged,
         ),
+      ],
+      const SizedBox(height: BistreSpacing.s12),
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
         BistreLiveStatus.text(
           l10n.t(L10nKey.commonNoMatches),
@@ -131,42 +134,41 @@ class ProviderModelsList extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final rowH = 40.0 * textScaleOf(context);
     final listH = math.min(168.0, math.max(rowH, models.length * rowH));
-    return BistreSpacing.only(t: 10).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          QuillInput(
-            controller: filterCtrl,
-            focusNode: filterFocus,
-            placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
-            semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
-            maxLines: 1,
-            submitOnEnter: false,
-            onSubmitted: () {},
-            onChanged: onFilterChanged,
-          ),
-          SizedBox(
-            height: listH,
-            child: ScrollEdgeFade(
-              fadeColor: theme.bgElevated,
-              child: ListView.builder(
-                itemCount: models.length,
-                itemBuilder: (_, index) {
-                  final m = models[index];
-                  return SelectableModelRow(
-                    model: m,
-                    selected: selectedModelId == m.id,
-                    onTap: () => onSelectModel(m.id),
-                    onConfigure: () => onConfigureModel(m.id),
-                    onHide: () => onHideModel(m.id),
-                  );
-                },
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        QuillInput(
+          controller: filterCtrl,
+          focusNode: filterFocus,
+          placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
+          semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
+          maxLines: 1,
+          submitOnEnter: false,
+          onSubmitted: () {},
+          onChanged: onFilterChanged,
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: listH,
+          child: ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: ListView.builder(
+              itemCount: models.length,
+              itemBuilder: (_, index) {
+                final m = models[index];
+                return SelectableModelRow(
+                  model: m,
+                  selected: selectedModelId == m.id,
+                  onTap: () => onSelectModel(m.id),
+                  onConfigure: () => onConfigureModel(m.id),
+                  onHide: () => onHideModel(m.id),
+                );
+              },
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
