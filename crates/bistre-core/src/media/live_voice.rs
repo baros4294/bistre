@@ -124,15 +124,19 @@ impl LiveVoiceManager {
         Ok(())
     }
 
+    fn close_session(sid: &str, active: &ActiveLiveSession) {
+        if active.tx.try_send(LiveOutbound::Close).is_err() {
+            tracing::debug!(session_id = %sid, "live voice session already closed");
+        }
+        active.handle.abort();
+    }
+
     /// Stops and aborts one live voice session immediately so its task never leaks (`A-091`).
     pub(crate) fn stop_session(&self, session_id: &str) {
         if let Some(active) =
             lock_or_recover(&self.sessions, "live_voice_sessions").remove(session_id)
         {
-            if active.tx.try_send(LiveOutbound::Close).is_err() {
-                tracing::debug!(session_id, "live voice session channel already closed");
-            }
-            active.handle.abort();
+            Self::close_session(session_id, &active);
         }
     }
 
@@ -142,25 +146,17 @@ impl LiveVoiceManager {
             .drain()
             .collect();
         for (sid, active) in all {
-            if active.tx.try_send(LiveOutbound::Close).is_err() {
-                tracing::debug!(session_id = %sid, "live voice session already closed");
-            }
-            active.handle.abort();
+            Self::close_session(&sid, &active);
         }
     }
 }
 
 fn handshake_failover_status(err: &BistreError) -> bool {
-    let Some(detail) = err.detail_code.as_deref() else {
-        return false;
-    };
-    let Some(code_str) = detail.strip_prefix("ws_http_") else {
-        return false;
-    };
-    match code_str.parse::<u16>() {
-        Ok(status) => is_key_failover_status(status),
-        Err(_) => false,
-    }
+    err.detail_code
+        .as_deref()
+        .and_then(|d| d.strip_prefix("ws_http_"))
+        .and_then(|s| crate::ok_opt(s.parse::<u16>()))
+        .is_some_and(is_key_failover_status)
 }
 
 pub(crate) async fn run_live_voice_ws(
@@ -169,11 +165,14 @@ pub(crate) async fn run_live_voice_ws(
     mut rx: mpsc::Receiver<LiveOutbound>,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) -> BistreResult<()> {
-    let slots = key_attempt_slots(&cfg.keys, &cfg.provider.base_url)?;
+    let slots: Vec<Option<String>> = key_attempt_slots(&cfg.keys, &cfg.provider.base_url)?
+        .into_iter()
+        .map(|s| s.map(str::to_owned))
+        .collect();
     let voice = voice_or_default(cfg.provider.dialect, &cfg.voice).to_owned();
     let mut last_err = BistreError::new(DiagnosticKey::ProviderNotConfigured);
     for (idx, key_opt) in slots.iter().enumerate() {
-        let api_key = key_opt.unwrap_or("");
+        let api_key = key_opt.as_deref().unwrap_or("");
         let target = live_ws_target_with_auth(
             cfg.provider.dialect,
             &cfg.provider.base_url,
@@ -183,18 +182,8 @@ pub(crate) async fn run_live_voice_ws(
             &cfg.extra_headers,
             cfg.allow_insecure_http,
         )?;
-        let res = connect_and_drive(
-            session_id,
-            &target,
-            cfg.provider.dialect,
-            &cfg.model,
-            &voice,
-            &cfg.system_prompt,
-            &mut rx,
-            events_tx,
-            cfg.billing.as_mut(),
-        )
-        .await;
+        let res =
+            connect_and_drive(session_id, &target, &mut cfg, &voice, &mut rx, events_tx).await;
         match res {
             Ok(()) => return Ok(()),
             Err(err) if handshake_failover_status(&err) && idx + 1 < slots.len() => {
@@ -210,20 +199,13 @@ pub(crate) async fn run_live_voice_ws(
     Err(last_err)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit transport and session parameters avoid shared mutable state."
-)]
 async fn connect_and_drive(
     session_id: &str,
     target: &LiveTarget,
-    dialect: ProviderDialect,
-    model: &str,
+    cfg: &mut LiveVoiceSessionConfig,
     voice: &str,
-    system_prompt: &str,
     rx: &mut mpsc::Receiver<LiveOutbound>,
     events_tx: &broadcast::Sender<EngineEvent>,
-    billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<()> {
     let tcp = tokio::time::timeout(
         LIVE_CONNECT_TIMEOUT,
@@ -234,6 +216,24 @@ async fn connect_and_drive(
         BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp_timeout")
     })?
     .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp"))?;
+
+    macro_rules! drive {
+        ($stream:expr) => {
+            drive_ws_protocol(
+                $stream,
+                target,
+                session_id,
+                cfg.provider.dialect,
+                &cfg.model,
+                voice,
+                &cfg.system_prompt,
+                rx,
+                events_tx,
+                cfg.billing.as_mut(),
+            )
+            .await
+        };
+    }
 
     if target.is_tls {
         let mut tls_cfg = rustls::ClientConfig::with_platform_verifier().map_err(|_| {
@@ -256,33 +256,9 @@ async fn connect_and_drive(
                 .map_err(|_| {
                     BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tls")
                 })?;
-        drive_ws_protocol(
-            stream,
-            target,
-            session_id,
-            dialect,
-            model,
-            voice,
-            system_prompt,
-            rx,
-            events_tx,
-            billing,
-        )
-        .await
+        drive!(stream)
     } else {
-        drive_ws_protocol(
-            tcp,
-            target,
-            session_id,
-            dialect,
-            model,
-            voice,
-            system_prompt,
-            rx,
-            events_tx,
-            billing,
-        )
-        .await
+        drive!(tcp)
     }
 }
 
@@ -293,13 +269,13 @@ pub(crate) fn build_live_setup_frame(
     voice: &str,
     system_prompt: &str,
 ) -> String {
+    let voice_name = voice_or_default(dialect, voice);
     if dialect == ProviderDialect::GoogleGemini {
         let clean_model = if model.starts_with("models/") {
             model.to_owned()
         } else {
             format!("models/{model}")
         };
-        let voice_name = voice_or_default(dialect, voice);
         let mut setup = json!({
             "model": clean_model,
             "generationConfig": {
@@ -323,7 +299,6 @@ pub(crate) fn build_live_setup_frame(
         }
         json!({ "setup": setup }).to_string()
     } else {
-        let voice_name = voice_or_default(dialect, voice);
         json!({
             "type": "session.update",
             "session": {

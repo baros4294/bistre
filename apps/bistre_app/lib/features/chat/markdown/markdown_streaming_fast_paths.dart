@@ -45,15 +45,11 @@ class IncrementalMarkdownParser {
   final StringBuffer _tailBuf = StringBuffer();
   Object? _streamId;
   int _streamVersion = -1;
-  int _streamLength = 0, _lastWorkSteps = 0, _totalWorkSteps = 0;
+  int _streamLength = 0, _totalWorkSteps = 0;
 
   List<MdSpanBlock> get frozenBlocks => _frozenBlocks;
-  int get frozenOffset => _frozenOffset;
   Map<String, MdLinkDef> get refs => _refs;
   String get text => _prevFullText();
-
-  @visibleForTesting
-  int get debugLastWorkSteps => _lastWorkSteps;
 
   @visibleForTesting
   int get debugTotalWorkSteps => _totalWorkSteps;
@@ -70,7 +66,6 @@ class IncrementalMarkdownParser {
     _streamId = null;
     _streamVersion = -1;
     _streamLength = 0;
-    _lastWorkSteps = 0;
     _totalWorkSteps = 0;
     caches.clear();
   }
@@ -281,7 +276,6 @@ class IncrementalMarkdownParser {
       : _JoinedSpanList(_frozenBlocks, _frozenBlocks.length, remaining);
 
   void _recordWork(int steps) {
-    _lastWorkSteps = steps;
     _totalWorkSteps += steps;
   }
 
