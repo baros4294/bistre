@@ -28,6 +28,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_helpers.dart';
+import 'toggle_and_disclosure_semantics_cases.dart';
 
 Future<void> _withSemantics(
   WidgetTester tester,
@@ -81,6 +82,8 @@ void main() {
               EngravedButton(
                 label: 'Details',
                 expanded: true,
+                selected: true,
+                inMutuallyExclusiveGroup: true,
                 onPressed: () {},
               ),
               const BistrePanelHeader(title: 'Panel Title'),
@@ -101,6 +104,8 @@ void main() {
         final btnData = _buttonDataOf(tester, find.byType(EngravedButton));
         expect(btnData.flagsCollection.isButton, isTrue);
         expect(btnData.flagsCollection.isExpanded, Tristate.isTrue);
+        expect(btnData.flagsCollection.isSelected, Tristate.isTrue);
+        expect(btnData.flagsCollection.isInMutuallyExclusiveGroup, isTrue);
         expect(
           _dataOf(tester, find.text('Panel Title')).flagsCollection.isHeader,
           isTrue,
@@ -630,14 +635,13 @@ void main() {
                 key: const Key('plain_action'),
                 icon: BistreUiIcon.copy,
                 semanticsLabel: 'Copy',
-                active: true,
                 onPressed: () {},
               ),
               BistreIconButton(
                 key: const Key('toggle_off'),
                 icon: BistreUiIcon.search,
                 semanticsLabel: 'Search',
-                toggled: false,
+                active: false,
                 onPressed: () {},
               ),
               BistreIconButton(
@@ -645,7 +649,6 @@ void main() {
                 icon: BistreUiIcon.sliders,
                 semanticsLabel: 'Inspector',
                 active: true,
-                toggled: true,
                 onPressed: () {},
               ),
               HeaderPressable(
@@ -704,4 +707,6 @@ void main() {
       });
     },
   );
+
+  registerToggleAndDisclosureSemanticsTests();
 }
