@@ -126,6 +126,7 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
         run_id.clone(),
         AgentRunUpdate {
             partial_text_buffer: Some("stale-buffer".to_owned()),
+            error_key: Some(Some("stale_error".to_owned())),
             ..AgentRunUpdate::default()
         },
     )?;
@@ -170,6 +171,7 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
     assert_eq!(run.status, RunStatus::Completed);
     assert_eq!(run.step_index, 1);
     assert_eq!(run.partial_text_buffer, "");
+    assert_eq!(run.error_key, None);
     assert_eq!(run.cost_micros, MoneyMicros::from_micros(2_500));
     assert_eq!(
         storage.thread_spend_micros(&thread_id)?,
@@ -347,4 +349,31 @@ fn legacy_schema_fixture_validates_version_bounds() -> TestResult {
     let v3_ver: u32 = v3_conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     assert_eq!(v3_ver, 3);
     Ok(())
+}
+
+#[test]
+fn wal_checkpointer_total_unsaved_bytes_and_drain_all_flushes_staged_chunks() {
+    let mut ck = StreamingWalCheckpointer::default();
+    assert_eq!(ck.total_unsaved_bytes(), 0);
+
+    let (_, b1) = ck.on_chunk("r1", ChunkKind::Text, "hello", 0.0);
+    assert_eq!(b1.len(), 0);
+    assert_eq!(ck.total_unsaved_bytes(), 5);
+
+    let (_, b2) = ck.on_chunk("r1", ChunkKind::Text, "-world", 10.0);
+    assert_eq!(b2.len(), 0);
+    assert_eq!(ck.total_unsaved_bytes(), 11);
+
+    let drained = ck.drain_all(20.0);
+    assert_eq!(
+        drained,
+        vec![StagedChunkWrite {
+            run_id: "r1".to_owned(),
+            kind: ChunkKind::Text,
+            seq: 0,
+            payload: "hello-world".to_owned(),
+        }]
+    );
+    assert_eq!(ck.total_unsaved_bytes(), 0);
+    assert_eq!(ck.drain_all(30.0).len(), 0);
 }

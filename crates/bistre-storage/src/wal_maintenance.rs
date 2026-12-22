@@ -249,30 +249,19 @@ impl StreamingWalCheckpointer {
     /// Forces every stream with unsaved bytes into a flush batch (used for hard-threshold
     /// blocking fallback under writer queue saturation).
     pub fn drain_all(&mut self, _ts_ms: f64) -> Vec<StagedChunkWrite> {
-        let keys: Vec<StreamKey> = self
-            .unsaved_bytes
-            .iter()
-            .filter(|&(_, &b)| b > 0)
-            .map(|(k, _)| k.clone())
-            .collect();
         let mut batch = Vec::new();
-        for key in keys {
-            let chunks = self.unsaved.remove(&key);
+        for (key, parts) in self.unsaved.drain() {
             self.unsaved_bytes.insert(key.clone(), 0);
             self.first_unsaved_ms.remove(&key);
-            if let Some(parts) = chunks {
-                let payload = parts.concat();
-                if !payload.is_empty() {
-                    let seq = self.next_seq.get(&key).copied().unwrap_or(0);
-                    self.next_seq.insert(key.clone(), seq.saturating_add(1));
-                    batch.push(StagedChunkWrite {
-                        run_id: key.0,
-                        kind: key.1,
-                        seq,
-                        payload,
-                    });
-                }
-            }
+            let payload = parts.concat();
+            let seq = self.next_seq.get(&key).copied().unwrap_or(0);
+            self.next_seq.insert(key.clone(), seq.saturating_add(1));
+            batch.push(StagedChunkWrite {
+                run_id: key.0,
+                kind: key.1,
+                seq,
+                payload,
+            });
         }
         batch
     }
