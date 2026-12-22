@@ -10,6 +10,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
 /// 3-Way Diff & Conflict Preview Sheet for `ConflictPreserved` subagent worktrees (`4A-3`).
@@ -90,16 +91,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     return modalRouteSemantics(
       child: Stack(
         children: [
-          Positioned.fill(
-            child: Semantics(
-              button: true,
-              label: l10n.t(L10nKey.shellClose),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onClose,
-                child: ColoredBox(color: theme.scrim),
-              ),
-            ),
+          subagentOverlayScrim(
+            theme,
+            closeLabel: l10n.t(L10nKey.shellClose),
+            onClose: widget.onClose,
           ),
           const EdgeInsetsDirectional.all(BistreSpacing.s16)
               .pad(
@@ -138,21 +133,19 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     BistreLocalizationController l10n,
     List<String> files,
     String diff,
-  ) => ScrollEdgeFade(
+  ) => ScrollEdgeFade.singleChild(
     fadeColor: theme.bgElevated,
-    child: SingleChildScrollView(
-      controller: _scroll,
-      padding: const EdgeInsetsDirectional.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          _metaBlock(theme, l10n, files),
-          _diffBlock(theme, l10n, diff),
-          if (_statusMessage case final msg? when msg.isNotEmpty)
-            InkText.caption(msg, color: theme.statusWarn),
-        ],
-      ),
+    controller: _scroll,
+    padding: const EdgeInsetsDirectional.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _metaBlock(theme, l10n, files),
+        _diffBlock(theme, l10n, diff),
+        if (_statusMessage case final msg? when msg.isNotEmpty)
+          InkText.caption(msg, color: theme.statusWarn),
+      ],
     ),
   );
 
@@ -257,14 +250,16 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             runSpacing: 4,
             children: [
               for (final f in files)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BistreRadius.tiny,
-                    border: Border.all(color: theme.borderHairline),
+                subagentSurfaceBox(
+                  theme,
+                  radius: BistreRadius.tiny,
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
                   ),
-                  child: BistreSpacing.xy(6, 2).pad(
-                    InkText.caption(bidiIsolateLtr(f), color: theme.inkPrimary),
+                  child: InkText.caption(
+                    bidiIsolateLtr(f),
+                    color: theme.inkPrimary,
                   ),
                 ),
             ],
@@ -287,30 +282,25 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final lines = diff.split('\n');
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: const EdgeInsets.all(10).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final line in lines)
-                InkText(
-                  bidiIsolateLtr(line),
-                  role: InkTextRole.codeBlock,
-                  color: line.startsWith('+') && !line.startsWith('+++')
-                      ? theme.statusOk
-                      : line.startsWith('-') && !line.startsWith('---')
-                      ? theme.statusErr
-                      : line.startsWith('@@')
-                      ? theme.accentBrass
-                      : theme.inkPrimary,
-                ),
-            ],
-          ),
+      child: subagentSurfaceBox(
+        theme,
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final line in lines)
+              InkText(
+                bidiIsolateLtr(line),
+                role: InkTextRole.codeBlock,
+                color: line.startsWith('+') && !line.startsWith('+++')
+                    ? theme.statusOk
+                    : line.startsWith('-') && !line.startsWith('---')
+                    ? theme.statusErr
+                    : line.startsWith('@@')
+                    ? theme.accentBrass
+                    : theme.inkPrimary,
+              ),
+          ],
         ),
       ),
     );

@@ -12,89 +12,111 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
+/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
+Widget subagentOverlayScrim(
+  BistreThemeData theme, {
+  required String closeLabel,
+  required VoidCallback onClose,
+}) => Positioned.fill(
+  child: Semantics(
+    button: true,
+    label: closeLabel,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onClose,
+      child: ColoredBox(color: theme.scrim),
+    ),
+  ),
+);
+
+/// Bordered surface card shared across subagent inspector, drawer, and conflict views.
+Widget subagentSurfaceBox(
+  BistreThemeData theme, {
+  required Widget child,
+  EdgeInsetsGeometry padding = const EdgeInsetsDirectional.all(8),
+  BorderRadiusGeometry radius = BistreRadius.control,
+  Color? color,
+  Color? borderColor,
+}) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: color ?? theme.bgSurface,
+    borderRadius: radius,
+    border: Border.all(color: borderColor ?? theme.borderHairline),
+  ),
+  child: Padding(padding: padding, child: child),
+);
+
 /// Header bar for [SubagentLiveDrawer] with profile, status, held-by badge,
 /// Stop/Continue button, Conflict launcher, and Close button.
-class SubagentDrawerHeader extends StatelessWidget {
-  const SubagentDrawerHeader({
-    super.key,
-    required this.run,
-    required this.sendingControl,
-    required this.onControl,
-    required this.onClose,
-    this.onOpenConflict,
-  });
-
-  final EngineAgentRun run;
-  final bool sendingControl;
-  final Future<void> Function(String action) onControl;
-  final VoidCallback onClose;
-  final VoidCallback? onOpenConflict;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final statusColor = subagentStatusColor(theme, run.status);
-    final heldByKey = subagentHeldByKey(run.heldBy);
-    return BistreSpacing.steb(14, 12, 10, 10).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
-          Row(
-            spacing: 6,
-            children: [
-              InkText.label(l10n.t(L10nKey.subagentDrawerTitle)).exp,
+Widget buildSubagentDrawerHeader(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineAgentRun run,
+  required bool sendingControl,
+  required Future<void> Function(String action) onControl,
+  required VoidCallback onClose,
+  VoidCallback? onOpenConflict,
+}) {
+  final statusColor = subagentStatusColor(theme, run.status);
+  final heldByKey = subagentHeldByKey(run.heldBy);
+  return BistreSpacing.steb(14, 12, 10, 10).pad(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        Row(
+          spacing: 6,
+          children: [
+            InkText.label(l10n.t(L10nKey.subagentDrawerTitle)).exp,
+            EngravedButton(
+              label: l10n.t(
+                run.isActive
+                    ? L10nKey.subagentActionStop
+                    : L10nKey.subagentActionContinue,
+              ),
+              compact: true,
+              destructive: run.isActive,
+              onPressed: sendingControl
+                  ? null
+                  : () => unawaited(
+                      onControl(run.isActive ? 'stop' : 'continue'),
+                    ),
+            ),
+            BistreIconButton(
+              icon: BistreUiIcon.close,
+              size: 14,
+              dimension: 32,
+              semanticsLabel: l10n.t(L10nKey.subagentDrawerClose),
+              onPressed: onClose,
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            InkText.caption(
+              l10n.t(subagentProfileKey(run)),
+              color: theme.inkSecondary,
+            ),
+            InkText.caption(
+              l10n.t(subagentStatusKey(run.status)),
+              color: statusColor,
+            ),
+            if (heldByKey != null)
+              InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
+            if (run.isConflictPreserved && onOpenConflict != null)
               EngravedButton(
-                label: l10n.t(
-                  run.isActive
-                      ? L10nKey.subagentActionStop
-                      : L10nKey.subagentActionContinue,
-                ),
+                label: l10n.t(L10nKey.subagentConflictOpen),
                 compact: true,
-                destructive: run.isActive,
-                onPressed: sendingControl
-                    ? null
-                    : () => unawaited(
-                        onControl(run.isActive ? 'stop' : 'continue'),
-                      ),
+                onPressed: onOpenConflict,
               ),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 14,
-                dimension: 32,
-                semanticsLabel: l10n.t(L10nKey.subagentDrawerClose),
-                onPressed: onClose,
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              InkText.caption(
-                l10n.t(subagentProfileKey(run)),
-                color: theme.inkSecondary,
-              ),
-              InkText.caption(
-                l10n.t(subagentStatusKey(run.status)),
-                color: statusColor,
-              ),
-              if (heldByKey != null)
-                InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
-              if (run.isConflictPreserved && onOpenConflict != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentConflictOpen),
-                  compact: true,
-                  onPressed: onOpenConflict,
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 /// Expandable step row for two-stage bounded subagent transcript inspection.
@@ -195,33 +217,27 @@ Widget _subagentEntrySlice(
       : roleLower == 'orchestrator'
       ? l10n.t(L10nKey.subagentHeldByOrchestrator)
       : null;
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: theme.bgSurface,
-      borderRadius: BistreRadius.control,
-      border: Border.all(color: theme.borderHairline),
-    ),
-    child: const EdgeInsetsDirectional.all(8).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
-          if (actorBadge != null)
-            InkText.caption(actorBadge, color: theme.accentBrass),
-          InkText(
-            entry.content,
-            role: entry.toolName != null
-                ? InkTextRole.codeBlock
-                : InkTextRole.bodyCompact,
-            color: theme.inkPrimary,
+  return subagentSurfaceBox(
+    theme,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        if (actorBadge != null)
+          InkText.caption(actorBadge, color: theme.accentBrass),
+        InkText(
+          entry.content,
+          role: entry.toolName != null
+              ? InkTextRole.codeBlock
+              : InkTextRole.bodyCompact,
+          color: theme.inkPrimary,
+        ),
+        if (entry.truncated)
+          InkText.caption(
+            l10n.t(L10nKey.subagentDrawerTruncated),
+            color: theme.inkMuted,
           ),
-          if (entry.truncated)
-            InkText.caption(
-              l10n.t(L10nKey.subagentDrawerTruncated),
-              color: theme.inkMuted,
-            ),
-        ],
-      ),
+      ],
     ),
   );
 }
@@ -246,42 +262,39 @@ class SubagentDirectComposer extends StatelessWidget {
   final void Function({bool interrupt}) onSubmit;
 
   Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
     onKeyEvent: onKeyEvent,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderControl),
+    child: subagentSurfaceBox(
+      theme,
+      borderColor: theme.borderControl,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 10,
+        vertical: 8,
       ),
-      child: BistreSpacing.xy(10, 8).pad(
-        Stack(
-          children: [
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (_, val, _) => val.text.isEmpty
-                  ? IgnorePointer(
-                      child: InkText(
-                        placeholder,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkMuted,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+      child: Stack(
+        children: [
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (_, val, _) => val.text.isEmpty
+                ? IgnorePointer(
+                    child: InkText.compact(placeholder, color: theme.inkMuted),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          EditableText(
+            controller: controller,
+            focusNode: focusNode,
+            style: BistreTypography.bodyCompact(
+              theme.inkPrimary,
+              config: theme.typography,
             ),
-            EditableText(
-              controller: controller,
-              focusNode: focusNode,
-              style: BistreTypography.bodyCompact(
-                theme.inkPrimary,
-                config: theme.typography,
-              ),
-              cursorColor: theme.accentBrass,
-              backgroundCursorColor: theme.bgSurface,
-              maxLines: 3,
-              minLines: 1,
-            ),
-          ],
-        ),
+            cursorColor: theme.accentBrass,
+            backgroundCursorColor: theme.bgSurface,
+            maxLines: 3,
+            minLines: 1,
+          ),
+        ],
       ),
     ),
   );

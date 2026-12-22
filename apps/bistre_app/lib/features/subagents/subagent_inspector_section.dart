@@ -12,6 +12,7 @@ import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
+import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
@@ -73,13 +74,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     overlay.insert(_drawerEntry!);
   }
 
-  String _subRunIdFor(EngineAgentRun run) =>
-      (run.subRunId != null && run.subRunId!.isNotEmpty)
-      ? run.subRunId!
-      : run.id;
-
   Future<void> _openConflictSheet(EngineAgentRun run) async {
-    final subRunId = _subRunIdFor(run);
+    final subRunId = resolveSubRunId(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
@@ -145,7 +141,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
-    final subRunId = _subRunIdFor(run);
+    final subRunId = resolveSubRunId(run);
     if (!_busyIds.add(subRunId)) return;
     if (mounted) setState(() {});
     try {
@@ -162,7 +158,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
-    final subId = _subRunIdFor(run);
+    final subId = resolveSubRunId(run);
     final rows =
         widget.controller.session.toolActivitiesByThread[run.threadId] ??
         const <ToolActivityEntry>[];
@@ -224,24 +220,19 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       s: (node.depth * 12.0).clamp(0.0, 36.0),
       b: 10,
     ).pad(
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: const EdgeInsetsDirectional.all(10).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
-              _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
-              for (final ap in approvals)
-                _buildApprovalCard(theme, l10n, profileLabel, ap),
-              const SizedBox(height: 8),
-              _buildRowActions(l10n, run, busy),
-            ],
-          ),
+      subagentSurfaceBox(
+        theme,
+        padding: const EdgeInsetsDirectional.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
+            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
+            for (final ap in approvals)
+              _buildApprovalCard(theme, l10n, profileLabel, ap),
+            const SizedBox(height: 8),
+            _buildRowActions(l10n, run, busy),
+          ],
         ),
       ),
     );
@@ -338,52 +329,49 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     Semantics(
       liveRegion: true,
       container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.tiny,
-          border: Border.all(color: theme.statusWarn),
-        ),
-        child: const EdgeInsetsDirectional.all(8).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
-              InkText.caption(
-                l10n.t(L10nKey.subagentApprovalBanner, {
-                  'name': profileLabel,
-                  'tool': bidiIsolateLtr(ap.toolName),
-                }),
-                color: theme.inkPrimary,
-              ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final (key, decision, primary, destructive) in [
-                    (L10nKey.toolApproveOnce, 'approve_once', true, false),
-                    (L10nKey.toolDeny, 'deny', false, false),
-                    (L10nKey.toolStop, 'stop', false, true),
-                  ])
-                    EngravedButton(
-                      label: l10n.t(key),
-                      compact: true,
-                      primary: primary,
-                      destructive: destructive,
-                      onPressed: () => unawaited(
-                        widget.controller.respondToolApproval(
-                          ap.id,
-                          decision,
-                          threadId: ap.threadId,
-                          runId: ap.runId,
-                          scoped: true,
-                        ),
+      child: subagentSurfaceBox(
+        theme,
+        color: theme.bgElevated,
+        radius: BistreRadius.tiny,
+        borderColor: theme.statusWarn,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            InkText.caption(
+              l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
+                'name': profileLabel,
+                'tool': bidiIsolateLtr(ap.toolName),
+              }),
+              color: theme.inkPrimary,
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (key, decision, primary, destructive) in [
+                  (L10nKey.toolApproveOnce, 'approve_once', true, false),
+                  (L10nKey.toolDeny, 'deny', false, false),
+                  (L10nKey.toolStop, 'stop', false, true),
+                ])
+                  EngravedButton(
+                    label: l10n.t(key),
+                    compact: true,
+                    primary: primary,
+                    destructive: destructive,
+                    onPressed: () => unawaited(
+                      widget.controller.respondToolApproval(
+                        ap.id,
+                        decision,
+                        threadId: ap.threadId,
+                        runId: ap.runId,
+                        scoped: true,
                       ),
                     ),
-                ],
-              ),
-            ],
-          ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     ),

@@ -706,7 +706,9 @@ fn i18n_arabic_plural_validation_enforces_six_cldr_categories() {
     );
     assert_eq!(missing_hits.len(), 1, "{missing_hits:?}");
     assert!(
-        missing_hits[0].message.contains("zero, two, few, many"),
+        missing_hits
+            .first()
+            .is_some_and(|hit| hit.message.contains("zero, two, few, many")),
         "{missing_hits:?}"
     );
 

@@ -532,10 +532,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           return const SizedBox(height: 48);
         }
         final data = snap.hasError ? null : snap.data;
-        if (data == null) {
-          return _note(theme, l10n.t(L10nKey.viewerNoPreview));
-        }
-        return _textPanel(theme, l10n, data.$1, cut: data.$2);
+        return data == null
+            ? _note(theme, l10n.t(L10nKey.viewerNoPreview))
+            : _textPanel(theme, l10n, data.$1, cut: data.$2);
       },
     );
   }
@@ -612,6 +611,7 @@ Widget _overlayModalFrame(
   onDismiss: onClose,
   reduceMotionOverride: reduceMotionOverride,
   child: GestureDetector(
+    excludeFromSemantics: true,
     onTap: () {},
     child: FolioSurface(
       tone: FolioTone.elevated,

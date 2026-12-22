@@ -180,6 +180,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   }
 
   Widget _buildGenerationSliders(
+    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
     EngineThread? thread,
@@ -198,7 +199,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       double scale = 1000,
     }) {
       int toInt(double v) => (v * scale).round();
-      return InspectorSliderRow(
+      return buildInspectorSliderRow(
+        theme,
         label: l10n.t(label),
         displayValue: current == null
             ? defaultLabel
@@ -393,7 +395,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                     ),
                     if (thread != null) ...[
                       BistreSpacing.symV(16).pad(const FolioDivider()),
-                      InspectorUsageSpendSection(
+                      buildInspectorUsageSpendSection(
+                        theme,
+                        l10n,
                         totalInputTokens: totalIn,
                         totalOutputTokens: totalOut,
                         totalCostMicros: totalMicros,
@@ -411,7 +415,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       ),
                     ],
                     BistreSpacing.only(t: 16, b: 8).pad(const FolioDivider()),
-                    InspectorDisclosureSection(
+                    buildInspectorDisclosureSection(
+                      theme,
                       label: l10n.t(L10nKey.chatInspectorGenerationParams),
                       badge: numericOverrides > 0
                           ? l10n.t(
@@ -423,16 +428,17 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onToggle: () =>
                           setState(() => _generationOpen = !_generationOpen),
-                      child: _buildGenerationSliders(l10n, ctrl, thread),
+                      child: _buildGenerationSliders(theme, l10n, ctrl, thread),
                     ),
                     const SizedBox(height: 4),
-                    InspectorDisclosureSection(
+                    buildInspectorDisclosureSection(
+                      theme,
                       label: l10n.t(L10nKey.chatInspectorConversationActions),
                       open: _actionsOpen,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onToggle: () =>
                           setState(() => _actionsOpen = !_actionsOpen),
-                      child: InspectorActionsSection(controller: ctrl),
+                      child: buildInspectorActionsSection(theme, l10n, ctrl),
                     ),
                   ],
                 ),
