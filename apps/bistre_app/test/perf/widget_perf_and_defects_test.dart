@@ -674,30 +674,28 @@ void main() {
       growable: false,
     );
 
-    final baselineSw = Stopwatch()..start();
-    var baselineCount = 0;
-    for (var r = 0; r < 50; r++) {
-      final threads = ctrl.threadStore.threads.toList(growable: false);
-      final entries = <ChatListEntry>[const ChatListProjectsHeader()];
-      for (final p in ctrl.projects) {
-        final chats = threads.where((t) => t.workspaceId == p.id).toList();
-        entries.add(ChatListProject(p, isCollapsed: false));
-        for (final t in chats) {
-          entries.add(ChatListThread(t, inProject: true));
-        }
+    final baselineThreads = ctrl.threadStore.threads.toList(growable: false);
+    final baselineEntries = <ChatListEntry>[const ChatListProjectsHeader()];
+    for (final p in ctrl.projects) {
+      final chats = baselineThreads
+          .where((t) => t.workspaceId == p.id)
+          .toList();
+      baselineEntries.add(ChatListProject(p, isCollapsed: false));
+      for (final t in chats) {
+        baselineEntries.add(ChatListThread(t, inProject: true));
       }
-      baselineCount = entries.length;
     }
-    baselineSw.stop();
+    final baselineCount = baselineEntries.length;
 
-    final cache = SidebarChatEntriesCache();
+    final cache = SidebarChatEntriesCache()
+      ..debugHits = 0
+      ..debugMisses = 0;
     final first = cache.resolve(
       ctrl: ctrl,
       threads: ctrl.filteredThreads,
       collapsedProjects: const <String>{},
       withProjects: true,
     );
-    final hitSw = Stopwatch()..start();
     for (var r = 0; r < 200; r++) {
       final hit = cache.resolve(
         ctrl: ctrl,
@@ -707,15 +705,15 @@ void main() {
       );
       expect(identical(hit, first), isTrue);
     }
-    hitSw.stop();
 
     final projectOnly = buildSidebarProjectEntries(
       ctrl,
       ctrl.filteredThreads,
       const <String>{},
     );
+    expect(cache.debugMisses, 1);
+    expect(cache.debugHits, 200);
     expect(projectOnly.length, baselineCount);
     expect(first.length, greaterThan(baselineCount));
-    expect(hitSw.elapsedMicroseconds, lessThan(baselineSw.elapsedMicroseconds));
   });
 }
