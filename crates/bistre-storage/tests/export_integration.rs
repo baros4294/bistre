@@ -328,5 +328,31 @@ fn export_options_filter_json_branch_thinking_and_tools() -> TestResult {
     assert!(!clean_json.contains(&alt.id) && !clean_json.contains(&t1.id));
     assert!(!clean_json.contains("Check cargo lock") && !clean_json.contains("tool_calls"));
     assert!(!clean_json.contains("secret_sig") && clean_json.contains("Fixed the issue"));
+
+    let no_thinking_json = f.storage.export_thread_with_options(
+        &f.tid,
+        "json",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::ActiveBranch),
+            include_thinking: false,
+            include_tools: true,
+        },
+    )?;
+    assert!(!no_thinking_json.contains("Check cargo lock"));
+    assert!(no_thinking_json.contains(&t1.id) && no_thinking_json.contains("tool_calls"));
+    assert!(!no_thinking_json.contains("secret_sig") && !no_thinking_json.contains("ts_secret"));
+
+    let no_tools_json = f.storage.export_thread_with_options(
+        &f.tid,
+        "json",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::ActiveBranch),
+            include_thinking: true,
+            include_tools: false,
+        },
+    )?;
+    assert!(no_tools_json.contains("Check cargo lock"));
+    assert!(!no_tools_json.contains(&t1.id) && !no_tools_json.contains("tool_calls"));
+    assert!(!no_tools_json.contains("secret_sig"));
     Ok(())
 }
