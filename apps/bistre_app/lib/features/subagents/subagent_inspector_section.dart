@@ -36,42 +36,27 @@ class SubagentInspectorSection extends StatefulWidget {
 }
 
 class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
-  OverlayEntry? _drawerEntry;
-  OverlayEntry? _conflictEntry;
+  final OverlayPortalController _drawerCtrl = OverlayPortalController();
+  final OverlayPortalController _conflictCtrl = OverlayPortalController();
+  EngineAgentRun? _drawerRun;
+  ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
+  _conflictState;
   final Set<String> _busyIds = <String>{};
 
-  @override
-  void dispose() {
-    _closeDrawer();
-    _closeConflict();
-    super.dispose();
-  }
-
   void _closeDrawer() {
-    _drawerEntry?.remove();
-    _drawerEntry = null;
+    if (_drawerCtrl.isShowing) _drawerCtrl.hide();
+    if (mounted && _drawerRun != null) setState(() => _drawerRun = null);
   }
 
   void _closeConflict() {
-    _conflictEntry?.remove();
-    _conflictEntry = null;
+    if (_conflictCtrl.isShowing) _conflictCtrl.hide();
+    if (mounted && _conflictState != null)
+      setState(() => _conflictState = null);
   }
 
   void _openDrawer(EngineAgentRun run) {
-    _closeDrawer();
-    final overlay = Overlay.maybeOf(context);
-    if (overlay == null) return;
-    _drawerEntry = OverlayEntry(
-      builder: (_) => SubagentLiveDrawer(
-        controller: widget.controller,
-        run: run,
-        onClose: _closeDrawer,
-        onOpenConflict: run.hasPendingWorktreeReview
-            ? () => unawaited(_openConflictSheet(run))
-            : null,
-      ),
-    );
-    overlay.insert(_drawerEntry!);
+    setState(() => _drawerRun = run);
+    if (!_drawerCtrl.isShowing) _drawerCtrl.show();
   }
 
   Future<void> _openConflictSheet(EngineAgentRun run) async {
@@ -90,10 +75,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       widget.controller.noteNonFatal('subagent_worktree_preview', e);
     }
     if (!mounted) return;
-    _closeConflict();
-    final overlay = Overlay.maybeOf(context);
-    if (overlay == null) return;
-    final resolvePrompt = BistreLocalizations.of(context)
+    final prompt = BistreLocalizations.of(context)
         .t(L10nKey.subagentConflictResolvePrompt);
     final details = SubagentConflictDetails(
       subRunId: subRunId,
@@ -105,39 +87,59 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       worktreePath: worktreePath,
       isReviewPending: run.isReviewPending,
     );
-    _conflictEntry = OverlayEntry(
-      builder: (_) => SubagentConflictSheet(
-        details: details,
-        onApply: () async {
-          final res = await widget.controller.gateway.applySubagentWorktree(
-            subRunId,
-          );
-          await widget.controller.refreshAgentRuns();
-          return res;
-        },
-        onInspect: () {
-          _closeConflict();
-          _openDrawer(run);
-        },
-        onContinueToResolve: () async {
-          await widget.controller.gateway.controlSubagent(
-            EngineSubagentControlRequest(
-              subRunId: subRunId,
-              action: 'continue',
-              message: resolvePrompt,
-            ),
-          );
-          await widget.controller.refreshAgentRuns();
-        },
-        onDiscardAndGc: () async {
-          await widget.controller.gateway.discardSubagentWorktree(subRunId);
-          await widget.controller.gateway.gcSubagentWorktrees();
-          await widget.controller.refreshAgentRuns();
-        },
-        onClose: _closeConflict,
-      ),
+    setState(
+      () =>
+          _conflictState = (run: run, details: details, resolvePrompt: prompt),
     );
-    overlay.insert(_conflictEntry!);
+    if (!_conflictCtrl.isShowing) _conflictCtrl.show();
+  }
+
+  Widget _buildDrawerOverlay(BuildContext _) {
+    final run = _drawerRun;
+    if (run == null) return const SizedBox.shrink();
+    return SubagentLiveDrawer(
+      controller: widget.controller,
+      run: run,
+      onClose: _closeDrawer,
+      onOpenConflict: run.hasPendingWorktreeReview
+          ? () => unawaited(_openConflictSheet(run))
+          : null,
+    );
+  }
+
+  Widget _buildConflictOverlay(BuildContext _) {
+    final state = _conflictState;
+    if (state == null) return const SizedBox.shrink();
+    final id = state.details.subRunId;
+    final ctrl = widget.controller, gw = ctrl.gateway;
+    return SubagentConflictSheet(
+      details: state.details,
+      onApply: () async {
+        final res = await gw.applySubagentWorktree(id);
+        await ctrl.refreshAgentRuns();
+        return res;
+      },
+      onInspect: () {
+        _closeConflict();
+        _openDrawer(state.run);
+      },
+      onContinueToResolve: () async {
+        await gw.controlSubagent(
+          EngineSubagentControlRequest(
+            subRunId: id,
+            action: 'continue',
+            message: state.resolvePrompt,
+          ),
+        );
+        await ctrl.refreshAgentRuns();
+      },
+      onDiscardAndGc: () async {
+        await gw.discardSubagentWorktree(id);
+        await gw.gcSubagentWorktrees();
+        await ctrl.refreshAgentRuns();
+      },
+      onClose: _closeConflict,
+    );
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
@@ -159,9 +161,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
     final subId = resolveSubRunId(run);
-    final rows =
-        widget.controller.session.toolActivitiesByThread[run.threadId] ??
-        const <ToolActivityEntry>[];
+    final rows = widget.controller.session.toolActivitiesByThread[run.threadId];
+    if (rows == null) return const [];
     return rows
         .where(
           (e) =>
@@ -179,17 +180,31 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final ceilingMicros =
         widget.controller.settings.walletDailyCeilingMicros ?? 0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText.label(l10n.t(L10nKey.subagentTitle), color: theme.inkSecondary),
-        const SizedBox(height: 8),
-        if (tree.isEmpty)
-          InkText.compact(l10n.t(L10nKey.subagentEmpty), color: theme.inkMuted)
-        else
-          for (final node in tree)
-            ..._buildSubtree(theme, l10n, node, ceilingMicros),
-      ],
+    return FolioOverlay(
+      controller: _drawerCtrl,
+      overlayBuilder: _buildDrawerOverlay,
+      child: FolioOverlay(
+        controller: _conflictCtrl,
+        overlayBuilder: _buildConflictOverlay,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkText.label(
+              l10n.t(L10nKey.subagentTitle),
+              color: theme.inkSecondary,
+            ),
+            const SizedBox(height: 8),
+            if (tree.isEmpty)
+              InkText.compact(
+                l10n.t(L10nKey.subagentEmpty),
+                color: theme.inkMuted,
+              )
+            else
+              for (final node in tree)
+                ..._buildSubtree(theme, l10n, node, ceilingMicros),
+          ],
+        ),
+      ),
     );
   }
 
@@ -216,12 +231,11 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final approvals = _pendingApprovalsFor(run);
     final profileLabel = l10n.t(subagentProfileKey(run));
 
-    return Padding(
-      padding: EdgeInsetsDirectional.only(
-        start: (node.depth * 12.0).clamp(0.0, 36.0),
-        bottom: 10,
-      ),
-      child: subagentSurfaceBox(
+    return BistreSpacing.only(
+      s: (node.depth * 12.0).clamp(0.0, 36.0),
+      b: 10,
+    ).pad(
+      subagentSurfaceBox(
         theme,
         padding: const EdgeInsetsDirectional.all(10),
         child: Column(
@@ -255,7 +269,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       isolateLtr: rtl,
     );
     final costLabel = ceilingMicros > 0
-        ? l10n.t(L10nKey.subagentCostOfCeiling, <String, Object?>{
+        ? l10n.t(L10nKey.subagentCostOfCeiling, {
             'cost': costStr,
             'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
           })
@@ -309,10 +323,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
       ),
       const SizedBox(width: 8),
-      Expanded(child: InkText.label(profileLabel, singleLine: true)),
+      InkText.label(profileLabel, singleLine: true).exp,
       const SizedBox(width: 6),
       InkText.caption(
-        l10n.t(L10nKey.subagentDepthBadge, <String, Object?>{
+        l10n.t(L10nKey.subagentDepthBadge, {
           'depth': node.run.spawnDepth > 0
               ? node.run.spawnDepth
               : node.depth + 1,
@@ -327,9 +341,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     String profileLabel,
     ToolActivityEntry ap,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(top: 8),
-    child: Semantics(
+  ) => BistreSpacing.only(t: 8).pad(
+    Semantics(
       liveRegion: true,
       container: true,
       child: subagentSurfaceBox(
@@ -341,7 +354,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InkText.caption(
-              l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
+              l10n.t(L10nKey.subagentApprovalBanner, {
                 'name': profileLabel,
                 'tool': bidiIsolateLtr(ap.toolName),
               }),
