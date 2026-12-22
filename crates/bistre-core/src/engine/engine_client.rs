@@ -144,15 +144,8 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn raw_exchange(request_id: String) -> Option<RawExchange>;
             Reply Idempotent fn diagnostic_log() -> String;
             Reply Mutating fn clear_diagnostic_log() -> ();
-            Work Mutating fn regenerate_reply_guided(
-                thread_id: String,
-                user_node_id: String,
-                guidance: String,
-            ) -> String;
-            Work Mutating fn continue_turn(
-                thread_id: String,
-                assistant_node_id: String,
-            ) -> String;
+            Work Mutating fn regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String;
+            Work Mutating fn continue_turn(thread_id: String, assistant_node_id: String) -> String;
             Work Mutating fn draft_next_message(thread_id: String, note: String) -> String;
             Reply Idempotent fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
             Reply Idempotent fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
@@ -164,13 +157,7 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn request_data_wipe() -> ();
             Work Mutating fn cancel_data_wipe() -> bool;
             Reply Idempotent fn data_wipe_pending() -> bool;
-            Work Idempotent fn export_thread(
-                thread_id: String,
-                format: String,
-                branch_scope: Option<String>,
-                include_thinking: Option<bool>,
-                include_tools: Option<bool>,
-            ) -> String;
+            Work Idempotent fn export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String;
             Work Mutating fn backup_database(dest_path: String) -> ();
             Reply Idempotent fn storage_stats() -> StorageStats;
             Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;

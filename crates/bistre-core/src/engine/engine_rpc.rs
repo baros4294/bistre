@@ -90,11 +90,7 @@ fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> s
         && let serde_json::Value::Array(ref mut arr) = params
         && arr.len() == 2
     {
-        arr.extend([
-            serde_json::Value::Null,
-            serde_json::Value::Null,
-            serde_json::Value::Null,
-        ]);
+        arr.resize(5, serde_json::Value::Null);
     }
     params
 }
@@ -158,21 +154,10 @@ macro_rules! rpc_dispatch {
                             .await?,
                     )
                 }
-                "apply_subagent_worktree" => {
+                "apply_subagent_worktree" | "discard_subagent_worktree" => {
                     let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("apply".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
-                }
-                "discard_subagent_worktree" => {
-                    let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("discard".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
+                    let op = if method.starts_with("apply") { "apply" } else { "discard" };
+                    to_payload(&engine.manage_subagent_worktree(op.to_owned(), Some(sub_run_id)).await?)
                 }
                 "gc_subagent_worktrees" => {
                     let res = engine
