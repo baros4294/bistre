@@ -6,8 +6,8 @@ use rusqlite::{Connection, OpenFlags};
 use tempfile::tempdir;
 
 use crate::durability::{
-    StorageErrorKind, checkpoint_truncate_checked, classify_storage_error, map_sqlite_err,
-    open_writer_connection,
+    StorageErrorKind, checkpoint_truncate_checked_with_pool, classify_storage_error,
+    map_sqlite_err, open_writer_connection,
 };
 use crate::schema::{SCHEMA_V1_SQL, SCHEMA_V2_EXPAND_SQL, SCHEMA_V3_EXPAND_SQL};
 use crate::{
@@ -311,14 +311,17 @@ fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestRe
     let _cnt: i64 = reader.query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))?;
     let t2 = storage.create_thread(None, "Held", ThreadMode::Act, None, None)?;
     storage.append_node(t2.id, None, NodeRole::User, "wal_frame".to_owned(), None)?;
-    let busy_res = checkpoint_truncate_checked(&check_conn, 1);
+    let busy_res = checkpoint_truncate_checked_with_pool(&check_conn, 1, None);
     assert_eq!(
         busy_res.as_ref().err().map(|e| e.key),
         Some(DiagnosticKey::StorageBusy)
     );
     reader.execute_batch("COMMIT;")?;
     drop(reader);
-    assert_eq!(checkpoint_truncate_checked(&check_conn, 2)?.busy, 0);
+    assert_eq!(
+        checkpoint_truncate_checked_with_pool(&check_conn, 2, None)?.busy,
+        0
+    );
     Ok(())
 }
 

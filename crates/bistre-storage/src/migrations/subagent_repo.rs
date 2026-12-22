@@ -189,11 +189,7 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             let Some(mut msg) = query_opt(
                 tx,
-                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-                 FROM subagent_mailbox
-                 WHERE sub_run_id = ?1 AND consumed_at IS NULL
-                 ORDER BY seq ASC
-                 LIMIT 1",
+                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND consumed_at IS NULL ORDER BY seq ASC LIMIT 1",
                 [&sub_run_id],
                 map_mailbox_row,
             )?
@@ -202,9 +198,7 @@ impl StorageHandle {
             };
             exec_cached(
                 tx,
-                "UPDATE subagent_mailbox
-                 SET consumed_at = ?2, consumed_by_step = ?3
-                 WHERE id = ?1",
+                "UPDATE subagent_mailbox SET consumed_at = ?2, consumed_by_step = ?3 WHERE id = ?1",
                 params![msg.id, now, step_index],
             )?;
             msg.consumed_at = Some(now);

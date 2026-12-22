@@ -148,8 +148,9 @@ AppVersion readAppVersion(Directory root) => parseAppVersion(
 );
 
 /// Writes [next] to `Cargo.toml`, the workspace's own packages in `Cargo.lock`,
-/// `pubspec.yaml`, `README.md`, and `packaging/windows/bistre.iss`.
-void writeAppVersion(Directory root, AppVersion next) {
+/// `pubspec.yaml`, `README.md`, `packaging/windows/bistre.iss`, and
+/// `packaging/linux/dev.bistre.bistre_app.metainfo.xml`.
+void writeAppVersion(Directory root, AppVersion next, {DateTime? releaseDate}) {
   final current = readAppVersion(root);
   final cargo = _cargo(root).readAsStringSync();
   final section = _workspaceSection.firstMatch(cargo)!;
@@ -227,6 +228,91 @@ void writeAppVersion(Directory root, AppVersion next) {
     if (updated != text) {
       iss.writeAsStringSync(updated);
     }
+  }
+
+  final metainfo = File(
+    '${root.path}/packaging/linux/dev.bistre.bistre_app.metainfo.xml',
+  );
+  if (metainfo.existsSync()) {
+    _updateLinuxMetainfo(
+      metainfo,
+      next.semver,
+      _formatUtcDate(releaseDate ?? DateTime.now()),
+    );
+  }
+}
+
+final RegExp _releasesBlock = RegExp(
+  r'(<releases\b[^>]*>)([\s\S]*?)(</releases>)',
+);
+final RegExp _releaseTag = RegExp(r'<release\b([^>]*?)(/?)>');
+final RegExp _xmlVersionAttr = RegExp(r'\bversion\s*=\s*"([^"]+)"');
+final RegExp _xmlDateAttr = RegExp(r'(\bdate\s*=\s*)"[^"]*"');
+
+String _formatUtcDate(DateTime dateTime) {
+  final utc = dateTime.toUtc();
+  final y = utc.year.toString().padLeft(4, '0');
+  final m = utc.month.toString().padLeft(2, '0');
+  final d = utc.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
+}
+
+void _updateLinuxMetainfo(File metainfo, String nextVersion, String isoDate) {
+  final text = metainfo.readAsStringSync();
+  final block = _releasesBlock.firstMatch(text);
+  if (block == null) return;
+
+  final openTag = block.group(1)!;
+  final inner = block.group(2)!;
+  final closeTag = block.group(3)!;
+  final eol = text.contains('\r\n') ? '\r\n' : '\n';
+  final firstRelease = _releaseTag.firstMatch(inner);
+
+  String nextInner;
+  if (firstRelease != null) {
+    final attrs = firstRelease.group(1)!;
+    final slash = firstRelease.group(2)!;
+    final existingVersion = _xmlVersionAttr.firstMatch(attrs)?.group(1);
+    if (existingVersion == nextVersion) {
+      final updatedAttrs = _xmlDateAttr.hasMatch(attrs)
+          ? attrs.replaceFirstMapped(
+              _xmlDateAttr,
+              (m) => '${m.group(1)}"$isoDate"',
+            )
+          : '${attrs.trimRight()} date="$isoDate"${slash.isEmpty ? '' : ' '}';
+      nextInner = inner.replaceRange(
+        firstRelease.start,
+        firstRelease.end,
+        '<release$updatedAttrs$slash>',
+      );
+    } else {
+      final before = inner.substring(0, firstRelease.start);
+      final lastNl = before.lastIndexOf('\n');
+      final indent = lastNl == -1 ? '' : before.substring(lastNl + 1);
+      final inserted =
+          '<release version="$nextVersion" date="$isoDate" />$eol$indent';
+      nextInner = inner.replaceRange(
+        firstRelease.start,
+        firstRelease.start,
+        inserted,
+      );
+    }
+  } else {
+    final beforeBlock = text.substring(0, block.start);
+    final lastNl = beforeBlock.lastIndexOf('\n');
+    final baseIndent = lastNl == -1 ? '' : beforeBlock.substring(lastNl + 1);
+    final childIndent = '$baseIndent  ';
+    nextInner =
+        '$eol$childIndent<release version="$nextVersion" date="$isoDate" />$eol$baseIndent';
+  }
+
+  final updated = text.replaceRange(
+    block.start,
+    block.end,
+    '$openTag$nextInner$closeTag',
+  );
+  if (updated != text) {
+    metainfo.writeAsStringSync(updated);
   }
 }
 
