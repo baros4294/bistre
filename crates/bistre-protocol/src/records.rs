@@ -219,11 +219,9 @@ pub struct AssistantRecord {
     clippy::option_option,
     reason = "Tri-state JSON patch field: absent = keep, null = Some(None) clear, value = Some(Some(v))."
 )]
-fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
+fn deserialize_double_option<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Deserialize::deserialize(deserializer).map(Some)
 }
 
@@ -458,12 +456,7 @@ pub enum ToolRiskTier {
 
 impl ToolRiskTier {
     pub const fn as_u8(self) -> u8 {
-        match self {
-            Self::Tier0ReadOnly => 0,
-            Self::Tier1ReversibleEdit => 1,
-            Self::Tier2ExternalSideEffect => 2,
-            Self::Tier3Blocked => 3,
-        }
+        self as u8
     }
 
     pub const fn from_u8(raw: u8) -> Self {

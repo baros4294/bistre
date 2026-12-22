@@ -42,38 +42,28 @@ class FrbBistreEngineGateway
   final ExternalLibrary? _externalLibrary;
   bool _libInitialized = false;
 
-  Future<Object?> _raw(String m, [List<Object?> p = const []]) async =>
-      jsonDecode(
-        await frb.rpcCall(
-          method: m,
-          paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
-        ),
-      );
-
-  Future<void> _void(String m, [List<Object?> p = const []]) => _raw(m, p);
+  Future<Object?> _raw(String m, [List<Object?> p = const []]) =>
+      frbRpcRaw(m, p);
+  Future<void> _void(String m, [List<Object?> p = const []]) => frbRpcRaw(m, p);
   Future<bool> _bool(String m, [List<Object?> p = const []]) async =>
-      (await _raw(m, p))! as bool;
+      (await frbRpcRaw(m, p))! as bool;
   Future<int> _int(String m, [List<Object?> p = const []]) async =>
-      ((await _raw(m, p))! as num).toInt();
+      ((await frbRpcRaw(m, p))! as num).toInt();
   Future<int?> _optInt(String m, [List<Object?> p = const []]) async =>
-      ((await _raw(m, p)) as num?)?.toInt();
+      ((await frbRpcRaw(m, p)) as num?)?.toInt();
   Future<String> _str(String m, [List<Object?> p = const []]) async =>
-      (await _raw(m, p))! as String;
+      (await frbRpcRaw(m, p))! as String;
   Future<String?> _optStr(String m, [List<Object?> p = const []]) async =>
-      (await _raw(m, p)) as String?;
+      (await frbRpcRaw(m, p)) as String?;
   Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
-      ((await _raw(m, p))! as List<Object?>).cast<String>();
-
-  Future<T> _obj<T>(
-    String m,
-    T Function(_J) f, [
-    List<Object?> p = const [],
-  ]) async => f((await _raw(m, p))! as _J);
+      ((await frbRpcRaw(m, p))! as List<Object?>).cast<String>();
+  Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
+      frbRpcObj(m, f, p);
   Future<T?> _optObj<T>(
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => switch (await _raw(m, p)) {
+  ]) async => switch (await frbRpcRaw(m, p)) {
     final _J v => f(v),
     _ => null,
   };
@@ -81,7 +71,7 @@ class FrbBistreEngineGateway
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => [for (final e in (await _raw(m, p))! as List) f(e! as _J)];
+  ]) => frbRpcList(m, f, p);
 
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineNode.fromJson, p);

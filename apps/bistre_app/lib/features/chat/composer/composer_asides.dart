@@ -35,11 +35,10 @@ class ComposerAsides extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
+      spacing: BistreSpacing.s8,
       children: [
         if (goal != null)
           _goalStrip(context, goal, () => unawaited(ctrl.setThreadGoal(''))),
-        if (goal != null && ctrl.sideQuestion.isNotEmpty)
-          const SizedBox(height: BistreSpacing.s8),
         if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(controller: ctrl),
       ],
     );
@@ -190,18 +189,27 @@ class _SideAnswerCard extends StatelessWidget {
     ],
   );
 
-  Widget _buildBody({
-    required BistreThemeData theme,
-    required Widget headerRow,
-    required Widget questionText,
-    required Widget answerView,
-    required bool hasAnswer,
-    required double maxBodyHeight,
-    required bool compact,
-  }) {
+  Widget _buildBody(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    double maxBodyHeight,
+    bool compact,
+  ) {
+    final answer = controller.sideAnswer;
+    final answerView = answer == null
+        ? InkText.compact(
+            l10n.t(L10nKey.composerSideAnswering),
+            color: theme.inkMuted,
+          )
+        : MarkdownFolioView(
+            markdown: answer,
+            onCopyCode: controller.copyCode,
+            onOpenLink: controller.openLink,
+            renderMath: controller.uiPrefs.renderMathFormulas,
+          );
     final liveAnswer = Semantics(
       liveRegion: true,
-      child: compact || !hasAnswer
+      child: compact || answer == null
           ? answerView
           : ScrollEdgeFade.singleChild(
               fadeColor: theme.bgElevated,
@@ -212,8 +220,13 @@ class _SideAnswerCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        headerRow,
-        questionText,
+        _buildHeader(theme, l10n, answer),
+        InkText.caption(
+          controller.sideQuestion,
+          color: theme.inkSecondary,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: BistreSpacing.s8),
         if (compact) liveAnswer else liveAnswer.flexible,
       ],
@@ -229,8 +242,6 @@ class _SideAnswerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final answer = ctrl.sideAnswer;
     final height = MediaQuery.sizeOf(context).height;
     final insetB = MediaQuery.viewInsetsOf(context).bottom;
     final padV = MediaQuery.paddingOf(context).vertical;
@@ -242,24 +253,6 @@ class _SideAnswerCard extends StatelessWidget {
       MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
       viewportCap,
     );
-    final headerRow = _buildHeader(theme, l10n, answer);
-    final questionText = InkText.caption(
-      ctrl.sideQuestion,
-      color: theme.inkSecondary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-    final answerView = answer == null
-        ? InkText.compact(
-            l10n.t(L10nKey.composerSideAnswering),
-            color: theme.inkMuted,
-          )
-        : MarkdownFolioView(
-            markdown: answer,
-            onCopyCode: ctrl.copyCode,
-            onOpenLink: ctrl.openLink,
-            renderMath: ctrl.uiPrefs.renderMathFormulas,
-          );
     final compactViewport = viewportCap < 96.0;
     return FolioSurface(
       tone: FolioTone.elevated,
@@ -271,15 +264,7 @@ class _SideAnswerCard extends StatelessWidget {
         6,
         compactViewport ? 4 : 10,
       ),
-      child: _buildBody(
-        theme: theme,
-        headerRow: headerRow,
-        questionText: questionText,
-        answerView: answerView,
-        hasAnswer: answer != null,
-        maxBodyHeight: maxBodyHeight,
-        compact: compactViewport,
-      ),
+      child: _buildBody(theme, l10n, maxBodyHeight, compactViewport),
     ).constrain(maxHeight: viewportCap);
   }
 }

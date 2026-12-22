@@ -115,40 +115,55 @@ abstract interface class EngineRewindGateway {
   });
 }
 
+/// Shared FRB JSON-RPC transport helpers reused across gateway mixins.
+Future<Object?> frbRpcRaw(
+  String method, [
+  List<Object?> params = const [],
+]) async => jsonDecode(
+  await frb.rpcCall(
+    method: method,
+    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+  ),
+);
+
+Future<T> frbRpcObj<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
+
+Future<List<T>> frbRpcList<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => [
+  for (final e in (await frbRpcRaw(method, params))! as List<Object?>)
+    parse(e! as Map<String, Object?>),
+];
+
 mixin FrbRewindRpcMixin {
-  Future<Object?> _rewindRaw(String method, List<Object?> params) async =>
-      jsonDecode(
-        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
-      );
-
-  Future<T> _rewindObj<T>(
-    String method,
-    List<Object?> params,
-    T Function(Map<String, Object?>) parse,
-  ) async => parse((await _rewindRaw(method, params))! as Map<String, Object?>);
-
   Future<String> rewindCheckpoint({
     required String workspaceRoot,
     required String checkpointId,
   }) async =>
-      (await _rewindRaw('rewind_checkpoint', [workspaceRoot, checkpointId]))!
+      (await frbRpcRaw('rewind_checkpoint', [workspaceRoot, checkpointId]))!
           as String;
 
   Future<EngineRewindPreview> previewRewind({
     required String threadId,
     required String workspaceRoot,
     required EngineRewindTarget target,
-  }) => _rewindObj('preview_rewind', [
+  }) => frbRpcObj('preview_rewind', EngineRewindPreview.fromJson, [
     threadId,
     workspaceRoot,
     target.toJson(),
-  ], EngineRewindPreview.fromJson);
+  ]);
 
   Future<String?> getCheckpointDiff({
     required String workspaceRoot,
     required String checkpointId,
   }) async =>
-      (await _rewindRaw('get_checkpoint_diff', [workspaceRoot, checkpointId]))
+      (await frbRpcRaw('get_checkpoint_diff', [workspaceRoot, checkpointId]))
           as String?;
 
   Future<EngineRewindResult> executeRewind({
@@ -158,12 +173,12 @@ mixin FrbRewindRpcMixin {
     required EngineRewindMode mode,
     List<String> overwriteConflictPaths = const [],
     List<String> skipPaths = const [],
-  }) => _rewindObj('execute_rewind', [
+  }) => frbRpcObj('execute_rewind', EngineRewindResult.fromJson, [
     threadId,
     workspaceRoot,
     target.toJson(),
     mode.wire,
     overwriteConflictPaths,
     skipPaths,
-  ], EngineRewindResult.fromJson);
+  ]);
 }

@@ -69,17 +69,18 @@ Widget buildSettingsModalDialog(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
       children: [
         ...body,
-        if (actions.isNotEmpty) ...[
-          const SizedBox(height: BistreSpacing.s16),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            children: actions,
+        if (actions.isNotEmpty)
+          BistreSpacing.only(t: BistreSpacing.s4).pad(
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s8,
+              children: actions,
+            ),
           ),
-        ],
       ],
     ),
   );
@@ -107,6 +108,17 @@ Widget buildSettingsModalDialog(
   );
 }
 
+Widget _compactBtn(
+  String label,
+  Future<void> Function() action, {
+  bool primary = false,
+}) => EngravedButton(
+  label: label,
+  primary: primary,
+  compact: true,
+  onPressed: () => unawaited(action()),
+);
+
 Widget _androidPhoneUseSetupModal(
   FolioController controller,
   VoidCallback onClose,
@@ -130,30 +142,24 @@ Widget _androidPhoneUseSetupModal(
           l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
           color: theme.inkSecondary,
         ),
-        if (showRestrictedNote) ...[
-          const SizedBox(height: BistreSpacing.s12),
+        if (showRestrictedNote)
           FolioSurface(
             child: InkText.caption(
               l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
               color: theme.inkSecondary,
             ),
           ),
-        ],
       ],
       actions: [
         if (showRestrictedNote)
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
-            compact: true,
-            onPressed: () =>
-                unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
+          _compactBtn(
+            l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+            BistrePowerGuardHost.openAndroidAppSettings,
           ),
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
+        _compactBtn(
+          l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
+          BistrePowerGuardHost.openAccessibilitySettings,
           primary: true,
-          compact: true,
-          onPressed: () =>
-              unawaited(BistrePowerGuardHost.openAccessibilitySettings()),
         ),
       ],
     );
@@ -227,46 +233,35 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                   ? WaxSealStatus.ok
                   : WaxSealStatus.neutral,
             ).align(AlignmentDirectional.centerStart),
-            const SizedBox(height: BistreSpacing.s12),
             InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
               color: theme.inkSecondary,
             ),
-            if (note case (final key, final color)) ...[
-              const SizedBox(height: BistreSpacing.s12),
+            if (note case (final key, final color))
               FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
-            ],
-            const SizedBox(height: BistreSpacing.s12),
             FolioSurface(
               child: InkText(status.setupCommand, role: InkTextRole.codeBlock),
             ),
           ],
           actions: [
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
-              compact: true,
-              onPressed: () =>
-                  unawaited(widget.controller.copyText(status.setupCommand)),
+            _compactBtn(
+              l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
+              () => widget.controller.copyText(status.setupCommand),
             ),
             if (status.installed)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentTermuxOpenApp),
-                compact: true,
-                onPressed: () =>
-                    unawaited(BistrePowerGuardHost.openTermuxApp()),
+              _compactBtn(
+                l10n.t(L10nKey.settingsAgentTermuxOpenApp),
+                BistrePowerGuardHost.openTermuxApp,
               ),
             if (needsGrant) ...[
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
-                compact: true,
-                onPressed: () =>
-                    unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
+              _compactBtn(
+                l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+                BistrePowerGuardHost.openAndroidAppSettings,
               ),
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentTermuxGrant),
+              _compactBtn(
+                l10n.t(L10nKey.settingsAgentTermuxGrant),
+                _requestPermission,
                 primary: true,
-                compact: true,
-                onPressed: () => unawaited(_requestPermission()),
               ),
             ],
           ],

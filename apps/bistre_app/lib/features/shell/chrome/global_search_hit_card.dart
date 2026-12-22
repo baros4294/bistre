@@ -46,9 +46,9 @@ class PaletteModalFrame extends StatelessWidget {
 
   Widget _buildSearchHeader() => BistreSpacing.steb(16, 12, 10, 12).pad(
     Row(
+      spacing: BistreSpacing.s12,
       children: [
         const BistreIcon.accent(BistreUiIcon.search),
-        const SizedBox(width: BistreSpacing.s12),
         QuillInput(
           controller: queryController,
           focusNode: queryFocus,
@@ -130,34 +130,31 @@ class PaletteModalFrame extends StatelessWidget {
 }
 
 /// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
-Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
-  final keys = combo.split('+');
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < keys.length; i++) ...[
-          if (i > 0) const SizedBox(width: 3),
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.chip,
-            border: theme.borderHairline,
-            child: BistreSpacing.xy(6, 2).pad(
-              Text(
-                keys[i],
-                style: BistreTypography.codeBlock(
-                  theme.inkMuted,
-                  config: theme.typography,
-                ).copyWith(fontSize: 11, height: 14 / 11),
+Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        children: [
+          for (final key in combo.split('+'))
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.chip,
+              border: theme.borderHairline,
+              child: BistreSpacing.xy(6, 2).pad(
+                Text(
+                  key,
+                  style: BistreTypography.codeBlock(
+                    theme.inkMuted,
+                    config: theme.typography,
+                  ).copyWith(fontSize: 11, height: 14 / 11),
+                ),
               ),
             ),
-          ),
         ],
-      ],
-    ),
-  );
-}
+      ),
+    );
 
 /// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
 Widget buildPaletteTile({
@@ -237,12 +234,12 @@ class GlobalSearchHitCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              spacing: 8,
               children: [
                 BistreUiIcon.chat.glyph(
                   13,
                   isSelected ? theme.accentBrass : theme.inkSecondary,
                 ),
-                const SizedBox(width: 6),
                 InkText(
                   title,
                   role: isSelected
@@ -251,12 +248,9 @@ class GlobalSearchHitCard extends StatelessWidget {
                   color: theme.inkPrimary,
                   singleLine: true,
                 ).exp,
-                const SizedBox(width: 8),
                 InkText.caption(roleLabel, color: theme.accentBrass),
-                if (timestamp.isNotEmpty) ...[
-                  const SizedBox(width: 8),
+                if (timestamp.isNotEmpty)
                   InkText.caption(timestamp, color: theme.inkMuted),
-                ],
               ],
             ),
             const SizedBox(height: 4),

@@ -755,12 +755,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                             width: BistreSpacing.s4,
                                           ),
                                           ListenableBuilder(
-                                            listenable: Listenable.merge(
-                                              <Listenable>[
-                                                _textController,
-                                                ctrl.voiceState,
-                                              ],
-                                            ),
+                                            listenable: Listenable.merge([
+                                              _textController,
+                                              ctrl.voiceState,
+                                            ]),
                                             builder: (context, _) {
                                               final hasText =
                                                   _textController.text

@@ -215,6 +215,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
                   children: [
                     Row(
                       children: [
@@ -232,16 +233,13 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                         ),
                       ],
                     ),
-                    if (u.providerName.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                    if (u.providerName.isNotEmpty)
                       InkText.caption(
                         rtl ? l10n.isolate(u.providerName) : u.providerName,
                         color: theme.inkMuted,
                         singleLine: true,
                       ),
-                    ],
-                    if (hasMulti) ...[
-                      const SizedBox(height: 6),
+                    if (hasMulti)
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
@@ -268,10 +266,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                           ),
                         ],
                       ),
-                    ],
-                    const SizedBox(height: 6),
                     const FolioDivider(),
-                    const SizedBox(height: 6),
                     UsageBreakdownRows(usage: u),
                   ],
                 );
@@ -290,9 +285,9 @@ Widget _detailRow(
   required String value,
   bool accent = false,
 }) => Row(
+  spacing: 8,
   children: [
     InkText.caption(label, color: theme.inkSecondary).exp,
-    const SizedBox(width: 8),
     InkText.caption(
       value,
       color: accent ? theme.accentBrass : theme.inkPrimary,
@@ -365,23 +360,15 @@ class UsageBreakdownRows extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 3,
       children: [
-        for (var i = 0; i < rows.length; i++) ...[
-          if (i > 0) const SizedBox(height: 3),
-          _detailRow(
-            theme,
-            label: l10n.t(rows[i].$1),
-            value: rows[i].$2,
-            accent: rows[i].$3,
-          ),
-        ],
-        if (u.usageEstimated) ...[
-          const SizedBox(height: 4),
+        for (final (k, val, accent) in rows)
+          _detailRow(theme, label: l10n.t(k), value: val, accent: accent),
+        if (u.usageEstimated)
           InkText.caption(
             l10n.t(L10nKey.usageEstimatedNote),
             color: theme.inkMuted,
           ),
-        ],
       ],
     );
   }

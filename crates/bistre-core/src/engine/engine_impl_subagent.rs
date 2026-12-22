@@ -40,7 +40,11 @@ impl InProcessEngine {
         &self,
         sub_run_id: &str,
         fallback_data_dir: bool,
-    ) -> BistreResult<(std::path::PathBuf, std::path::PathBuf)> {
+    ) -> BistreResult<(
+        bistre_protocol::AgentRunRecord,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    )> {
         let run = self
             .storage
             .get_agent_run(sub_run_id)?
@@ -56,11 +60,33 @@ impl InProcessEngine {
                 ));
             }
         };
-        let wt_dir = self
-            .data_dir
-            .join(worktree::SUBAGENT_WORKTREES_DIR)
-            .join(format!("wt-{sub_run_id}"));
-        Ok((repo_root, wt_dir))
+        let wt_dir = run
+            .worktree_path
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())
+            .map_or_else(
+                || {
+                    self.data_dir
+                        .join(worktree::SUBAGENT_WORKTREES_DIR)
+                        .join(format!("wt-{sub_run_id}"))
+                },
+                std::path::PathBuf::from,
+            );
+        Ok((run, repo_root, wt_dir))
+    }
+
+    fn worktree_state(
+        sub_run_id: &str,
+        repo_root: &std::path::Path,
+        wt_dir: &std::path::Path,
+    ) -> worktree::SubagentWorktreeState {
+        worktree::SubagentWorktreeState {
+            sub_run_id: sub_run_id.to_owned(),
+            source_root: repo_root.display().to_string(),
+            worktree_path: wt_dir.display().to_string(),
+            base_commit_sha: None,
+            used_git_worktree: true,
+        }
     }
 
     fn emit_subagent_status(
@@ -89,30 +115,15 @@ impl InProcessEngine {
         sub_run_id: String,
     ) -> BoxFuture<'_, BistreResult<WorktreePreviewResult>> {
         Box::pin(async move {
-            let run = self
-                .storage
-                .get_agent_run(&sub_run_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-            let wt_path = run
-                .worktree_path
-                .clone()
-                .filter(|p| !p.trim().is_empty())
-                .unwrap_or_else(|| wt_dir.display().to_string());
-            let state = worktree::SubagentWorktreeState {
-                sub_run_id: sub_run_id.clone(),
-                source_root: repo_root.display().to_string(),
-                worktree_path: wt_path.clone(),
-                base_commit_sha: None,
-                used_git_worktree: true,
-            };
+            let (run, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+            let state = Self::worktree_state(&sub_run_id, &repo_root, &wt_dir);
             let preview = worktree::preview_worktree_diff(&state).await?;
             Ok(WorktreePreviewResult {
                 sub_run_id,
                 status: run.status,
                 unified_diff: preview.unified_diff,
                 files_changed: preview.files_changed,
-                worktree_path: Some(wt_path),
+                worktree_path: Some(state.worktree_path),
             })
         })
     }
@@ -152,14 +163,8 @@ impl InProcessEngine {
         sub_run_id: String,
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
         Box::pin(async move {
-            let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, false)?;
-            let state = worktree::SubagentWorktreeState {
-                sub_run_id: sub_run_id.clone(),
-                source_root: repo_root.display().to_string(),
-                worktree_path: wt_dir.display().to_string(),
-                base_commit_sha: None,
-                used_git_worktree: true,
-            };
+            let (_, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, false)?;
+            let state = Self::worktree_state(&sub_run_id, &repo_root, &wt_dir);
             let (status, applied, unified_diff, message) =
                 match worktree::apply_worktree_diff(&state).await? {
                     worktree::WorktreeApplyOutcome::Clean { unified_diff } => {
@@ -210,8 +215,8 @@ impl InProcessEngine {
         sub_run_id: String,
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
         Box::pin(async move {
-            let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-            worktree::discard_subagent_worktree(&repo_root, &wt_dir).await?;
+            let (_, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+            worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
             self.emit_subagent_status(
                 &sub_run_id,
                 RunStatus::Cancelled,

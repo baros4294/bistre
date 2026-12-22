@@ -251,14 +251,31 @@ impl ControlCtx<'_> {
         Ok(queued.seq)
     }
 
+    fn update_and_emit(
+        &self,
+        sub_run_id: &str,
+        update: AgentRunUpdate,
+    ) -> BistreResult<AgentRunRecord> {
+        let updated = self
+            .storage
+            .update_agent_run(sub_run_id.to_owned(), update)?;
+        emit(
+            self.events_tx,
+            EngineEvent::RunStateChanged {
+                run: updated.clone(),
+            },
+        );
+        Ok(updated)
+    }
+
     fn stop(&self, sub_run_id: &str) -> BistreResult<SubagentControlResult> {
         let _signaled = self.registry.signal_stop(sub_run_id);
         let reason = match self.actor {
             ControlActor::User => "stopped_by_user",
             ControlActor::Parent => "stopped_by_parent",
         };
-        let updated = self.storage.update_agent_run(
-            sub_run_id.to_owned(),
+        let updated = self.update_and_emit(
+            sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Stopped),
                 held_by: Some(Some(self.actor.as_sender().to_owned())),
@@ -266,12 +283,6 @@ impl ControlCtx<'_> {
                 ..AgentRunUpdate::default()
             },
         )?;
-        emit(
-            self.events_tx,
-            EngineEvent::RunStateChanged {
-                run: updated.clone(),
-            },
-        );
         if self.actor == ControlActor::User {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
@@ -298,8 +309,8 @@ impl ControlCtx<'_> {
             Some(text) => Some(self.enqueue_mailbox(&run, "continue", text.to_owned())?),
             None => None,
         };
-        let updated = self.storage.update_agent_run(
-            req.sub_run_id.clone(),
+        let updated = self.update_and_emit(
+            &req.sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
                 held_by: Some(None),
@@ -307,14 +318,14 @@ impl ControlCtx<'_> {
                 ..AgentRunUpdate::default()
             },
         )?;
-        emit(
-            self.events_tx,
-            EngineEvent::RunStateChanged {
-                run: updated.clone(),
-            },
-        );
-        let msg = "continued".to_owned();
-        Ok(control_result(updated, req.action, true, seq, msg, None))
+        Ok(control_result(
+            updated,
+            req.action,
+            true,
+            seq,
+            "continued".to_owned(),
+            None,
+        ))
     }
 
     fn steer(

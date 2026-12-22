@@ -67,35 +67,25 @@ macro_rules! with_rewind_rpc_table {
 }
 pub(crate) use with_rewind_rpc_table;
 
-pub(crate) async fn dispatch_rewind_rpc(
-    engine: &dyn crate::EngineClient,
-    method: &str,
-    params: serde_json::Value,
-) -> BistreResult<serde_json::Value> {
-    use crate::engine::engine_rpc::{parse_params, to_payload};
-    match method {
-        "rewind_checkpoint" => {
-            let (ws, id) = parse_params(params)?;
-            to_payload(&engine.rewind_checkpoint(ws, id).await?)
+macro_rules! rewind_rpc_dispatch {
+    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        pub(crate) async fn dispatch_rewind_rpc(
+            engine: &dyn crate::EngineClient,
+            method: &str,
+            params: serde_json::Value,
+        ) -> BistreResult<serde_json::Value> {
+            use crate::engine::engine_rpc::{parse_params, to_payload};
+            match method {
+                $(stringify!($name) => {
+                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    to_payload(&engine.$name($($arg),*).await?)
+                })*
+                _ => Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "unknown_rpc_method")),
+            }
         }
-        "preview_rewind" => {
-            let (tid, ws, tgt) = parse_params(params)?;
-            to_payload(&engine.preview_rewind(tid, ws, tgt).await?)
-        }
-        "get_checkpoint_diff" => {
-            let (ws, id) = parse_params(params)?;
-            to_payload(&engine.get_checkpoint_diff(ws, id).await?)
-        }
-        "execute_rewind" => {
-            let (tid, ws, tgt, mode, ov, sk) = parse_params(params)?;
-            to_payload(&engine.execute_rewind(tid, ws, tgt, mode, ov, sk).await?)
-        }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_rpc_method",
-        )),
-    }
+    };
 }
+with_rewind_rpc_table!(rewind_rpc_dispatch);
 
 impl EngineRewindClient for InProcessEngine {
     fn rewind_checkpoint(
@@ -108,12 +98,7 @@ impl EngineRewindClient for InProcessEngine {
                 .storage
                 .get_workspace_checkpoint(&checkpoint_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            if self.has_active_run_on_thread(&cp.thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
-            }
+            self.ensure_no_active_run(&cp.thread_id)?;
             let rel_path = tools::tool_rewind_checkpoint(
                 &self.storage,
                 Path::new(&workspace_root),
@@ -174,12 +159,7 @@ impl EngineRewindClient for InProcessEngine {
         skip_paths: Vec<String>,
     ) -> BoxFuture<'_, BistreResult<RewindExecutionResult>> {
         Box::pin(async move {
-            if self.has_active_run_on_thread(&thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
-            }
+            self.ensure_no_active_run(&thread_id)?;
             let mut result = if mode == RewindMode::ConversationOnly {
                 RewindExecutionResult::default()
             } else {
@@ -216,5 +196,15 @@ impl EngineRewindClient for InProcessEngine {
 impl InProcessEngine {
     fn has_active_run_on_thread(&self, thread_id: &str) -> bool {
         lock_or_recover(&self.cancellations, "cancellations").contains_key(thread_id)
+    }
+
+    fn ensure_no_active_run(&self, thread_id: &str) -> BistreResult<()> {
+        if self.has_active_run_on_thread(thread_id) {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::RuntimeAlreadyRunning,
+                "rewind_active_run",
+            ));
+        }
+        Ok(())
     }
 }

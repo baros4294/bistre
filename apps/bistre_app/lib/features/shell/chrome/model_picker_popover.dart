@@ -255,8 +255,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s8,
       children: [
-        if (showSearchRow) ...[
+        if (showSearchRow)
           Row(
             spacing: 6,
             children: [
@@ -284,12 +285,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 ),
               ?refreshBtn,
             ],
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-        ] else if (refreshBtn != null && !showFilters) ...[
+          )
+        else if (refreshBtn != null && !showFilters)
           refreshBtn.align(AlignmentDirectional.centerEnd),
-          const SizedBox(height: BistreSpacing.s4),
-        ],
         if (showFilters) ...[
           Row(
             children: [
@@ -350,7 +348,6 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               _openFilterMenu = '';
             }),
           ),
-          const SizedBox(height: BistreSpacing.s8),
         ],
         if (filtered.isEmpty)
           BistreLiveStatus.text(
@@ -387,10 +384,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               },
             ),
           ).constrain(maxHeight: 280).flexible,
-        const SizedBox(height: BistreSpacing.s8),
         const FolioDivider(),
-        const SizedBox(height: BistreSpacing.s4),
-        if (unconfigured.isNotEmpty) ...[
+        if (unconfigured.isNotEmpty)
           buildModelPickerUnconfiguredFooter(
             theme,
             l10n,
@@ -407,8 +402,6 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               );
             },
           ),
-          const SizedBox(height: BistreSpacing.s4),
-        ],
         ManageProvidersRow(
           label: l10n.t(L10nKey.settingsTabProviders),
           onTap: () {

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -12,21 +13,80 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
-/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
-Widget subagentOverlayScrim(
+/// Accessible modal overlay frame shared by [SubagentLiveDrawer] and [SubagentConflictSheet].
+Widget subagentModalFrame(
   BistreThemeData theme, {
+  required String debugLabel,
   required String closeLabel,
   required VoidCallback onClose,
-}) => Positioned.fill(
-  child: Semantics(
-    button: true,
-    label: closeLabel,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onClose,
-      child: ColoredBox(color: theme.scrim),
-    ),
+  required AlignmentGeometry alignment,
+  required BoxConstraints constraints,
+  required BoxDecoration decoration,
+  required Widget child,
+  EdgeInsetsGeometry padding = EdgeInsets.zero,
+}) => modalRouteSemantics(
+  child: Stack(
+    children: [
+      Positioned.fill(
+        child: Semantics(
+          button: true,
+          label: closeLabel,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onClose,
+            child: ColoredBox(color: theme.scrim),
+          ),
+        ),
+      ),
+      Align(
+        alignment: alignment,
+        child: Padding(
+          padding: padding,
+          child: BistreOverlayFocusTrap(
+            debugLabel: debugLabel,
+            registerInPopoverRegistry: true,
+            onDismiss: onClose,
+            child: ConstrainedBox(
+              constraints: constraints,
+              child: DecoratedBox(decoration: decoration, child: child),
+            ),
+          ),
+        ),
+      ),
+    ],
   ),
+);
+
+/// Shared Stop / Continue button for a subagent run.
+Widget subagentStopContinueButton(
+  BistreLocalizationController l10n,
+  EngineAgentRun run, {
+  required bool busy,
+  required VoidCallback onPressed,
+}) => EngravedButton(
+  label: l10n.t(
+    run.isActive ? L10nKey.subagentActionStop : L10nKey.subagentActionContinue,
+  ),
+  compact: true,
+  destructive: run.isActive,
+  onPressed: busy ? null : onPressed,
+);
+
+/// Shared worktree review / conflict sheet button for a subagent run.
+Widget subagentWorktreeReviewButton(
+  BistreLocalizationController l10n,
+  EngineAgentRun run, {
+  bool primary = false,
+  required VoidCallback onPressed,
+}) => EngravedButton(
+  label: l10n.t(
+    run.isReviewPending
+        ? L10nKey.subagentReviewOpen
+        : L10nKey.subagentConflictOpen,
+  ),
+  compact: true,
+  primary: primary,
+  onPressed: onPressed,
 );
 
 /// Bordered surface card shared across subagent inspector, drawer, and conflict views.
@@ -74,27 +134,21 @@ class SubagentDrawerHeader extends StatelessWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
         children: [
           Row(
+            spacing: 6,
             children: [
               Expanded(
                 child: InkText.label(l10n.t(L10nKey.subagentDrawerTitle)),
               ),
-              EngravedButton(
-                label: l10n.t(
-                  run.isActive
-                      ? L10nKey.subagentActionStop
-                      : L10nKey.subagentActionContinue,
-                ),
-                compact: true,
-                destructive: run.isActive,
-                onPressed: sendingControl
-                    ? null
-                    : () => unawaited(
-                        onControl(run.isActive ? 'stop' : 'continue'),
-                      ),
+              subagentStopContinueButton(
+                l10n,
+                run,
+                busy: sendingControl,
+                onPressed: () =>
+                    unawaited(onControl(run.isActive ? 'stop' : 'continue')),
               ),
-              const SizedBox(width: 6),
               BistreIconButton(
                 icon: BistreUiIcon.close,
                 size: 14,
@@ -104,7 +158,6 @@ class SubagentDrawerHeader extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -121,14 +174,10 @@ class SubagentDrawerHeader extends StatelessWidget {
               if (heldByKey != null)
                 InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
               if (run.hasPendingWorktreeReview && onOpenConflict != null)
-                EngravedButton(
-                  label: l10n.t(
-                    run.isReviewPending
-                        ? L10nKey.subagentReviewOpen
-                        : L10nKey.subagentConflictOpen,
-                  ),
-                  compact: true,
-                  onPressed: onOpenConflict,
+                subagentWorktreeReviewButton(
+                  l10n,
+                  run,
+                  onPressed: onOpenConflict!,
                 ),
             ],
           ),
@@ -212,6 +261,7 @@ class SubagentStepRow extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(start: 15, top: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
                 children: [
                   if (entries == null)
                     InkText.caption(
@@ -219,10 +269,8 @@ class SubagentStepRow extends StatelessWidget {
                       color: theme.inkMuted,
                     )
                   else
-                    for (final entry in entries!) ...[
+                    for (final entry in entries!)
                       _SubagentEntrySlice(entry: entry),
-                      const SizedBox(height: 6),
-                    ],
                 ],
               ),
             ),
@@ -252,11 +300,10 @@ class _SubagentEntrySlice extends StatelessWidget {
       theme,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
         children: [
-          if (actorBadge != null) ...[
+          if (actorBadge != null)
             InkText.caption(actorBadge, color: theme.accentBrass),
-            const SizedBox(height: 3),
-          ],
           InkText(
             entry.content,
             role: entry.toolName != null
@@ -264,13 +311,11 @@ class _SubagentEntrySlice extends StatelessWidget {
                 : InkTextRole.bodyCompact,
             color: theme.inkPrimary,
           ),
-          if (entry.truncated) ...[
-            const SizedBox(height: 4),
+          if (entry.truncated)
             InkText.caption(
               l10n.t(L10nKey.subagentDrawerTruncated),
               color: theme.inkMuted,
             ),
-          ],
         ],
       ),
     );
@@ -334,32 +379,31 @@ class SubagentDirectComposer extends StatelessWidget {
     ),
   );
 
-  Widget _buildActionRow(BistreLocalizationController l10n) => Wrap(
-    spacing: 8,
-    runSpacing: 6,
-    alignment: WrapAlignment.end,
-    children: [
-      if (run.isActive) ...[
+  Widget _buildActionRow(BistreLocalizationController l10n) {
+    Widget btn(L10nKey key, VoidCallback action, {bool primary = false}) =>
         EngravedButton(
-          label: l10n.t(L10nKey.subagentActionSteer),
+          label: l10n.t(key),
           compact: true,
-          onPressed: sendingControl ? null : onSubmit,
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInterruptContinue),
-          compact: true,
-          primary: true,
-          onPressed: sendingControl ? null : () => onSubmit(interrupt: true),
-        ),
-      ] else
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionRedirect),
-          compact: true,
-          primary: true,
-          onPressed: sendingControl ? null : onSubmit,
-        ),
-    ],
-  );
+          primary: primary,
+          onPressed: sendingControl ? null : action,
+        );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      alignment: WrapAlignment.end,
+      children: [
+        if (run.isActive) ...[
+          btn(L10nKey.subagentActionSteer, onSubmit),
+          btn(
+            L10nKey.subagentActionInterruptContinue,
+            () => onSubmit(interrupt: true),
+            primary: true,
+          ),
+        ] else
+          btn(L10nKey.subagentActionRedirect, onSubmit, primary: true),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -374,11 +418,8 @@ class SubagentDirectComposer extends StatelessWidget {
       padding: const EdgeInsetsDirectional.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildInputBox(theme, placeholder),
-          const SizedBox(height: 8),
-          _buildActionRow(l10n),
-        ],
+        spacing: 8,
+        children: [_buildInputBox(theme, placeholder), _buildActionRow(l10n)],
       ),
     );
   }

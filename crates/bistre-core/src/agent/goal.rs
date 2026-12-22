@@ -474,17 +474,14 @@ pub fn dispatch(
         .collect();
     goal.updated_at_ms = utc_now_unix_ms();
     save(storage, thread_id, &goal)?;
-    Ok(ToolExecutionOutput {
-        tool_name: GOAL_COMPLETE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: summary.chars().take(120).collect(),
-        output_text: "The goal is marked complete.".to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        GOAL_COMPLETE,
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        summary.chars().take(120).collect::<String>(),
+        "The goal is marked complete.",
+        0,
+    ))
 }
 
 fn is_check(node: &NodeRecord) -> bool {

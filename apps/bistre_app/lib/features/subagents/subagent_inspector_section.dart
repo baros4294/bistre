@@ -393,28 +393,17 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         compact: true,
         onPressed: () => _openDrawer(run),
       ),
-      EngravedButton(
-        label: l10n.t(
-          run.isActive
-              ? L10nKey.subagentActionStop
-              : L10nKey.subagentActionContinue,
-        ),
-        compact: true,
-        destructive: run.isActive,
-        onPressed: busy
-            ? null
-            : () => unawaited(
-                _quickControl(run, run.isActive ? 'stop' : 'continue'),
-              ),
+      subagentStopContinueButton(
+        l10n,
+        run,
+        busy: busy,
+        onPressed: () =>
+            unawaited(_quickControl(run, run.isActive ? 'stop' : 'continue')),
       ),
       if (run.hasPendingWorktreeReview)
-        EngravedButton(
-          label: l10n.t(
-            run.isReviewPending
-                ? L10nKey.subagentReviewOpen
-                : L10nKey.subagentConflictOpen,
-          ),
-          compact: true,
+        subagentWorktreeReviewButton(
+          l10n,
+          run,
           primary: true,
           onPressed: () => unawaited(_openConflictSheet(run)),
         ),

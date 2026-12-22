@@ -47,9 +47,9 @@ class PinnedRepliesModal extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             BistreSpacing.xy(0, BistreSpacing.s24).pad(
               InkText.compact(
@@ -628,16 +628,15 @@ Widget _overlayModalFrame(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           Row(
+            spacing: BistreSpacing.s4,
             children: [
               BistreIcon.accent(icon),
-              const SizedBox(width: BistreSpacing.s8),
+              const SizedBox(width: BistreSpacing.s4),
               title.exp,
-              if (trailing != null) ...[
-                trailing,
-                const SizedBox(width: BistreSpacing.s4),
-              ],
+              if (trailing != null) trailing,
               bistreCloseButton(
                 l10n.t(L10nKey.shellClose),
                 onClose,
@@ -646,14 +645,9 @@ Widget _overlayModalFrame(
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s12),
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           body.flexible,
-          if (footer case final footerWidget?) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            footerWidget,
-          ],
+          if (footer case final footerWidget?) footerWidget,
         ],
       ),
     ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),

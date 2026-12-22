@@ -120,17 +120,14 @@ pub(crate) fn dispatch_mcp_schema(
                 .find(|s| s.get("name").and_then(Value::as_str) == Some(resolved_name))
         })
         .ok_or_else(unknown_mcp_tool)?;
-    Ok(ToolExecutionOutput {
-        tool_name: "mcp_schema".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("Loaded schema for {resolved_name}"),
-        output_text: serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string()),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "mcp_schema",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        format!("Loaded schema for {resolved_name}"),
+        serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string()),
+        0,
+    ))
 }
 
 /// Resolves the effective user permission for a tool call, applying the three-tier MCP

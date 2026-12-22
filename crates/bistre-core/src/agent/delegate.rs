@@ -277,17 +277,14 @@ pub(crate) async fn run_helpers(
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
-    Ok(ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: any_ok,
-        summary: format!("{} helpers reported", tasks.len()),
-        output_text: text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "agent_delegate",
+        ToolRiskTier::Tier0ReadOnly,
+        any_ok,
+        format!("{} helpers reported", tasks.len()),
+        text,
+        i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+    ))
 }
 
 #[expect(
@@ -370,20 +367,17 @@ fn launch_background_helpers(
             sub_run_id.unwrap_or_else(|| format!("helper_{}", index + 1))
         ));
     }
-    ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("{} background helpers started", lines.len()),
-        output_text: format!(
+    ToolExecutionOutput::simple(
+        "agent_delegate",
+        ToolRiskTier::Tier0ReadOnly,
+        true,
+        format!("{} background helpers started", lines.len()),
+        format!(
             "Background subagents launched:\n{}\n\nEnd your turn now without polling; Bistre will wake you automatically with their summaries when they finish.",
             lines.join("\n")
         ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+        i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+    )
 }
 
 fn start_helper_run_record(

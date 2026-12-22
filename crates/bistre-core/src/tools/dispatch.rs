@@ -775,17 +775,14 @@ fn read_only_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
+    ToolExecutionOutput::simple(
+        tool_name,
+        ToolRiskTier::Tier0ReadOnly,
+        true,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    }
+        i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+    )
 }
 
 /// Zero-fork in-process workspace search honoring `.gitignore`.
