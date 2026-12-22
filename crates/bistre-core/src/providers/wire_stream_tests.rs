@@ -536,3 +536,76 @@ fn gemini_structural_metadata_frames_bypass_fast_path() {
     assert!(st.out.background_in_progress);
     assert_eq!(st.out.continuation_token.as_deref(), Some("tok_abc_123"));
 }
+
+#[test]
+fn chat_and_gemini_fast_path_accepts_null_finish_usage_and_default_tier() {
+    let chat_nulls = r#"{"id":"chatcmpl-1","object":"chat.completion.chunk","service_tier":"default","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}],"usage":null}"#;
+    let chat_spaced =
+        r#"{"choices":[{"delta":{"content":" world"},"finish_reason": null}],"usage": null}"#;
+    let gemini_nulls = r#"{"candidates":[{"content":{"parts":[{"text":"Hi"}],"role":"model"},"finishReason":null,"index":0}],"usageMetadata":null,"modelVersion":"test-chat-model"}"#;
+
+    let d1 = crate::providers::wire_fast::try_parse_fast_delta(
+        ProviderDialect::CustomOpenAi,
+        chat_nulls,
+    );
+    assert_eq!(d1.and_then(|d| d.text).as_deref(), Some("Hello"));
+    let d2 =
+        crate::providers::wire_fast::try_parse_fast_delta(ProviderDialect::OpenAi, chat_spaced);
+    assert_eq!(d2.and_then(|d| d.text).as_deref(), Some(" world"));
+    let d3 = crate::providers::wire_fast::try_parse_fast_delta(
+        ProviderDialect::GoogleGemini,
+        gemini_nulls,
+    );
+    assert_eq!(d3.and_then(|d| d.text).as_deref(), Some("Hi"));
+}
+
+#[test]
+fn fast_path_rejects_non_null_finish_usage_billed_tier_and_gemini_usage_metadata() {
+    let cases = [
+        (
+            ProviderDialect::CustomOpenAi,
+            r#"{"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}"#,
+        ),
+        (
+            ProviderDialect::CustomOpenAi,
+            r#"{"choices":[{"index":0,"delta":{"content":"tok"},"finish_reason":null}],"usage":{"prompt_tokens":10,"completion_tokens":2}}"#,
+        ),
+        (
+            ProviderDialect::OpenAi,
+            r#"{"service_tier":"priority","choices":[{"index":0,"delta":{"content":"fast"},"finish_reason":null}]}"#,
+        ),
+        (
+            ProviderDialect::OpenAi,
+            r#"{"service_tier":"flex","choices":[{"index":0,"delta":{"content":"flex"},"finish_reason":null}]}"#,
+        ),
+        (
+            ProviderDialect::GoogleGemini,
+            r#"{"candidates":[{"content":{"parts":[{"text":"hi"}]},"index":0}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":2}}"#,
+        ),
+        (
+            ProviderDialect::GoogleGemini,
+            r#"{"candidates":[{"content":{"parts":[{"text":"end"}]},"finishReason":"STOP","index":0}]}"#,
+        ),
+    ];
+    for (dialect, payload) in cases {
+        assert!(
+            crate::providers::wire_fast::try_parse_fast_delta(dialect, payload).is_none(),
+            "expected fast path rejection for {payload}"
+        );
+    }
+
+    let mut st = StreamState::default();
+    let stream = [
+        r#"{"service_tier":"default","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}],"usage":null}"#,
+        r#"{"service_tier":"priority","choices":[{"index":0,"delta":{"content":" world"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":2}}"#,
+    ];
+    for frame in stream {
+        st.handle_payload(ProviderDialect::OpenAi, frame, &mut |_| {}, &mut |_| {});
+    }
+    st.finalize(ProviderDialect::OpenAi);
+    assert_eq!(st.out.full_text, "Hello world");
+    assert_eq!(st.out.finish, Some(crate::finish::FinishKind::Stop));
+    assert!(st.out.usage.priority_tier);
+    assert_eq!(st.out.usage.input_tokens, 12);
+    assert_eq!(st.out.usage.output_tokens, 2);
+}

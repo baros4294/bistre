@@ -7,9 +7,12 @@
 //! while falling back to the full `serde_json::Value` path for every structural frame.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
+use aho_corasick::AhoCorasick;
 use bistre_protocol::ProviderDialect;
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use super::wire_stream::StreamState;
 
@@ -25,17 +28,14 @@ pub(crate) struct FastSseDelta<'a> {
 }
 
 /// Returns `true` when `payload` contains any marker that requires the full `Value` parser
-/// (usage, tool calls, finish/stop reasons, errors, grounding, media, or reasoning signatures).
+/// (tool calls, stop reasons, errors, grounding, media, or reasoning signatures).
 fn needs_full_value_parse(payload: &str) -> bool {
-    const SLOW_MARKERS: [&str; 28] = [
-        "\"usage",
+    const SLOW_MARKERS: [&str; 24] = [
         "\"error\"",
         "\"tool_calls\"",
         "\"function_call",
         "\"functionCall\"",
         "\"tool_use\"",
-        "\"finish_reason\"",
-        "\"finishReason\"",
         "\"stop_reason\"",
         "\"grounding",
         "\"url_citation\"",
@@ -55,9 +55,23 @@ fn needs_full_value_parse(payload: &str) -> bool {
         "\"status\"",
         "\"continuation_token\"",
         "\"continuationToken\"",
-        "\"service_tier\"",
     ];
-    SLOW_MARKERS.iter().any(|m| payload.contains(m))
+    static SLOW_MATCHER: LazyLock<Option<AhoCorasick>> =
+        LazyLock::new(|| match AhoCorasick::new(SLOW_MARKERS) {
+            Ok(ac) => Some(ac),
+            Err(_) => None,
+        });
+    SLOW_MATCHER.as_ref().is_none_or(|ac| ac.is_match(payload))
+}
+
+fn is_billed_service_tier(tier: Option<&str>) -> bool {
+    tier.is_some_and(|t| t.eq_ignore_ascii_case("priority") || t.eq_ignore_ascii_case("flex"))
+}
+
+fn single<T>(v: Vec<T>) -> Option<T> {
+    let mut it = v.into_iter();
+    let first = it.next()?;
+    it.next().is_none().then_some(first)
 }
 
 /// Attempts single-pass typed deserialization for a pure text or thinking SSE delta frame.
@@ -70,15 +84,15 @@ pub(crate) fn try_parse_fast_delta(
         return None;
     }
     match dialect {
-        ProviderDialect::OpenAi => parse_openai_fast(payload).or_else(|| parse_chat_fast(payload)),
+        ProviderDialect::OpenAi => parse_openai_or_chat_fast(payload, true),
         ProviderDialect::Anthropic => parse_anthropic_fast(payload),
-        ProviderDialect::CustomOpenAi => parse_chat_fast(payload),
+        ProviderDialect::CustomOpenAi => parse_openai_or_chat_fast(payload, false),
         ProviderDialect::GoogleGemini => parse_gemini_fast(payload),
     }
 }
 
 #[derive(Deserialize)]
-struct OpenAiResponsesFast<'a> {
+struct OpenAiFast<'a> {
     #[serde(rename = "type", borrow)]
     kind: Option<Cow<'a, str>>,
     #[serde(borrow)]
@@ -86,6 +100,29 @@ struct OpenAiResponsesFast<'a> {
     sequence_number: Option<u64>,
     #[serde(borrow)]
     id: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    choices: Option<Vec<ChatFastChoice<'a>>>,
+    usage: Option<&'a RawValue>,
+    response: Option<&'a RawValue>,
+    #[serde(borrow)]
+    service_tier: Option<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct ChatFastChoice<'a> {
+    #[serde(borrow)]
+    delta: Option<ChatFastDelta<'a>>,
+    finish_reason: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct ChatFastDelta<'a> {
+    #[serde(borrow)]
+    content: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    reasoning_content: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    reasoning: Option<Cow<'a, str>>,
 }
 
 fn decode_fast<'a, T: Deserialize<'a>>(payload: &'a str) -> Option<T> {
@@ -96,27 +133,54 @@ fn decode_fast<'a, T: Deserialize<'a>>(payload: &'a str) -> Option<T> {
     }
 }
 
-fn parse_openai_fast(payload: &str) -> Option<FastSseDelta<'_>> {
-    let frame: OpenAiResponsesFast<'_> = decode_fast(payload)?;
-    // Preserve provider_response_id capture when top-level `id` appears on `response.*` frames.
-    if frame.id.as_deref().is_some_and(|s| !s.is_empty()) {
+fn parse_openai_or_chat_fast(payload: &str, allow_responses: bool) -> Option<FastSseDelta<'_>> {
+    let frame: OpenAiFast<'_> = decode_fast(payload)?;
+    if frame.usage.is_some() || is_billed_service_tier(frame.service_tier.as_deref()) {
         return None;
     }
-    match frame.kind.as_deref() {
-        Some("response.output_text.delta") => Some(FastSseDelta {
-            text: frame.delta,
-            sequence_number: frame.sequence_number,
-            ..Default::default()
-        }),
-        Some("response.reasoning_summary_text.delta" | "response.reasoning_text.delta") => {
-            Some(FastSseDelta {
-                thinking: frame.delta,
+    if allow_responses && let Some(kind) = frame.kind.as_deref() {
+        // Preserve provider_response_id and nested response metadata capture on full path.
+        if frame.id.as_deref().is_some_and(|s| !s.is_empty()) || frame.response.is_some() {
+            return None;
+        }
+        return match kind {
+            "response.output_text.delta" => Some(FastSseDelta {
+                text: frame.delta,
                 sequence_number: frame.sequence_number,
                 ..Default::default()
-            })
-        }
-        _ => None,
+            }),
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                Some(FastSseDelta {
+                    thinking: frame.delta,
+                    sequence_number: frame.sequence_number,
+                    ..Default::default()
+                })
+            }
+            _ => None,
+        };
     }
+    // Plain-JSON chat completions carry `"message"` rather than `"delta"`; route those to full path.
+    if payload.contains("\"message\"") {
+        return None;
+    }
+    let choice = single(frame.choices?)?;
+    if choice.finish_reason.is_some() {
+        return None;
+    }
+    let delta = choice.delta?;
+    let thinking = delta
+        .reasoning_content
+        .filter(|s| !s.is_empty())
+        .or_else(|| delta.reasoning.filter(|s| !s.is_empty()));
+    let text = delta.content.filter(|s| !s.is_empty());
+    if text.is_none() && thinking.is_none() {
+        return None;
+    }
+    Some(FastSseDelta {
+        text,
+        thinking,
+        ..Default::default()
+    })
 }
 
 #[derive(Deserialize)]
@@ -126,6 +190,8 @@ struct AnthropicFast<'a> {
     index: Option<usize>,
     #[serde(borrow)]
     delta: Option<AnthropicFastDelta<'a>>,
+    usage: Option<&'a RawValue>,
+    message: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -140,7 +206,10 @@ struct AnthropicFastDelta<'a> {
 
 fn parse_anthropic_fast(payload: &str) -> Option<FastSseDelta<'_>> {
     let frame: AnthropicFast<'_> = decode_fast(payload)?;
-    if frame.kind.as_deref() != Some("content_block_delta") {
+    if frame.kind.as_deref() != Some("content_block_delta")
+        || frame.usage.is_some()
+        || frame.message.is_some()
+    {
         return None;
     }
     let delta = frame.delta?;
@@ -159,55 +228,7 @@ fn parse_anthropic_fast(payload: &str) -> Option<FastSseDelta<'_>> {
 }
 
 #[derive(Deserialize)]
-struct ChatFast<'a> {
-    #[serde(borrow)]
-    choices: Option<Vec<ChatFastChoice<'a>>>,
-}
-
-#[derive(Deserialize)]
-struct ChatFastChoice<'a> {
-    #[serde(borrow)]
-    delta: Option<ChatFastDelta<'a>>,
-}
-
-#[derive(Deserialize)]
-struct ChatFastDelta<'a> {
-    #[serde(borrow)]
-    content: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    reasoning_content: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    reasoning: Option<Cow<'a, str>>,
-}
-
-fn parse_chat_fast(payload: &str) -> Option<FastSseDelta<'_>> {
-    // Plain-JSON chat completions carry `"message"` rather than `"delta"`; route those to full path.
-    if payload.contains("\"message\"") {
-        return None;
-    }
-    let frame: ChatFast<'_> = decode_fast(payload)?;
-    let choices = frame.choices?;
-    if choices.len() != 1 {
-        return None;
-    }
-    let delta = choices.into_iter().next()?.delta?;
-    let thinking = delta
-        .reasoning_content
-        .filter(|s| !s.is_empty())
-        .or_else(|| delta.reasoning.filter(|s| !s.is_empty()));
-    let text = delta.content.filter(|s| !s.is_empty());
-    if text.is_none() && thinking.is_none() {
-        return None;
-    }
-    Some(FastSseDelta {
-        text,
-        thinking,
-        ..Default::default()
-    })
-}
-
-#[derive(Deserialize)]
-struct GeminiInteractionsFast<'a> {
+struct GeminiFast<'a> {
     #[serde(borrow)]
     event_type: Option<Cow<'a, str>>,
     #[serde(borrow)]
@@ -216,6 +237,13 @@ struct GeminiInteractionsFast<'a> {
     id: Option<Cow<'a, str>>,
     #[serde(borrow)]
     delta: Option<GeminiFastDelta<'a>>,
+    #[serde(borrow)]
+    candidates: Option<Vec<GeminiFastCandidate<'a>>>,
+    usage: Option<&'a RawValue>,
+    #[serde(alias = "usageMetadata")]
+    usage_metadata: Option<&'a RawValue>,
+    #[serde(borrow)]
+    service_tier: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
@@ -229,15 +257,11 @@ struct GeminiFastDelta<'a> {
 }
 
 #[derive(Deserialize)]
-struct GeminiClassicFast<'a> {
-    #[serde(borrow)]
-    candidates: Option<Vec<GeminiFastCandidate<'a>>>,
-}
-
-#[derive(Deserialize)]
 struct GeminiFastCandidate<'a> {
     #[serde(borrow)]
     content: Option<GeminiFastContent<'a>>,
+    #[serde(rename = "finishReason", alias = "finish_reason")]
+    finish_reason: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -254,12 +278,15 @@ struct GeminiFastPart<'a> {
 }
 
 fn parse_gemini_fast(payload: &str) -> Option<FastSseDelta<'_>> {
-    if payload.contains("\"event_type\"") {
-        let frame: GeminiInteractionsFast<'_> = decode_fast(payload)?;
-        if !matches!(
-            frame.event_type.as_deref(),
-            Some("step.delta" | "content.delta")
-        ) {
+    let frame: GeminiFast<'_> = decode_fast(payload)?;
+    if frame.usage.is_some()
+        || frame.usage_metadata.is_some()
+        || is_billed_service_tier(frame.service_tier.as_deref())
+    {
+        return None;
+    }
+    if let Some(ev) = frame.event_type.as_deref() {
+        if !matches!(ev, "step.delta" | "content.delta") {
             return None;
         }
         let event_id = frame
@@ -282,20 +309,11 @@ fn parse_gemini_fast(payload: &str) -> Option<FastSseDelta<'_>> {
             _ => None,
         };
     }
-
-    if !payload.contains("\"candidates\"") {
+    let candidate = single(frame.candidates?)?;
+    if candidate.finish_reason.is_some() {
         return None;
     }
-    let frame: GeminiClassicFast<'_> = decode_fast(payload)?;
-    let candidates = frame.candidates?;
-    if candidates.len() != 1 {
-        return None;
-    }
-    let parts = candidates.into_iter().next()?.content?.parts?;
-    if parts.len() != 1 {
-        return None;
-    }
-    let part = parts.into_iter().next()?;
+    let part = single(candidate.content?.parts?)?;
     let txt = part.text?;
     if part.thought == Some(true) {
         Some(FastSseDelta {
