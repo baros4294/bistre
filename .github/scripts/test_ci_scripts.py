@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for `.github/scripts/ci_summary.py` and `render_release_notes.py`."""
+"""Unit tests for `.github/scripts/ci_summary.py`, `render_release_notes.py`, and `verify_release_manifest.py`."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import ci_summary  # noqa: E402
 import render_release_notes  # noqa: E402
+import verify_release_manifest  # noqa: E402
 
 
 class CiSummaryTests(unittest.TestCase):
@@ -647,7 +648,12 @@ class WithDownloadRetryTests(unittest.TestCase):
 
 class ScriptHygieneTests(unittest.TestCase):
     def test_scripts_contain_no_emoji_runes_or_crlf(self) -> None:
-        for script_name in ("ci_summary.py", "render_release_notes.py", "test_ci_scripts.py"):
+        for script_name in (
+            "ci_summary.py",
+            "render_release_notes.py",
+            "test_ci_scripts.py",
+            "verify_release_manifest.py",
+        ):
             raw = (SCRIPTS_DIR / script_name).read_bytes()
             self.assertNotIn(b"\r\n", raw, f"{script_name} must use LF line endings")
             text = raw.decode("utf-8")
@@ -992,6 +998,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
+    SCRIPT_PATH = SCRIPTS_DIR / "verify_release_manifest.py"
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._tmp.name)
@@ -999,17 +1007,9 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _extract_verify_script(self) -> str:
-        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        step_marker = "- name: Verify signed OTA manifest offline against embedded pubkey and asset digests (secret-free)"
-        step_idx = release_yml.index(step_marker)
-        py_marker = "          python3 - <<'PY'\n"
-        start = release_yml.index(py_marker, step_idx) + len(py_marker)
-        end = release_yml.index("\n          PY\n", start)
-        raw_lines = release_yml[start:end].splitlines()
-        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
-
-    def _make_valid_dist_and_manifest(self, tag: str = "v2.7.0") -> tuple[pathlib.Path, dict]:
+    def _make_valid_dist_and_manifest(
+        self, tag: str = "v2.7.0", repo: str = "baros4294/bistre"
+    ) -> tuple[pathlib.Path, dict]:
         dist = self.tmp / "dist"
         dist.mkdir(exist_ok=True)
         asset_files = {
@@ -1024,7 +1024,7 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
             payload = f"payload-{target}".encode("utf-8")
             (dist / fname).write_bytes(payload)
             targets[target] = {
-                "url": f"https://github.com/baros4294/bistre/releases/download/{tag}/{fname}",
+                "url": f"https://github.com/{repo}/releases/download/{tag}/{fname}",
                 "sha256": hashlib.sha256(payload).hexdigest(),
                 "size_bytes": len(payload),
             }
@@ -1038,51 +1038,99 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
         }
         return dist, manifest
 
-    def _run_verify(self, manifest: dict, *, release_tag: str = "v2.7.0") -> subprocess.CompletedProcess[str]:
-        dist = self.tmp / "dist"
-        (dist / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
-        env = {**os.environ, "RELEASE_TAG": release_tag}
+    def _run_pre_sign(
+        self,
+        manifest: dict,
+        *,
+        release_tag: str = "v2.7.0",
+        repo: str = "baros4294/bistre",
+    ) -> subprocess.CompletedProcess[str]:
+        unsigned_dir = self.tmp / "unsigned-manifest"
+        unsigned_dir.mkdir(exist_ok=True)
+        manifest_path = unsigned_dir / "manifest.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
         return subprocess.run(
-            [sys.executable, "-c", self._extract_verify_script()],
+            [
+                sys.executable,
+                str(self.SCRIPT_PATH),
+                "pre-sign",
+                "--manifest",
+                str(manifest_path),
+                "--dist-dir",
+                str(self.tmp / "dist"),
+                "--tag",
+                release_tag,
+                "--repo",
+                repo,
+            ],
             cwd=self.tmp,
-            env=env,
             capture_output=True,
             text=True,
             check=False,
         )
 
-    def test_release_verify_script_matches_rust_ota_manifest_schema(self) -> None:
-        script = self._extract_verify_script()
+    def test_release_workflow_runs_presign_before_secrets_and_postsign_once(self) -> None:
+        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        job_marker = "  sign-and-publish:\n"
+        self.assertIn(job_marker, release_yml)
+        sign_job = release_yml.split(job_marker, 1)[1]
+
+        presign_idx = sign_job.index("verify_release_manifest.py pre-sign")
+        secret_idx = sign_job.index("MINISIGN_SECRET_KEY:")
+        postsign_idx = sign_job.index("verify_release_manifest.py post-sign")
+        self.assertLess(presign_idx, secret_idx)
+        self.assertLess(secret_idx, postsign_idx)
+
+        secret_step = sign_job[secret_idx:postsign_idx]
+        self.assertNotIn("minisign -V", secret_step)
+        self.assertNotIn('"$minisign_bin" -V', secret_step)
+        self.assertNotIn("OFFICIAL_RELEASE_PUBKEY_B64", secret_step)
+        self.assertIn("shred -u", secret_step)
+
+        postsign_step = sign_job[postsign_idx : sign_job.index("Create or update draft GitHub Release", postsign_idx)]
+        self.assertNotIn("MINISIGN_SECRET_KEY", postsign_step)
+        self.assertNotIn("python3 - <<'PY'", sign_job[: sign_job.index("Create or update draft GitHub Release")])
+
+    def test_release_verify_script_matches_rust_ota_manifest_schema_and_asset_names(self) -> None:
         rust_src = (REPO_ROOT / "crates/bistre-core/src/ota/ota_manifest.rs").read_text(encoding="utf-8")
 
         target_block = re.search(r"const fn name\(self\) -> &'static str \{(.*?)\n    \}", rust_src, re.S)
         self.assertIsNotNone(target_block)
-        rust_targets = re.findall(r'Self::\w+\s*=>\s*"([^"]+)"', target_block.group(1))
-        self.assertGreaterEqual(len(rust_targets), 5)
-        for target in rust_targets:
-            self.assertIn(f'"{target}"', script)
+        rust_target_map = dict(re.findall(r"Self::(\w+)\s*=>\s*\"([^\"]+)\"", target_block.group(1)))
+        self.assertEqual(set(rust_target_map.values()), set(verify_release_manifest.REQUIRED_TARGETS))
+
+        asset_name_block = re.search(
+            r"fn asset_file_name\(self, tag: &str\) -> String \{(.*?)\n    \}", rust_src, re.S
+        )
+        self.assertIsNotNone(asset_name_block)
+        rust_asset_patterns = dict(
+            re.findall(r'Self::(\w+)\s*=>\s*format!\("([^"]+)"\)', asset_name_block.group(1))
+        )
+        self.assertEqual(set(rust_asset_patterns.keys()), set(rust_target_map.keys()))
+        for variant, target_name in rust_target_map.items():
+            expected_name = rust_asset_patterns[variant].replace("{tag}", "v2.7.0")
+            self.assertEqual(
+                verify_release_manifest.expected_asset_filename(target_name, "v2.7.0"),
+                expected_name,
+            )
 
         manifest_block = re.search(r"struct OtaManifestV2 \{(.*?)\n\}", rust_src, re.S)
         self.assertIsNotNone(manifest_block)
-        rust_top_fields = re.findall(r"pub\(crate\)\s+(\w+):", manifest_block.group(1))
-        for field in rust_top_fields:
-            self.assertIn(f'"{field}"', script)
+        rust_top_fields = set(re.findall(r"pub\(crate\)\s+(\w+):", manifest_block.group(1)))
+        self.assertEqual(rust_top_fields, set(verify_release_manifest.ALLOWED_TOP_KEYS))
 
         asset_block = re.search(r"struct OtaAsset \{(.*?)\n\}", rust_src, re.S)
         self.assertIsNotNone(asset_block)
-        rust_asset_fields = re.findall(r"pub\(crate\)\s+(\w+):", asset_block.group(1))
-        for field in rust_asset_fields:
-            self.assertIn(f'"{field}"', script)
-
-        self.assertNotIn('manifest.get("platforms")', script)
+        rust_asset_fields = set(re.findall(r"pub\(crate\)\s+(\w+):", asset_block.group(1)))
+        self.assertEqual(rust_asset_fields, set(verify_release_manifest.ALLOWED_ASSET_KEYS))
 
     def test_release_verify_accepts_valid_ota_manifest_v2(self) -> None:
         _, manifest = self._make_valid_dist_and_manifest("v2.7.0")
-        proc = self._run_verify(manifest, release_tag="v2.7.0")
+        proc = self._run_pre_sign(manifest, release_tag="v2.7.0")
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertIn("Verified manifest.json signature and 5 target asset digest(s).", proc.stdout)
+        self.assertIn("5 target asset digest(s) pinned to baros4294/bistre@v2.7.0", proc.stdout)
 
-    def test_release_verify_rejects_schema_and_integrity_drift(self) -> None:
+    def test_release_verify_rejects_schema_url_and_integrity_drift(self) -> None:
         cases: list[tuple[str, str]] = [
             ("legacy_platforms_key", "unknown top-level field"),
             ("missing_targets_map", "missing targets map"),
@@ -1090,11 +1138,16 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
             ("semver_mismatch", "does not match RELEASE_TAG"),
             ("expired_manifest", "expires_at_unix_ms"),
             ("missing_target", "missing required target"),
+            ("unknown_target", "unknown target"),
             ("unknown_top_field", "unknown top-level field"),
             ("zero_size_bytes", "invalid size_bytes"),
             ("sha256_mismatch", "sha256 mismatch"),
             ("size_mismatch", "size mismatch"),
             ("missing_asset_file", "manifest asset missing"),
+            ("third_party_https_origin", "does not match pinned release URL"),
+            ("wrong_repo_prefix", "does not match pinned release URL"),
+            ("wrong_tag_prefix", "does not match pinned release URL"),
+            ("cross_mapped_platform_asset", "does not match pinned release URL"),
         ]
         for case_name, expected_err in cases:
             with self.subTest(case=case_name):
@@ -1113,6 +1166,8 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
                     manifest["expires_at_unix_ms"] = int(time.time() * 1000) - 1000
                 elif case_name == "missing_target":
                     del targets["android-arm64"]
+                elif case_name == "unknown_target":
+                    targets["plan9-x64"] = dict(targets["linux-x64"])
                 elif case_name == "unknown_top_field":
                     manifest["unexpected"] = True
                 elif case_name == "zero_size_bytes":
@@ -1123,9 +1178,89 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
                     targets["linux-x64"]["size_bytes"] = 999999
                 elif case_name == "missing_asset_file":
                     (dist / "bistre-v2.7.0-linux-x64.AppImage").unlink()
-                proc = self._run_verify(manifest, release_tag="v2.7.0")
+                elif case_name == "third_party_https_origin":
+                    targets["linux-x64"]["url"] = (
+                        "https://attacker.example/evil/bistre-v2.7.0-linux-x64.AppImage"
+                    )
+                elif case_name == "wrong_repo_prefix":
+                    targets["linux-x64"]["url"] = (
+                        "https://github.com/attacker/bistre/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.AppImage"
+                    )
+                elif case_name == "wrong_tag_prefix":
+                    targets["linux-x64"]["url"] = (
+                        "https://github.com/baros4294/bistre/releases/download/v2.6.0/bistre-v2.7.0-linux-x64.AppImage"
+                    )
+                elif case_name == "cross_mapped_platform_asset":
+                    targets["linux-x64"] = dict(targets["android-arm64"])
+                proc = self._run_pre_sign(manifest, release_tag="v2.7.0")
                 self.assertNotEqual(proc.returncode, 0, msg=f"{case_name} unexpectedly passed")
                 self.assertIn(expected_err, proc.stderr)
+
+    def test_post_sign_invokes_minisign_once_with_embedded_pubkey_and_fails_closed(self) -> None:
+        manifest_path = self.tmp / "manifest.json"
+        sig_path = self.tmp / "manifest.json.minisig"
+        manifest_path.write_text('{"format":2}\n', encoding="utf-8", newline="\n")
+        sig_path.write_text("untrusted comment: test\nRWQx\n", encoding="utf-8", newline="\n")
+        updater_rs = REPO_ROOT / "crates/bistre-core/src/ota/updater.rs"
+        expected_pubkey = verify_release_manifest.read_pinned_pubkey(updater_rs)
+        self.assertTrue(expected_pubkey)
+
+        log_path = self.tmp / "minisign_args.log"
+        fake_minisign = self.tmp / "fake-minisign"
+        fake_minisign.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {json.dumps(str(log_path))}\nexit \"${{FAKE_MINISIGN_RC:-0}}\"\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        fake_minisign.chmod(0o755)
+
+        ok = subprocess.run(
+            [
+                sys.executable,
+                str(self.SCRIPT_PATH),
+                "post-sign",
+                "--manifest",
+                str(manifest_path),
+                "--signature",
+                str(sig_path),
+                "--updater-rs",
+                str(updater_rs),
+                "--minisign-bin",
+                str(fake_minisign),
+            ],
+            cwd=self.tmp,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ok.returncode, 0, msg=ok.stderr)
+        self.assertEqual(
+            log_path.read_text(encoding="utf-8").splitlines(),
+            ["-V", "-P", expected_pubkey, "-m", str(manifest_path), "-x", str(sig_path)],
+        )
+
+        bad = subprocess.run(
+            [
+                sys.executable,
+                str(self.SCRIPT_PATH),
+                "post-sign",
+                "--manifest",
+                str(manifest_path),
+                "--signature",
+                str(sig_path),
+                "--updater-rs",
+                str(updater_rs),
+                "--minisign-bin",
+                str(fake_minisign),
+            ],
+            cwd=self.tmp,
+            env={**os.environ, "FAKE_MINISIGN_RC": "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("minisign verification failed", bad.stderr)
 
 
 if __name__ == "__main__":
