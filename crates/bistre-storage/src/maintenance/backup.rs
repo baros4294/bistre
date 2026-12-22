@@ -63,7 +63,7 @@ pub(crate) fn vacuum_into_atomic(
     let mut tmp_guard = TempFileGuard::new(tmp.clone());
 
     if let Err(err) = run_online_backup(conn, &tmp, err_key) {
-        cleanup_backup_sidecars(&tmp);
+        remove_sqlite_sidecars(&tmp);
         return Err(err);
     }
 
@@ -118,14 +118,22 @@ fn map_backup_sqlite_err(
     }
 }
 
-fn cleanup_backup_sidecars(tmp_path: &Path) {
-    for suffix in ["-journal", "-wal", "-shm"] {
-        let sidecar = append_os_suffix(tmp_path, suffix);
-        if let Err(err) = std::fs::remove_file(&sidecar)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(error = %err, "backup sidecar cleanup skipped");
+fn remove_file_if_exists(path: &Path, context: &str) -> bool {
+    match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(err) => {
+            if let std::io::ErrorKind::NotFound = err.kind() {
+                return false;
+            }
+            tracing::debug!(error = %err, context, "file removal skipped");
+            false
         }
+    }
+}
+
+pub(crate) fn remove_sqlite_sidecars(path: &Path) {
+    for suffix in ["-journal", "-wal", "-shm"] {
+        remove_file_if_exists(&append_os_suffix(path, suffix), "sqlite_sidecar");
     }
 }
 
@@ -162,11 +170,7 @@ pub(crate) fn backup_before_migration_unlocked(
     }
     if let Err(err) = vacuum_into_atomic(conn, &backup_path, DiagnosticKey::StorageMigrationFailed)
     {
-        if let Err(clean) = std::fs::remove_file(&backup_path)
-            && clean.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(error = %clean, "could not unlink partial pre-migration backup");
-        }
+        remove_file_if_exists(&backup_path, "partial_pre_migration_backup");
         return Err(match classify_storage_error(&err) {
             StorageErrorKind::StorageDiskFull
             | StorageErrorKind::StorageReadOnly
@@ -182,37 +186,38 @@ pub(crate) fn backup_before_migration_unlocked(
 
 /// Removes sibling `<db_name>.pre-v*.bak` backups beyond `keep_latest` (`D3-04`, `A-121`).
 pub(crate) fn prune_pre_migration_backups(db_path: &Path, keep_latest: usize) {
+    prune_numbered_backups(db_path, ".pre-v", keep_latest);
+}
+
+/// Removes sibling `<db_name><infix><number>.bak` backups beyond `keep_latest`.
+pub(crate) fn prune_numbered_backups(db_path: &Path, infix: &str, keep_latest: usize) {
     let Some(parent) = db_path.parent() else {
         return;
     };
     let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
         return;
     };
-    let prefix = format!("{db_name}.pre-v");
+    let prefix = format!("{db_name}{infix}");
     let Ok(entries) = std::fs::read_dir(parent) else {
         return;
     };
-    let mut backups: Vec<(u32, PathBuf)> = Vec::new();
+    let mut backups: Vec<(u64, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else {
             continue;
         };
-        if let Some(ver_str) = name_str
+        if let Some(id_str) = name_str
             .strip_prefix(&prefix)
             .and_then(|rest| rest.strip_suffix(".bak"))
-            && let Ok(ver) = ver_str.parse::<u32>()
+            && let Ok(id) = id_str.parse::<u64>()
         {
-            backups.push((ver, entry.path()));
+            backups.push((id, entry.path()));
         }
     }
     backups.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, path) in backups.into_iter().skip(keep_latest) {
-        if let Err(err) = std::fs::remove_file(&path)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(error = %err, "could not prune pre-migration backup");
-        }
+        remove_file_if_exists(&path, "retained_backup");
     }
 }
 
@@ -246,12 +251,8 @@ pub(crate) fn cleanup_orphaned_logs(conn: &Connection, db_path: &Path) {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
-        if !known.contains(stem) {
-            match std::fs::remove_file(&path) {
-                Ok(()) => removed = removed.saturating_add(1),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => tracing::debug!(error = %err, "could not prune orphaned task log"),
-            }
+        if !known.contains(stem) && remove_file_if_exists(&path, "orphaned_task_log") {
+            removed = removed.saturating_add(1);
         }
     }
     if removed > 0 {

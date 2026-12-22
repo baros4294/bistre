@@ -3,14 +3,14 @@
 
 use std::sync::atomic::Ordering;
 
-use bistre_protocol::{BistreResult, MemoryEntryRecord, SearchHit, SearchNodesFilter};
+use bistre_protocol::{BistreResult, MemoryEntryRecord, SearchHit};
 use rusqlite::{Connection, types::Value};
 
 use crate::StorageHandle;
 use crate::harness::map_memory_row;
 use crate::search::{
-    SqlQuery, escape_like_pattern, map_search_hit, prepare_query, sanitize_fts_or_query,
-    sanitize_fts_query, search_nodes_by_scan,
+    NODE_HIT_SELECT, SqlQuery, append_like_terms, escape_like_pattern, map_search_hit,
+    prepare_query, sanitize_fts_or_query, sanitize_fts_query,
 };
 
 /// Scoped search predicate for `history_search` (`A-128`, `A-142`): defaults strictly to
@@ -40,18 +40,14 @@ impl StorageHandle {
         };
         let conn = self.open_reader()?;
         let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
-        let scan = || {
-            let tid = (!scope.allow_cross_thread).then_some(scope.thread_id);
-            search_nodes_by_scan(&conn, &terms, tid, &SearchNodesFilter::default(), lim)
-        };
+        let scan = || search_nodes_scoped_by_scan(&conn, &terms, scope, lim, &needle);
         if self.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
-        let mut res =
-            run_scoped_fts_query(&conn, &sanitize_fts_query(&trimmed), scope, lim, &needle);
+        let run_fts = |fq: &str| run_scoped_fts_query(&conn, fq, scope, lim, &needle);
+        let mut res = run_fts(&sanitize_fts_query(&trimmed));
         if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() != 1 {
-            res =
-                run_scoped_fts_query(&conn, &sanitize_fts_or_query(&trimmed), scope, lim, &needle);
+            res = run_fts(&sanitize_fts_or_query(&trimmed));
         }
         self.or_scan_on_fts_corrupt(res, scan)
     }
@@ -86,6 +82,38 @@ impl StorageHandle {
     }
 }
 
+fn append_scope_predicates(q: &mut SqlQuery, alias: &str, scope: &ScopedHistoryQuery<'_>) {
+    let tid = Value::Text(scope.thread_id.to_owned());
+    if scope.allow_cross_thread {
+        q.bind(
+            &format!(" AND ({alias}.thread_id = ?"),
+            tid,
+            " OR LOWER(COALESCE(t.topic, '')) != 'private')",
+        );
+        let root = scope.workspace_root.filter(|r| !r.trim().is_empty());
+        q.opt(" AND w.root_path = ?", root.map(|r| Value::Text(r.into())));
+    } else {
+        q.bind(&format!(" AND {alias}.thread_id = ?"), tid, "");
+    }
+}
+
+fn search_nodes_scoped_by_scan(
+    conn: &Connection,
+    terms: &[String],
+    scope: &ScopedHistoryQuery<'_>,
+    limit: i64,
+    needle: &str,
+) -> BistreResult<Vec<SearchHit>> {
+    let mut q = SqlQuery::new(format!(
+        "{NODE_HIT_SELECT}FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id \
+         LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE 1=1"
+    ));
+    append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
+    append_scope_predicates(&mut q, "n", scope);
+    q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);
+    q.query(conn, |r| map_search_hit(r, needle, false))
+}
+
 fn run_scoped_fts_query(
     conn: &Connection,
     fts_query: &str,
@@ -93,30 +121,14 @@ fn run_scoped_fts_query(
     limit: i64,
     needle: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut q = SqlQuery::new(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, \
-         COALESCE(t.title, ''), COALESCE(t.workspace_id, '') \
-         FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts \
+    let mut q = SqlQuery::new(format!(
+        "{NODE_HIT_SELECT}FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts \
          CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid \
          CROSS JOIN threads t ON t.id = nf.thread_id \
-         LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE nodes_fts MATCH ?1",
-    );
+         LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE nodes_fts MATCH ?1"
+    ));
     q.bind.push(Value::Text(fts_query.to_owned()));
-    if scope.allow_cross_thread {
-        let tid = Value::Text(scope.thread_id.to_owned());
-        q.bind(
-            " AND (nf.thread_id = ?",
-            tid,
-            " OR LOWER(COALESCE(t.topic, '')) != 'private')",
-        );
-        let root = scope.workspace_root.filter(|r| !r.trim().is_empty());
-        q.opt(" AND w.root_path = ?", root.map(|r| Value::Text(r.into())));
-    } else {
-        q.opt(
-            " AND nf.thread_id = ?",
-            Some(Value::from(scope.thread_id.to_owned())),
-        );
-    }
+    append_scope_predicates(&mut q, "nf", scope);
     q.bind(
         " ORDER BY nodes_fts.rank LIMIT ?",
         Value::Integer(limit),
@@ -127,10 +139,8 @@ fn run_scoped_fts_query(
 
 fn append_memory_scope(q: &mut SqlQuery, p: &str, scope: Option<&str>, id: Option<&str>) {
     for (col, val) in [("scope", scope), ("scope_id", id)] {
-        q.opt(
-            &format!(" AND {p}{col} = ?"),
-            val.map(|s| Value::Text(s.into())),
-        );
+        let pre = format!(" AND {p}{col} = ?");
+        q.opt(&pre, val.map(|s| Value::Text(s.into())));
     }
 }
 
@@ -168,15 +178,9 @@ fn search_memory_entries_by_scan(
     );
     append_memory_scope(&mut q, "", scope, scope_id);
     for term in terms {
-        q.bind.push(Value::Text(escape_like_pattern(term)));
-        let i = q.bind.len().to_string();
-        q.sql.extend([
-            " AND (key LIKE ?",
-            &i,
-            " ESCAPE '\\' OR content LIKE ?",
-            &i,
-            " ESCAPE '\\')",
-        ]);
+        let pat = escape_like_pattern(term);
+        q.bind(" AND (key LIKE ?", Value::Text(pat.clone()), " ESCAPE '\\'");
+        q.bind(" OR content LIKE ?", Value::Text(pat), " ESCAPE '\\')");
     }
     q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
     q.query(conn, map_memory_row)
