@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -89,6 +90,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     return BistreModalDialog(
       title: l10n.t(L10nKey.subagentConflictTitle),
       closeLabel: l10n.t(L10nKey.shellClose),
+      debugLabel: 'subagent_conflict_sheet',
+      registerInPopoverRegistry: true,
       onClose: widget.onClose,
       showDivider: true,
       maxWidth: 680,

@@ -38,9 +38,11 @@ class BistreModalDialog extends StatelessWidget {
     this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s16),
     this.reduceMotionOverride = false,
     this.closeIconSize = 14,
+    this.debugLabel = 'modal',
+    this.registerInPopoverRegistry = false,
   });
 
-  final String title, closeLabel;
+  final String title, closeLabel, debugLabel;
   final Widget? titleWidget, headerTrailing, footer;
   final BistreUiIcon? icon;
   final VoidCallback onClose;
@@ -48,12 +50,14 @@ class BistreModalDialog extends StatelessWidget {
   final double maxWidth, closeIconSize;
   final double? maxHeight;
   final EdgeInsetsGeometry padding;
-  final bool reduceMotionOverride, showDivider;
+  final bool reduceMotionOverride, showDivider, registerInPopoverRegistry;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return FolioModalBackdrop(
+      debugLabel: debugLabel,
+      registerInPopoverRegistry: registerInPopoverRegistry,
       onDismiss: onClose,
       reduceMotionOverride: reduceMotionOverride,
       child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(

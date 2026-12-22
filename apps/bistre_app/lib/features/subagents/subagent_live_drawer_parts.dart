@@ -34,7 +34,6 @@ class SubagentDrawerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final statusColor = subagentStatusColor(theme, run.status);
     final heldByKey = subagentHeldByKey(run.heldBy);
     return BistreSpacing.steb(14, 12, 10, 10).pad(
       Column(
@@ -78,7 +77,7 @@ class SubagentDrawerHeader extends StatelessWidget {
               ),
               InkText.caption(
                 l10n.t(subagentStatusKey(run.status)),
-                color: statusColor,
+                color: subagentStatusColor(theme, run.status),
               ),
               if (heldByKey != null)
                 InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
@@ -203,12 +202,11 @@ class _SubagentEntrySlice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final roleLower = entry.role.toLowerCase();
-    final actorBadge = roleLower == 'user'
-        ? l10n.t(L10nKey.subagentActorYou)
-        : roleLower == 'orchestrator'
-        ? l10n.t(L10nKey.subagentHeldByOrchestrator)
-        : null;
+    final actorBadge = switch (entry.role.toLowerCase()) {
+      'user' => l10n.t(L10nKey.subagentActorYou),
+      'orchestrator' => l10n.t(L10nKey.subagentHeldByOrchestrator),
+      _ => null,
+    };
     return bistrePanel(
       theme.bgSurface,
       radius: BistreRadius.control,
