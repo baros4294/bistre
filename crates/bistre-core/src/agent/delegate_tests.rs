@@ -215,7 +215,7 @@ async fn writer_semaphore_caps_concurrency_and_preserves_order() -> BistreResult
             }
         });
 
-        let results: Vec<usize> = join_in_order(futs)
+        let results: Vec<usize> = join_all_ordered(futs)
             .await
             .into_iter()
             .collect::<BistreResult<Vec<_>>>()?;
