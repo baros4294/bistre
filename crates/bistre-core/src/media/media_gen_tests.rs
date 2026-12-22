@@ -595,8 +595,17 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
     );
 
     let reqs = server.finish().await;
+    let first_req = reqs.first().ok_or("missing initial request")?;
     let ok_req = reqs.get(1).ok_or("missing failover request")?;
-    assert_eq!(ok_req.header("authorization"), Some("Bearer sk-good"));
+    let first_auth = first_req.header("authorization");
+    let ok_auth = ok_req.header("authorization");
+    assert_ne!(
+        first_auth, ok_auth,
+        "401 must fail over to the other key in the ring"
+    );
+    let mut used = [first_auth, ok_auth];
+    used.sort_unstable();
+    assert_eq!(used, [Some("Bearer sk-bad"), Some("Bearer sk-good")]);
     assert_eq!(ok_req.header("x-bistre-stt"), Some("active"));
     assert!(String::from_utf8_lossy(&ok_req.body).contains("test-stt-model"));
     Ok(())
