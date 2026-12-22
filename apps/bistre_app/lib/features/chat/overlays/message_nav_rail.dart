@@ -207,7 +207,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
     L10nKey key,
     VoidCallback onPressed, {
     double size = 13,
-    bool active = false,
+    bool? active,
     bool? expanded,
   }) => BistreIconButton(
     icon: icon,
@@ -304,7 +304,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 onKeyEvent: (_, e) => _handleMapKey(entries, e, rowExtent),
                 child: FolioFadeSlide(
                   beginOffset: const Offset(0.04, 0),
-                  fade: false,
                   reduceMotionOverride: widget.reduceMotionOverride,
                   child:
                       FolioSurface(

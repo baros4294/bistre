@@ -1,5 +1,5 @@
 //! Toolchain and single-source `SemVer` version synchronization checks across Rust, Flutter, CI,
-//! Windows resources, MCP handshakes, and `README.md`.
+//! Windows resources, Linux `AppStream` metainfo, MCP handshakes, and `README.md`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -19,6 +19,12 @@ lazy_re!(
 );
 lazy_re!(RE_TOML_VER, r#"(?m)^version\s*=\s*"([^"]+)""#);
 lazy_re!(RE_ISS_VER, r#"#define\s+MyAppVersion\s+"([^"]+)""#);
+lazy_re!(
+    RE_METAINFO_RELEASES,
+    r"(?s)<releases\b[^>]*>(.*?)</releases>"
+);
+lazy_re!(RE_METAINFO_RELEASE_TAG, r"<release\b([^>]*)>");
+lazy_re!(RE_XML_VERSION_ATTR, r#"\bversion\s*=\s*"([^"]+)""#);
 lazy_re!(
     RE_PUBSPEC_VER,
     r"(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\+([0-9]+))?"
@@ -219,6 +225,7 @@ fn check_single_version_source(
     {
         findings.push(Finding::error("packaging/windows/bistre.iss", 1, "version-sync", format!("packaging/windows/bistre.iss MyAppVersion \"{iss_ver}\" != Cargo.toml \"{cargo_ver}\"."), "Run `just bump <version>` to keep installer version synced."));
     }
+    check_linux_metainfo_version(repo_root, &cargo_ver, findings);
     let Some(pubspec) = read_string_opt(&repo_root.join("apps/bistre_app/pubspec.yaml")) else {
         return;
     };
@@ -251,6 +258,49 @@ fn check_single_version_source(
     check_win_rc_and_mcp_versions(repo_root, findings);
     if let Some(readme) = readme_text {
         check_readme_semver(readme, &cargo_ver, findings);
+    }
+}
+
+fn check_linux_metainfo_version(repo_root: &Path, cargo_ver: &str, findings: &mut Vec<Finding>) {
+    const REL: &str = "packaging/linux/dev.bistre.bistre_app.metainfo.xml";
+    let Some(metainfo) = read_string_opt(&repo_root.join(REL)) else {
+        return;
+    };
+    let metainfo_ver = RE_METAINFO_RELEASES
+        .as_ref()
+        .and_then(|re| re.captures(&metainfo))
+        .and_then(|c| c.get(1))
+        .and_then(|block| {
+            RE_METAINFO_RELEASE_TAG
+                .as_ref()
+                .and_then(|re| re.captures(block.as_str()))
+        })
+        .and_then(|c| c.get(1))
+        .and_then(|attrs| {
+            RE_XML_VERSION_ATTR
+                .as_ref()
+                .and_then(|re| re.captures(attrs.as_str()))
+        })
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str());
+    let Some(ver) = metainfo_ver else {
+        findings.push(Finding::error(
+            REL,
+            1,
+            "version-sync",
+            format!("Could not parse top <release version=\"...\"> entry in {REL}."),
+            "Run `just bump <version>` or add a top `<release version=\"...\" date=\"YYYY-MM-DD\" />` inside `<releases>`.",
+        ));
+        return;
+    };
+    if cargo_ver != ver {
+        findings.push(Finding::error(
+            REL,
+            1,
+            "version-sync",
+            format!("{REL} top <release> version \"{ver}\" != Cargo.toml \"{cargo_ver}\"."),
+            "Run `just bump <version>` to keep Linux AppStream metainfo synced.",
+        ));
     }
 }
 

@@ -398,7 +398,7 @@ fn a_stale_search_index_is_rebuilt_at_the_next_open() -> TestResult {
         [],
         |row| row.get(0),
     )?;
-    assert_eq!(triggers, 6, "word and trigram triggers are back");
+    assert_eq!(triggers, 7, "word, trigram, and cjk triggers are back");
     assert_eq!(
         storage.search_nodes("gamma", Some(&thread_id), 10)?.len(),
         1

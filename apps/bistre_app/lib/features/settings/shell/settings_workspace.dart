@@ -118,7 +118,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       color: theme.bgCanvas,
       child: FolioFadeSlide(
         beginOffset: const Offset(0, 0.015),
-        fade: false,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -179,7 +178,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                             child: FolioFadeSlide(
                               key: ValueKey<SettingsTab>(ctrl.settingsTab),
                               beginOffset: const Offset(0, 0.012),
-                              fade: false,
                               reduceMotionOverride: ctrl.reduceMotionOverride,
                               child: buildActivePage(ctrl, ctrl.settingsTab),
                             ),
@@ -270,13 +268,15 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     required VoidCallback onPressed,
     bool active = false,
     bool accent = false,
+    bool? expanded,
   }) => BistreSpacing.only(s: 30, b: accent ? 4 : 2).pad(
     PressFeedback(
       pressScale: kRowPressScale,
       hoverScale: 1,
       child: PressableArea(
         label: label,
-        selected: active,
+        selected: expanded == null ? active : null,
+        expanded: expanded,
         onPressed: onPressed,
         child: bistrePanel(
           active
@@ -363,6 +363,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                       expanded: isExpanded,
                     ),
                     accent: true,
+                    expanded: isExpanded,
                     onPressed: () => setState(() {
                       if (!_expandedTabs.add(t.$1)) _expandedTabs.remove(t.$1);
                     }),

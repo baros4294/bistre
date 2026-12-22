@@ -5808,6 +5808,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "search.min_chars_prompt": {
+      "message": "اكتب حرفين على الأقل للبحث",
+      "context": "Helper prompt inside the global search modal when a single non-CJK character is entered",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "إضافة مجلد",
       "context": "Add another workspace folder button",

@@ -35,6 +35,7 @@ class PinnedContextBanner extends StatelessWidget {
         spacing: 6,
         children: [
           const Expanded(child: FolioDivider()),
+          const SizedBox(width: 4),
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
           InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
@@ -46,6 +47,7 @@ class PinnedContextBanner extends StatelessWidget {
             size: 11,
             dimension: 24,
           ),
+          const SizedBox(width: 4),
           const Expanded(child: FolioDivider()),
         ],
       ),
@@ -215,10 +217,6 @@ class StreamingPassageCard extends StatelessWidget {
     this.onQuoteThinking,
     this.onToolApproval,
     this.onApproveScoped,
-    this.onApproveToolOnce,
-    this.onApproveToolChat,
-    this.onDenyTool,
-    this.onStopTool,
     this.onRewindCheckpoint,
   });
 
@@ -235,10 +233,6 @@ class StreamingPassageCard extends StatelessWidget {
   final ValueChanged<String>? onOpenLink, onQuoteThinking;
   final ToolApprovalResponder? onToolApproval;
   final ScopedToolApprovalCallback? onApproveScoped;
-  final FutureOr<void> Function(String)? onApproveToolOnce,
-      onApproveToolChat,
-      onDenyTool,
-      onStopTool;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -266,9 +260,9 @@ class StreamingPassageCard extends StatelessWidget {
       ],
     );
     final staticHeaderRow = Row(
+      spacing: BistreSpacing.s12,
       children: [
         Flexible(flex: 0, child: staticHeaderPrefix),
-        const SizedBox(width: BistreSpacing.s12),
         InlineLiveRunStatus(controller: controller).exp,
       ],
     );
@@ -297,9 +291,7 @@ class StreamingPassageCard extends StatelessWidget {
               steps: combinedSteps,
               liveThinking: liveThinking,
               liveThinkingRope: liveThinkingRope,
-              liveThinkingVersion: hasLiveThinking
-                  ? (turn?.thinkingVersion ?? 0)
-                  : 0,
+              liveThinkingVersion: hasLiveThinking ? turn!.thinkingVersion : 0,
               liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
               totalDurationMs: committedDurationMs,
               isStreaming: true,
@@ -316,10 +308,6 @@ class StreamingPassageCard extends StatelessWidget {
               onQuoteThinking: onQuoteThinking,
               onToolApproval: onToolApproval,
               onApproveScoped: onApproveScoped,
-              onApproveOnce: onApproveToolOnce,
-              onApproveChat: onApproveToolChat,
-              onDeny: onDenyTool,
-              onStop: onStopTool,
               onRewindCheckpoint: onRewindCheckpoint,
               onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,
@@ -339,12 +327,14 @@ class StreamingPassageCard extends StatelessWidget {
             ),
         ];
         final isBubbles = layoutMode == FolioLayoutMode.bubbles;
-        final contentCol = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: contentChildren,
-        );
-        final body = contentChildren.isEmpty
+        final contentCol = contentChildren.isEmpty
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: contentChildren,
+              );
+        final body = contentCol == null
             ? null
             : isBubbles
             ? FolioSurface(
@@ -363,7 +353,7 @@ class StreamingPassageCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: isBubbles ? BistreSpacing.s8 : 10,
-            children: [headerRow, if (body != null) body],
+            children: [headerRow, ?body],
           ),
         );
       },

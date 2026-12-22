@@ -60,39 +60,32 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   late final Listenable _bottomOverlayListenable = Listenable.merge(
     <Listenable>[widget.controller.voiceState, _showJumpToLatest],
   );
-  bool _autoFollow = true;
+  bool _autoFollow = true,
+      _liveScrollScheduled = false,
+      _programmaticScroll = false,
+      _jumpingToLatest = false;
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
-  bool _liveScrollScheduled = false, _programmaticScroll = false;
-  bool _jumpingToLatest = false;
   final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _completionNotice = ValueNotifier<bool>(false);
   bool _navRailHovering = false, _wasStreaming = false;
   Timer? _navRailHideTimer, _wheelIdleTimer;
   double? _lastViewport, _lastMaxExtent;
-  late int _lastNodeCount;
-  String? _lastHeadId, _lastTailId;
-  late int _lastStreamLen;
-  String? _lastThreadId;
+  late int _lastNodeCount, _lastStreamLen;
+  String? _lastHeadId, _lastTailId, _lastThreadId;
   (List<EngineNode>, bool, bool, bool)? _groupedKey;
   GroupedVisibleFeed? _cachedGroupedFeed;
 
-  void _syncFeedCounters(List<EngineNode> nodes, int streamLen) {
-    _lastNodeCount = nodes.length;
-    _lastHeadId = nodes.firstOrNull?.id;
-    _lastTailId = nodes.lastOrNull?.id;
+  void _syncPosition(List<EngineNode> visibleNodes, int streamLen) {
+    _lastNodeCount = visibleNodes.length;
+    _lastHeadId = visibleNodes.firstOrNull?.id;
+    _lastTailId = visibleNodes.lastOrNull?.id;
     _lastStreamLen = streamLen;
   }
-
-  bool _nearBottom() =>
-      _scrollController.hasClients &&
-      _scrollController.position.maxScrollExtent -
-              _scrollController.position.pixels <
-          28;
 
   @override
   void initState() {
     super.initState();
-    _syncFeedCounters(widget.controller.visibleBranchNodes, _liveSize());
+    _syncPosition(widget.controller.visibleBranchNodes, _liveSize());
     _lastThreadId = widget.controller.activeThread?.id;
     widget.controller.stores.feedUpdates.addListener(_onControllerUpdated);
     widget.controller.liveTurn.addListener(_onLiveTurnGrew);
@@ -127,12 +120,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     }
   }
 
+  void _cancelNavRailHideTimer() {
+    _navRailHideTimer?.cancel();
+    _navRailHideTimer = null;
+  }
+
   /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
   /// of scroll inactivity (paused while hovered).
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
     _navRailScrollActive.value = true;
-    _navRailHideTimer?.cancel();
+    _cancelNavRailHideTimer();
     if (_navRailHovering) return;
     _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
       _navRailHideTimer = null;
@@ -141,8 +139,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   void _resetNavRailScrollCooldown() {
-    _navRailHideTimer?.cancel();
-    _navRailHideTimer = null;
+    _cancelNavRailHideTimer();
     _navRailScrollActive.value = false;
   }
 
@@ -178,10 +175,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   int _liveSize() {
-    final ctrl = widget.controller;
-    final turn = ctrl.liveTurn.value;
+    final turn = widget.controller.liveTurn.value;
     var size = (turn?.textLength ?? 0) + (turn?.thinkingLength ?? 0);
-    for (final row in ctrl.toolActivities) {
+    for (final row in widget.controller.toolActivities) {
       size += 1 + row.outputText.length + (row.diffText?.length ?? 0);
     }
     return size;
@@ -228,7 +224,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
-      _syncFeedCounters(visibleNodes, streamLen);
+      _syncPosition(visibleNodes, streamLen);
       _autoFollow = true;
       _completionNotice.value = false;
       _resetNavRailScrollCooldown();
@@ -244,13 +240,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
-    _syncFeedCounters(visibleNodes, streamLen);
+    _syncPosition(visibleNodes, streamLen);
     if (prepended) {
       // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
       _autoFollow = false;
       if (_scrollController.hasClients) {
-        final prevMax = _scrollController.position.maxScrollExtent;
-        final prevPixels = _scrollController.position.pixels;
+        final pos0 = _scrollController.position;
+        final prevMax = pos0.maxScrollExtent, prevPixels = pos0.pixels;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scrollController.hasClients) return;
           final pos = _scrollController.position;
@@ -291,6 +287,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if ((shrank || grew) && _autoFollow) _scheduleAutoFollowJump();
     return false;
   }
+
+  bool _nearBottom() =>
+      _scrollController.hasClients &&
+      _scrollController.position.maxScrollExtent -
+              _scrollController.position.pixels <
+          28;
+
+  Duration _panelDuration() => BistreMotion.panelDuration(
+    context,
+    reduceMotionOverride: widget.controller.reduceMotionOverride,
+  );
 
   void _handlePointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
@@ -353,10 +360,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _autoFollow = true;
       return;
     }
-    final dur = BistreMotion.panelDuration(
-      context,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-    );
+    final dur = _panelDuration();
     if (dur == Duration.zero) {
       _autoFollow = true;
       _jumpProgrammatically(_scrollController.position.maxScrollExtent);
@@ -368,12 +372,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         _scrollController
             .animateTo(target, duration: dur, curve: BistreMotion.easeOut)
             .whenComplete(() {
-              if (!mounted || !_jumpingToLatest) {
-                _programmaticScroll = false;
-                return;
-              }
-              _jumpingToLatest = false;
               _programmaticScroll = false;
+              if (!mounted || !_jumpingToLatest) return;
+              _jumpingToLatest = false;
               if (!_scrollController.hasClients) {
                 _autoFollow = true;
                 return;
@@ -398,10 +399,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       0.0,
       _scrollController.position.maxScrollExtent,
     );
-    final dur = BistreMotion.panelDuration(
-      context,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-    );
+    final dur = _panelDuration();
     if (dur == Duration.zero) {
       _scrollController.jumpTo(clamped);
     } else {
@@ -517,129 +515,125 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final visibleNodes = ctrl.visibleBranchNodes;
     final viewportWidth = MediaQuery.sizeOf(context).width;
     return RepaintBoundary(
-      child: ListenableBuilder(
-        listenable: ctrl.search,
-        builder: (context, _) => Stack(
-          fit: StackFit.expand,
-          children: [
-            CodeWrapScope(
-              wrapByDefault: ctrl.codeWrapFor(viewportWidth),
-              overrides: _codeWrapOverrides,
-              child: SelectableRegion(
-                selectionControls: _selectionControls,
-                contextMenuBuilder: buildBistreSelectableContextMenu,
-                child: Listener(
-                  onPointerDown: (_) {
-                    if (_jumpingToLatest) _interruptAutoFollow();
-                  },
-                  onPointerSignal: _handlePointerSignal,
-                  child: NotificationListener<ScrollMetricsNotification>(
-                    onNotification: _handleMetrics,
-                    child: NotificationListener<ScrollUpdateNotification>(
-                      onNotification: _handleScrollUpdate,
-                      child: NotificationListener<UserScrollNotification>(
-                        onNotification: _handleUserScroll,
-                        child: RawScrollbar(
-                          controller: _scrollController,
-                          thumbColor: theme.inkMuted.withValues(alpha: 0.22),
-                          radius: const Radius.circular(999),
-                          thickness: 4,
-                          child: _buildFeedContent(context, theme, l10n, ctrl),
-                        ),
-                      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CodeWrapScope(
+            wrapByDefault: ctrl.codeWrapFor(viewportWidth),
+            overrides: _codeWrapOverrides,
+            child: SelectableRegion(
+              selectionControls: _selectionControls,
+              contextMenuBuilder: buildBistreSelectableContextMenu,
+              child: Listener(
+                onPointerDown: (_) {
+                  if (_jumpingToLatest) _interruptAutoFollow();
+                },
+                onPointerSignal: _handlePointerSignal,
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: _handleMetrics,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (n) => switch (n) {
+                      ScrollUpdateNotification() => _handleScrollUpdate(n),
+                      UserScrollNotification() => _handleUserScroll(n),
+                      _ => false,
+                    },
+                    child: RawScrollbar(
+                      controller: _scrollController,
+                      thumbColor: theme.inkMuted.withValues(alpha: 0.22),
+                      radius: const Radius.circular(999),
+                      thickness: 4,
+                      child: _buildFeedContent(context, theme, l10n, ctrl),
                     ),
                   ),
                 ),
               ),
             ),
-            if (visibleNodes.length >= 2 &&
-                (ctrl.messageNavVisibility == 'always' ||
-                    (!isPhoneWidth(context) &&
-                        viewportWidth >=
-                            theme.typography.readingWidthPx.clamp(
-                                  BistreSpacing.readingWidthMin,
-                                  BistreSpacing.readingWidthMax,
-                                ) +
-                                88)))
-              BistreSpacing.only(e: 10)
+          ),
+          if (visibleNodes.length >= 2 &&
+              (ctrl.messageNavVisibility == 'always' ||
+                  (!isPhoneWidth(context) &&
+                      viewportWidth >=
+                          theme.typography.readingWidthPx.clamp(
+                                BistreSpacing.readingWidthMin,
+                                BistreSpacing.readingWidthMax,
+                              ) +
+                              88)))
+            BistreSpacing.only(e: 10)
+                .pad(
+                  ValueListenableBuilder(
+                    valueListenable: _navRailScrollActive,
+                    builder: (context, railScrollActive, _) => MessageNavRail(
+                      nodes: visibleNodes,
+                      visible:
+                          ctrl.messageNavVisibility == 'always' ||
+                          (ctrl.messageNavVisibility == 'while_scrolling' &&
+                              railScrollActive),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onHoverChanged: (hovering) {
+                        _navRailHovering = hovering;
+                        if (hovering) {
+                          _cancelNavRailHideTimer();
+                        } else if (_navRailScrollActive.value) {
+                          _bumpNavRailScrollCooldown();
+                        }
+                      },
+                      onJumpTop: () => _onNavJump(() {
+                        _autoFollow = false;
+                        _scrollToOffset(0);
+                      }),
+                      onJumpPrev: () =>
+                          _stepFeedPage(-1, disableAutoFollow: true),
+                      onJumpNext: () => _stepFeedPage(1),
+                      onJumpLatest: () => _onNavJump(_jumpToLatest),
+                      onJumpToIndex: (i) =>
+                          _onNavJump(() => _jumpToTurnIndex(i)),
+                    ),
+                  ),
+                )
+                .align(AlignmentDirectional.centerEnd),
+          ValueListenableBuilder(
+            valueListenable: _completionNotice,
+            builder: (_, done, _) => BistreLiveStatus(
+              announcement: done
+                  ? l10n.t(L10nKey.studioRunStatusCompleted)
+                  : '',
+              child: const SizedBox.square(dimension: 1),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: _bottomOverlayListenable,
+            builder: (context, _) {
+              final voiceActive = FloatingVoicePill.shows(ctrl);
+              final showJump =
+                  _showJumpToLatest.value && visibleNodes.isNotEmpty;
+              if (!showJump && !voiceActive) return const SizedBox.shrink();
+              return BistreSpacing.steb(16, 0, 16, BistreSpacing.s12)
                   .pad(
-                    ValueListenableBuilder(
-                      valueListenable: _navRailScrollActive,
-                      builder: (context, railScrollActive, _) => MessageNavRail(
-                        nodes: visibleNodes,
-                        visible:
-                            ctrl.messageNavVisibility == 'always' ||
-                            (ctrl.messageNavVisibility == 'while_scrolling' &&
-                                railScrollActive),
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        onHoverChanged: (hovering) {
-                          _navRailHovering = hovering;
-                          if (hovering) {
-                            _navRailHideTimer?.cancel();
-                            _navRailHideTimer = null;
-                          } else if (_navRailScrollActive.value) {
-                            _bumpNavRailScrollCooldown();
-                          }
-                        },
-                        onJumpTop: () => _onNavJump(() {
-                          _autoFollow = false;
-                          _scrollToOffset(0);
-                        }),
-                        onJumpPrev: () =>
-                            _stepFeedPage(-1, disableAutoFollow: true),
-                        onJumpNext: () => _stepFeedPage(1),
-                        onJumpLatest: () => _onNavJump(_jumpToLatest),
-                        onJumpToIndex: (i) =>
-                            _onNavJump(() => _jumpToTurnIndex(i)),
-                      ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: BistreSpacing.s8,
+                      crossAxisAlignment: voiceActive
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.end,
+                      children: [
+                        if (showJump)
+                          JumpToLatestPill(
+                            visible: showJump,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            onPressed: _jumpToLatest,
+                          ),
+                        if (voiceActive) FloatingVoicePill(controller: ctrl),
+                      ],
                     ),
                   )
-                  .align(AlignmentDirectional.centerEnd),
-            ValueListenableBuilder(
-              valueListenable: _completionNotice,
-              builder: (_, done, _) => BistreLiveStatus(
-                announcement: done
-                    ? l10n.t(L10nKey.studioRunStatusCompleted)
-                    : '',
-                child: const SizedBox.square(dimension: 1),
-              ),
-            ),
-            ListenableBuilder(
-              listenable: _bottomOverlayListenable,
-              builder: (context, _) {
-                final voiceActive = FloatingVoicePill.shows(ctrl);
-                final canJump = visibleNodes.isNotEmpty;
-                final showJump = _showJumpToLatest.value && canJump;
-                if (!showJump && !voiceActive) return const SizedBox.shrink();
-                return BistreSpacing.steb(16, 0, 16, BistreSpacing.s12)
-                    .pad(
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: voiceActive
-                            ? CrossAxisAlignment.center
-                            : CrossAxisAlignment.end,
-                        children: [
-                          if (showJump)
-                            JumpToLatestPill(
-                              visible: showJump,
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                              onPressed: _jumpToLatest,
-                            ),
-                          if (showJump && voiceActive)
-                            const SizedBox(height: BistreSpacing.s8),
-                          if (voiceActive) FloatingVoicePill(controller: ctrl),
-                        ],
-                      ),
-                    )
-                    .align(
-                      voiceActive
-                          ? AlignmentDirectional.bottomCenter
-                          : AlignmentDirectional.bottomEnd,
-                    );
-              },
-            ),
-          ],
-        ),
+                  .align(
+                    voiceActive
+                        ? AlignmentDirectional.bottomCenter
+                        : AlignmentDirectional.bottomEnd,
+                  );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -798,10 +792,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             final idle = !ctrl.isStreaming;
             final isAst = node.role == 'assistant';
             final hasBody = node.content.trim().isNotEmpty;
-            VoidCallback run(Future<void> Function() fn) =>
+            VoidCallback asyncTap(Future<void> Function() fn) =>
                 () => unawaited(fn());
             VoidCallback? whenIdle(Future<void> Function() fn) =>
-                idle ? run(fn) : null;
+                idle ? asyncTap(fn) : null;
             final branchInfo = ctrl.branchInfoFor(node);
             final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
@@ -816,10 +810,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   children: [
                     if (isPinnedStart)
                       PinnedContextBanner(
-                        onClear: run(() => ctrl.toggleContextStartPin(node.id)),
+                        onClear: asyncTap(
+                          () => ctrl.toggleContextStartPin(node.id),
+                        ),
                       ),
-                    SearchHighlightScope.maybeWrap(
-                      spec: ctrl.search.highlightForNode(node.id),
+                    SearchHighlightListener(
+                      listenable: ctrl.search,
+                      resolveSpec: () => ctrl.search.highlightForNode(node.id),
                       child: ListenableBuilder(
                         listenable: ctrl.voiceState,
                         builder: (_, _) => PassageItem(
@@ -842,9 +839,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           showActionsAtRest:
                               // No hover on touch: the newest turns show their actions.
                               isTouchPlatform && index + 2 >= itemCount,
-                          onCopy: run(() => ctrl.copyText(node.content)),
+                          onCopy: asyncTap(() => ctrl.copyText(node.content)),
                           onCopyPlain: hasBody
-                              ? run(
+                              ? asyncTap(
                                   () => ctrl.copyText(
                                     markdownToPlainText(node.content),
                                   ),
@@ -854,7 +851,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                             () => ctrl.branchIntoNewChat(node.id),
                           ),
                           onSaveAsSkill: isAst && hasBody
-                              ? run(() => ctrl.saveReplyAsSkill(node))
+                              ? asyncTap(() => ctrl.saveReplyAsSkill(node))
                               : null,
                           onCopyCode: ctrl.copyCode,
                           onSaveCode: (c, l) => ctrl.saveCodeBlock(
@@ -868,7 +865,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                             () => ctrl.toggleContextStartPin(node.id),
                           ),
                           isPinnedReply: ctrl.isNodePinned(node.id),
-                          onTogglePinReply: run(
+                          onTogglePinReply: asyncTap(
                             () => ctrl.togglePinNode(node.id),
                           ),
                           onInspectTurnDetails: () =>
@@ -882,7 +879,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           onRewindCheckpoint: rewindCheckpoint,
                           isSpeaking: ctrl.speakingNodeId == node.id,
                           onSpeak: isAst
-                              ? run(
+                              ? asyncTap(
                                   () => ctrl.speakAssistantMessage(
                                     node.id,
                                     node.content,
