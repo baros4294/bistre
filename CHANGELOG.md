@@ -2,6 +2,22 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.7.1
+
+### Fixed
+
+- **Voice playback, composer, & localization:** Restored Windows, Linux, and Android WAV playback, dictation flush, and Live Voice flows (#182), removed the horizontal bar between the composer text input and toolbar (#183), removed hardcoded starter prompts and duplicated preset slugs (#184), enforced BiDi direction in shared UI primitives and overlay layouts (#201), closed i18n catalog gaps (#188), and localized remaining leaked UI strings (`1,673` keys across `en`, `vi`, and `ar`, #191).
+- **Android 14+ foreground service & Linux desktop stability:** Set the `dataSync` foreground service type and bounded retries in Android `AgentRecoveryWorker` (#193), bounded Linux Secret Service D-Bus keyring calls and reordered `WriterLock` acquisition (#198), pre-subscribed Linux XDG portal `Response` signals and closed portal sessions cleanly (#199), and guarded Flutter event stream reconnects with a tracked timer (#196).
+- **Recovery & graceful shutdown:** Aligned in-memory subagent recovery status with SQLite state (#195) and drained background supervisors and MCP stdio sessions before storage shutdown (#200).
+
+### Security & Durability
+
+- **Cross-thread search privacy & storage recovery:** Enforced workspace `root_path` scope and private thread exclusions in `StorageHandle::search_nodes_scoped` table-scan fallback on `fts_stale` or `SQLITE_CORRUPT_VTAB` (#194), extended FTS corruption recovery to memory triggers and read fallbacks (#186), and cancelled post-boot checks while failing closed on restore rollback (#187).
+
+### CI & Tooling
+
+- **Deterministic tests, spec guards, & release hardening:** Replaced wall-clock Flutter test timers with deterministic counters and completers (#185), reconciled Specs 00–04 with native spec-parity and spec-sync guard gates (#190, #192), hardened Rust and Dart i18n guards and `ForbidHardcodedUiStringsRule` (#188, #191), hardened fuzz, mutation, parser proptest, and `StorageCorrupt` boundary suites (#202), synced PR mutation targets and gated the Windows diff-scoped job (#203), disabled Android APK v4 `.idsig` generation with `dist/` content verification (#205), and injected the test vault passphrase for Linux pre-push FFI checks (#208).
+
 ## v2.7.0
 
 ### Added
