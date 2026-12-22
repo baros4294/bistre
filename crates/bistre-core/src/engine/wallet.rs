@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, MoneyMicros, SpendPurpose, UsageMetrics};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics,
+};
 use bistre_storage::StorageHandle;
 
 /// An outstanding spend reservation for one paid request.
@@ -72,6 +74,57 @@ impl SpendReservation {
         Ok(Self {
             storage: Arc::clone(storage),
             id: Some(id),
+        })
+    }
+
+    /// Loads daily/thread spend limits, verifies pricing when capped, and reserves wallet spend.
+    /// Pass `Some(MoneyMicros::ZERO)` for `estimate` when unpriced requests are allowed.
+    pub(crate) fn reserve_capped(
+        storage: &Arc<StorageHandle>,
+        thread_id: Option<&str>,
+        provider_id: String,
+        model: String,
+        estimate: Option<MoneyMicros>,
+        purpose: SpendPurpose,
+    ) -> BistreResult<Self> {
+        let settings = storage.load_settings().map_err(|err| {
+            tracing::error!(
+                key = err.key.as_key(),
+                "wallet reservation denied: settings could not be loaded"
+            );
+            BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
+        })?;
+        let chat_cap = match thread_id {
+            Some(tid) => crate::provider_prefs::load_thread_spend_limit(storage, tid)?,
+            None => None,
+        };
+        let capped = settings.wallet_daily_ceiling_micros.is_some() || chat_cap.is_some();
+        let amount = match estimate {
+            Some(cost) => cost,
+            None if capped => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::WalletPriceUnknown,
+                    "price_unknown",
+                ));
+            }
+            None => MoneyMicros::ZERO,
+        };
+        Self::reserve_with_chat_cap(
+            storage,
+            thread_id.map(str::to_owned),
+            provider_id,
+            model,
+            amount,
+            settings.wallet_daily_ceiling_micros,
+            crate::turn_context::utc_day_start_unix_ms(),
+            chat_cap,
+            purpose,
+        )
+        .map_err(|err| match err.key {
+            DiagnosticKey::WalletCeilingExceeded => err,
+            other => {
+                BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key())
+            }
         })
     }
 
@@ -229,7 +282,7 @@ mod tests {
         );
         assert_eq!(
             second.err().map(|e| e.key),
-            Some(bistre_protocol::DiagnosticKey::WalletCeilingExceeded)
+            Some(DiagnosticKey::WalletCeilingExceeded)
         );
         // Releasing (drop without settle) frees the budget again.
         drop(first);

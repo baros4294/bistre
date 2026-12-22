@@ -1,0 +1,4 @@
+event: response.error
+id: resp_err_429
+data: {"type":"response.error","error":{"code":429,"message":"Rate limit reached"}}
+

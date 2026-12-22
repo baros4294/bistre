@@ -123,15 +123,24 @@ pub(crate) struct AsyncSubagentGuard {
 impl AsyncSubagentGuard {
     /// Completes the async subagent, decrementing `active_subagents`, queuing `wakeup`, and notifying.
     pub(crate) fn finish_with_wakeup(mut self, wakeup: CompletedWakeup) {
+        self.finish_inner("bg_subagent_done", Some(wakeup));
+    }
+
+    fn finish_inner(&mut self, tag: &'static str, wakeup: Option<CompletedWakeup>) {
+        if !self.active {
+            return;
+        }
         self.active = false;
         let notify = {
-            let mut guard = lock_or_recover(&self.state, "bg_subagent_done");
+            let mut guard = lock_or_recover(&self.state, tag);
             decrement_subagent_count(&mut guard, &self.thread_id);
-            guard
-                .wakeups
-                .entry(self.thread_id.clone())
-                .or_default()
-                .push(wakeup);
+            if let Some(w) = wakeup {
+                guard
+                    .wakeups
+                    .entry(self.thread_id.clone())
+                    .or_default()
+                    .push(w);
+            }
             guard.notifiers.get(&self.thread_id).cloned()
         };
         if let Some(n) = notify {
@@ -142,17 +151,24 @@ impl AsyncSubagentGuard {
 
 impl Drop for AsyncSubagentGuard {
     fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        self.active = false;
-        let notify = {
-            let mut guard = lock_or_recover(&self.state, "bg_subagent_drop");
-            decrement_subagent_count(&mut guard, &self.thread_id);
-            guard.notifiers.get(&self.thread_id).cloned()
-        };
-        if let Some(n) = notify {
-            n.notify_one();
+        self.finish_inner("bg_subagent_drop", None);
+    }
+}
+
+fn persist_and_emit(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    tag: &'static str,
+    task: BackgroundTaskRecord,
+) {
+    note_write(tag, storage.upsert_background_task(task.clone()));
+    emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
+}
+
+fn send_kills(killers: Vec<oneshot::Sender<()>>, reason: &str) {
+    for tx in killers {
+        if tx.send(()).is_err() {
+            tracing::debug!("{reason}");
         }
     }
 }
@@ -447,15 +463,11 @@ impl BackgroundTaskManager {
         }
 
         if force_background {
-            note_write(
-                "bg_task_upsert",
-                self.storage.upsert_background_task(initial_record.clone()),
-            );
-            emit(
+            persist_and_emit(
+                &self.storage,
                 &self.events_tx,
-                EngineEvent::BackgroundTaskUpdated {
-                    task: initial_record,
-                },
+                "bg_task_upsert",
+                initial_record,
             );
         }
 
@@ -513,14 +525,7 @@ impl BackgroundTaskManager {
             promoted.store(true, Ordering::SeqCst);
             rec
         };
-        note_write(
-            "bg_task_promote",
-            self.storage.upsert_background_task(live_rec.clone()),
-        );
-        emit(
-            &self.events_tx,
-            EngineEvent::BackgroundTaskUpdated { task: live_rec },
-        );
+        persist_and_emit(&self.storage, &self.events_tx, "bg_task_promote", live_rec);
         Ok(None)
     }
 
@@ -593,11 +598,7 @@ impl BackgroundTaskManager {
                 .filter_map(|e| e.kill_tx.take())
                 .collect()
         };
-        for tx in killers {
-            if tx.send(()).is_err() {
-                tracing::debug!("background task already exited before thread kill");
-            }
-        }
+        send_kills(killers, "background task already exited before thread kill");
     }
 
     /// Terminates every running background task during engine shutdown.
@@ -611,11 +612,7 @@ impl BackgroundTaskManager {
                 .filter_map(|e| e.kill_tx.take())
                 .collect()
         };
-        for tx in killers {
-            if tx.send(()).is_err() {
-                tracing::debug!("background task already exited before shutdown");
-            }
-        }
+        send_kills(killers, "background task already exited before shutdown");
     }
 
     /// Signals all running background tasks to stop and awaits supervisor completion up to
@@ -785,13 +782,11 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     };
 
     if was_promoted {
-        note_write(
-            "bg_task_upsert_done",
-            ctx.storage.upsert_background_task(final_record.clone()),
-        );
-        emit(
+        persist_and_emit(
+            &ctx.storage,
             &ctx.events_tx,
-            EngineEvent::BackgroundTaskUpdated { task: final_record },
+            "bg_task_upsert_done",
+            final_record,
         );
     }
     if ctx.done_tx.send(true).is_err() {

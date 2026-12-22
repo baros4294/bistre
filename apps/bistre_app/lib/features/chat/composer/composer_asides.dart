@@ -263,22 +263,26 @@ class _SideAnswerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final answer = ctrl.sideAnswer;
-    final height = MediaQuery.sizeOf(context).height;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final padV = MediaQuery.paddingOf(context).vertical;
-    final viewportCap = math.min(
-      420.0,
-      math.max(0.0, height - insetB - padV) * 0.38,
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final answer = controller.sideAnswer;
+    final availH = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).vertical,
     );
-    final maxBodyHeight = math.min(
-      MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
-      viewportCap,
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(1.0);
+    final viewportCap = math.min(
+      scale > 1.0 ? 480.0 : 420.0,
+      availH * math.min(0.62, 0.38 + math.max(0.0, scale - 1.0) * 0.24),
     );
     final compact = viewportCap < 96.0;
+    final maxBodyHeight = math.min(
+      scaler.scale(kSideAnswerMaxHeight),
+      viewportCap,
+    );
     final answerView = answer == null
         ? InkText.compact(
             l10n.t(L10nKey.composerSideAnswering),
@@ -286,9 +290,9 @@ class _SideAnswerCard extends StatelessWidget {
           )
         : MarkdownFolioView(
             markdown: answer,
-            onCopyCode: ctrl.copyCode,
-            onOpenLink: ctrl.openLink,
-            renderMath: ctrl.uiPrefs.renderMathFormulas,
+            onCopyCode: controller.copyCode,
+            onOpenLink: controller.openLink,
+            renderMath: controller.uiPrefs.renderMathFormulas,
           );
     final liveAnswer = Semantics(
       liveRegion: true,
@@ -305,7 +309,7 @@ class _SideAnswerCard extends StatelessWidget {
       children: [
         _buildHeader(theme, l10n, answer),
         InkText.caption(
-          ctrl.sideQuestion,
+          controller.sideQuestion,
           color: theme.inkSecondary,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
