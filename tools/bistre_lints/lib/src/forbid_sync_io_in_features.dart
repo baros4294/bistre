@@ -50,7 +50,6 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
     'apps/bistre_app/lib/main.dart',
     'apps/bistre_app/lib/platform/crash_recorder.dart',
     'apps/bistre_app/lib/platform/desktop_host.dart',
-    'apps/bistre_app/lib/platform/font_manager.dart',
     'apps/bistre_app/lib/platform/host_memory.dart',
   };
 
