@@ -54,7 +54,7 @@ class BistrePanelHeader extends StatelessWidget {
           l,
           const SizedBox(width: BistreSpacing.s8),
         ],
-        Expanded(child: heading),
+        heading.exp,
         if (badge case final b?) ...[
           if (badgeGap > 0) SizedBox(width: badgeGap),
           b,

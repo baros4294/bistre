@@ -275,7 +275,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final exchange = widget.exchange;
-    return (const EdgeInsetsDirectional.only(top: BistreSpacing.s12)).pad(
+    return BistreSpacing.only(t: BistreSpacing.s12).pad(
       widget.loading
           ? const SizedBox.shrink()
           : exchange == null
@@ -320,28 +320,27 @@ Widget _foldableCodeBlock(
 }) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
   children: [
-    Row(
-      children: [
-        InkText.label(l10n.t(title), isHeader: true).exp,
-        if (onCopy != null)
-          BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-            onPressed: () => onCopy(text),
-          ),
-        BistreIconButton(
-          icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 14,
-          expanded: open,
-          semanticsLabel: l10n.t(title),
-          onPressed: onToggle,
-        ),
-      ],
+    BistrePanelHeader(
+      title: l10n.t(title),
+      badge: onCopy == null
+          ? null
+          : BistreIconButton(
+              icon: BistreUiIcon.copy,
+              size: 13,
+              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              onPressed: () => onCopy(text),
+            ),
+      trailing: BistreIconButton(
+        icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+        size: 14,
+        expanded: open,
+        semanticsLabel: l10n.t(title),
+        onPressed: onToggle,
+      ),
     ),
     DisclosureReveal(
       open: open,
-      child: (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
+      child: BistreSpacing.only(t: BistreSpacing.s8).pad(
         FolioSurface(
           borderRadius: 8,
           child: InkText(text, role: InkTextRole.codeBlock),
@@ -534,10 +533,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           return const SizedBox(height: 48);
         }
         final data = snap.hasError ? null : snap.data;
-        if (data == null) {
-          return _note(theme, l10n.t(L10nKey.viewerNoPreview));
-        }
-        return _textPanel(theme, l10n, data.$1, cut: data.$2);
+        return data == null
+            ? _note(theme, l10n.t(L10nKey.viewerNoPreview))
+            : _textPanel(theme, l10n, data.$1, cut: data.$2);
       },
     );
   }
@@ -617,6 +615,7 @@ Widget _overlayModalFrame(
   onDismiss: onClose,
   reduceMotionOverride: reduceMotionOverride,
   child: GestureDetector(
+    excludeFromSemantics: true,
     onTap: () {},
     child: FolioSurface(
       tone: FolioTone.elevated,

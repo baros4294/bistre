@@ -1,28 +1,35 @@
-import 'dart:ui' show Tristate;
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/quill_input_helpers.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_skills_section.dart';
-import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
-import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
+import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
-import 'package:bistre_app/features/studio/chat_inspector_parts.dart';
-import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/design_fixtures.dart';
+import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'panel_header_semantics_suite.dart';
+
+Widget _focusBtn(FocusNode node, String label, VoidCallback onTap) =>
+    BistreInteractive(
+      focusNode: node,
+      semanticsLabel: label,
+      onTap: onTap,
+      builder: (_, _, _) => InkText(label),
+    );
 
 void main() {
   testWidgets(
@@ -289,240 +296,337 @@ void main() {
   );
 
   testWidgets(
-    'BistreModalDialog and InspectorDisclosureSection expose single-node header semantics',
+    'ChatTabStrip opens ContextMenuRegion via keyboard, executes Close other tabs, and moves focus to adjacent tab on close',
     (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        bool isHeader(String text) => tester
-            .getSemantics(find.text(text))
-            .getSemanticsData()
-            .flagsCollection
-            .isHeader;
-        int headerAncestors(String text) => tester
-            .widgetList<Semantics>(
-              find.ancestor(
-                of: find.text(text),
-                matching: find.byType(Semantics),
-              ),
-            )
-            .where((s) => s.properties.header ?? false)
-            .length;
-        await pumpFresh(
-          tester,
-          BistreModalDialog(
-            title: 'Dialog Heading',
-            closeLabel: 'Close',
-            onClose: () {},
-            reduceMotionOverride: true,
-            child: const InkText('Body copy'),
-          ),
-          size: const Size(900, 760),
-        );
-        expect(isHeader('Dialog Heading'), isTrue);
-        expect(headerAncestors('Dialog Heading'), 1);
-
-        var open = false;
-        await pumpFresh(
-          tester,
-          StatefulBuilder(
-            builder: (_, setState) => InspectorDisclosureSection(
-              label: 'Inspector Group',
-              open: open,
-              reduceMotionOverride: true,
-              onToggle: () => setState(() => open = !open),
-              child: const InkText('Body'),
-            ),
-          ),
-          size: const Size(480, 320),
-        );
-        final btn = find.descendant(
-          of: find.byType(InspectorDisclosureSection),
-          matching: find.byWidgetPredicate(
-            (w) => w is Semantics && (w.properties.button ?? false),
-          ),
-        );
-        final beforeFlags = tester
-            .getSemantics(btn)
-            .getSemanticsData()
-            .flagsCollection;
-        expect(beforeFlags.isButton, isTrue);
-        expect(beforeFlags.isExpanded, Tristate.isFalse);
-        expect(isHeader('Inspector Group'), isTrue);
-        await tester.tap(find.text('Inspector Group'));
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.createNewFolio(title: 'Tab Beta');
+        await ctrl.createNewFolio(title: 'Tab Gamma');
         await tester.pumpAndSettle();
-        final afterFlags = tester
-            .getSemantics(btn)
-            .getSemanticsData()
-            .flagsCollection;
-        expect(afterFlags.isExpanded, Tristate.isTrue);
-      } finally {
-        handle.dispose();
-      }
+        expect(ctrl.openTabs.length, 3);
+
+        // Focus middle tab ("Tab Beta") and close it via Close tab -> focus moves to adjacent live tab.
+        final tabStrip = find.byType(ChatTabStrip);
+        final betaDetector = find
+            .ancestor(
+              of: find.descendant(
+                of: tabStrip,
+                matching: find.text('Tab Beta'),
+              ),
+              matching: find.byType(FocusableActionDetector),
+            )
+            .first;
+        final betaNode = tester
+            .widget<FocusableActionDetector>(betaDetector)
+            .focusNode!;
+        betaNode.requestFocus();
+        await tester.pump();
+        expect(betaNode.hasFocus, isTrue);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(find.text(shell.t(L10nKey.shellCloseTab)), findsOneWidget);
+        expect(
+          find.text(shell.t(L10nKey.shellTabsCloseOthers)),
+          findsOneWidget,
+        );
+
+        // First entry is "Close tab": pressing Enter closes Tab Beta and moves focus to Tab Gamma.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 2);
+
+        final gammaDetector = find
+            .ancestor(
+              of: find.descendant(
+                of: tabStrip,
+                matching: find.text('Tab Gamma'),
+              ),
+              matching: find.byType(FocusableActionDetector),
+            )
+            .first;
+        final gammaNode = tester
+            .widget<FocusableActionDetector>(gammaDetector)
+            .focusNode!;
+        expect(gammaNode.hasFocus, isTrue);
+
+        // Open menu on focused Tab Gamma via ContextMenu key and trigger "Close other tabs".
+        await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 1);
+        expect(ctrl.openTabs.single.title, 'Tab Gamma');
+        expect(ctrl.activeThread?.title, 'Tab Gamma');
+        expect(find.byType(ChatTabStrip), findsOneWidget);
+      });
     },
   );
 
   testWidgets(
-    'TurnDetailsModal and AttachmentViewerModal emit single-node header semantics',
+    'BistreSlider paints unclipped keyboard-only dual-color focus ring in LTR and RTL',
     (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        bool isHeader(String text) => tester
-            .getSemantics(find.text(text))
-            .getSemanticsData()
-            .flagsCollection
-            .isHeader;
-        int headerAncestors(String text) => tester
-            .widgetList<Semantics>(
-              find.ancestor(
-                of: find.text(text),
-                matching: find.byType(Semantics),
-              ),
-            )
-            .where((s) => s.properties.header ?? false)
-            .length;
-        await withShell(tester, (shell) async {
-          final l10n = await pumpFresh(
-            tester,
-            TurnDetailsModal(
-              node: const EngineNode(
-                id: 'n1',
-                threadId: 't1',
-                role: 'assistant',
-                content: 'Reply',
-                createdAtMs: 0,
-                providerMetaJson: '{"model":"test-chat-model"}',
-              ),
-              controller: shell.controller,
-              onClose: () {},
-            ),
-            size: const Size(900, 760),
-          );
-          final detailsTitle = l10n.t(L10nKey.chatTurnDetails);
-          expect(isHeader(detailsTitle), isTrue);
-          expect(headerAncestors(detailsTitle), 1);
-          expect(isHeader(l10n.t(L10nKey.chatTurnRawMetadata)), isTrue);
-
-          await pumpFresh(
-            tester,
-            AttachmentViewerModal(
-              attachment: const ComposerAttachment(
-                id: 'att-1',
-                name: 'notes.txt',
-                mimeType: 'text/plain',
-                path: '',
-                sizeBytes: 128,
-                inlineReference: 'hello',
-              ),
-              reduceMotionOverride: true,
-              onClose: () {},
-            ),
-            size: const Size(900, 760),
-          );
-          expect(isHeader('notes.txt'), isTrue);
-          expect(headerAncestors('notes.txt'), 1);
-        });
-      } finally {
-        handle.dispose();
+      for (final preset in BistreThemePreset.presets) {
+        final t = preset.theme;
+        expect(
+          contrastOf(dualFocusHaloColor(t), t.accentBrass),
+          greaterThanOrEqualTo(3.0),
+        );
+        for (final bg in [t.bgCanvas, t.bgSurface, t.bgElevated]) {
+          expect(contrastOf(t.borderControl, bg), greaterThanOrEqualTo(3.0));
+        }
       }
+      final theme = BistreThemeData.resolve(isDark: true);
+      final sliderPaint = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is BistreSliderPainter,
+      );
+      BistreSliderPainter painterOf() =>
+          tester.widget<CustomPaint>(sliderPaint).painter!
+              as BistreSliderPainter;
+      for (final (locale, val) in const [
+        ('en', 0.0),
+        ('en', 100.0),
+        ('ar', 0.0),
+        ('ar', 100.0),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpThemed(
+          tester,
+          Shortcuts(
+            shortcuts: const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+            },
+            child: Actions(
+              actions: <Type, Action<Intent>>{
+                NextFocusIntent: NextFocusAction(),
+              },
+              child: FocusScope(
+                autofocus: true,
+                child: SizedBox(
+                  width: 220,
+                  child: BistreSlider(
+                    value: val,
+                    min: 0,
+                    max: 100,
+                    semanticsLabel: 'Limit',
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+          theme: theme,
+          locale: locale,
+          settle: true,
+        );
+        expect(painterOf().focusHaloColor, isNull);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        final p = painterOf();
+        expect(p.focusHaloColor, dualFocusHaloColor(theme));
+        expect(p.fillColor, theme.accentBrass);
+        final outerR =
+            8.0 * p.thumbScale + kDualFocusInnerWidth + kDualFocusOuterWidth;
+        final cx = p.thumbCenterXForWidth(220);
+        expect(cx - outerR, greaterThanOrEqualTo(0.0));
+        expect(cx + outerR, lessThanOrEqualTo(220.0));
+        expect(15.0 - outerR, greaterThanOrEqualTo(0.0));
+        expect(15.0 + outerR, lessThanOrEqualTo(30.0));
+      }
+
+      await pumpThemed(
+        tester,
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 200, child: FolioProgressBar(progress: 0.4)),
+            TaskCheckbox(checked: false),
+          ],
+        ),
+        theme: theme,
+        withOverlay: false,
+        settle: true,
+      );
+      Color borderOf(Type t) {
+        final f = find.descendant(
+          of: find.byType(t),
+          matching: find.byType(DecoratedBox),
+        );
+        final dec = tester.widget<DecoratedBox>(f.first).decoration;
+        return ((dec as BoxDecoration).border! as Border).top.color;
+      }
+
+      expect(borderOf(FolioProgressBar), theme.borderControl);
+      expect(borderOf(TaskCheckbox), theme.borderControl);
     },
   );
 
   testWidgets(
-    'Migrated popovers, subagent drawer header, and boot page expose header semantics',
+    'ContextMenuRegion opens via Shift+F10 and ContextMenu key, traps Tab/Shift+Tab, restores focus on Escape and action, and respects intentional focus transfer',
     (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        bool isHeader(String text) => tester
-            .getSemantics(
-              find.byWidgetPredicate((w) => w is InkText && w.data == text),
-            )
-            .getSemanticsData()
-            .flagsCollection
-            .isHeader;
-        await withShell(tester, (shell) async {
-          final l10n = await pumpFresh(
-            tester,
-            SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ContextBreakdownPanel(
-                    breakdown: const EngineContextBreakdown(
-                      totalSent: 1000,
-                      limitTokens: 10000,
-                      categories: [
-                        EngineContextCategory(
-                          kind: 'mcp_tools_not_sent',
-                          tokens: 200,
-                          sent: false,
-                        ),
-                      ],
-                    ),
-                    limitTokens: 10000,
-                    sessionSpendMicros: 0,
-                    uploadedFilesCount: 0,
-                    onClose: () {},
-                  ),
-                  const ContextNotSentSkillsSection(
-                    skillsState: [
-                      EngineSkillStateEntry(
-                        slug: 'alpha',
-                        name: 'alpha',
-                        description: 'Alpha skill',
-                        source: 'workspace',
-                        enabledGlobal: false,
-                        effectiveEnabled: false,
-                        loaded: false,
-                        notSent: true,
-                        readOnly: false,
-                        disableModelInvocation: false,
-                      ),
-                    ],
-                  ),
-                  SubagentDrawerHeader(
-                    run: const EngineAgentRun(
-                      id: 'r1',
-                      threadId: 't1',
-                      mode: 'act',
-                      status: 'running',
-                      stepIndex: 0,
-                      maxSteps: 4,
-                      unattendedPolicy: 'ask',
-                      lastHeartbeatMs: 0,
-                      costMicros: 0,
-                      createdAtMs: 0,
-                      updatedAtMs: 0,
-                    ),
-                    sendingControl: false,
-                    onControl: (_) async {},
-                    onClose: () {},
-                  ),
-                  BootFailedPage(
-                    onRetry: () {},
-                    bootDataDir: 'memory',
-                    isDesktopOverride: false,
-                  ),
-                  ComposerToolsControl(controller: shell.controller),
-                  const CostUnavailableButton(
-                    usage: NodeUsageMeta(modelId: 'test-chat-model'),
-                  ),
-                ],
-              ),
+      final triggerFocus = FocusNode(debugLabel: 'ctx_trigger');
+      final bgFocus = FocusNode(debugLabel: 'ctx_bg');
+      final targetFocus = FocusNode(debugLabel: 'ctx_target');
+      addTearDown(() {
+        triggerFocus.dispose();
+        bgFocus.dispose();
+        targetFocus.dispose();
+      });
+
+      var copyCount = 0;
+      await pumpThemed(
+        tester,
+        Column(
+          children: [
+            _focusBtn(bgFocus, 'Outside Button', () {}),
+            _focusBtn(targetFocus, 'Move Target', () {}),
+            ContextMenuRegion(
+              entries: <ContextMenuEntry>[
+                ContextMenuEntry(
+                  label: 'Copy',
+                  icon: BistreUiIcon.copy,
+                  onSelected: () => copyCount++,
+                ),
+                ContextMenuEntry(
+                  label: 'Focus Target',
+                  icon: BistreUiIcon.edit,
+                  onSelected: targetFocus.requestFocus,
+                ),
+              ],
+              child: _focusBtn(triggerFocus, 'Target Region', () {}),
             ),
-            size: const Size(1280, 900),
-          );
-          expect(isHeader(l10n.t(L10nKey.chatContextTitle)), isTrue);
-          expect(isHeader(l10n.t(L10nKey.chatContextNotSent)), isTrue);
-          expect(
-            isHeader(l10n.t(L10nKey.chatContextNotSentSkills, {'count': 1})),
-            isTrue,
-          );
-          expect(isHeader(l10n.t(L10nKey.subagentDrawerTitle)), isTrue);
-          expect(isHeader(l10n.t(L10nKey.bootFailed)), isTrue);
-        });
-      } finally {
-        handle.dispose();
-      }
+          ],
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      // Open via Shift+F10, trap Tab/Shift+Tab, dismiss via Escape.
+      triggerFocus.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Focus Target'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(bgFocus.hasFocus, isFalse);
+      expect(triggerFocus.hasFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsNothing);
+      expect(triggerFocus.hasFocus, isTrue);
+
+      // Open via ContextMenu key, select action without focus change -> restores to trigger.
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(copyCount, 1);
+      expect(triggerFocus.hasFocus, isTrue);
+
+      // Open again and select action that intentionally moves focus -> keeps new focus.
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(targetFocus.hasFocus, isTrue);
     },
   );
+
+  testWidgets(
+    'hidden MessageNavRail excludes offscreen controls from Tab traversal',
+    (tester) async {
+      final beforeFocus = FocusNode(debugLabel: 'before_rail');
+      final afterFocus = FocusNode(debugLabel: 'after_rail');
+      addTearDown(() {
+        beforeFocus.dispose();
+        afterFocus.dispose();
+      });
+
+      final nodes = <EngineNode>[
+        const EngineNode(
+          id: 'n-0',
+          threadId: 't-1',
+          role: 'user',
+          content: 'First',
+          createdAtMs: 1,
+        ),
+        const EngineNode(
+          id: 'n-1',
+          threadId: 't-1',
+          role: 'assistant',
+          content: 'Second',
+          createdAtMs: 2,
+        ),
+      ];
+
+      await pumpThemed(
+        tester,
+        Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
+            child: Column(
+              children: [
+                _focusBtn(beforeFocus, 'Before Rail', () {}),
+                MessageNavRail(
+                  nodes: nodes,
+                  visible: false,
+                  reduceMotionOverride: true,
+                  onJumpTop: () {},
+                  onJumpPrev: () {},
+                  onJumpNext: () {},
+                  onJumpLatest: () {},
+                  onJumpToIndex: (_) {},
+                ),
+                _focusBtn(afterFocus, 'After Rail', () {}),
+              ],
+            ),
+          ),
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      final railExcludeFocus = tester.widget<ExcludeFocus>(
+        find
+            .descendant(
+              of: find.byType(MessageNavRail),
+              matching: find.byType(ExcludeFocus),
+            )
+            .first,
+      );
+      expect(railExcludeFocus.excluding, isTrue);
+
+      beforeFocus.requestFocus();
+      await tester.pump();
+      expect(beforeFocus.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(afterFocus.hasFocus, isTrue);
+    },
+  );
+
+  registerPanelHeaderSemanticsTests();
 }

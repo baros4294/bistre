@@ -330,28 +330,27 @@ Widget buildInspectorProjectDropdown(
   EngineThread thread,
 ) {
   final selectedId = ctrl.projectOf(thread)?.id ?? '';
-  final options = <BistreDropdownOption<String>>[
-    BistreDropdownOption<String>(
-      value: '',
-      label: l10n.t(L10nKey.chatInspectorNoProject),
-    ),
-    for (final p in ctrl.projects)
-      BistreDropdownOption<String>(
-        value: p.id,
-        label: p.name,
-        leading: BistreUiIcon.folder.glyph(
-          13,
-          selectedId == p.id ? theme.accentBrass : theme.inkMuted,
-        ),
-      ),
-  ];
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
     children: [
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
-      const SizedBox(height: 6),
       BistreDropdown<String>(
-        options: options,
+        options: <BistreDropdownOption<String>>[
+          BistreDropdownOption<String>(
+            value: '',
+            label: l10n.t(L10nKey.chatInspectorNoProject),
+          ),
+          for (final p in ctrl.projects)
+            BistreDropdownOption<String>(
+              value: p.id,
+              label: p.name,
+              leading: BistreUiIcon.folder.glyph(
+                13,
+                selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+              ),
+            ),
+        ],
         selected: selectedId,
         semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
         alignStart: true,

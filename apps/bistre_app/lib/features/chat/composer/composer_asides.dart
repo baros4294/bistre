@@ -137,21 +137,18 @@ class ComposerQuoteBanner extends StatelessWidget {
           theme.bgSurface.withValues(alpha: 0.55),
           radius: const BorderRadius.vertical(top: Radius.circular(15)),
           child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
-            Row(
-              children: [
-                const BistreIcon.accent(BistreUiIcon.reply, size: 13),
-                const SizedBox(width: BistreSpacing.s8),
-                InkText.caption(
-                  l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
-                  color: theme.inkSecondary,
-                  singleLine: true,
-                ).exp,
-                bistreCloseButton(
-                  l10n.t(L10nKey.chatReplyClear),
-                  onClear,
-                  dimension: 24,
-                ),
-              ],
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
+              role: InkTextRole.captionMeta,
+              titleColor: theme.inkSecondary,
+              singleLine: true,
+              isHeader: false,
+              leading: const BistreIcon.accent(BistreUiIcon.reply, size: 13),
+              trailing: bistreCloseButton(
+                l10n.t(L10nKey.chatReplyClear),
+                onClear,
+                dimension: 24,
+              ),
             ),
           ),
         ),
@@ -166,27 +163,24 @@ class _SideAnswerCard extends StatelessWidget {
 
   final FolioController controller;
 
-  Widget _buildHeader(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String? answer,
-  ) => BistrePanelHeader(
-    title: l10n.t(L10nKey.composerSideTitle),
-    leading: const BistreIcon.accent(BistreUiIcon.chat, size: 13),
-    badge: answer == null
-        ? null
-        : BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-            onPressed: () => unawaited(controller.copyText(answer)),
-          ),
-    trailing: bistreCloseButton(
-      l10n.t(L10nKey.shellDismiss),
-      controller.dismissSideQuestion,
-    ),
-  );
+  Widget _buildHeader(BistreLocalizationController l10n, String? answer) =>
+      BistrePanelHeader(
+        title: l10n.t(L10nKey.composerSideTitle),
+        leading: const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+        badge: answer == null
+            ? null
+            : BistreIconButton(
+                icon: BistreUiIcon.copy,
+                size: 13,
+                dimension: 28,
+                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                onPressed: () => unawaited(controller.copyText(answer)),
+              ),
+        trailing: bistreCloseButton(
+          l10n.t(L10nKey.shellDismiss),
+          controller.dismissSideQuestion,
+        ),
+      );
 
   Widget _buildBody({
     required BistreThemeData theme,
@@ -216,11 +210,12 @@ class _SideAnswerCard extends StatelessWidget {
         if (compact) liveAnswer else liveAnswer.flexible,
       ],
     );
-    if (!compact) return content;
-    return ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgElevated,
-      child: content,
-    );
+    return compact
+        ? ScrollEdgeFade.singleChild(
+            fadeColor: theme.bgElevated,
+            child: content,
+          )
+        : content;
   }
 
   @override
@@ -240,7 +235,7 @@ class _SideAnswerCard extends StatelessWidget {
       MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
       viewportCap,
     );
-    final headerRow = _buildHeader(theme, l10n, answer);
+    final headerRow = _buildHeader(l10n, answer);
     final questionText = InkText.caption(
       ctrl.sideQuestion,
       color: theme.inkSecondary,
