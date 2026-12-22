@@ -455,6 +455,19 @@ List<Widget> buildComposerModelControls(
   ],
 ];
 
+/// Extracts the active `/` or `@` trigger prefix and query from composer [text].
+(String, String) parseComposerTrigger(String text) {
+  final trimmedStart = text.trimLeft();
+  if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
+    return ('/', trimmedStart.substring(1));
+  }
+  final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
+  if (match != null) {
+    return ('@', match.group(1) ?? '');
+  }
+  return ('', '');
+}
+
 /// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.
 Widget buildComposerContextGauge(
   FolioController ctrl, {
