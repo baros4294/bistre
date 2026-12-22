@@ -61,9 +61,7 @@ struct IntegrityShared {
 }
 
 impl IntegrityShared {
-    fn verify_on(&self, ro_conn: Connection, db_path: &Path) -> BistreResult<()> {
-        let res = verify_db_integrity(&ro_conn, db_path);
-        drop(ro_conn);
+    fn finish_verify(&self, res: BistreResult<()>) -> BistreResult<()> {
         match res {
             Ok(()) => {
                 self.verified.store(true, Ordering::Release);
@@ -282,12 +280,13 @@ impl PostBootState {
     fn transition_and_join(&self, next: PostBootSignal) {
         {
             let mut state = lock_or_recover(&self.signal.0, "post_boot_signal");
-            if *state == PostBootSignal::Waiting {
+            if *state == PostBootSignal::Waiting || next == PostBootSignal::Cancelled {
                 *state = next;
                 self.signal.1.notify_all();
             }
         }
-        if let Some(handle) = lock_or_recover(&self.thread, "post_boot_thread").take()
+        let mut guard = lock_or_recover(&self.thread, "post_boot_thread");
+        if let Some(handle) = guard.take()
             && handle.join().is_err()
         {
             tracing::error!("post-boot maintenance thread panicked");
@@ -324,6 +323,9 @@ fn run_post_boot_pass(
     if !has_task_logs && !need_deferred_integrity {
         return;
     }
+    if is_cancelled(signal) {
+        return;
+    }
     let Ok(ro_conn) = open_readonly_connection(db_path).inspect_err(|err| {
         tracing::warn!(
             key = err.key.as_key(),
@@ -332,27 +334,32 @@ fn run_post_boot_pass(
     }) else {
         return;
     };
-    if has_task_logs {
+    if has_task_logs && !is_cancelled(signal) {
         cleanup_orphaned_logs(&ro_conn, db_path);
     }
-    if need_deferred_integrity
-        && !is_cancelled(signal)
-        && shared.verify_on(ro_conn, db_path).is_ok()
-        && !is_cancelled(signal)
-    {
+    if !need_deferred_integrity || is_cancelled(signal) {
+        drop(ro_conn);
+        return;
+    }
+    let res = verify_db_integrity(&ro_conn, db_path);
+    drop(ro_conn);
+    if shared.finish_verify(res).is_ok() && !is_cancelled(signal) {
         persist_last_full_check_async(writer_tx, now_unix_ms());
     }
 }
 
 fn persist_last_full_check_async(writer_tx: &mpsc::SyncSender<WriterMessage>, now_ms: i64) {
     let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-    let task: crate::WriteTask = Box::new(move |conn| {
-        let res = record_full_integrity_verified_on(conn, now_ms).inspect_err(|err| {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "could not persist storage.last_full_integrity_check_ms"
-            );
-        });
+    let task: crate::WriteTask = Box::new(move |conn_slot| {
+        let res = match conn_slot.as_ref() {
+            Some(conn) => record_full_integrity_verified_on(conn, now_ms).inspect_err(|err| {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "could not persist storage.last_full_integrity_check_ms"
+                );
+            }),
+            None => Err(crate::writer_poisoned_error()),
+        };
         if reply_tx.send(res).is_err() {
             tracing::debug!("post-boot timestamp caller stopped waiting");
         }
@@ -390,8 +397,11 @@ impl StorageHandle {
     }
 
     pub fn verify_integrity_now(&self) -> BistreResult<()> {
-        let ro_conn = open_readonly_connection(&self.db_path)?;
-        self.post_boot.shared.verify_on(ro_conn, &self.db_path)?;
+        let res = {
+            let ro_conn = self.open_reader()?;
+            verify_db_integrity(&ro_conn, &self.db_path)
+        };
+        self.post_boot.shared.finish_verify(res)?;
         let now_ms = now_unix_ms();
         if let Err(err) = self.write(move |conn| record_full_integrity_verified_on(conn, now_ms)) {
             tracing::warn!(
