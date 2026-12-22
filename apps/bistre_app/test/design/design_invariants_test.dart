@@ -24,6 +24,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'control_contrast_cases.dart';
 
 void main() {
   test('dark theme code surface and localized duration formatting', () {
@@ -703,4 +704,6 @@ void main() {
       },
     );
   });
+
+  registerControlContrastCases();
 }
