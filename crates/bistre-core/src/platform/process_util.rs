@@ -180,30 +180,32 @@ pub fn spawn_detached_with_env(
         cmd.process_group(0);
         cmd
     };
-    let spawn_detached_cmd = |mut cmd: Command| -> std::io::Result<()> {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        cmd.spawn().map(drop)
-    };
-    #[cfg(windows)]
-    {
-        // Breaking away is refused inside a job that does not allow it; then start it plainly.
-        let mut cmd = build();
-        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
-        if spawn_detached_cmd(cmd).is_ok() {
-            return Ok(());
-        }
-        let mut cmd = build();
-        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-        spawn_detached_cmd(cmd)
+    spawn_detached_platform(build)
+}
+
+fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Audited detached spawn; containment would kill it with the window."
+    )]
+    cmd.spawn().map(drop)
+}
+
+#[cfg(windows)]
+fn spawn_detached_platform(build: impl Fn() -> Command) -> std::io::Result<()> {
+    let mut cmd = build();
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
+    if spawn_detached_cmd(cmd).is_ok() {
+        return Ok(());
     }
-    #[cfg(not(windows))]
-    {
-        // tokio reaps the exited child in the background, so it never lingers as a zombie.
-        spawn_detached_cmd(build())
-    }
+    let mut cmd = build();
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    spawn_detached_cmd(cmd)
+}
+
+#[cfg(not(windows))]
+fn spawn_detached_platform(build: impl Fn() -> Command) -> std::io::Result<()> {
+    spawn_detached_cmd(build())
 }
 
 /// Picks the platform shell for a command line.
@@ -334,7 +336,9 @@ pub async fn run_bounded_with_progress(
     let (mut child, containment) =
         spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "process_spawn"))?;
-    let (pid, out, err) = (child.id(), child.stdout.take(), child.stderr.take());
+    #[cfg(not(unix))]
+    let pid = child.id();
+    let (out, err) = (child.stdout.take(), child.stderr.take());
     let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
     let io_fut = async {
         tokio::join!(
@@ -350,12 +354,10 @@ pub async fn run_bounded_with_progress(
             stderr: stderr.map_err(wait_err)?,
         });
     }
-    if let Some(pid) = pid.filter(|_| !containment.kill_tree()) {
-        #[cfg(unix)]
-        kill_process_tree(pid);
-        #[cfg(not(unix))]
-        kill_process_tree(pid).await;
-    }
+    #[cfg(unix)]
+    terminate_timed_out_tree(&containment);
+    #[cfg(not(unix))]
+    terminate_timed_out_tree(&containment, pid).await;
     if child.kill().await.is_err() {
         tracing::debug!("timed-out child already exited before the final kill");
     }
@@ -365,11 +367,15 @@ pub async fn run_bounded_with_progress(
     ))
 }
 
-/// Best-effort kill of `pid` and all of its descendants (no `unsafe`, no extra crates).
 #[cfg(unix)]
-fn kill_process_tree(pid: u32) {
-    if !bistre_crypto::containment::kill_process_group(pid) {
-        tracing::debug!(pid, "process group already exited before kill_process_tree");
+fn terminate_timed_out_tree(containment: &ChildContainment) {
+    let _killed = containment.kill_tree();
+}
+
+#[cfg(not(unix))]
+async fn terminate_timed_out_tree(containment: &ChildContainment, pid: Option<u32>) {
+    if let Some(pid) = pid.filter(|_| !containment.kill_tree()) {
+        kill_process_tree(pid).await;
     }
 }
 

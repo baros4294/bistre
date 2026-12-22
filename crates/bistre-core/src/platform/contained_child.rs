@@ -192,41 +192,44 @@ pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(ContainedChild, Ch
 }
 
 /// Spawns `cmd` with explicit stdio piping and OS containment.
+#[cfg(windows)]
 pub fn spawn_contained_with_stdio(
     cmd: &mut Command,
     io_cfg: ContainedStdioConfig,
 ) -> std::io::Result<(ContainedChild, ChildContainment)> {
-    #[cfg(windows)]
-    {
-        let job = KillOnCloseJob::new();
-        let (mut spawned, assigned) = spawn_contained_windows_process(
-            cmd.as_std(),
-            io_cfg.0,
-            crate::process_util::CREATE_NO_WINDOW,
-            job.as_ref(),
-        )?;
-        if !assigned {
-            tracing::warn!("child process could not join a kill-on-close job object");
-        }
-        let child = ContainedChild {
-            stdin: spawned.stdin.take().map(tokio::fs::File::from_std),
-            stdout: spawned.stdout.take().map(tokio::fs::File::from_std),
-            stderr: spawned.stderr.take().map(tokio::fs::File::from_std),
-            inner: Arc::new(spawned),
-        };
-        Ok((
-            child,
-            ChildContainment {
-                job: assigned.then_some(job).flatten(),
-            },
-        ))
+    let job = KillOnCloseJob::new();
+    let (mut spawned, assigned) = spawn_contained_windows_process(
+        cmd.as_std(),
+        io_cfg.0,
+        crate::process_util::CREATE_NO_WINDOW,
+        job.as_ref(),
+    )?;
+    if !assigned {
+        tracing::warn!("child process could not join a kill-on-close job object");
     }
-    #[cfg(not(windows))]
-    {
-        let io = |p| if p { Stdio::piped() } else { Stdio::null() };
-        cmd.stdin(io(io_cfg.0[0]))
-            .stdout(io(io_cfg.0[1]))
-            .stderr(io(io_cfg.0[2]));
-        spawn_contained(cmd)
-    }
+    let child = ContainedChild {
+        stdin: spawned.stdin.take().map(tokio::fs::File::from_std),
+        stdout: spawned.stdout.take().map(tokio::fs::File::from_std),
+        stderr: spawned.stderr.take().map(tokio::fs::File::from_std),
+        inner: Arc::new(spawned),
+    };
+    Ok((
+        child,
+        ChildContainment {
+            job: assigned.then_some(job).flatten(),
+        },
+    ))
+}
+
+/// Spawns `cmd` with explicit stdio piping and OS containment.
+#[cfg(not(windows))]
+pub fn spawn_contained_with_stdio(
+    cmd: &mut Command,
+    io_cfg: ContainedStdioConfig,
+) -> std::io::Result<(ContainedChild, ChildContainment)> {
+    let io = |p| if p { Stdio::piped() } else { Stdio::null() };
+    cmd.stdin(io(io_cfg.0[0]))
+        .stdout(io(io_cfg.0[1]))
+        .stderr(io(io_cfg.0[2]));
+    spawn_contained(cmd)
 }

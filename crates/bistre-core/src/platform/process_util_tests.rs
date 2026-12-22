@@ -269,13 +269,14 @@ async fn capture_pipe_enforces_byte_cap_and_drains_remaining_stream()
 -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::AsyncReadExt as _;
 
-    let tail = vec![b'z'; 16 * 1024];
+    let tail = vec![b'z'; 32 * 1024];
     let mut reader = (&b"abcdef"[..]).chain(tail.as_slice());
     assert_eq!(
         capture_pipe(Some(&mut reader), None, 10).await?,
         b"abcdefzzzz"
     );
     assert_eq!(reader.read(&mut [0_u8; 1]).await?, 0);
+    assert!(spawn_detached_with_env(Path::new("/nonexistent-bistre-exe"), &[], &[]).is_err());
     Ok(())
 }
 
