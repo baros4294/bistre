@@ -583,3 +583,25 @@ fn anthropic_plain_json_thinking_and_mixed_content_blocks_stay_isolated() {
         None
     );
 }
+
+#[test]
+fn anthropic_delta_requires_both_frame_and_delta_type() {
+    use crate::wire_parse::{extract_sse_delta, extract_sse_thinking_delta};
+
+    let wrong_frame_type =
+        r#"{"type":"message_delta","delta":{"type":"text_delta","text":"ignored"}}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, wrong_frame_type),
+        None
+    );
+
+    let wrong_delta_type = r#"{"type":"content_block_delta","delta":{"type":"other_delta","text":"ignored","thinking":"ignored"}}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, wrong_delta_type),
+        None
+    );
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, wrong_delta_type),
+        None
+    );
+}
