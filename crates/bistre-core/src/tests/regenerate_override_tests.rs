@@ -19,6 +19,23 @@ fn sse_reply(text: &str) -> Scripted {
     Scripted::sse(format!("data: {chunk}\n\ndata: [DONE]\n\n"))
 }
 
+async fn append_user_msg(
+    chat: &crate::tests::wallet_flow_tests::PaidChat,
+    text: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(chat
+        .engine
+        .append_node(
+            chat.thread_id.clone(),
+            None,
+            NodeRole::User,
+            text.to_owned(),
+            None,
+        )
+        .await?
+        .id)
+}
+
 async fn wait_for_run_finish(
     rx: &mut broadcast::Receiver<EngineEvent>,
     thread_id: &str,
@@ -58,21 +75,12 @@ async fn regenerate_with_model_override_targets_override_and_preserves_thread_su
         )
         .await?;
 
-    let user = chat
-        .engine
-        .append_node(
-            chat.thread_id.clone(),
-            None,
-            NodeRole::User,
-            "compare models".to_owned(),
-            None,
-        )
-        .await?;
+    let user_id = append_user_msg(&chat, "compare models").await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
         .regenerate_reply_guided(
             chat.thread_id.clone(),
-            user.id.clone(),
+            user_id,
             String::new(),
             Some(alt.id.clone()),
             Some("test-reasoning-model".to_owned()),
@@ -166,23 +174,14 @@ async fn regenerate_with_unavailable_override_fails_closed_without_fallback() ->
             None,
         )
         .await?;
-    let user = chat
-        .engine
-        .append_node(
-            chat.thread_id.clone(),
-            None,
-            NodeRole::User,
-            "hello".to_owned(),
-            None,
-        )
-        .await?;
+    let user_id = append_user_msg(&chat, "hello").await?;
 
     for bad_provider in [disabled.id, unconfigured.id, "missing-provider".to_owned()] {
         let err = chat
             .engine
             .regenerate_reply_guided(
                 chat.thread_id.clone(),
-                user.id.clone(),
+                user_id.clone(),
                 String::new(),
                 Some(bad_provider),
                 Some("test-reasoning-model".to_owned()),
@@ -228,21 +227,12 @@ async fn regenerate_with_paid_override_enforces_wallet_shield() -> TestResult {
         .await?;
     set_daily_ceiling(&chat.engine, 0).await?;
 
-    let user = chat
-        .engine
-        .append_node(
-            chat.thread_id.clone(),
-            None,
-            NodeRole::User,
-            "budget check".to_owned(),
-            None,
-        )
-        .await?;
+    let user_id = append_user_msg(&chat, "budget check").await?;
     let err = chat
         .engine
         .regenerate_reply_guided(
             chat.thread_id.clone(),
-            user.id,
+            user_id,
             String::new(),
             Some(chat.provider_id.clone()),
             Some("test-chat-model".to_owned()),

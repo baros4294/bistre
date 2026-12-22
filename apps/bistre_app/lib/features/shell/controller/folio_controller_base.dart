@@ -94,6 +94,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
+  ValueNotifier<({String? subRunId, int rev})> get subagentTranscriptRevision =>
+      session.subagentTranscriptRevision;
   ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
 
   void reconcileStagedAttachments() {}
@@ -174,20 +176,18 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   void fail(Object error, {String? threadId}) {
     if (session.disposed) return;
-    final key = extractDiagKey(error);
-    final detail = extractDiagDetail(error);
+    final key = extractDiagKey(error), detail = extractDiagDetail(error);
     final reason = extractDiagReason(detail);
-    if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+    final inSettings = prefs.settingsOpen && (threadId?.isEmpty ?? true);
+    if (inSettings) {
       session.setSettingsDiagnostic(key, detail: detail, reason: reason);
-      recordUiLog('error', 'settings', '$key ($error)');
-      notify(StoreMask.session);
-      return;
+    } else {
+      final tid = threadId ?? threadStore.activeThread?.id;
+      session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
+      session.chatState.lastDiagnosticDetail = detail;
     }
-    final tid = threadId ?? threadStore.activeThread?.id;
-    session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
-    session.chatState.lastDiagnosticDetail = detail;
-    recordUiLog('error', 'action', '$key ($error)');
-    notify(StoreMask.sessionComposer);
+    recordUiLog('error', inSettings ? 'settings' : 'action', '$key ($error)');
+    notify(inSettings ? StoreMask.session : StoreMask.sessionComposer);
   }
 
   void clearSettingsDiagnostic() {

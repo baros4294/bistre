@@ -224,6 +224,11 @@ impl std::fmt::Debug for InProcessEngine {
     }
 }
 
+fn non_empty(s: &str) -> Option<&str> {
+    let t = s.trim();
+    (!t.is_empty()).then_some(t)
+}
+
 impl InProcessEngine {
     /// Opens the local SQLite WAL store and OS-backed `SecretVault` inside `data_dir`.
     /// `vault_key` seals the vault on Linux/Android (see [`vault_key::resolve_vault_key`]); Windows
@@ -450,13 +455,9 @@ impl InProcessEngine {
     fn select_provider_profile(
         &self,
         settings: &AppSettings,
-        default_models: &provider_prefs::DefaultModels,
+        default_models: &provider_prefs::DefaultModelsPrefs,
         pinned_provider_id: Option<&str>,
     ) -> BistreResult<(ProviderProfile, KeyRing)> {
-        fn non_empty(s: &str) -> Option<&str> {
-            let t = s.trim();
-            (!t.is_empty()).then_some(t)
-        }
         let profiles: Vec<ProviderProfile> = self
             .storage
             .list_providers()?
@@ -474,18 +475,13 @@ impl InProcessEngine {
             .or_else(|| non_empty(&default_models.global_provider_id))
             .or_else(|| non_empty(&settings.active_provider_id));
         let selected = requested_provider_id
-            .and_then(|pid| {
-                profiles
-                    .iter()
-                    .find(|p| p.id == pid && p.is_enabled)
-                    .cloned()
-            })
+            .and_then(|pid| profiles.iter().find(|p| p.id == pid && p.is_enabled))
             .or_else(|| {
                 profiles
                     .iter()
                     .find(|p| p.is_enabled && (!p.requires_api_key() || p.has_api_key))
-                    .cloned()
             })
+            .cloned()
             .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
         let api_key = self.load_key_ring(&selected.id)?;
         if selected.requires_api_key() && api_key.is_empty() {
@@ -501,10 +497,6 @@ impl InProcessEngine {
         assistant: Option<&AssistantRecord>,
         overrides: (Option<&str>, Option<&str>),
     ) -> BistreResult<(ProviderProfile, KeyRing, String, GenerationParams)> {
-        fn non_empty(s: &str) -> Option<&str> {
-            let t = s.trim();
-            (!t.is_empty()).then_some(t)
-        }
         let (explicit_provider, explicit_model) = (
             overrides.0.and_then(non_empty),
             overrides.1.and_then(non_empty),

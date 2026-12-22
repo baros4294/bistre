@@ -1,7 +1,35 @@
 import '../../../../bridge/bistre_engine.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
+import '../folio_controller_models.dart';
 
 typedef LiveRunRecord = ({String threadId, String nodeId, String? parentRunId});
+
+/// Argument names that say what a tool acts on, in the order they are tried.
+const List<String> _approvalTargetKeys = <String>[
+  'path',
+  'file',
+  'file_path',
+  'url',
+  'command',
+  'query',
+  'pattern',
+  'name',
+];
+
+/// One-line title of a tool waiting for approval: the tool and what it acts on
+/// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
+/// arguments name no target or are not a JSON object.
+String approvalSummary(String toolName, String argumentsJson) {
+  final decoded = tryDecodeJsonMap(argumentsJson);
+  if (decoded == null) return toolName;
+  for (final key in _approvalTargetKeys) {
+    final value = decoded[key];
+    if (value is String && value.trim().isNotEmpty) {
+      return '$toolName ${value.trim().split('\n').first}';
+    }
+  }
+  return toolName;
+}
 
 /// Merges active runs (`onlyActive: true`) with the bounded recent runs page (`A-012`).
 List<EngineAgentRun> mergeActiveAndRecentAgentRuns(
@@ -80,14 +108,11 @@ bool isToolActivityEntryTerminal(
   List<ToolActivityEntry>? rows,
   String runId,
   String callId,
-) {
-  if (rows == null) return false;
-  for (final row in rows) {
-    if (row.id == callId &&
-        (runId.isEmpty || row.runId == runId) &&
-        row.status != 'awaiting_approval') {
-      return true;
-    }
-  }
-  return false;
-}
+) =>
+    rows?.any(
+      (r) =>
+          r.id == callId &&
+          (runId.isEmpty || r.runId == runId) &&
+          r.status != 'awaiting_approval',
+    ) ??
+    false;

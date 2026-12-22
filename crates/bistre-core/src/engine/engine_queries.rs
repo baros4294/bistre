@@ -190,13 +190,11 @@ impl InProcessEngine {
         if crate::net::is_loopback_url(&provider.base_url) {
             return Ok(());
         }
-        let Some(ceiling) = settings.wallet_daily_ceiling_micros else {
-            return Ok(());
-        };
-        if self
-            .storage
-            .sum_wallet_spend_since_micros(crate::utc_day_start_unix_ms())?
-            >= ceiling
+        if let Some(ceiling) = settings.wallet_daily_ceiling_micros
+            && self
+                .storage
+                .sum_wallet_spend_since_micros(crate::utc_day_start_unix_ms())?
+                >= ceiling
         {
             return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
         }
