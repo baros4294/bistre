@@ -164,28 +164,20 @@ impl StorageHandle {
         status: String,
         purpose: SpendPurpose,
     ) -> BistreResult<()> {
-        let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
-        let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
-        let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    id,
-                    thread_id,
-                    provider_id,
-                    model_id,
-                    cost.as_micros(),
-                    in_tok,
-                    out_tok,
-                    status,
-                    now,
-                    purpose.as_str()
-                ],
+            record_wallet_entry_on_conn(
+                conn,
+                thread_id.as_deref(),
+                &provider_id,
+                &model_id,
+                cost,
+                input_tokens,
+                output_tokens,
+                &status,
+                purpose,
+                now,
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
         })
     }
 
@@ -273,47 +265,16 @@ impl StorageHandle {
         output_tokens: u64,
         status: String,
     ) -> BistreResult<()> {
-        let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
-        let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
-        let clean_req = request_id
-            .map(|r| r.trim().to_owned())
-            .filter(|r| !r.is_empty());
         self.write_tx(move |tx| {
-            if let Some(ref req_id) = clean_req
-                && crate::durability::query_exists(
-                    tx,
-                    "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-                    req_id,
-                )?
-            {
-                tx.execute(
-                    "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
-                    [&reservation_id],
-                )
-                .map_err(map_sqlite_err)?;
-                return Ok(());
-            }
-            let changed = tx
-                .execute(
-                    "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
-                    params![
-                        reservation_id,
-                        clean_req,
-                        cost.as_micros(),
-                        in_tok,
-                        out_tok,
-                        status
-                    ],
-                )
-                .map_err(map_sqlite_err)?;
-            if changed == 1 {
-                Ok(())
-            } else {
-                Err(BistreError::with_detail(
-                    DiagnosticKey::StorageNotFound,
-                    "wallet_reservation",
-                ))
-            }
+            settle_wallet_reservation_on_tx(
+                tx,
+                &reservation_id,
+                request_id.as_deref(),
+                cost,
+                input_tokens,
+                output_tokens,
+                &status,
+            )
         })
     }
 
@@ -390,4 +351,95 @@ pub(crate) fn thread_spend_micros_on(
         "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
         [thread_id],
     )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit atomic ledger fields shared by standalone and turn-commit transactions."
+)]
+pub(crate) fn record_wallet_entry_on_conn(
+    conn: &rusqlite::Connection,
+    thread_id: Option<&str>,
+    provider_id: &str,
+    model_id: &str,
+    cost: MoneyMicros,
+    input_tokens: u64,
+    output_tokens: u64,
+    status: &str,
+    purpose: SpendPurpose,
+    now_ms: i64,
+) -> BistreResult<()> {
+    let id = Uuid::now_v7().to_string();
+    let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
+    let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
+    conn.execute(
+        "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            id,
+            thread_id,
+            provider_id,
+            model_id,
+            cost.as_micros(),
+            in_tok,
+            out_tok,
+            status,
+            now_ms,
+            purpose.as_str()
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Shared reservation settlement helper used inside single-tx turn commits."
+)]
+pub(crate) fn settle_wallet_reservation_on_tx(
+    tx: &rusqlite::Transaction<'_>,
+    reservation_id: &str,
+    request_id: Option<&str>,
+    cost: MoneyMicros,
+    input_tokens: u64,
+    output_tokens: u64,
+    status: &str,
+) -> BistreResult<()> {
+    let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
+    let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
+    let clean_req = request_id.map(str::trim).filter(|r| !r.is_empty());
+    if let Some(req_id) = clean_req
+        && crate::durability::query_exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+            req_id,
+        )?
+    {
+        tx.execute(
+            "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
+            [reservation_id],
+        )
+        .map_err(map_sqlite_err)?;
+        return Ok(());
+    }
+    let changed = tx
+        .execute(
+            "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
+            params![
+                reservation_id,
+                clean_req,
+                cost.as_micros(),
+                in_tok,
+                out_tok,
+                status
+            ],
+        )
+        .map_err(map_sqlite_err)?;
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(BistreError::with_detail(
+            DiagnosticKey::StorageNotFound,
+            "wallet_reservation",
+        ))
+    }
 }

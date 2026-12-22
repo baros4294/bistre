@@ -413,6 +413,27 @@ pub(crate) async fn gc_expired_subagent_worktrees(
         .await
 }
 
+pub(crate) use super::control::{finish_subagent_worktree, record_subagent_worktree};
+
+/// Spawns bounded boot-time GC for expired subagent worktrees (`24h` TTL) when running inside a
+/// Tokio runtime. Protects active, `Stopped`, and `ConflictPreserved` runs and ignores `cron-worktrees/`.
+pub(crate) fn spawn_startup_worktree_gc(storage: std::sync::Arc<StorageHandle>, data_dir: PathBuf) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    handle.spawn(async move {
+        match gc_expired_subagent_worktrees(&storage, &data_dir, Duration::from_hours(24)).await {
+            Ok(pruned) if pruned > 0 => {
+                tracing::info!(pruned, "pruned expired subagent worktrees on boot");
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "boot subagent worktree GC failed");
+            }
+        }
+    });
+}
+
 fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age: Duration) -> u32 {
     let Ok(entries) = std::fs::read_dir(wt_dir) else {
         return 0;

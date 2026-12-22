@@ -1,0 +1,300 @@
+//! Deterministic failpoint tests for unified atomic turn commits, manual-continue commits,
+//! and streaming WAL backpressure recovery.
+
+use bistre_protocol::{
+    MoneyMicros, NodeRole, RunStatus, SpendPurpose, ThreadMode, UnattendedPolicy,
+};
+use bistre_storage::failpoints::{FailAction, FailpointScope};
+use bistre_storage::wal_maintenance::{
+    ChunkKind, StagedChunkWrite, StreamingWalCheckpointer, WAL_FLUSH_BYTES_HARD,
+};
+use bistre_storage::{
+    AtomicAssistantCommit, AtomicManualContinueCommit, AtomicRunCompletion, AtomicTurnFinalization,
+    AtomicWalletSettlement, CreateAgentRunParams, StorageHandle,
+};
+use tempfile::tempdir;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn seed_run_with_reservation(
+    storage: &StorageHandle,
+) -> Result<(String, String, String, String), Box<dyn std::error::Error>> {
+    let thread = storage.create_thread(None, "Crash Test", ThreadMode::Act, None, None)?;
+    let user = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Explain atomicity".to_owned(),
+        None,
+    )?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(user.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    storage.append_agent_run_chunks(vec![StagedChunkWrite {
+        run_id: run.id.clone(),
+        kind: ChunkKind::Text,
+        seq: 0,
+        payload: "streamed-partial".to_owned(),
+    }])?;
+    let res_id = storage.reserve_wallet_spend_with_chat_cap(
+        Some(thread.id.clone()),
+        "openai".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(5_000),
+        Some(MoneyMicros::from_micros(100_000)),
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    Ok((thread.id, user.id, run.id, res_id))
+}
+
+#[test]
+fn failpoint_before_atomic_turn_commit_rolls_back_and_recovers_cleanly() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("before_commit.sqlite"))?;
+    let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
+
+    {
+        let mut fp = FailpointScope::new();
+        fp.arm_once("turn_commit_before_commit", FailAction::Error, 0);
+        let res = storage.commit_assistant_turn_atomic(AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            content: "full assistant reply".to_owned(),
+            provider_meta_json: Some(r#"{"request_id":"req-1"}"#.to_owned()),
+            created_at_ms: 1_000,
+            finalization: AtomicTurnFinalization {
+                run_completion: Some(AtomicRunCompletion {
+                    status: RunStatus::Completed,
+                    step_index: 1,
+                    cost_micros: MoneyMicros::from_micros(1_200),
+                    error_key: None,
+                }),
+                wallet_settlement: Some(AtomicWalletSettlement::SettleReservation {
+                    reservation_id: res_id,
+                    request_id: Some("req-1".to_owned()),
+                    cost: MoneyMicros::from_micros(1_200),
+                    input_tokens: 100,
+                    output_tokens: 50,
+                    status: "settled".to_owned(),
+                }),
+                log_events: true,
+            },
+        });
+        assert!(res.is_err());
+    }
+
+    // Nothing committed: active head is still the user node, run is still Running with WAL chunks.
+    let thread = storage.get_thread(&thread_id)?.ok_or("missing thread")?;
+    assert_eq!(
+        thread.active_head_node_id.as_deref(),
+        Some(user_id.as_str())
+    );
+    let branch = storage.list_branch(&thread_id, &user_id)?;
+    assert_eq!(branch.len(), 1);
+
+    // Boot recovery marks the run Failed with hydrated WAL text and releases the unsettled reservation.
+    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch.recovered_runs.len(), 1);
+    let rec = batch
+        .recovered_runs
+        .first()
+        .ok_or("missing recovered run")?;
+    assert_eq!(rec.status, RunStatus::Failed);
+    assert_eq!(rec.partial_text_buffer, "streamed-partial");
+    assert_eq!(storage.release_all_wallet_reservations()?, 1);
+    assert_eq!(storage.sum_wallet_spend_micros()?, MoneyMicros::ZERO);
+    let _stats = storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("after_commit.sqlite"))?;
+    let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
+
+    {
+        let mut fp = FailpointScope::new();
+        fp.arm_once("turn_commit_after_commit", FailAction::Error, 0);
+        let res = storage.commit_assistant_turn_atomic(AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            content: "committed assistant reply".to_owned(),
+            provider_meta_json: Some(r#"{"request_id":"req-2"}"#.to_owned()),
+            created_at_ms: 2_000,
+            finalization: AtomicTurnFinalization {
+                run_completion: Some(AtomicRunCompletion {
+                    status: RunStatus::Completed,
+                    step_index: 1,
+                    cost_micros: MoneyMicros::from_micros(2_500),
+                    error_key: None,
+                }),
+                wallet_settlement: Some(AtomicWalletSettlement::SettleReservation {
+                    reservation_id: res_id,
+                    request_id: Some("req-2".to_owned()),
+                    cost: MoneyMicros::from_micros(2_500),
+                    input_tokens: 120,
+                    output_tokens: 80,
+                    status: "settled".to_owned(),
+                }),
+                log_events: true,
+            },
+        });
+        assert!(res.is_err());
+    }
+
+    // Boot recovery sees the run is ALREADY Completed and the wallet is ALREADY settled.
+    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch.recovered_runs.len(), 0);
+    assert_eq!(storage.release_all_wallet_reservations()?, 0);
+
+    let run = storage.get_agent_run(&run_id)?.ok_or("missing run")?;
+    assert_eq!(run.status, RunStatus::Completed);
+    assert_eq!(run.partial_text_buffer, "");
+    assert_eq!(run.cost_micros, MoneyMicros::from_micros(2_500));
+    assert_eq!(
+        storage.thread_spend_micros(&thread_id)?,
+        MoneyMicros::from_micros(2_500)
+    );
+    let head = storage
+        .get_thread(&thread_id)?
+        .and_then(|t| t.active_head_node_id)
+        .ok_or("missing head")?;
+    assert_ne!(head, user_id);
+    let events = storage.read_engine_events_after(0, 20)?;
+    assert!(events.len() >= 2);
+    let _stats = storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn manual_continue_atomic_commit_unifies_run_status_and_wallet_settlement() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("manual_continue.sqlite"))?;
+    let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
+    let initial = storage.append_node(
+        thread_id.clone(),
+        Some(user_id.clone()),
+        NodeRole::Assistant,
+        "part 1".to_owned(),
+        None,
+    )?;
+
+    let committed = storage.commit_manual_continue_turn_atomic(AtomicManualContinueCommit {
+        run_id: run_id.clone(),
+        thread_id: thread_id.clone(),
+        source_node_id: initial.id.clone(),
+        parent_id: user_id,
+        content: "part 1 + part 2".to_owned(),
+        provider_meta_json: Some(r#"{"request_id":"req-mc"}"#.to_owned()),
+        created_at_ms: 3_000,
+        finalization: AtomicTurnFinalization {
+            run_completion: Some(AtomicRunCompletion {
+                status: RunStatus::Completed,
+                step_index: 2,
+                cost_micros: MoneyMicros::from_micros(900),
+                error_key: None,
+            }),
+            wallet_settlement: Some(AtomicWalletSettlement::SettleReservation {
+                reservation_id: res_id,
+                request_id: Some("req-mc".to_owned()),
+                cost: MoneyMicros::from_micros(900),
+                input_tokens: 40,
+                output_tokens: 30,
+                status: "settled".to_owned(),
+            }),
+            log_events: true,
+        },
+    })?;
+    assert_eq!(committed.node.id, initial.id);
+    assert_eq!(committed.node.content, "part 1 + part 2");
+    assert_eq!(
+        committed.run.as_ref().map(|r| r.status),
+        Some(RunStatus::Completed)
+    );
+    assert_eq!(
+        storage
+            .recover_interrupted_runs_atomic(&[])?
+            .recovered_runs
+            .len(),
+        0
+    );
+    assert_eq!(
+        storage.thread_spend_micros(&thread_id)?,
+        MoneyMicros::from_micros(900)
+    );
+    let _stats = storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn wal_backpressure_restages_and_recovers_100_percent_without_sequence_gaps() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("wal_backpressure.sqlite"))?;
+    let thread = storage.create_thread(None, "WAL Backpressure", ThreadMode::Act, None, None)?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id,
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+
+    let mut ck = StreamingWalCheckpointer::default();
+    let mut expected = String::new();
+    let mut fp = FailpointScope::new();
+    // Saturate the queued writer for the first 3 flush attempts.
+    fp.arm("wal_queue_full", FailAction::Hit, 0, Some(3));
+
+    for i in 0_u32..40 {
+        let piece = format!("[chunk-{i:02}:{}]", "a".repeat(2_000));
+        expected.push_str(&piece);
+        let ts = f64::from(i) * 300.0;
+        let (_, batch) = ck.on_chunk(&run.id, ChunkKind::Text, &piece, ts);
+        if !batch.is_empty() && !storage.append_agent_run_chunks_queued(batch.clone())? {
+            ck.restage_batch(batch, ts);
+            if ck.total_unsaved_bytes() >= WAL_FLUSH_BYTES_HARD {
+                let hard = ck.drain_all(ts);
+                storage.append_agent_run_chunks(hard)?;
+            }
+        }
+    }
+    let (_, tail) = ck.finish(&run.id, ChunkKind::Text, 20_000.0);
+    if !tail.is_empty() {
+        storage.append_agent_run_chunks(tail)?;
+    }
+    assert_eq!(fp.hit_count("wal_queue_full"), 3);
+    drop(fp);
+
+    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch.recovered_runs.len(), 1);
+    let rec = batch.recovered_runs.first().ok_or("missing run")?;
+    assert_eq!(rec.partial_text_buffer, expected);
+
+    // Verify contiguous 0..N sequence numbers with zero gaps in SQLite.
+    let conn = rusqlite::Connection::open(storage.db_path())?;
+    let mut stmt = conn.prepare(
+        "SELECT seq FROM agent_run_chunks WHERE run_id = ?1 AND kind = 'text' ORDER BY seq ASC",
+    )?;
+    let seqs: Vec<i64> = stmt
+        .query_map([&run.id], |r| r.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_ne!(seqs.len(), 0);
+    for (idx, seq) in seqs.iter().enumerate() {
+        assert_eq!(*seq, i64::try_from(idx)?);
+    }
+    let _stats = storage.shutdown()?;
+    Ok(())
+}

@@ -121,39 +121,36 @@ pub(crate) struct AsyncSubagentGuard {
 }
 
 impl AsyncSubagentGuard {
-    /// Completes the async subagent, decrementing `active_subagents`, queuing `wakeup`, and notifying.
-    pub(crate) fn finish_with_wakeup(mut self, wakeup: CompletedWakeup) {
-        self.active = false;
+    fn release(&mut self, wakeup: Option<CompletedWakeup>, label: &'static str) {
+        if !core::mem::replace(&mut self.active, false) {
+            return;
+        }
         let notify = {
-            let mut guard = lock_or_recover(&self.state, "bg_subagent_done");
+            let mut guard = lock_or_recover(&self.state, label);
             decrement_subagent_count(&mut guard, &self.thread_id);
-            guard
-                .wakeups
-                .entry(self.thread_id.clone())
-                .or_default()
-                .push(wakeup);
+            if let Some(w) = wakeup {
+                guard
+                    .wakeups
+                    .entry(self.thread_id.clone())
+                    .or_default()
+                    .push(w);
+            }
             guard.notifiers.get(&self.thread_id).cloned()
         };
         if let Some(n) = notify {
             n.notify_one();
         }
     }
+
+    /// Completes the async subagent, decrementing `active_subagents`, queuing `wakeup`, and notifying.
+    pub(crate) fn finish_with_wakeup(mut self, wakeup: CompletedWakeup) {
+        self.release(Some(wakeup), "bg_subagent_done");
+    }
 }
 
 impl Drop for AsyncSubagentGuard {
     fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        self.active = false;
-        let notify = {
-            let mut guard = lock_or_recover(&self.state, "bg_subagent_drop");
-            decrement_subagent_count(&mut guard, &self.thread_id);
-            guard.notifiers.get(&self.thread_id).cloned()
-        };
-        if let Some(n) = notify {
-            n.notify_one();
-        }
+        self.release(None, "bg_subagent_drop");
     }
 }
 
@@ -216,25 +213,31 @@ impl BackgroundTaskManager {
 
     /// Whether `thread_id` has any running non-daemon shell tasks or async subagents.
     pub(crate) fn has_active_non_daemon_tasks(&self, thread_id: &str) -> bool {
-        let guard = lock_or_recover(&self.state, "bg_tasks_active");
-        let shell_active = guard
-            .tasks
+        let g = lock_or_recover(&self.state, "bg_tasks_active");
+        g.tasks
             .values()
-            .any(|t| t.thread_id == thread_id && !t.is_daemon);
-        let sub_active = guard.active_subagents.get(thread_id).copied().unwrap_or(0) > 0;
-        shell_active || sub_active
+            .any(|t| t.thread_id == thread_id && !t.is_daemon)
+            || g.active_subagents.get(thread_id).copied().unwrap_or(0) > 0
     }
 
     /// Whether `thread_id` has any live or persisted background tasks (used to gate `task_control`).
     pub(crate) fn has_any_tasks(&self, thread_id: &str) -> bool {
-        let live = {
-            let guard = lock_or_recover(&self.state, "bg_tasks_any");
-            guard.tasks.values().any(|t| t.thread_id == thread_id)
-        };
+        let live = lock_or_recover(&self.state, "bg_tasks_any")
+            .tasks
+            .values()
+            .any(|t| t.thread_id == thread_id);
         live || self
             .storage
             .list_background_tasks(Some(thread_id), 1)
             .is_ok_and(|rows| !rows.is_empty())
+    }
+
+    /// Whether `thread_id` has completed background wakeups waiting to be drained.
+    pub(crate) fn has_pending_wakeups(&self, thread_id: &str) -> bool {
+        lock_or_recover(&self.state, "bg_tasks_peek_wakeups")
+            .wakeups
+            .get(thread_id)
+            .is_some_and(|w| !w.is_empty())
     }
 
     /// Drains all completed background wakeups queued for `thread_id`.

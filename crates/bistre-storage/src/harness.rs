@@ -15,7 +15,7 @@ use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-const AGENT_RUN_SELECT: &str =
+pub(crate) const AGENT_RUN_SELECT: &str =
     "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
     unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
     partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,

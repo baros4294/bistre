@@ -13,7 +13,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status ON agent_runs(thread_id,
 CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes(thread_id, parent_id);
 ";
 
-pub(crate) const WAL_FLUSH_BYTES_HARD: usize = 65_536;
+pub const WAL_FLUSH_BYTES_HARD: usize = 65_536;
 pub(crate) const WAL_FLUSH_BYTES_SAFE: usize = 1_024;
 pub(crate) const WAL_FLUSH_AGE_MS_THRESHOLD: f64 = 235.0;
 pub(crate) const WAL_TICK_AGE_MS_THRESHOLD: f64 = 200.0;
@@ -208,6 +208,73 @@ impl StreamingWalCheckpointer {
         self.unsaved_bytes.remove(&key);
         self.first_unsaved_ms.remove(&key);
         (tail, batch)
+    }
+
+    /// Re-stages a batch rejected by a saturated writer queue at the front of each stream's
+    /// buffer in sequence order, preserving contiguity and restoring unsaved byte totals.
+    pub fn restage_batch(&mut self, batch: Vec<StagedChunkWrite>, ts_ms: f64) {
+        let mut grouped: HashMap<StreamKey, Vec<String>> = HashMap::new();
+        for item in batch {
+            let key = (item.run_id, item.kind);
+            if !item.payload.is_empty() {
+                grouped.entry(key.clone()).or_default().push(item.payload);
+            }
+            let cur_seq = self.next_seq.get(&key).copied().unwrap_or(0);
+            self.next_seq.insert(key, cur_seq.saturating_sub(1));
+        }
+        for (key, mut restaged) in grouped {
+            let added_bytes: usize = restaged.iter().map(String::len).sum();
+            let existing = self.unsaved.remove(&key).unwrap_or_default();
+            restaged.extend(existing);
+            self.unsaved.insert(key.clone(), restaged);
+            let prev = self.unsaved_bytes.get(&key).copied().unwrap_or(0);
+            self.unsaved_bytes
+                .insert(key.clone(), prev.saturating_add(added_bytes));
+            self.first_unsaved_ms
+                .entry(key)
+                .and_modify(|prev_ts| *prev_ts = prev_ts.min(ts_ms))
+                .or_insert(ts_ms);
+        }
+    }
+
+    /// Returns total unsaved bytes across all tracked streams.
+    #[must_use]
+    pub fn total_unsaved_bytes(&self) -> usize {
+        self.unsaved_bytes
+            .values()
+            .copied()
+            .fold(0_usize, usize::saturating_add)
+    }
+
+    /// Forces every stream with unsaved bytes into a flush batch (used for hard-threshold
+    /// blocking fallback under writer queue saturation).
+    pub fn drain_all(&mut self, _ts_ms: f64) -> Vec<StagedChunkWrite> {
+        let keys: Vec<StreamKey> = self
+            .unsaved_bytes
+            .iter()
+            .filter(|&(_, &b)| b > 0)
+            .map(|(k, _)| k.clone())
+            .collect();
+        let mut batch = Vec::new();
+        for key in keys {
+            let chunks = self.unsaved.remove(&key);
+            self.unsaved_bytes.insert(key.clone(), 0);
+            self.first_unsaved_ms.remove(&key);
+            if let Some(parts) = chunks {
+                let payload = parts.concat();
+                if !payload.is_empty() {
+                    let seq = self.next_seq.get(&key).copied().unwrap_or(0);
+                    self.next_seq.insert(key.clone(), seq.saturating_add(1));
+                    batch.push(StagedChunkWrite {
+                        run_id: key.0,
+                        kind: key.1,
+                        seq,
+                        payload,
+                    });
+                }
+            }
+        }
+        batch
     }
 }
 

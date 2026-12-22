@@ -8,7 +8,7 @@ use std::time::Instant;
 use bistre_protocol::{
     BistreError, BistreResult, SpendPurpose, TrustPreset, UsageMetrics, lock_or_recover,
 };
-use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite};
+use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYTES_HARD};
 
 use super::engine_runs::{DurableRun, PreparedStep, StreamErrOutcome};
 use crate::continuation::{IncompleteReason, classify_incomplete};
@@ -94,11 +94,49 @@ impl DurableRun<'_> {
         }
     }
 
-    fn queue_wal_batch(&self, batch: Vec<StagedChunkWrite>) {
-        if !batch.is_empty()
-            && let Err(err) = self.storage.append_agent_run_chunks_queued(batch)
-        {
-            note_write::<()>("agent_run_chunks", Err(err));
+    fn queue_wal_batch(&self, batch: Vec<StagedChunkWrite>, ts_ms: f64) {
+        if batch.is_empty() {
+            return;
+        }
+        match self.storage.append_agent_run_chunks_queued(batch.clone()) {
+            Ok(true) => {}
+            Ok(false) => {
+                let should_warn = {
+                    let mut last =
+                        lock_or_recover(&self.last_wal_backpressure_warn, "wal_backpressure_warn");
+                    let now = Instant::now();
+                    let due = last.is_none_or(|prev| now.duration_since(prev).as_secs() >= 5);
+                    if due {
+                        *last = Some(now);
+                    }
+                    due
+                };
+                if should_warn {
+                    tracing::warn!(
+                        run_id = self.run_id,
+                        chunks = batch.len(),
+                        "sqlite writer queue full; re-staging streaming WAL batch"
+                    );
+                }
+                let hard_batch = {
+                    let mut ck = lock_or_recover(&self.wal_ck, "wal_checkpointer");
+                    ck.restage_batch(batch, ts_ms);
+                    if ck.total_unsaved_bytes() >= WAL_FLUSH_BYTES_HARD {
+                        ck.drain_all(ts_ms)
+                    } else {
+                        Vec::new()
+                    }
+                };
+                if !hard_batch.is_empty() {
+                    note_write(
+                        "agent_run_chunks_blocking_fallback",
+                        self.storage.append_agent_run_chunks(hard_batch),
+                    );
+                }
+            }
+            Err(err) => {
+                note_write::<()>("agent_run_chunks", Err(err));
+            }
         }
     }
 
@@ -110,7 +148,7 @@ impl DurableRun<'_> {
             lock_or_recover(dest, "pending_chunk").push_str(normalized.as_ref());
             batch
         };
-        self.queue_wal_batch(batch);
+        self.queue_wal_batch(batch, ts_ms);
     }
 
     fn flush_stream_frame(&self, pending_delta: &Mutex<String>, pending_thinking: &Mutex<String>) {
@@ -130,7 +168,7 @@ impl DurableRun<'_> {
         }
         let tick_ms = self.run_started.elapsed().as_secs_f64() * 1_000.0;
         let batch = lock_or_recover(&self.wal_ck, "wal_checkpointer").on_tick(tick_ms);
-        self.queue_wal_batch(batch);
+        self.queue_wal_batch(batch, tick_ms);
     }
 
     async fn flush_wal_tail(
@@ -344,6 +382,8 @@ impl DurableRun<'_> {
                 &mut partial,
                 manual_src.as_deref(),
                 true,
+                None,
+                None,
             ) {
                 self.current_parent_id = saved_id;
             }
@@ -401,6 +441,11 @@ impl DurableRun<'_> {
             },
         );
         let manual_src = self.manual_continue_source_id.take();
+        let disp = crate::continuation::RunDisposition::classify(
+            self.cancelled,
+            self.failed_key.clone(),
+            self.incomplete_reason,
+        );
         drop(self.commit_step_reply_if_nonempty(
             step,
             request_id,
@@ -409,6 +454,13 @@ impl DurableRun<'_> {
             &mut partial,
             manual_src.as_deref(),
             true,
+            Some(bistre_storage::AtomicRunCompletion {
+                status: disp.run_status(),
+                step_index: self.step_index,
+                cost_micros: self.total_cost,
+                error_key: disp.error_key(),
+            }),
+            None,
         ));
         self.reset_turn_wal();
     }

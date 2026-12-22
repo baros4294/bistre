@@ -222,6 +222,11 @@ pub(crate) async fn run_helpers(
                     )
                     .await
                 {
+                    crate::agent::subagent::worktree::record_subagent_worktree(
+                        storage,
+                        srid,
+                        &state.worktree_path,
+                    )?;
                     let wt_pb = std::path::PathBuf::from(&state.worktree_path);
                     child_tools.workspace_root = Some(wt_pb.clone());
                     child_tools.workspace_roots = vec![wt_pb];
@@ -240,53 +245,16 @@ pub(crate) async fn run_helpers(
                     index: index + 1,
                 };
                 let res = helper.run(task).await;
-                if let Some(state) = wt_state {
-                    let src_root = std::path::Path::new(&state.source_root);
-                    let wt_path = std::path::Path::new(&state.worktree_path);
-                    if res.is_ok() {
-                        match crate::agent::subagent::worktree::apply_worktree_diff(&state).await {
-                            Ok(
-                                crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved { .. },
-                            ) => {
-                                if let Some(srid) = sub_rid.as_deref()
-                                    && let Err(err) = storage.update_agent_run(
-                                        srid.to_owned(),
-                                        AgentRunUpdate {
-                                            status: Some(RunStatus::ConflictPreserved),
-                                            ..AgentRunUpdate::default()
-                                        },
-                                    )
-                                {
-                                    tracing::warn!(
-                                        key = err.key.as_key(),
-                                        sub_run_id = srid,
-                                        "failed to mark conflict_preserved"
-                                    );
-                                }
-                            }
-                            Ok(_) => {
-                                if let Err(err) =
-                                    crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                                        src_root, wt_path,
-                                    )
-                                    .await
-                                {
-                                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                                }
-                            }
-                            Err(err) => {
-                                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-                            }
-                        }
-                    } else if let Err(err) =
-                        crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                            src_root, wt_path,
+                let conflict_preserved = match wt_state {
+                    Some(state) => {
+                        crate::agent::subagent::worktree::finish_subagent_worktree(
+                            &state,
+                            res.is_ok(),
                         )
                         .await
-                    {
-                        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
                     }
-                }
+                    None => false,
+                };
                 let final_cost = helper.accumulated_cost();
                 finish_helper_run_record(
                     storage,
@@ -295,6 +263,7 @@ pub(crate) async fn run_helpers(
                     &res,
                     ctx.cancel_flag.load(Ordering::SeqCst),
                     final_cost,
+                    conflict_preserved,
                 );
                 res
             }
@@ -378,6 +347,7 @@ fn launch_background_helpers(
                 &res,
                 cancel_c.load(Ordering::SeqCst),
                 final_cost,
+                false,
             );
             subagent_guard.finish_with_wakeup(CompletedWakeup {
                 kind: WakeupKind::Subagent,
@@ -452,18 +422,27 @@ fn start_helper_run_record(
     }
 }
 
-fn finish_helper_run_record(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Finalizes subagent run record with explicit cancellation, cost, and conflict-preserved state."
+)]
+pub(crate) fn finish_helper_run_record(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     sub_run_id: Option<&str>,
     res: &BistreResult<String>,
     cancelled: bool,
     cost_micros: MoneyMicros,
+    conflict_preserved: bool,
 ) -> (BackgroundTaskStatus, String) {
     let (bg_status, run_status, summary_text, err_key) = match res {
         Ok(s) => (
             BackgroundTaskStatus::Completed,
-            RunStatus::Completed,
+            if conflict_preserved {
+                RunStatus::ConflictPreserved
+            } else {
+                RunStatus::Completed
+            },
             cap_subagent_summary(s),
             None,
         ),

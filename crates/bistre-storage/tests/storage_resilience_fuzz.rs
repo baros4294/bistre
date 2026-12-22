@@ -301,34 +301,62 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
     assert_eq!(fresh.health()?.schema_version, CURRENT_SCHEMA_VERSION);
     let _stats = fresh.shutdown()?;
 
-    // Re-stamp every prior version `1..CURRENT_SCHEMA_VERSION` on an existing DB and verify
-    // idempotent migration back to CURRENT_SCHEMA_VERSION without data loss.
-    let matrix_path = dir.path().join("matrix.sqlite");
-    seed_populated_db(&matrix_path)?;
-    for from_v in 1..CURRENT_SCHEMA_VERSION {
-        let conn = Connection::open_with_flags(
-            &matrix_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        if from_v == 16 {
-            conn.execute_batch(
-                "DROP INDEX IF EXISTS idx_pending_remote_deletions_due;
-                 DROP TABLE IF EXISTS pending_remote_deletions;",
+    // Upgrade genuine historical schema fixtures v15..CURRENT_SCHEMA_VERSION with populated rows
+    // and verify mid-migration crash rollback + clean upgrade to CURRENT_SCHEMA_VERSION.
+    let mut last_path = fresh_path;
+    for from_v in 15..CURRENT_SCHEMA_VERSION {
+        let fixture_path = dir.path().join(format!("genuine_v{from_v}.sqlite"));
+        bistre_storage::build_legacy_schema_fixture(&fixture_path, from_v)?;
+        {
+            let conn = Connection::open_with_flags(
+                &fixture_path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            conn.execute(
+                "INSERT INTO threads (id, workspace_id, title, mode, created_at_ms, updated_at_ms)
+                 VALUES ('t-mig', ?1, 'Historic', 'act', 100, 100)",
+                [bistre_storage::DEFAULT_WORKSPACE_ID],
+            )?;
+            conn.execute(
+                "INSERT INTO agent_runs (id, thread_id, mode, status, last_heartbeat_ms, created_at_ms, updated_at_ms)
+                 VALUES ('r-mig', 't-mig', 'act', 'running', 100, 100, 100)",
+                [],
+            )?;
+            conn.execute(
+                "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms)
+                 VALUES ('r-mig', 'text', 0, 'legacy-row', 100)",
+                [],
             )?;
         }
-        if from_v == 17 {
-            conn.execute_batch(
-                "DROP INDEX IF EXISTS idx_tool_execution_intents_state;
-                 DROP TABLE IF EXISTS tool_execution_intents;",
-            )?;
+        {
+            let mut fp = bistre_storage::failpoints::FailpointScope::new();
+            fp.arm_once(
+                "migration_between_steps",
+                bistre_storage::failpoints::FailAction::Error,
+                0,
+            );
+            assert!(StorageHandle::open(&fixture_path).is_err());
         }
-        conn.pragma_update(None, "user_version", from_v)?;
-        drop(conn);
-
-        let upgraded = StorageHandle::open(&matrix_path)?;
+        {
+            let check = Connection::open_with_flags(
+                &fixture_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            let ver: u32 = check.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            assert_eq!(ver, from_v);
+        }
+        let upgraded = StorageHandle::open(&fixture_path)?;
         assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+        assert_eq!(
+            upgraded
+                .get_agent_run("r-mig")?
+                .map(|r| r.partial_text_buffer),
+            Some("legacy-row".to_owned())
+        );
         let _stats = upgraded.shutdown()?;
+        last_path = fixture_path;
     }
+    let matrix_path = last_path;
 
     // Verify pending_remote_deletions and tool_execution_intents exist as standard rowid tables.
     let verify_conn = Connection::open_with_flags(
@@ -596,6 +624,7 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
             content: "partial answer".to_owned(),
             provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
             created_at_ms: 1_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
         })?;
     assert_eq!(
         storage
@@ -651,6 +680,7 @@ fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
             content: "partial answer".to_owned(),
             provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
             created_at_ms: 1_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
         })?;
     let _child = storage.append_node(
         thread_id.clone(),

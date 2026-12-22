@@ -12,6 +12,7 @@ mod bg_tasks;
 mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
+pub mod failpoints;
 mod fork_plan;
 mod grounding_queries;
 pub mod harness;
@@ -84,9 +85,14 @@ pub use migrations::scoped_search::ScopedHistoryQuery;
 pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 pub use read_pool::ReadPoolQuiesceGuard;
+#[cfg(any(test, feature = "test-support"))]
+pub use schema::build_legacy_schema_fixture;
 pub use schema_v17::PendingRemoteDeletion;
 pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
-pub use thread_commit::AtomicAssistantCommit;
+pub use thread_commit::{
+    AtomicAssistantCommit, AtomicCommitResult, AtomicManualContinueCommit, AtomicRunCompletion,
+    AtomicTurnFinalization, AtomicWalletSettlement,
+};
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
@@ -339,6 +345,9 @@ impl StorageHandle {
                 );
             }
         });
+        if crate::fail_point_hit!("wal_queue_full") {
+            return Ok(false);
+        }
         match self.writer_tx.try_send(WriterMessage::Execute(task)) {
             Ok(()) => Ok(true),
             Err(mpsc::TrySendError::Full(_)) => Ok(false),

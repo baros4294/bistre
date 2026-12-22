@@ -360,3 +360,56 @@ fn emit_user_control_wakeup(bg_tasks: &BackgroundTaskManager, run: &AgentRunReco
         },
     );
 }
+
+/// Persists a newly created subagent worktree path/owner onto its `agent_runs` row so boot
+/// recovery and GC can find and prune leaked worktrees even if the process crashes immediately.
+pub(crate) fn record_subagent_worktree(
+    storage: &StorageHandle,
+    sub_run_id: &str,
+    worktree_path: &str,
+) -> BistreResult<()> {
+    crate::events::note_write(
+        "subagent_worktree_path",
+        storage.update_agent_run(
+            sub_run_id.to_owned(),
+            AgentRunUpdate {
+                worktree_path: Some(Some(worktree_path.to_owned())),
+                worktree_owner: Some(Some("subagent".to_owned())),
+                ..AgentRunUpdate::default()
+            },
+        ),
+    );
+    if bistre_storage::fail_point_hit!("subagent_after_worktree_create") {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "failpoint:subagent_after_worktree_create",
+        ));
+    }
+    Ok(())
+}
+
+/// Applies a subagent worktree diff on success (returning `true` when conflicts are preserved)
+/// or cleans up the worktree on clean apply / failure.
+pub(crate) async fn finish_subagent_worktree(
+    state: &super::worktree::SubagentWorktreeState,
+    succeeded: bool,
+) -> bool {
+    let src_root = std::path::Path::new(&state.source_root);
+    let wt_path = std::path::Path::new(&state.worktree_path);
+    if succeeded {
+        match super::worktree::apply_worktree_diff(state).await {
+            Ok(super::worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => return true,
+            Ok(_) => {
+                if let Err(err) =
+                    super::worktree::cleanup_subagent_worktree(src_root, wt_path).await
+                {
+                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
+                }
+            }
+            Err(err) => tracing::warn!(key = err.key.as_key(), "worktree apply failed"),
+        }
+    } else if let Err(err) = super::worktree::cleanup_subagent_worktree(src_root, wt_path).await {
+        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed on failure");
+    }
+    false
+}

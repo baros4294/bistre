@@ -367,6 +367,7 @@ name = "bistre-storage"
 version = "2.7.0"
 dependencies = [
  "bistre-protocol",
+ "bistre-storage",
  "proptest",
  "rusqlite",
  "serde",

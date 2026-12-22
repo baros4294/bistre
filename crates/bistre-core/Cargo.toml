@@ -13,6 +13,9 @@ workspace = true
 name = "ota_manifest"
 path = "src/bin/ota_manifest.rs"
 
+[features]
+failpoints = ["bistre-storage/failpoints"]
+
 [dependencies]
 bistre-protocol.workspace = true
 bistre-crypto.workspace = true
@@ -42,7 +45,7 @@ zip.workspace = true
 oo7.workspace = true
 
 [dev-dependencies]
-bistre-storage = { workspace = true, features = ["test-support"] }
+bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 proptest.workspace = true
