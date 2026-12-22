@@ -375,7 +375,7 @@ fn gemini_interactions_streamed_arguments_merge_by_index_and_keep_thought_signat
             ),
         ]
     );
-    assert_eq!(st.out.finish, Some(crate::finish::FinishKind::ToolUse));
+    assert_eq!(st.out.finish, Some(FinishKind::ToolUse));
 }
 
 #[test]
@@ -417,7 +417,7 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
         first_args(&st2).get("command"),
         Some(&serde_json::json!("ls"))
     );
-    assert_eq!(st2.out.finish, Some(crate::finish::FinishKind::ToolUse));
+    assert_eq!(st2.out.finish, Some(FinishKind::ToolUse));
 
     // 3. Gateway sends index on step.start and only step_id (without index) on step.delta.
     let (st3, _) = run(
@@ -575,7 +575,7 @@ fn fast_path_rejects_non_null_finish_usage_billed_tier_and_gemini_usage_metadata
     }
     st.finalize(ProviderDialect::OpenAi);
     assert_eq!(st.out.full_text, "Hello world");
-    assert_eq!(st.out.finish, Some(crate::finish::FinishKind::Stop));
+    assert_eq!(st.out.finish, Some(FinishKind::Stop));
     assert!(st.out.usage.priority_tier);
     assert_eq!(st.out.usage.input_tokens, 12);
     assert_eq!(st.out.usage.output_tokens, 2);

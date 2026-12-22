@@ -56,3 +56,11 @@ pub(crate) fn note_write<T>(what: &'static str, result: BistreResult<T>) -> Opti
         }
     }
 }
+
+/// Converts a pure parse or integer-conversion `Result` to `Option` when failure is expected.
+pub(crate) fn ok_opt<T, E>(res: Result<T, E>) -> Option<T> {
+    match res {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    }
+}
