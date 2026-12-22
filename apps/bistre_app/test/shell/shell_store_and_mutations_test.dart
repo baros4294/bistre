@@ -278,7 +278,11 @@ void main() {
     wsPending['mcp.tools_cache:mcp-1']!.complete('[{"name":"search_docs"}]');
     await wsFuture;
     expect(
-      (c.appWorkspaceRootPath, c.webSearchEndpoint, c.mcpServers.single.id),
+      (
+        c.threadStore.workspaceRootPath,
+        c.webSearchEndpoint,
+        c.mcpServers.single.id,
+      ),
       ('/tmp/ws', 'https://search.example.invalid', 'mcp-1'),
     );
     expect(c.shellPrefixAllowlist['/tmp/ws'], <String>['cargo test']);
