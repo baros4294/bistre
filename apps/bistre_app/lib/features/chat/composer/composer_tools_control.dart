@@ -74,7 +74,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         (!toolsOff &&
             (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
-        ctrl.activeThreadMode == 'plan' ||
         !ctrl.isPersistentMode;
     final label = l10n.t(L10nKey.chatToolsButton);
 
@@ -89,23 +88,20 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool) ...[
-              const SizedBox(width: 4),
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentBrass,
-                    shape: BoxShape.circle,
-                  ),
+            if (hasActiveTool)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.accentBrass,
+                  shape: BoxShape.circle,
                 ),
+                child: const SizedBox.square(dimension: 6),
               ),
-            ],
           ],
         ),
         onPressed: () {
@@ -181,7 +177,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   ('act', L10nKey.modeAct),
                   ('plan', L10nKey.modePlan),
                 ])
-                  BistreSegmentedOption<String>(value: v, label: l10n.t(k)),
+                  BistreSegmentedOption(value: v, label: l10n.t(k)),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
@@ -314,6 +310,39 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 }
 
+/// Dedicated composer pill displaying Plan Mode status and toggling Act <-> Plan on click.
+class ComposerPlanModePill extends StatelessWidget {
+  const ComposerPlanModePill({
+    super.key,
+    required this.controller,
+    this.compact = false,
+  });
+
+  final FolioController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final isPlan = controller.activeThreadMode == 'plan';
+    final planLabel = l10n.t(L10nKey.modePlan);
+    return ComposerGhostChip(
+      label: compact && !isPlan ? '' : planLabel,
+      semanticsLabel: isPlan
+          ? planLabel
+          : l10n.t(L10nKey.shortcutTogglePlanMode),
+      active: isPlan,
+      leading: BistreUiIcon.document.glyph(
+        14,
+        isPlan ? theme.accentBrass : theme.inkSecondary,
+      ),
+      onPressed: () =>
+          unawaited(controller.setActiveThreadMode(isPlan ? 'act' : 'plan')),
+    );
+  }
+}
+
 class _StatusRow extends StatelessWidget {
   const _StatusRow({
     required this.icon,
@@ -335,9 +364,9 @@ class _StatusRow extends StatelessWidget {
     Widget line(String s, Color c) =>
         InkText.caption(s, color: c, singleLine: true);
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
         BistreIcon(icon, size: 13, color: accent),
-        const SizedBox(width: BistreSpacing.s8),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

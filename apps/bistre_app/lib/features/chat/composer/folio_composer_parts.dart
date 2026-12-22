@@ -191,22 +191,23 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       border: theme.statusWarn.withValues(alpha: 0.5),
       child: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6).pad(
         Row(
+          spacing: BistreSpacing.s8,
           children: [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
-            const SizedBox(width: BistreSpacing.s8),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 InkText.caption(
-                  widget.attempt == null
-                      ? l10n.t(L10nKey.chatBackoffNotice, {
-                          'duration': l10n.formatDuration(_seconds * 1000),
-                        })
-                      : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
-                          'duration': l10n.formatDuration(_seconds * 1000),
-                          'attempt': widget.attempt,
-                        }),
+                  l10n.t(
+                    widget.attempt == null
+                        ? L10nKey.chatBackoffNotice
+                        : L10nKey.chatBackoffNoticeAttempt,
+                    {
+                      'duration': l10n.formatDuration(_seconds * 1000),
+                      if (widget.attempt != null) 'attempt': widget.attempt,
+                    },
+                  ),
                   color: theme.inkSecondary,
                 ),
                 if (widget.reasonDetail != null &&
@@ -239,6 +240,10 @@ void runComposerSlashCommand({
   required bool Function() isMounted,
 }) {
   textController.clear();
+  void setText(String s) => textController.value = TextEditingValue(
+    text: s,
+    selection: TextSelection.collapsed(offset: s.length),
+  );
   switch (token) {
     case '/plan':
       unawaited(ctrl.setActiveThreadMode('plan'));
@@ -254,11 +259,7 @@ void runComposerSlashCommand({
       ctrl.openRewindMenu();
     // These take the rest of the line: the command waits in the field for it.
     case '/goal' || '/btw' || '/guide' || '/draft':
-      final typed = '$token ';
-      textController.value = TextEditingValue(
-        text: typed,
-        selection: TextSelection.collapsed(offset: typed.length),
-      );
+      setText('$token ');
     case '/continue':
       final lastAssistant = ctrl.lastVisibleByRole('assistant');
       unawaited(
@@ -288,11 +289,7 @@ void runComposerSlashCommand({
               )) {
             return;
           }
-          final inserted = '$body\n';
-          textController.value = TextEditingValue(
-            text: inserted,
-            selection: TextSelection.collapsed(offset: inserted.length),
-          );
+          setText('$body\n');
         }());
       }
   }
@@ -355,19 +352,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
   );
   final items = prefix == '/'
       ? <ComposerTriggerItem>[
-          entry('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
-          entry('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
-          entry(
-            '/compact',
-            L10nKey.composerSlashCompactDesc,
-            BistreUiIcon.think,
-          ),
-          entry(
-            '/tree',
-            L10nKey.composerSlashTreeDesc,
-            BistreUiIcon.branchTree,
-          ),
-          entry('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
+          for (final (t, d, i) in const [
+            ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
+            ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
+            ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
+            ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
+            ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
+          ])
+            entry(t, d, i),
           if (!ctrl.isStreaming &&
               ctrl.visibleBranchNodes.any((n) => n.role == 'user'))
             entry(
@@ -380,18 +372,20 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
           if (ctrl.visibleBranchNodes.isNotEmpty) ...[
             entry('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
             if (!ctrl.isStreaming) ...[
-              if (ctrl.visibleBranchNodes.last.role == 'assistant') ...[
-                entry(
-                  '/continue',
-                  L10nKey.composerSlashContinueDesc,
-                  BistreUiIcon.reply,
-                ),
-                entry(
-                  '/guide',
-                  L10nKey.composerSlashGuideDesc,
-                  BistreUiIcon.refresh,
-                ),
-              ],
+              if (ctrl.visibleBranchNodes.last.role == 'assistant')
+                for (final (t, d, i) in const [
+                  (
+                    '/continue',
+                    L10nKey.composerSlashContinueDesc,
+                    BistreUiIcon.reply,
+                  ),
+                  (
+                    '/guide',
+                    L10nKey.composerSlashGuideDesc,
+                    BistreUiIcon.refresh,
+                  ),
+                ])
+                  entry(t, d, i),
               entry(
                 '/summarize',
                 L10nKey.composerSlashSummarizeDesc,
@@ -410,41 +404,19 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
               ),
         ]
       : <ComposerTriggerItem>[
-          entry(
-            '@mount',
-            L10nKey.composerMentionMountDesc,
-            BistreUiIcon.folder,
-          ),
-          entry(
-            '@file ',
-            L10nKey.composerMentionFileDesc,
-            BistreUiIcon.document,
-            label: '@file',
-          ),
-          entry(
-            '@diff ',
-            L10nKey.composerMentionDiffDesc,
-            BistreUiIcon.code,
-            label: '@diff',
-          ),
-          entry(
-            '@memory ',
-            L10nKey.composerMentionMemoryDesc,
-            BistreUiIcon.memory,
-            label: '@memory',
-          ),
-          entry(
-            '@thread ',
-            L10nKey.composerMentionThreadDesc,
-            BistreUiIcon.chat,
-            label: '@thread',
-          ),
-          entry(
-            '@mcp ',
-            L10nKey.composerMentionMcpDesc,
-            BistreUiIcon.server,
-            label: '@mcp',
-          ),
+          for (final (t, d, i) in const [
+            ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
+            ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
+            ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
+            (
+              '@memory ',
+              L10nKey.composerMentionMemoryDesc,
+              BistreUiIcon.memory,
+            ),
+            ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
+            ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
+          ])
+            entry(t, d, i, label: t.trimRight()),
           for (final (name, isDir) in ctrl.workspaceEntries)
             ComposerTriggerItem(
               token: '@file $name ',
@@ -464,19 +436,21 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
             .toList();
   if (prefix != '/') return filtered;
   if (q.isNotEmpty) {
-    final exactToken = '/$q';
-    filtered.sort((a, b) {
-      final aExact = a.token.toLowerCase() == exactToken ? 0 : 1;
-      final bExact = b.token.toLowerCase() == exactToken ? 0 : 1;
-      return aExact.compareTo(bExact);
-    });
+    final exact = '/$q';
+    filtered.sort(
+      (a, b) => (a.token.toLowerCase() == exact ? 0 : 1).compareTo(
+        b.token.toLowerCase() == exact ? 0 : 1,
+      ),
+    );
   }
-  final promptItems = buildPromptTriggerItems(
-    query: query,
-    l10n: l10n,
-    prompts: ctrl.userPromptTemplates,
-  );
-  return <ComposerTriggerItem>[...filtered, ...promptItems];
+  return [
+    ...filtered,
+    ...buildPromptTriggerItems(
+      query: query,
+      l10n: l10n,
+      prompts: ctrl.userPromptTemplates,
+    ),
+  ];
 }
 
 /// The composer chips the active model's catalog entry calls for. Each shows for what the

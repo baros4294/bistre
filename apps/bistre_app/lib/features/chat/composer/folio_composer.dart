@@ -340,7 +340,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -369,17 +369,25 @@ class _FolioComposerState extends State<FolioComposer> {
     );
     Widget promptsButton() =>
         buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
+    final isPlan = ctrl.activeThreadMode == 'plan';
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
-    List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
-        <Widget>[
-          attachButton(),
-          promptsButton(),
-          ComposerFolderButton(controller: ctrl),
-          const SizedBox(width: 4),
-          ComposerToolsControl(controller: ctrl, compact: compact),
-          const SizedBox(width: 4),
-          ...buildComposerModelControls(ctrl, info, compact: shortThinking),
-        ];
+    List<Widget> leadingFor(bool compact, [bool shortThinking = false]) => [
+      attachButton(),
+      promptsButton(),
+      ComposerFolderButton(controller: ctrl),
+      const SizedBox(width: 4),
+      ComposerToolsControl(controller: ctrl, compact: compact),
+      if (ctrl.activeThread != null) ...[
+        const SizedBox(width: 4),
+        ComposerPlanModePill(
+          key: const ValueKey('composer_plan_mode_pill'),
+          controller: ctrl,
+          compact: compact,
+        ),
+      ],
+      const SizedBox(width: 4),
+      ...buildComposerModelControls(ctrl, info, compact: shortThinking),
+    ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
       ValueListenableBuilder<int>(
@@ -555,58 +563,52 @@ class _FolioComposerState extends State<FolioComposer> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       mainAxisSize: MainAxisSize.min,
+                                      spacing: 4,
                                       children: [
-                                        Row(
-                                          children: [
-                                            WaxSealBadge(
-                                              label: l10n.t(
-                                                L10nKey.composerSteerQueued,
-                                                {
-                                                  'count': ctrl
-                                                      .pendingSteering
-                                                      .length,
-                                                },
-                                              ),
-                                              status: WaxSealStatus.warn,
-                                            ),
-                                          ],
+                                        WaxSealBadge(
+                                          label: l10n.t(
+                                            L10nKey.composerSteerQueued,
+                                            {
+                                              'count':
+                                                  ctrl.pendingSteering.length,
+                                            },
+                                          ),
+                                          status: WaxSealStatus.warn,
+                                        ).align(
+                                          AlignmentDirectional.centerStart,
                                         ),
-                                        const SizedBox(height: 6),
                                         for (final item in ctrl.pendingSteering)
-                                          BistreSpacing.steb(0, 3, 0, 0).pad(
-                                            Row(
-                                              children: [
-                                                InkText.caption(
-                                                  item.content,
-                                                  color: theme.inkPrimary,
-                                                  singleLine: true,
-                                                ).exp,
-                                                const SizedBox(width: 6),
-                                                EngravedButton(
-                                                  label: l10n.t(
-                                                    L10nKey
-                                                        .composerSteerNowAction,
-                                                  ),
-                                                  compact: true,
-                                                  onPressed: () => unawaited(
-                                                    ctrl.promoteQueuedSteeringNow(
-                                                      item,
-                                                    ),
+                                          Row(
+                                            spacing: 5,
+                                            children: [
+                                              InkText.caption(
+                                                item.content,
+                                                color: theme.inkPrimary,
+                                                singleLine: true,
+                                              ).exp,
+                                              EngravedButton(
+                                                label: l10n.t(
+                                                  L10nKey
+                                                      .composerSteerNowAction,
+                                                ),
+                                                compact: true,
+                                                onPressed: () => unawaited(
+                                                  ctrl.promoteQueuedSteeringNow(
+                                                    item,
                                                   ),
                                                 ),
-                                                const SizedBox(width: 4),
-                                                bistreCloseButton(
-                                                  l10n.t(L10nKey.shellRemove),
-                                                  () => unawaited(
-                                                    ctrl.removeSteeringMessage(
-                                                      item.id,
-                                                    ),
+                                              ),
+                                              bistreCloseButton(
+                                                l10n.t(L10nKey.shellRemove),
+                                                () => unawaited(
+                                                  ctrl.removeSteeringMessage(
+                                                    item.id,
                                                   ),
-                                                  size: 12,
-                                                  dimension: 22,
                                                 ),
-                                              ],
-                                            ),
+                                                size: 12,
+                                                dimension: 22,
+                                              ),
+                                            ],
                                           ),
                                       ],
                                     ),
@@ -692,122 +694,16 @@ class _FolioComposerState extends State<FolioComposer> {
                             compact ? 8 : BistreSpacing.s8,
                           ).pad(
                             compact
-                                ? Builder(
-                                    builder: (context) {
-                                      final breakdown =
-                                          ctrl.contextBreakdown.value;
-                                      final limit =
-                                          breakdown.limitTokens ??
-                                          ctrl.activeContextLimitOrFetch;
-                                      final gaugeFraction =
-                                          (limit == null || limit <= 0)
-                                          ? 0.0
-                                          : breakdown.totalSent / limit;
-                                      final showGaugeInline =
-                                          gaugeFraction >= 0.75 ||
-                                          (limit != null &&
-                                              breakdown.totalSent > limit);
-                                      return Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          ComposerTrayToggle(
-                                            open: _trayOpen,
-                                            marked:
-                                                isExplicitThinkingValue(
-                                                  ctrl.settings.reasoningEffort,
-                                                ) ||
-                                                ctrl.activeThreadMode ==
-                                                    'plan' ||
-                                                !ctrl.isPersistentMode ||
-                                                (info != null &&
-                                                    ctrl.mediaOptions
-                                                        .hasActiveFor(info)),
-                                            onToggle: () => setState(
-                                              () => _trayOpen = !_trayOpen,
-                                            ),
-                                          ),
-                                          if (showGaugeInline) ...[
-                                            const SizedBox(
-                                              width: BistreSpacing.s8,
-                                            ),
-                                            SizedBox(
-                                              height: 36 * iconScaleOf(context),
-                                              child: gaugeFor(true).centered,
-                                            ),
-                                          ],
-                                          const SizedBox(
-                                            width: BistreSpacing.s8,
-                                          ),
-                                          composerField
-                                              .align(
-                                                AlignmentDirectional
-                                                    .centerStart,
-                                              )
-                                              .constrain(
-                                                minHeight:
-                                                    36 * iconScaleOf(context),
-                                              )
-                                              .exp,
-                                          const SizedBox(
-                                            width: BistreSpacing.s4,
-                                          ),
-                                          ListenableBuilder(
-                                            listenable: Listenable.merge(
-                                              <Listenable>[
-                                                _textController,
-                                                ctrl.voiceState,
-                                              ],
-                                            ),
-                                            builder: (context, _) {
-                                              final hasText =
-                                                  _textController.text
-                                                      .trim()
-                                                      .isNotEmpty ||
-                                                  ctrl.attachments.isNotEmpty;
-                                              return Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                spacing: 4,
-                                                children: [
-                                                  if (ctrl.isStreaming &&
-                                                      hasText)
-                                                    EngravedButton(
-                                                      label: l10n.t(
-                                                        L10nKey
-                                                            .composerSteerNowAction,
-                                                      ),
-                                                      compact: true,
-                                                      onPressed: () =>
-                                                          unawaited(
-                                                            _steerNow(),
-                                                          ),
-                                                    ),
-                                                  ComposerSendActions(
-                                                    streaming: ctrl.isStreaming,
-                                                    hasText: hasText,
-                                                    dictating:
-                                                        ctrl.dictatingActive,
-                                                    canDictate:
-                                                        BistreDesktopHost
-                                                            .canDictate,
-                                                    onSend: () => unawaited(
-                                                      _submit(
-                                                        fromSendButton: true,
-                                                      ),
-                                                    ),
-                                                    onStop: () => unawaited(
-                                                      ctrl.cancelStreaming(),
-                                                    ),
-                                                    onDictate: () =>
-                                                        unawaited(_dictate()),
-                                                  ),
-                                                ],
-                                              );
-                                            },
-                                          ),
-                                        ],
-                                      );
-                                    },
+                                ? _buildCompactInputRow(
+                                    context: context,
+                                    l10n: l10n,
+                                    ctrl: ctrl,
+                                    hasActiveMedia:
+                                        info != null &&
+                                        ctrl.mediaOptions.hasActiveFor(info),
+                                    isPlan: isPlan,
+                                    composerField: composerField,
+                                    gaugeFor: gaugeFor,
                                   )
                                 : composerField,
                           ),
@@ -837,7 +733,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               controller: ctrl,
                                             ),
                                             if (BistreDesktopHost.canCaptureMic)
-                                              liveButton(true),
+                                              liveButton(),
                                             BistreSpacing.sym(2).pad(
                                               SizedBox(
                                                 width: 1,
@@ -851,6 +747,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                               controller: ctrl,
                                               compact: true,
                                             ),
+                                            if (ctrl.activeThread != null)
+                                              ComposerPlanModePill(
+                                                controller: ctrl,
+                                              ),
                                             ...buildComposerModelControls(
                                               ctrl,
                                               info,
@@ -875,6 +775,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                 measureKey: (
                                   scale,
                                   l10n.activeLocale,
+                                  isPlan,
                                   info?.writesText,
                                   info?.reasoning,
                                   info?.hasMediaChoices,
@@ -892,6 +793,77 @@ class _FolioComposerState extends State<FolioComposer> {
               ),
         ),
       ),
+    );
+  }
+
+  Widget _buildCompactInputRow({
+    required BuildContext context,
+    required BistreLocalizationController l10n,
+    required FolioController ctrl,
+    required bool hasActiveMedia,
+    required bool isPlan,
+    required Widget composerField,
+    required Widget Function(bool) gaugeFor,
+  }) {
+    final sent = ctrl.contextBreakdown.value.totalSent;
+    final limit =
+        ctrl.contextBreakdown.value.limitTokens ??
+        ctrl.activeContextLimitOrFetch;
+    final showGauge = limit != null && limit > 0 && sent >= limit * 0.75;
+    final rowH = 36 * iconScaleOf(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      spacing: BistreSpacing.s4,
+      children: [
+        ComposerTrayToggle(
+          open: _trayOpen,
+          marked:
+              isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
+              !ctrl.isPersistentMode ||
+              hasActiveMedia,
+          onToggle: () => setState(() => _trayOpen = !_trayOpen),
+        ),
+        if (isPlan)
+          ComposerPlanModePill(
+            key: const ValueKey('composer_plan_mode_badge'),
+            controller: ctrl,
+            compact: true,
+          ),
+        if (showGauge) SizedBox(height: rowH, child: gaugeFor(true).centered),
+        composerField
+            .align(AlignmentDirectional.centerStart)
+            .constrain(minHeight: rowH)
+            .exp,
+        ListenableBuilder(
+          listenable: Listenable.merge([_textController, ctrl.voiceState]),
+          builder: (_, _) {
+            final hasText =
+                _textController.text.trim().isNotEmpty ||
+                ctrl.attachments.isNotEmpty;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                if (ctrl.isStreaming && hasText)
+                  EngravedButton(
+                    label: l10n.t(L10nKey.composerSteerNowAction),
+                    compact: true,
+                    onPressed: () => unawaited(_steerNow()),
+                  ),
+                ComposerSendActions(
+                  streaming: ctrl.isStreaming,
+                  hasText: hasText,
+                  dictating: ctrl.dictatingActive,
+                  canDictate: BistreDesktopHost.canDictate,
+                  onSend: () => unawaited(_submit(fromSendButton: true)),
+                  onStop: () => unawaited(ctrl.cancelStreaming()),
+                  onDictate: () => unawaited(_dictate()),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }

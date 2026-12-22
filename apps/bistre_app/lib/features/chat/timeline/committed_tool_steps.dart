@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart' show readLineRangeLabel;
 import 'tool_timeline_view.dart';
@@ -39,8 +44,9 @@ class _StepMeta {
       return empty;
     }
     if (decoded is! Map<String, Object?>) return empty;
+    final map = decoded;
     final calls = <_Call>[];
-    final rawCalls = decoded['tool_calls'];
+    final rawCalls = map['tool_calls'];
     if (rawCalls is List) {
       for (final c in rawCalls) {
         if (c is! Map<String, Object?>) continue;
@@ -51,23 +57,23 @@ class _StepMeta {
         calls.add(_Call(id, name, args is String ? args : ''));
       }
     }
-    final result = decoded['tool_result'];
-    final r = result is Map<String, Object?>
-        ? result
+    final r = map['tool_result'] is Map<String, Object?>
+        ? map['tool_result']! as Map<String, Object?>
         : const <String, Object?>{};
-    final tier = decoded['risk_tier'];
-    final diff = decoded['diff_text'];
-    final cp = decoded['checkpoint_id'];
-    final ms = decoded['duration_ms'];
+    String s(Map<String, Object?> m, String k, [String d = '']) =>
+        m[k] is String ? m[k]! as String : d;
+    String? opt(String k) => map[k] is String && (map[k]! as String).isNotEmpty
+        ? map[k]! as String
+        : null;
     return _StepMeta(
       calls: calls,
-      resultCallId: r['call_id'] is String ? r['call_id']! as String : '',
-      resultName: r['name'] is String ? r['name']! as String : '',
+      resultCallId: s(r, 'call_id'),
+      resultName: s(r, 'name'),
       isError: r['is_error'] == true,
-      riskTier: tier is String ? tier : 'tier0_read_only',
-      diffText: diff is String && diff.isNotEmpty ? diff : null,
-      checkpointId: cp is String && cp.isNotEmpty ? cp : null,
-      durationMs: ms is int ? ms : 0,
+      riskTier: s(map, 'risk_tier', 'tier0_read_only'),
+      diffText: opt('diff_text'),
+      checkpointId: opt('checkpoint_id'),
+      durationMs: map['duration_ms'] is int ? map['duration_ms']! as int : 0,
     );
   }
 }
@@ -100,18 +106,24 @@ bool isToolStepNode(EngineNode node) =>
         node.content.trim().isEmpty &&
         _metaOf(node).calls.isNotEmpty);
 
-/// The question an `ask_user` tool result holds, or null for any other node.
-AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
+Map<String, Object?>? _toolArgsFor(
+  List<EngineNode> nodes,
+  int index,
+  String name,
+) {
   final node = nodes[index];
   if (node.role != 'tool') return null;
   final meta = _metaOf(node);
-  if (meta.resultName != 'ask_user' || meta.isError) return null;
-  final call = _callFor(nodes, index, meta.resultCallId);
-  if (call == null) return null;
-  final args = call.args;
-  final question = args['question'];
+  if (meta.resultName != name || meta.isError) return null;
+  return _callFor(nodes, index, meta.resultCallId)?.args;
+}
+
+/// The question an `ask_user` tool result holds, or null for any other node.
+AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
+  final args = _toolArgsFor(nodes, index, 'ask_user');
+  final question = args?['question'];
   if (question is! String || question.trim().isEmpty) return null;
-  final options = args['options'];
+  final options = args?['options'];
   return AskUserQuestion(
     question: question.trim(),
     options: [
@@ -122,8 +134,27 @@ AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
   );
 }
 
+/// The plan summary an `exit_plan_mode` tool result holds, or null for any other node.
+PlanApprovalRequest? planApprovalOf(List<EngineNode> nodes, int index) {
+  final args = _toolArgsFor(nodes, index, 'exit_plan_mode');
+  final summary = args?['summary'];
+  if (summary is! String || summary.trim().isEmpty) return null;
+  final rawTitle = args?['title'];
+  return PlanApprovalRequest(
+    title: rawTitle is String && rawTitle.trim().isNotEmpty
+        ? rawTitle.trim()
+        : null,
+    summary: summary.trim(),
+  );
+}
+
+/// Whether [nodes][index] renders as a standalone interactive card (`ask_user` or `exit_plan_mode`).
+bool isStandaloneToolCard(List<EngineNode> nodes, int index) =>
+    askUserQuestionOf(nodes, index) != null ||
+    planApprovalOf(nodes, index) != null;
+
 bool _isStep(List<EngineNode> nodes, int i) =>
-    isToolStepNode(nodes[i]) && askUserQuestionOf(nodes, i) == null;
+    isToolStepNode(nodes[i]) && !isStandaloneToolCard(nodes, i);
 
 /// One finished row per tool result in the run that starts at [start], each step's
 /// thinking ([withThinking]) as its own row before that step's tools, in the order they
@@ -216,7 +247,7 @@ _Call? _callFor(List<EngineNode> nodes, int index, String callId) {
 /// A short row label from the call's own arguments (the target it acted on).
 String _summaryOf(_Call call, {String? diffText}) {
   final args = call.args;
-  for (final key in const <String>[
+  for (final key in const [
     'path',
     'from',
     'pattern',
@@ -225,22 +256,20 @@ String _summaryOf(_Call call, {String? diffText}) {
     'query',
   ]) {
     final v = args[key];
-    if (v is String && v.trim().isNotEmpty) {
-      final s = v.trim().replaceAll('\n', ' ');
-      final base = '${call.name} ${clipText(s, 120)}';
-      if (call.name == 'read' && key == 'path') {
-        final range = readLineRangeLabel(args);
-        return range == null ? base : '$base $range';
-      }
-      if ((call.name == 'edit' ||
-              call.name == 'fs_multi_edit' ||
-              call.name == 'fs_write') &&
-          key == 'path') {
-        final range = diffLineRangeLabel(diffText);
-        return range == null ? base : '$base $range';
-      }
-      return base;
+    if (v is! String || v.trim().isEmpty) continue;
+    final base =
+        '${call.name} ${clipText(v.trim().replaceAll('\n', ' '), 120)}';
+    if (key == 'path') {
+      final range = call.name == 'read'
+          ? readLineRangeLabel(args)
+          : (call.name == 'edit' ||
+                call.name == 'fs_multi_edit' ||
+                call.name == 'fs_write')
+          ? diffLineRangeLabel(diffText)
+          : null;
+      if (range != null) return '$base $range';
     }
+    return base;
   }
   return call.name;
 }
@@ -252,6 +281,86 @@ class AskUserQuestion {
   final List<String> options;
 }
 
+/// Switches the active thread to `act` and submits [prompt] once switched.
+Future<void> approvePlanAndRun(FolioController ctrl, String prompt) async {
+  await ctrl.setActiveThreadMode('act');
+  if (ctrl.activeThreadMode == 'act') await ctrl.submitPassage(prompt);
+}
+
+Widget _standaloneCard(List<Widget> children) =>
+    BistreSpacing.only(b: BistreSpacing.s12).pad(
+      FolioSurface(
+        tone: FolioTone.elevated,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s8,
+          children: children,
+        ),
+      ),
+    );
+
+/// A drafted plan submitted via `exit_plan_mode` awaiting user approval.
+class PlanApprovalRequest {
+  const PlanApprovalRequest({this.title, required this.summary});
+  final String? title;
+  final String summary;
+}
+
+/// Standalone interactive plan-approval card. Callbacks are null once answered or streaming.
+class PlanApprovalCard extends StatelessWidget {
+  const PlanApprovalCard({
+    super.key,
+    required this.plan,
+    this.onApprove,
+    this.onRevise,
+  });
+
+  final PlanApprovalRequest plan;
+  final VoidCallback? onApprove, onRevise;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return _standaloneCard([
+      Row(
+        spacing: BistreSpacing.s8,
+        children: [
+          BistreUiIcon.document.glyph(14, theme.accentBrass),
+          InkText.label(
+            plan.title ?? l10n.t(L10nKey.planApprovalTitle),
+            color: theme.inkPrimary,
+          ).exp,
+          WaxSealBadge(
+            label: l10n.t(L10nKey.modePlan),
+            status: WaxSealStatus.neutral,
+          ),
+        ],
+      ),
+      InkText(plan.summary, color: theme.inkPrimary),
+      Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        children: [
+          EngravedButton(
+            key: const ValueKey('plan_approval_approve'),
+            label: l10n.t(L10nKey.planApprovalApprove),
+            primary: true,
+            compact: true,
+            onPressed: onApprove,
+          ),
+          EngravedButton(
+            key: const ValueKey('plan_approval_revise'),
+            label: l10n.t(L10nKey.planApprovalRevise),
+            compact: true,
+            onPressed: onRevise,
+          ),
+        ],
+      ),
+    ]);
+  }
+}
+
 /// The assistant's question in the feed. [onAnswer] is null once it was answered.
 class AskUserCard extends StatelessWidget {
   const AskUserCard({super.key, required this.question, this.onAnswer});
@@ -261,32 +370,22 @@ class AskUserCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final answer = onAnswer;
-    return BistreSpacing.only(b: BistreSpacing.s12).pad(
-      FolioSurface(
-        tone: FolioTone.elevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return _standaloneCard([
+      InkText(question.question, color: BistreTheme.of(context).inkPrimary),
+      if (question.options.isNotEmpty)
+        Wrap(
           spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
           children: [
-            InkText(question.question, color: theme.inkPrimary),
-            if (question.options.isNotEmpty)
-              Wrap(
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                children: [
-                  for (final option in question.options)
-                    EngravedButton(
-                      label: option,
-                      compact: true,
-                      onPressed: answer == null ? null : () => answer(option),
-                    ),
-                ],
+            for (final option in question.options)
+              EngravedButton(
+                label: option,
+                compact: true,
+                onPressed: answer == null ? null : () => answer(option),
               ),
           ],
         ),
-      ),
-    );
+    ]);
   }
 }

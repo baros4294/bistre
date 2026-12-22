@@ -85,6 +85,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'stop_reply': () {
         if (c.isStreaming) unawaited(c.cancelStreaming());
       },
+      'toggle_plan_mode': () => unawaited(
+        c.setActiveThreadMode(c.activeThreadMode == 'plan' ? 'act' : 'plan'),
+      ),
       'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
       'theme': c.toggleTheme,
       'layout': c.toggleLayoutMode,
@@ -94,10 +97,21 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     })[action]?.call();
   }
 
+  void _attachController(FolioController ctrl) {
+    ctrl.stores.windowTitle.addListener(_syncMaskedWindowTitle);
+    _hadConfiguredProvider = ctrl.hasConfiguredProvider;
+    ctrl.catalog.composerRevision.addListener(_onProviderReadinessChanged);
+  }
+
+  void _detachController(FolioController ctrl) {
+    ctrl.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
+    ctrl.catalog.composerRevision.removeListener(_onProviderReadinessChanged);
+  }
+
   @override
   void initState() {
     super.initState();
-    _shellActions = <Type, Action<Intent>>{
+    _shellActions = {
       _ShellIntent: CallbackAction<_ShellIntent>(
         onInvoke: (intent) {
           _invokeShellAction(intent.action);
@@ -105,11 +119,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         },
       ),
     };
-    widget.controller.stores.windowTitle.addListener(_syncMaskedWindowTitle);
-    _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
-    widget.controller.catalog.composerRevision.addListener(
-      _onProviderReadinessChanged,
-    );
+    _attachController(widget.controller);
     _detachQuickAskOpen = attachShellQuickAskListeners(
       widget.controller,
       _composerFocus,
@@ -127,15 +137,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void didUpdateWidget(covariant FolioShellScreen old) {
     super.didUpdateWidget(old);
     if (old.controller != widget.controller) {
-      old.controller.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
-      old.controller.catalog.composerRevision.removeListener(
-        _onProviderReadinessChanged,
-      );
-      widget.controller.stores.windowTitle.addListener(_syncMaskedWindowTitle);
-      _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
-      widget.controller.catalog.composerRevision.addListener(
-        _onProviderReadinessChanged,
-      );
+      _detachController(old.controller);
+      _attachController(widget.controller);
       _syncMaskedWindowTitle();
     }
   }
@@ -234,10 +237,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   @override
   void dispose() {
-    widget.controller.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
-    widget.controller.catalog.composerRevision.removeListener(
-      _onProviderReadinessChanged,
-    );
+    _detachController(widget.controller);
     _detachQuickAskOpen?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
@@ -306,21 +306,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true):
           const _ShellIntent('prev_tab'),
     };
-    for (final actionId in const <String>[
-      'palette',
-      'new_chat',
-      'sidebar',
-      'settings',
-      'shortcuts',
-      'find_in_chat',
-      'search',
-      'theme',
-      'layout',
-      'jump_prompt',
-      'stop_reply',
-    ]) {
-      final activator = ShortcutCombo.parse(ctrl.shortcutFor(actionId));
-      if (activator != null) map[activator] = _ShellIntent(actionId);
+    for (final spec in ShortcutActionSpec.defaults) {
+      final activator = ShortcutCombo.parse(ctrl.shortcutFor(spec.id));
+      if (activator != null) map[activator] = _ShellIntent(spec.id);
     }
     return map;
   }
@@ -373,21 +361,15 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           ctrl.bootState,
           ctrl.bootState == BootState.failed ? ctrl.lastDiagnosticKey : null,
         ),
-        builder: (context, boot, _) {
-          switch (boot.$1) {
-            case BootState.loading:
-              return ColoredBox(color: theme.bgCanvas);
-            case BootState.failed:
-              return BootFailedPage(
-                diagnosticKey: boot.$2,
-                diagnosticDetail: ctrl.lastDiagnosticDetail,
-                bootDataDir: ctrl.session.bootDataDir,
-                onRetry: () => unawaited(ctrl.retryBootstrap()),
-              );
-            case BootState.ready:
-              break;
-          }
-          return _buildReadyShell(context, theme, l10n, ctrl);
+        builder: (context, boot, _) => switch (boot.$1) {
+          BootState.loading => ColoredBox(color: theme.bgCanvas),
+          BootState.failed => BootFailedPage(
+            diagnosticKey: boot.$2,
+            diagnosticDetail: ctrl.lastDiagnosticDetail,
+            bootDataDir: ctrl.session.bootDataDir,
+            onRetry: () => unawaited(ctrl.retryBootstrap()),
+          ),
+          BootState.ready => _buildReadyShell(context, theme, l10n, ctrl),
         },
       ),
     );
@@ -414,6 +396,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
         onReplyToPassage: _handleReplyToPassage,
+        onFocusComposer: _composerFocus.requestFocus,
       ),
     );
     final composerLeaf = RepaintBoundary(
@@ -679,7 +662,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     onPressed: _toggleSidebarAdaptive,
                   ),
                 ),
-                const SizedBox(width: BistreSpacing.s8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -737,26 +719,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   );
                   final leadingRow = SidebarDockSlideFollower(
                     leadingFactor: 1.0,
-                    child: Row(children: leading),
+                    child: Row(spacing: BistreSpacing.s8, children: leading),
                   );
-                  if (stackActions) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        leadingRow,
-                        const SizedBox(height: BistreSpacing.s4),
-                        trailing,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      leadingRow.exp,
-                      const SizedBox(width: BistreSpacing.s8),
-                      trailing,
-                    ],
-                  );
+                  return stackActions
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: BistreSpacing.s4,
+                          children: [leadingRow, trailing],
+                        )
+                      : Row(
+                          spacing: BistreSpacing.s8,
+                          children: [leadingRow.exp, trailing],
+                        );
                 },
               );
             },

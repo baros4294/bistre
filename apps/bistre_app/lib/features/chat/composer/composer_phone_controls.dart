@@ -273,6 +273,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         if (streaming) {
           return Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 6,
             children: [
               if (ready) ...[
                 ComposerCircleAction(
@@ -283,7 +284,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   semanticsLabel: l10n.t(L10nKey.composerQueueAction),
                   onPressed: onSend,
                 ),
-                const SizedBox(width: 6),
                 EngravedButton(
                   key: const ValueKey('composer_steer_now'),
                   label: l10n.t(L10nKey.composerSteerNowAction),
@@ -291,7 +291,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   compact: true,
                   onPressed: onSteerNow,
                 ),
-                const SizedBox(width: 6),
               ],
               ComposerCircleAction(
                 key: const ValueKey('composer_stop'),
@@ -307,6 +306,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         }
         return Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 4,
           children: [
             if (canDictate)
               BistreIconButton(
@@ -318,8 +318,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                 semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
                 onPressed: onDictate,
               ),
-            if (canCaptureMic) ...[
-              if (canDictate) const SizedBox(width: 2),
+            if (canCaptureMic)
               BistreIconButton(
                 icon: BistreUiIcon.audioLines,
                 size: 15,
@@ -329,8 +328,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                 semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
                 onPressed: onToggleLive,
               ),
-            ],
-            const SizedBox(width: 6),
             ComposerCircleAction(
               icon: BistreUiIcon.send,
               primary: ready,

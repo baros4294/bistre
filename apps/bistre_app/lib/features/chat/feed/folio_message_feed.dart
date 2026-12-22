@@ -40,10 +40,12 @@ class FolioMessageFeed extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onReplyToPassage,
+    this.onFocusComposer,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
+  final VoidCallback? onFocusComposer;
 
   @override
   State<FolioMessageFeed> createState() => _FolioMessageFeedState();
@@ -71,18 +73,26 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   String? _lastHeadId, _lastTailId;
   late int _lastStreamLen;
   String? _lastThreadId;
-  List<EngineNode>? _groupedForNodes;
-  bool _groupedStreaming = false, _groupedThinking = false;
-  bool _groupedTools = false;
+  (List<EngineNode>, bool, bool, bool)? _groupedKey;
   GroupedVisibleFeed? _cachedGroupedFeed;
+
+  void _syncFeedCounters(List<EngineNode> nodes, int streamLen) {
+    _lastNodeCount = nodes.length;
+    _lastHeadId = nodes.firstOrNull?.id;
+    _lastTailId = nodes.lastOrNull?.id;
+    _lastStreamLen = streamLen;
+  }
+
+  bool _nearBottom() =>
+      _scrollController.hasClients &&
+      _scrollController.position.maxScrollExtent -
+              _scrollController.position.pixels <
+          28;
 
   @override
   void initState() {
     super.initState();
-    _lastNodeCount = widget.controller.visibleBranchNodes.length;
-    _lastHeadId = widget.controller.visibleBranchNodes.firstOrNull?.id;
-    _lastTailId = widget.controller.visibleBranchNodes.lastOrNull?.id;
-    _lastStreamLen = _liveSize();
+    _syncFeedCounters(widget.controller.visibleBranchNodes, _liveSize());
     _lastThreadId = widget.controller.activeThread?.id;
     widget.controller.stores.feedUpdates.addListener(_onControllerUpdated);
     widget.controller.liveTurn.addListener(_onLiveTurnGrew);
@@ -218,10 +228,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
-      _lastNodeCount = visibleCount;
-      _lastHeadId = headId;
-      _lastTailId = tailId;
-      _lastStreamLen = streamLen;
+      _syncFeedCounters(visibleNodes, streamLen);
       _autoFollow = true;
       _completionNotice.value = false;
       _resetNavRailScrollCooldown();
@@ -237,20 +244,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
-    _lastNodeCount = visibleCount;
-    _lastHeadId = headId;
-    _lastTailId = tailId;
-    _lastStreamLen = streamLen;
+    _syncFeedCounters(visibleNodes, streamLen);
     if (prepended) {
       // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
       _autoFollow = false;
-      final prevMax = _scrollController.hasClients
-          ? _scrollController.position.maxScrollExtent
-          : null;
-      final prevPixels = _scrollController.hasClients
-          ? _scrollController.position.pixels
-          : null;
-      if (prevMax != null && prevPixels != null) {
+      if (_scrollController.hasClients) {
+        final prevMax = _scrollController.position.maxScrollExtent;
+        final prevPixels = _scrollController.position.pixels;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scrollController.hasClients) return;
           final pos = _scrollController.position;
@@ -298,21 +298,16 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (dy.abs() < 0.1) return;
     _bumpNavRailScrollCooldown();
     widget.controller.liveTurn.setUserScrolling(true);
-    bool nearBottom() =>
-        _scrollController.hasClients &&
-        _scrollController.position.maxScrollExtent -
-                _scrollController.position.pixels <
-            28;
     _wheelIdleTimer?.cancel();
     _wheelIdleTimer = Timer(const Duration(milliseconds: 180), () {
       _wheelIdleTimer = null;
       if (!mounted) return;
       widget.controller.liveTurn.setUserScrolling(false);
-      if (dy > 0.5 && nearBottom()) _autoFollow = true;
+      if (dy > 0.5 && _nearBottom()) _autoFollow = true;
     });
     if (dy < -0.5 || _jumpingToLatest) {
       _interruptAutoFollow();
-    } else if (dy > 0.5 && nearBottom()) {
+    } else if (dy > 0.5 && _nearBottom()) {
       _autoFollow = true;
     }
   }
@@ -328,12 +323,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       }
     } else {
       widget.controller.liveTurn.setUserScrolling(false);
-      if (_scrollController.hasClients) {
-        final dist =
-            _scrollController.position.maxScrollExtent -
-            _scrollController.position.pixels;
-        if (dist < 28) _autoFollow = true;
-      }
+      if (_nearBottom()) _autoFollow = true;
     }
     return false;
   }
@@ -431,26 +421,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   String? _revealNodeId;
 
   GroupedVisibleFeed _resolveGroupedFeed(FolioController ctrl) {
-    final visibleNodes = ctrl.visibleBranchNodes;
-    final streaming = ctrl.isStreaming;
-    final showThinking = ctrl.uiPrefs.showThinkingCards;
-    final showTools = ctrl.uiPrefs.showToolCards;
+    final nodes = ctrl.visibleBranchNodes;
+    final key = (
+      nodes,
+      ctrl.isStreaming,
+      ctrl.uiPrefs.showThinkingCards,
+      ctrl.uiPrefs.showToolCards,
+    );
     if (_cachedGroupedFeed != null &&
-        identical(_groupedForNodes, visibleNodes) &&
-        _groupedStreaming == streaming &&
-        _groupedThinking == showThinking &&
-        _groupedTools == showTools) {
+        _groupedKey != null &&
+        identical(_groupedKey!.$1, nodes) &&
+        _groupedKey!.$2 == key.$2 &&
+        _groupedKey!.$3 == key.$3 &&
+        _groupedKey!.$4 == key.$4) {
       return _cachedGroupedFeed!;
     }
-    _groupedForNodes = visibleNodes;
-    _groupedStreaming = streaming;
-    _groupedThinking = showThinking;
-    _groupedTools = showTools;
+    _groupedKey = key;
     return _cachedGroupedFeed = groupVisibleNodes(
-      visibleNodes,
-      isStreaming: streaming,
-      showThinkingCards: showThinking,
-      showToolCards: showTools,
+      nodes,
+      isStreaming: key.$2,
+      showThinkingCards: key.$3,
+      showToolCards: key.$4,
     );
   }
 
@@ -564,7 +555,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (visibleNodes.length >= 2 &&
                 (ctrl.messageNavVisibility == 'always' ||
                     (!isPhoneWidth(context) &&
-                        MediaQuery.sizeOf(context).width >=
+                        viewportWidth >=
                             theme.typography.readingWidthPx.clamp(
                                   BistreSpacing.readingWidthMin,
                                   BistreSpacing.readingWidthMax,
@@ -743,23 +734,41 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     _entryMatchesNodeId(entry, _revealNodeId!))
                 ? _revealKey
                 : null;
-            final asked = askUserQuestionOf(visibleNodes, nodeIndex);
-            if (asked != null) {
-              return ReadingColumn(
-                key: revealKey,
-                child: AskUserCard(
+            final canAct =
+                nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming;
+            Widget col(Widget child) =>
+                ReadingColumn(key: revealKey, child: child);
+            if (askUserQuestionOf(visibleNodes, nodeIndex) case final asked?) {
+              return col(
+                AskUserCard(
                   question: asked,
-                  onAnswer:
-                      nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming
-                      ? (option) => unawaited(ctrl.submitPassage(option))
+                  onAnswer: canAct
+                      ? (o) => unawaited(ctrl.submitPassage(o))
+                      : null,
+                ),
+              );
+            }
+            if (planApprovalOf(visibleNodes, nodeIndex) case final plan?) {
+              return col(
+                PlanApprovalCard(
+                  plan: plan,
+                  onApprove: canAct
+                      ? () => unawaited(
+                          approvePlanAndRun(
+                            ctrl,
+                            l10n.t(L10nKey.planApprovalExecutePrompt),
+                          ),
+                        )
+                      : null,
+                  onRevise: canAct
+                      ? () => widget.onFocusComposer?.call()
                       : null,
                 ),
               );
             }
             if (isToolStepNode(node) && turnGroup != null) {
-              return ReadingColumn(
-                key: revealKey,
-                child: UnifiedThinkingToolDrawer(
+              return col(
+                UnifiedThinkingToolDrawer(
                   steps: turnGroup.steps,
                   totalDurationMs: turnGroup.totalDurationMs,
                   hasSignature: turnGroup.hasSignature,
@@ -776,48 +785,38 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               );
             }
             if (node.role == 'compaction_summary') {
-              return ReadingColumn(
-                key: revealKey,
-                child: CompactionSummaryCard(node: node, ctrl: ctrl),
-              );
+              return col(CompactionSummaryCard(node: node, ctrl: ctrl));
             }
-
             if (node.role == 'user') {
               if (node.usageMeta?.goalCheck ?? false) {
-                return ReadingColumn(
-                  key: revealKey,
-                  child: const GoalCheckNote(),
-                );
+                return col(const GoalCheckNote());
               }
               if (node.usageMeta?.bgTaskWakeup ?? false) {
-                return ReadingColumn(
-                  key: revealKey,
-                  child: const BackgroundTaskWakeupNote(),
-                );
+                return col(const BackgroundTaskWakeupNote());
               }
             }
             final idle = !ctrl.isStreaming;
             final isAst = node.role == 'assistant';
             final hasBody = node.content.trim().isNotEmpty;
+            VoidCallback run(Future<void> Function() fn) =>
+                () => unawaited(fn());
             VoidCallback? whenIdle(Future<void> Function() fn) =>
-                idle ? () => unawaited(fn()) : null;
+                idle ? run(fn) : null;
             final branchInfo = ctrl.branchInfoFor(node);
             final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
             final nodeSources = isAst
                 ? ctrl.groundingFor(node.id)
                 : const <EngineGroundingSource>[];
-            return ReadingColumn(
-              key: revealKey,
-              child: KeyedSubtree(
+            return col(
+              KeyedSubtree(
                 key: ValueKey(node.id),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (isPinnedStart)
                       PinnedContextBanner(
-                        onClear: () =>
-                            unawaited(ctrl.toggleContextStartPin(node.id)),
+                        onClear: run(() => ctrl.toggleContextStartPin(node.id)),
                       ),
                     SearchHighlightScope.maybeWrap(
                       spec: ctrl.search.highlightForNode(node.id),
@@ -843,10 +842,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           showActionsAtRest:
                               // No hover on touch: the newest turns show their actions.
                               isTouchPlatform && index + 2 >= itemCount,
-                          onCopy: () => unawaited(ctrl.copyText(node.content)),
+                          onCopy: run(() => ctrl.copyText(node.content)),
                           onCopyPlain: hasBody
-                              ? () => unawaited(
-                                  ctrl.copyText(
+                              ? run(
+                                  () => ctrl.copyText(
                                     markdownToPlainText(node.content),
                                   ),
                                 )
@@ -855,7 +854,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                             () => ctrl.branchIntoNewChat(node.id),
                           ),
                           onSaveAsSkill: isAst && hasBody
-                              ? () => unawaited(ctrl.saveReplyAsSkill(node))
+                              ? run(() => ctrl.saveReplyAsSkill(node))
                               : null,
                           onCopyCode: ctrl.copyCode,
                           onSaveCode: (c, l) => ctrl.saveCodeBlock(
@@ -869,8 +868,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                             () => ctrl.toggleContextStartPin(node.id),
                           ),
                           isPinnedReply: ctrl.isNodePinned(node.id),
-                          onTogglePinReply: () =>
-                              unawaited(ctrl.togglePinNode(node.id)),
+                          onTogglePinReply: run(
+                            () => ctrl.togglePinNode(node.id),
+                          ),
                           onInspectTurnDetails: () =>
                               ctrl.openTurnDetails(node),
                           onTranslate: hasBody
@@ -882,8 +882,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           onRewindCheckpoint: rewindCheckpoint,
                           isSpeaking: ctrl.speakingNodeId == node.id,
                           onSpeak: isAst
-                              ? () => unawaited(
-                                  ctrl.speakAssistantMessage(
+                              ? run(
+                                  () => ctrl.speakAssistantMessage(
                                     node.id,
                                     node.content,
                                   ),

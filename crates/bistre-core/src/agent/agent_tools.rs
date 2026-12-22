@@ -21,7 +21,7 @@ use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
-use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
+use crate::tools::{ReadLedger, ToolExecutionOutput, tool_web_fetch};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
@@ -698,23 +698,9 @@ pub(super) async fn dispatch_single_tool(
             .await
         }
         "agent_memory" => crate::agent_context::run_agent_memory(storage, thread_id, args),
-        "diff" => {
-            let before = crate::agent_context::req_str(args, "before")?;
-            let after = crate::agent_context::req_str(args, "after")?;
-            let unified = compute_unified_diff(before, after);
-            Ok(ToolExecutionOutput {
-                tool_name: "diff".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: "computed diff".to_owned(),
-                output_text: unified.clone(),
-                diff_text: Some(unified),
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+        "diff" | "ask_user" | "exit_plan_mode" => {
+            crate::utility_tools::dispatch(tool_name, args, catalog.read_only)
         }
-        "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {
             crate::history_recall::dispatch(storage, thread_id, tool_name, args)
         }

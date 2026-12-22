@@ -46,14 +46,9 @@ Future<bool> runComposerArgumentCommand({
   required bool Function() isMounted,
 }) async {
   final trimmed = text.trim();
-  if (trimmed == '/build' || trimmed == '/act') {
+  if (trimmed == '/build' || trimmed == '/act' || trimmed == '/plan') {
     clearSentText(text);
-    await ctrl.setActiveThreadMode('act');
-    return true;
-  }
-  if (trimmed == '/plan') {
-    clearSentText(text);
-    await ctrl.setActiveThreadMode('plan');
+    await ctrl.setActiveThreadMode(trimmed == '/plan' ? 'plan' : 'act');
     return true;
   }
   final match = _kArgCommandRe.firstMatch(text);

@@ -4930,6 +4930,34 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "plan.approval.approve": {
+      "message": "Approve & run",
+      "context": "Primary button on plan approval card: switches to Act mode and begins execution",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "plan.approval.execute_prompt": {
+      "message": "Plan approved. Proceed with implementation.",
+      "context": "Message submitted automatically when the user clicks Approve & run on a plan approval card",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "plan.approval.revise": {
+      "message": "Revise",
+      "context": "Secondary button on plan approval card: stays in Plan mode and focuses composer for edits",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "plan.approval.title": {
+      "message": "Plan ready for approval",
+      "context": "Fallback heading on the standalone plan approval card when exit_plan_mode omits a title",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "provider.action.clear_key": {
       "message": "Remove key",
       "context": "Button clearing saved API key from vault",
@@ -10712,6 +10740,13 @@
       "context": "Shortcut description for Ctrl+Shift+L",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "shortcut.toggle_plan_mode": {
+      "message": "Toggle Plan mode",
+      "context": "Keyboard shortcut description for Shift+Tab: switches active chat between Act and Plan mode",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "shortcuts.escape_fixed": {

@@ -166,10 +166,10 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     }
 
     match tool_name {
-        "read" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch" | "web_search"
-        | "skill_load" | "skill_search" | "skill_unload" | "skill_resource" | "mcp_schema"
-        | "mcp_search" | "attachment_read" | "blob_grep" | "agent_delegate" | "ask_user"
-        | "history_search" | "history_open" | "goal_complete" | "context_prune" => {
+        "read" | "exit_plan_mode" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch"
+        | "web_search" | "skill_load" | "skill_search" | "skill_unload" | "skill_resource"
+        | "mcp_schema" | "mcp_search" | "attachment_read" | "blob_grep" | "agent_delegate"
+        | "ask_user" | "history_search" | "history_open" | "goal_complete" | "context_prune" => {
             ToolRiskTier::Tier0ReadOnly
         }
         "subagent_control" => match args.get("action").and_then(Value::as_str) {
