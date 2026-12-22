@@ -301,9 +301,6 @@ class SettingsInputActionBar extends StatelessWidget {
   }
 }
 
-/// Accessible live-region inline validation error for Settings inputs.
-typedef SettingsInlineError = QuillInlineError;
-
 /// Highlighted warning or error callout box shared by Settings views.
 class SettingsNoticeBox extends StatelessWidget {
   const SettingsNoticeBox({
