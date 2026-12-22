@@ -19,6 +19,7 @@ import '../support/chat_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'prompt_library_guards_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
 Finder _ed(String x) =>
@@ -565,4 +566,6 @@ void main() {
       expect(find.widgetWithText(InkChip, 'All'), findsNothing);
     });
   });
+
+  registerPromptLibraryGuardsTests();
 }

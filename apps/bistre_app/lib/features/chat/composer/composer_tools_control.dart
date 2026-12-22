@@ -53,8 +53,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     _prefillCtrl.text = widget.controller.replyPrefill;
   }
 
-  void _hidePopover() => _popover.hide();
-
   @override
   void dispose() {
     _prefillCtrl.dispose();
@@ -64,10 +62,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final effectivePreset = ctrl.effectiveTrustPreset;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller, effectivePreset = ctrl.effectiveTrustPreset;
     final toolsOff = effectivePreset == 'off';
     final webSearch = ctrl.effectiveWebSearchEndpoint;
     final hasActiveTool =
@@ -89,13 +86,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool) ...[
-              const SizedBox(width: 4),
+            if (hasActiveTool)
               SizedBox.square(
                 dimension: 6,
                 child: DecoratedBox(
@@ -105,7 +102,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   ),
                 ),
               ),
-            ],
           ],
         ),
         onPressed: () {
@@ -117,10 +113,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final workspace = ctrl.workspaceRootPath;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller, workspace = ctrl.workspaceRootPath;
     final effectivePreset = ctrl.effectiveTrustPreset;
     final toolsOff = effectivePreset == 'off';
     final webSearch = ctrl.effectiveWebSearchEndpoint;
@@ -129,17 +124,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
-    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
-      children: [
-        a.exp,
-        if (gap > 0) SizedBox(width: gap),
-        b,
-      ],
-    );
+    Widget row(Widget a, Widget b, {double gap = 8}) =>
+        Row(spacing: gap, children: [a.exp, b]);
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
-      onDismiss: _hidePopover,
+      onDismiss: _popover.hide,
       preferredWidth: 412,
       minWidth: 340,
       preferredMaxHeight: maxH,
@@ -157,7 +147,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               dimension: 28,
               semanticsLabel: l10n.t(L10nKey.settingsTitle),
               onPressed: () {
-                _hidePopover();
+                _popover.hide();
                 ctrl.openSettings(SettingsTab.agent);
               },
             ),
@@ -189,12 +179,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 2,
                 children: [
                   InkText.caption(
                     l10n.t(L10nKey.chatPersistentMode),
                     color: theme.inkPrimary,
                   ),
-                  const SizedBox(height: 2),
                   InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                 ],
               ),
@@ -335,9 +325,9 @@ class _StatusRow extends StatelessWidget {
     Widget line(String s, Color c) =>
         InkText.caption(s, color: c, singleLine: true);
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
         BistreIcon(icon, size: 13, color: accent),
-        const SizedBox(width: BistreSpacing.s8),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

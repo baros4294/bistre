@@ -124,7 +124,7 @@ class FolioModalBackdrop extends StatefulWidget {
     this.alignment = AlignmentDirectional.center,
   });
 
-  final VoidCallback onDismiss;
+  final VoidCallback? onDismiss;
   final Widget child;
   final bool reduceMotionOverride;
   final AlignmentGeometry alignment;

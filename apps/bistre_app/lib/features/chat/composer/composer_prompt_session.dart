@@ -168,12 +168,8 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onCancel: _dismissModal,
         onInsert: (resolved) {
-          final (id, replace, tid, epoch) = (
-            fill.id,
-            _replaceSlashTrigger,
-            _targetThreadId,
-            _targetDraftEpoch,
-          );
+          final id = fill.id, replace = _replaceSlashTrigger;
+          final tid = _targetThreadId, epoch = _targetDraftEpoch;
           _dismissModal();
           _applyPromptText(
             resolved,
@@ -191,9 +187,11 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
             initialBody: _editorInitialBody,
             reduceMotionOverride: widget.controller.reduceMotionOverride,
             onCancel: _dismissModal,
-            onSave: (draft) {
-              _dismissModal();
-              unawaited(widget.controller.savePromptTemplate(draft));
+            onSave: (draft) async {
+              final saved = await widget.controller.savePromptTemplate(draft);
+              if (saved == null) return false;
+              if (mounted) _dismissModal();
+              return true;
             },
           )
         : const SizedBox.shrink();
