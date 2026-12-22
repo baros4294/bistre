@@ -1,32 +1,50 @@
 //! Tests for the lock-coupled upgrade protocol, semver skew guard, and mux recovery.
 
+use crate::handshake::{DaemonVersionRelation, compare_daemon_version};
+
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use bistre_protocol::{
     AppHealthSnapshot, BistreError, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
     IPC_PROTOCOL_VERSION,
 };
+#[cfg(unix)]
 use tempfile::tempdir;
+#[cfg(unix)]
 use tokio::sync::Notify;
 
+#[cfg(unix)]
 use crate::CORE_VERSION;
+#[cfg(unix)]
 use crate::client::{
     DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_OPEN, prepare_unix_socket_dir,
     probe_daemon_alive, read_ipc_frame, write_ipc_frame,
 };
-use crate::handshake::{DaemonVersionRelation, compare_daemon_version, probe_handshake};
+#[cfg(unix)]
+use crate::handshake::probe_handshake;
+#[cfg(unix)]
 use crate::locks::{
     DAEMON_DOWNGRADE_BLOCKED, DAEMON_VERSION_UNPARSEABLE, WriterLock, probe_and_settle_daemon,
 };
+#[cfg(unix)]
 use crate::pool::{IpcMuxPool, PersistentFrameReader};
+#[cfg(unix)]
 use crate::raw_client::spawn_daemon_with_retry;
+#[cfg(unix)]
 use crate::relaunch::RelaunchCoordinator;
 
+#[cfg(unix)]
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(unix)]
 fn sample_health(core_version: &str) -> AppHealthSnapshot {
     AppHealthSnapshot {
         core_version: core_version.to_owned(),
