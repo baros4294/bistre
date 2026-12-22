@@ -64,7 +64,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   bool _jumpingToLatest = false;
   final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _completionNotice = ValueNotifier<bool>(false);
-  bool _navRailHovering = false, _wasStreaming = false;
+  bool _navRailHovering = false, _navRailFocused = false, _wasStreaming = false;
   Timer? _navRailHideTimer, _wheelIdleTimer;
   double? _lastViewport, _lastMaxExtent;
   late int _lastNodeCount;
@@ -118,16 +118,29 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
-  /// of scroll inactivity (paused while hovered).
+  /// of scroll inactivity (paused while hovered or focused).
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
     _navRailScrollActive.value = true;
     _navRailHideTimer?.cancel();
-    if (_navRailHovering) return;
+    if (_navRailHovering || _navRailFocused) return;
     _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
       _navRailHideTimer = null;
-      if (mounted && !_navRailHovering) _navRailScrollActive.value = false;
+      if (mounted && !_navRailHovering && !_navRailFocused) {
+        _navRailScrollActive.value = false;
+      }
     });
+  }
+
+  void _setNavRailHeld({bool? hovering, bool? focused}) {
+    if (hovering != null) _navRailHovering = hovering;
+    if (focused != null) _navRailFocused = focused;
+    if (_navRailHovering || _navRailFocused) {
+      _navRailHideTimer?.cancel();
+      _navRailHideTimer = null;
+    } else if (_navRailScrollActive.value) {
+      _bumpNavRailScrollCooldown();
+    }
   }
 
   void _resetNavRailScrollCooldown() {
@@ -244,13 +257,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (prepended) {
       // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
       _autoFollow = false;
-      final prevMax = _scrollController.hasClients
-          ? _scrollController.position.maxScrollExtent
-          : null;
-      final prevPixels = _scrollController.hasClients
-          ? _scrollController.position.pixels
-          : null;
-      if (prevMax != null && prevPixels != null) {
+      if (_scrollController.hasClients) {
+        final prev = _scrollController.position;
+        final (prevMax, prevPixels) = (prev.maxScrollExtent, prev.pixels);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scrollController.hasClients) return;
           final pos = _scrollController.position;
@@ -292,27 +301,28 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     return false;
   }
 
+  bool _isNearBottom() =>
+      _scrollController.hasClients &&
+      _scrollController.position.maxScrollExtent -
+              _scrollController.position.pixels <
+          28;
+
   void _handlePointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final dy = event.scrollDelta.dy;
     if (dy.abs() < 0.1) return;
     _bumpNavRailScrollCooldown();
     widget.controller.liveTurn.setUserScrolling(true);
-    bool nearBottom() =>
-        _scrollController.hasClients &&
-        _scrollController.position.maxScrollExtent -
-                _scrollController.position.pixels <
-            28;
     _wheelIdleTimer?.cancel();
     _wheelIdleTimer = Timer(const Duration(milliseconds: 180), () {
       _wheelIdleTimer = null;
       if (!mounted) return;
       widget.controller.liveTurn.setUserScrolling(false);
-      if (dy > 0.5 && nearBottom()) _autoFollow = true;
+      if (dy > 0.5 && _isNearBottom()) _autoFollow = true;
     });
     if (dy < -0.5 || _jumpingToLatest) {
       _interruptAutoFollow();
-    } else if (dy > 0.5 && nearBottom()) {
+    } else if (dy > 0.5 && _isNearBottom()) {
       _autoFollow = true;
     }
   }
@@ -328,12 +338,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       }
     } else {
       widget.controller.liveTurn.setUserScrolling(false);
-      if (_scrollController.hasClients) {
-        final dist =
-            _scrollController.position.maxScrollExtent -
-            _scrollController.position.pixels;
-        if (dist < 28) _autoFollow = true;
-      }
+      if (_isNearBottom()) _autoFollow = true;
     }
     return false;
   }
@@ -564,7 +569,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (visibleNodes.length >= 2 &&
                 (ctrl.messageNavVisibility == 'always' ||
                     (!isPhoneWidth(context) &&
-                        MediaQuery.sizeOf(context).width >=
+                        viewportWidth >=
                             theme.typography.readingWidthPx.clamp(
                                   BistreSpacing.readingWidthMin,
                                   BistreSpacing.readingWidthMax,
@@ -580,16 +585,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                             ctrl.messageNavVisibility == 'always' ||
                             (ctrl.messageNavVisibility == 'while_scrolling' &&
                                 railScrollActive),
+                        revealOnFocus:
+                            ctrl.messageNavVisibility == 'while_scrolling',
                         reduceMotionOverride: ctrl.reduceMotionOverride,
-                        onHoverChanged: (hovering) {
-                          _navRailHovering = hovering;
-                          if (hovering) {
-                            _navRailHideTimer?.cancel();
-                            _navRailHideTimer = null;
-                          } else if (_navRailScrollActive.value) {
-                            _bumpNavRailScrollCooldown();
-                          }
-                        },
+                        onHoverChanged: (v) => _setNavRailHeld(hovering: v),
+                        onFocusChanged: (v) => _setNavRailHeld(focused: v),
                         onJumpTop: () => _onNavJump(() {
                           _autoFollow = false;
                           _scrollToOffset(0);
