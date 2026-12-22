@@ -9,6 +9,7 @@
 //! - Stale tool outputs compact in 16-step batches so prompt-cache prefixes remain stable between
 //!   compaction boundaries, and cross-provider reasoning handoffs preserve up to 8,000 chars.
 
+mod handoff_ledger;
 mod tool_compaction;
 mod turn_groups;
 
@@ -17,6 +18,11 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
+pub(crate) use handoff_ledger::{
+    STAGE_HANDOFF_META_KEY, StageHandoffLedgers, apply_ledgers_to_summary_body,
+    collect_branch_ledgers, compact_subagent_history_summary, format_subagent_task_prompt,
+    prepare_subagent_handoff,
+};
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
@@ -308,6 +314,8 @@ fn commit_compaction_summary(args: &CompactionCommit<'_>) -> BistreResult<NodeRe
         },
         str::to_owned,
     );
+    let carried = collect_branch_ledgers(from_pin(args.branch, args.pinned_start_id));
+    let (ledger_body, merged_ledgers) = apply_ledgers_to_summary_body(base_body, &carried);
     let recall_on = match args.storage.load_settings() {
         Ok(s) => s.trust_preset != bistre_protocol::TrustPreset::Off,
         Err(err) => {
@@ -319,7 +327,7 @@ fn commit_compaction_summary(args: &CompactionCommit<'_>) -> BistreResult<NodeRe
         }
     };
     let summary_body = append_provenance_footer(
-        base_body,
+        ledger_body,
         args.to_compact.len(),
         (first_id, last_id),
         &touched_files,
@@ -342,6 +350,9 @@ fn commit_compaction_summary(args: &CompactionCommit<'_>) -> BistreResult<NodeRe
         }
         if let Some(pin) = args.pinned_start_id {
             obj.insert("pinned_start_node_id".to_owned(), json!(pin));
+        }
+        if !merged_ledgers.is_empty() {
+            obj.insert(STAGE_HANDOFF_META_KEY.to_owned(), json!(merged_ledgers));
         }
     }
     args.storage.append_node(
@@ -414,8 +425,7 @@ pub(crate) fn create_reversible_compaction(
     let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
     let groups = partition_atomic_turn_groups(&regular);
     let min_keep = keep_recent_turns.max(2);
-    let mut kept_nodes = 0_usize;
-    let mut split_group = groups.len();
+    let (mut kept_nodes, mut split_group) = (0_usize, groups.len());
     for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
         if kept_nodes >= min_keep {
             break;
@@ -423,14 +433,10 @@ pub(crate) fn create_reversible_compaction(
         kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
         split_group = g_idx;
     }
-    let split_idx = if split_group > 0 {
-        groups.get(split_group).map_or(0, |&(s, _)| s)
-    } else {
-        0
-    };
-    let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
-        .then(|| regular.split_at_checked(split_idx))
-        .flatten()
+    let split_idx = groups
+        .get(split_group)
+        .and_then(|&(s, _)| (split_group > 0 && s > 0).then_some(s));
+    let Some((to_compact, [first_kept, ..])) = split_idx.and_then(|i| regular.split_at_checked(i))
     else {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
