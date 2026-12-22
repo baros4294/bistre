@@ -65,7 +65,6 @@ class SubagentDrawerHeader extends StatelessWidget {
         spacing: 6,
         children: [
           Row(
-            spacing: 6,
             children: [
               InkText.label(l10n.t(L10nKey.subagentDrawerTitle)).exp,
               EngravedButton(
@@ -169,9 +168,9 @@ class SubagentStepRow extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 36),
                 child: Row(
-                  spacing: 8,
                   children: [
                     ExcludeSemantics(child: subagentStatusDot(statusColor)),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: InkText.compact(
                         l10n.joinMeta([stepTitle, subtitle]),

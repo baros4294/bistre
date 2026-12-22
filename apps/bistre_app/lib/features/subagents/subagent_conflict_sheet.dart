@@ -197,7 +197,6 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final wt = widget.details.worktreePath?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6,
       children: [
         Wrap(
           spacing: 12,
@@ -220,12 +219,15 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             ),
           ],
         ),
-        if (wt.isNotEmpty)
+        if (wt.isNotEmpty) ...[
+          const SizedBox(height: 6),
           InkText.caption(
             '${l10n.t(L10nKey.subagentConflictWorktreePath)}: ${bidiIsolateLtr(wt)}',
             color: theme.inkMuted,
           ),
-        if (files.isNotEmpty)
+        ],
+        if (files.isNotEmpty) ...[
+          const SizedBox(height: 8),
           Wrap(
             spacing: 6,
             runSpacing: 4,
@@ -242,6 +244,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                 ),
             ],
           ),
+        ],
       ],
     );
   }
