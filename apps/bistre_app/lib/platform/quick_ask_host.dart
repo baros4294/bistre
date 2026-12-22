@@ -152,12 +152,6 @@ class BistreQuickAskHost {
           fallback: false,
         );
 
-  static Future<QuickAskWindowBounds?> readQuickAskBounds() async {
-    if (!Platform.isWindows && !Platform.isLinux) return null;
-    final raw = await _invoke<Object?>('getQuickAskBounds', fallback: null);
-    return QuickAskWindowBounds.tryParseMap(raw);
-  }
-
   static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
     await _invoke<bool>(
