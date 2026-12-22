@@ -46,6 +46,8 @@ class FolioComposer extends StatefulWidget {
 }
 
 class _FolioComposerState extends State<FolioComposer> {
+  static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
+
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false;
 
@@ -140,9 +142,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final ctrl = widget.controller;
     _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(
-        _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
-      );
+      _setComposerText(_textController.text.replaceFirst(_mentionTailRe, ''));
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -158,9 +158,7 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(
-      _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token),
-    );
+    _setComposerText(_textController.text.replaceFirst(_mentionTailRe, token));
     widget.focusNode.requestFocus();
   }
 
@@ -541,7 +539,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (ctrl.pendingSteering.isNotEmpty)
-                            ComposerPendingSteeringBanner(controller: ctrl),
+                            ComposerSteeringBanner(controller: ctrl),
                           if (quote != null)
                             ComposerQuoteBanner(
                               quote: quote,
