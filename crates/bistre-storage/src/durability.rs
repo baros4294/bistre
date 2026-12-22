@@ -306,15 +306,6 @@ pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<b
     )
 }
 
-/// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`, retrying with bounded backoff
-/// if a concurrent reader snapshot blocks truncation (`D4-05`).
-pub(crate) fn checkpoint_truncate_checked(
-    conn: &Connection,
-    max_retries: u32,
-) -> BistreResult<CheckpointStats> {
-    checkpoint_truncate_checked_with_pool(conn, max_retries, None)
-}
-
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`. When `busy != 0` and a
 /// [`ReadPool`] is provided, falls back to draining idle readers before retrying (`EVO-01`).
 pub(crate) fn checkpoint_truncate_checked_with_pool(
