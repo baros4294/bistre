@@ -101,21 +101,21 @@ void main() {
     expect(
       hdr([rd, rn, ed], 2400),
       allOf(
-        contains('Edited tools.rs'),
+        contains('Edited \u2066tools.rs\u2069'),
         contains('1 command'),
         contains('1 read'),
       ),
     );
     expect(
       hdr([rd, rn], 1200),
-      allOf(contains('Ran cargo test'), contains('1 read')),
+      allOf(contains('Ran \u2066cargo test\u2069'), contains('1 read')),
     );
     final explore = [
       for (final n in const ['read', 'read', 'grep', 'web_search'])
         makeToolStep(n, n),
     ];
     for (final (got, want) in [
-      (hdr([rd], 300), 'Read tools.rs'),
+      (hdr([rd], 300), 'Read \u2066tools.rs\u2069'),
       (hdr(explore, 0), 'Explored 2 files, 1 search, 1 web search'),
       (humanToolName('web_search', l), 'Search web'),
       (humanToolName('web_fetch', l), 'Fetch web'),
@@ -347,7 +347,7 @@ void main() {
           seedToolStepsGateway(twoSteps: true),
           layout: lo,
           (s) async {
-            await _tap(t, _fc('Ran grep hello'));
+            await _tap(t, _fc('Ran \u2066grep hello\u2069'));
             final ths = _fc('Thought');
             expect(ths, findsNWidgets(2));
             await _tap(t, ths.first);
