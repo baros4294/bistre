@@ -142,10 +142,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         if (trimmed.isNotEmpty) {
           final existing = _textController.text;
           final next = existing.isEmpty ? trimmed : '$existing\n$trimmed';
-          _textController.value = TextEditingValue(
-            text: next,
-            selection: TextSelection.collapsed(offset: next.length),
-          );
+          _textController.setTextCollapsed(next);
           attached = true;
         }
       }
@@ -163,10 +160,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     if (clean.isEmpty) return;
     final prefix = '> ${clean.replaceAll('\n', '\n> ')}\n\n';
     final next = '$prefix${_textController.text}';
-    _textController.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
+    _textController.setTextCollapsed(next);
     _composerFocus.requestFocus();
   }
 
@@ -225,45 +219,51 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     onPressed: onPressed,
   );
 
-  Widget _buildModelPill(BistreThemeData theme, String modelLabel) =>
-      FolioOverlay(
-        controller: _modelPopoverCtrl,
-        overlayBuilder: (_) => ModelPickerPopover(
-          controller: widget.controller,
-          link: _modelPillLink,
-          anchorKey: _modelPillKey,
-          onDismiss: _modelPopoverCtrl.hide,
-        ),
-        child: CompositedTransformTarget(
-          link: _modelPillLink,
-          child: BistreInteractive(
-            key: _modelPillKey,
-            onTap: _modelPopoverCtrl.toggle,
-            semanticsLabel: modelLabel,
-            builder: (context, hovered, focused) => bistrePanel(
-              hovered ? theme.hoverTint : theme.bgCanvas.withValues(alpha: 0.6),
-              border: focused ? theme.accentBrass : theme.borderHairline,
-              radius: BistreRadius.chip,
-              child: const EdgeInsets.symmetric(horizontal: 8, vertical: 5).pad(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      modelLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: BistreTypography.captionMeta(theme.inkPrimary)
-                          .copyWith(fontWeight: FontWeight.w500),
-                    ).flexible,
-                    BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
-                  ],
-                ),
+  Widget _buildModelPill(
+    BistreThemeData theme,
+    String modelLabel,
+  ) => FolioOverlay(
+    controller: _modelPopoverCtrl,
+    overlayBuilder: (_) => ModelPickerPopover(
+      controller: widget.controller,
+      link: _modelPillLink,
+      anchorKey: _modelPillKey,
+      onDismiss: _modelPopoverCtrl.hide,
+    ),
+    child: CompositedTransformTarget(
+      link: _modelPillLink,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _modelPopoverCtrl.openListenable,
+        builder: (_, open, _) => BistreInteractive(
+          key: _modelPillKey,
+          onTap: _modelPopoverCtrl.toggle,
+          semanticsLabel: modelLabel,
+          expanded: open,
+          builder: (context, hovered, focused) => bistrePanel(
+            hovered ? theme.hoverTint : theme.bgCanvas.withValues(alpha: 0.6),
+            border: focused ? theme.accentBrass : theme.borderHairline,
+            radius: BistreRadius.chip,
+            child: const EdgeInsets.symmetric(horizontal: 8, vertical: 5).pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Text(
+                    modelLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: BistreTypography.captionMeta(theme.inkPrimary)
+                        .copyWith(fontWeight: FontWeight.w500),
+                  ).flexible,
+                  BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
+                ],
               ),
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _buildHeader(
     BistreThemeData theme,

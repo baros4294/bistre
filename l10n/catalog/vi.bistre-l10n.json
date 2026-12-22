@@ -5864,6 +5864,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "search.min_chars_prompt": {
+      "message": "Nhập ít nhất 2 ký tự để tìm kiếm",
+      "context": "Helper prompt inside the global search modal when a single non-CJK character is entered",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "Thêm thư mục",
       "context": "Add another workspace folder button",

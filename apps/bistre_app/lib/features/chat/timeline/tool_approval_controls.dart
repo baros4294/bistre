@@ -180,27 +180,33 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) => unawaited(_send(d, null, save));
-    Widget b(String lbl, VoidCallback tap, [String? h, int st = 0]) =>
-        EngravedButton(
-          label: lbl,
-          primary: st == 1,
-          destructive: st == 2,
-          compact: true,
-          trailing: widget.isActiveApproval && h != null
-              ? DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.bgSurface,
-                    borderRadius: BistreRadius.chip,
-                    border: Border.all(color: t.borderHairline, width: 0.75),
-                  ),
-                  child: BistreSpacing.xy(
-                    4,
-                    1,
-                  ).pad(InkText.caption(h, color: t.inkMuted)),
-                )
-              : null,
-          onPressed: _busy ? null : tap,
-        );
+    Widget b(
+      String lbl,
+      VoidCallback tap, [
+      String? h,
+      int st = 0,
+      bool? exp,
+    ]) => EngravedButton(
+      label: lbl,
+      primary: st == 1,
+      destructive: st == 2,
+      compact: true,
+      expanded: exp,
+      trailing: widget.isActiveApproval && h != null
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.bgSurface,
+                borderRadius: BistreRadius.chip,
+                border: Border.all(color: t.borderHairline, width: 0.75),
+              ),
+              child: BistreSpacing.xy(
+                4,
+                1,
+              ).pad(InkText.caption(h, color: t.inkMuted)),
+            )
+          : null,
+      onPressed: _busy ? null : tap,
+    );
     Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
         b(l.t(key), tap, h, s);
     return Column(
@@ -224,7 +230,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                 l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
                 () => go('approve_once', true),
               ),
-            k(L10nKey.toolComment, _toggleComment, 'Tab'),
+            b(l.t(L10nKey.toolComment), _toggleComment, 'Tab', 0, _commentOpen),
             if (_can('deny')) k(L10nKey.toolDeny, _deny, 'Esc'),
             if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
           ],

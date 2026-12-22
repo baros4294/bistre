@@ -744,6 +744,7 @@ enum L10nKey {
   searchFilterLast90Days('search.filter_last_90_days'),
   searchGlobalPlaceholder('search.global_placeholder'),
   searchGlobalTitle('search.global_title'),
+  searchMinCharsPrompt('search.min_chars_prompt'),
   settingsAgentAddFolder('settings.agent.add_folder'),
   settingsAgentChooseFolder('settings.agent.choose_folder'),
   settingsAgentComputerUse('settings.agent.computer_use'),

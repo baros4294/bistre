@@ -1,3 +1,4 @@
+pub(crate) mod daemon_events;
 pub mod daemon_launch;
 pub mod daemon_serve;
 pub(crate) mod host_rpc;
