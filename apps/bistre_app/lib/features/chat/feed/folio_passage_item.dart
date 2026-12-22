@@ -716,7 +716,7 @@ class _PassageItemState extends State<PassageItem>
     L10nKey key,
     VoidCallback? onPressed, {
     double size = 13,
-    bool active = false,
+    bool? active,
     bool? expanded,
     Color? color,
   }) => onPressed == null
@@ -783,7 +783,6 @@ class _PassageItemState extends State<PassageItem>
             copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
             size: 14,
-            active: copiedFeedback,
             color: copiedFeedback ? theme.accentBrass : null,
           ),
           ?_actionBtn(
@@ -812,7 +811,6 @@ class _PassageItemState extends State<PassageItem>
                 regenerate();
               },
               size: 14,
-              active: _regenerateArmed,
               color: _regenerateArmed ? theme.accentWax : null,
             ),
           if (_moreActionsOpen) ..._buildMoreActions(theme, isAssistant),

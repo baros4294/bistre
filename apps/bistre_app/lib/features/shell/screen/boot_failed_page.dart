@@ -144,6 +144,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
                 cap(l10n.t(L10nKey.bootSupportHint), theme.inkSecondary),
                 const SizedBox(height: 4),
                 BistreInteractive(
+                  link: true,
                   semanticsLabel: l10n.t(L10nKey.bootSupportLink),
                   onTap: () => unawaited(
                     BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),

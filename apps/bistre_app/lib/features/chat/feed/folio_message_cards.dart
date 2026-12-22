@@ -32,23 +32,22 @@ class PinnedContextBanner extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     return BistreSpacing.only(t: 4, b: 6).pad(
       Row(
+        spacing: 6,
         children: [
           const Expanded(child: FolioDivider()),
-          const SizedBox(width: 10),
+          const SizedBox(width: 4),
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
-          const SizedBox(width: 5),
           InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
             color: theme.accentBrass,
           ),
-          const SizedBox(width: 6),
           bistreCloseButton(
             l10n.t(L10nKey.threadUnpin),
             onClear,
             size: 11,
             dimension: 24,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 4),
           const Expanded(child: FolioDivider()),
         ],
       ),
@@ -161,18 +160,18 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
         padding: BistreSpacing.steb(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
           children: [
             Row(
+              spacing: 8,
               children: [
                 const BistreIcon.accent(BistreUiIcon.document, size: 14),
-                const SizedBox(width: 8),
                 InkText.label(
                   l10n.t(L10nKey.chatCompactedTitle),
                   color: theme.accentBrass,
                 ).exp,
               ],
             ),
-            const SizedBox(height: 8),
             if (_editing)
               QuillInput(
                 controller: _text,
@@ -185,15 +184,13 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
               )
             else
               InkText.compact(widget.node.content, color: theme.inkSecondary),
-            if (actions.isNotEmpty) ...[
-              const SizedBox(height: 8),
+            if (actions.isNotEmpty)
               Wrap(
                 alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 8,
                 children: actions,
               ),
-            ],
           ],
         ),
       ),
@@ -220,10 +217,6 @@ class StreamingPassageCard extends StatelessWidget {
     this.onQuoteThinking,
     this.onToolApproval,
     this.onApproveScoped,
-    this.onApproveToolOnce,
-    this.onApproveToolChat,
-    this.onDenyTool,
-    this.onStopTool,
     this.onRewindCheckpoint,
   });
 
@@ -240,10 +233,6 @@ class StreamingPassageCard extends StatelessWidget {
   final ValueChanged<String>? onOpenLink, onQuoteThinking;
   final ToolApprovalResponder? onToolApproval;
   final ScopedToolApprovalCallback? onApproveScoped;
-  final FutureOr<void> Function(String)? onApproveToolOnce,
-      onApproveToolChat,
-      onDenyTool,
-      onStopTool;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -271,9 +260,9 @@ class StreamingPassageCard extends StatelessWidget {
       ],
     );
     final staticHeaderRow = Row(
+      spacing: BistreSpacing.s12,
       children: [
         Flexible(flex: 0, child: staticHeaderPrefix),
-        const SizedBox(width: BistreSpacing.s12),
         InlineLiveRunStatus(controller: controller).exp,
       ],
     );
@@ -302,9 +291,7 @@ class StreamingPassageCard extends StatelessWidget {
               steps: combinedSteps,
               liveThinking: liveThinking,
               liveThinkingRope: liveThinkingRope,
-              liveThinkingVersion: hasLiveThinking
-                  ? (turn?.thinkingVersion ?? 0)
-                  : 0,
+              liveThinkingVersion: hasLiveThinking ? turn!.thinkingVersion : 0,
               liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
               totalDurationMs: committedDurationMs,
               isStreaming: true,
@@ -321,17 +308,12 @@ class StreamingPassageCard extends StatelessWidget {
               onQuoteThinking: onQuoteThinking,
               onToolApproval: onToolApproval,
               onApproveScoped: onApproveScoped,
-              onApproveOnce: onApproveToolOnce,
-              onApproveChat: onApproveToolChat,
-              onDeny: onDenyTool,
-              onStop: onStopTool,
               onRewindCheckpoint: onRewindCheckpoint,
               onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,
               attachmentPathResolver: controller.sentAttachmentPath,
             ),
-          if (hasText) ...[
-            if (hasActivity) const SizedBox(height: 8),
+          if (hasText)
             MarkdownFolioView(
               markdown: turn?.textRope == null ? (turn?.text ?? '') : '',
               streamRope: turn?.textRope,
@@ -343,10 +325,16 @@ class StreamingPassageCard extends StatelessWidget {
               foldCodeBlocks: prefs.autoCollapseCodeBlocks,
               isStreaming: true,
             ),
-          ],
         ];
         final isBubbles = layoutMode == FolioLayoutMode.bubbles;
-        final body = contentChildren.isEmpty
+        final contentCol = contentChildren.isEmpty
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: contentChildren,
+              );
+        final body = contentCol == null
             ? null
             : isBubbles
             ? FolioSurface(
@@ -356,26 +344,16 @@ class StreamingPassageCard extends StatelessWidget {
                 ),
                 borderRadius: BistreRadius.r14,
                 boxShadow: theme.cardShadow,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: contentChildren,
-                ),
+                child: contentCol,
               )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: contentChildren,
-              );
+            : contentCol;
         return BistreSpacing.symV(
           isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
         ).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              headerRow,
-              if (body != null)
-                SizedBox(height: isBubbles ? BistreSpacing.s8 : 10),
-              if (body != null) body,
-            ],
+            spacing: isBubbles ? BistreSpacing.s8 : 10,
+            children: [headerRow, ?body],
           ),
         );
       },

@@ -154,7 +154,7 @@ class BistreIconButton extends StatefulWidget {
     this.size = 17,
     this.dimension = 34,
     this.color,
-    this.active = false,
+    this.active,
     this.toggled,
     this.expanded,
     this.selected,
@@ -168,8 +168,7 @@ class BistreIconButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final double size, dimension;
   final Color? color;
-  final bool active;
-  final bool? toggled, expanded, selected;
+  final bool? active, toggled, expanded, selected;
   final FocusNode? focusNode;
 
   @override
@@ -187,6 +186,12 @@ class _BistreIconButtonState extends State<BistreIconButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final enabled = widget.onPressed != null;
+    final isActive = widget.active == true;
+    final toggled =
+        widget.toggled ??
+        (widget.expanded == null && widget.selected == null
+            ? widget.active
+            : null);
 
     // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
     // Every icon button names itself on hover via `HoverHint`.
@@ -204,7 +209,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
             showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,
-            toggled: widget.toggled,
+            toggled: toggled,
             expanded: widget.expanded,
             selected: widget.selected,
             pressScale: 0.96,
@@ -212,7 +217,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
             builder: (context, hovered, focused) {
               final baseFg =
                   widget.color ??
-                  (widget.active
+                  (isActive
                       ? theme.accentBrass
                       : hovered
                       ? theme.inkPrimary
@@ -221,9 +226,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
               Color scale(Color c) =>
                   alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
               final fg = scale(baseFg);
-              final bg = widget.active || hovered
-                  ? scale(theme.hoverTint)
-                  : null;
+              final bg = isActive || hovered ? scale(theme.hoverTint) : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,
                 onPointerUp: (_) => _setPressed(false),

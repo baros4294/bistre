@@ -34,6 +34,15 @@ pub(crate) const SEARCH_IN_THREAD_SQL: &str = search_sql!("nodes_fts", thread);
 pub(crate) const SEARCH_ALL_SQL: &str = search_sql!("nodes_fts");
 pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str = search_sql!("nodes_fts_tri", thread);
 pub(crate) const SEARCH_TRI_ALL_SQL: &str = search_sql!("nodes_fts_tri");
+pub(crate) const SEARCH_CJK_IN_THREAD_SQL: &str = search_sql!("nodes_fts_cjk", thread);
+pub(crate) const SEARCH_CJK_ALL_SQL: &str = search_sql!("nodes_fts_cjk");
+
+#[derive(Clone, Copy)]
+enum FtsIndex {
+    Word,
+    Trigram,
+    Cjk,
+}
 
 pub(crate) const NODE_HIT_SELECT: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ";
 const MAX_SEARCH_TERMS: usize = 16;
@@ -79,7 +88,7 @@ impl StorageHandle {
         if !trimmed.chars().any(is_cjk_char) {
             let sq = sanitize_fts_query(&trimmed);
             let ctx = (thread_id, filter, &[][..]);
-            match run_fts_query(&conn, false, &sq, ctx, capped_limit, &needle) {
+            match run_fts_query(&conn, FtsIndex::Word, &sq, ctx, capped_limit, &needle) {
                 Ok(words) if !words.is_empty() => return Ok(words),
                 Ok(_) => {}
                 Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
@@ -121,7 +130,7 @@ impl StorageHandle {
     }
 }
 
-fn is_cjk_char(ch: char) -> bool {
+pub(crate) fn is_cjk_char(ch: char) -> bool {
     matches!(
         ch,
         '\u{1100}'..='\u{11FF}' | '\u{3000}'..='\u{30FF}' | '\u{3130}'..='\u{318F}'
@@ -156,8 +165,9 @@ pub(crate) fn split_mixed_terms(raw: &str) -> Vec<String> {
     terms
 }
 
-/// Uses `nodes_fts_tri` for all `>= 3`-char terms (indexed BM25) and filters any `< 3`-char
-/// terms via SQL `LIKE` before `LIMIT`, falling back to a multi-term scan when none is `>= 3` chars.
+/// Uses `nodes_fts_tri` for `>= 3`-char terms, `nodes_fts_cjk` for 1-2 char CJK terms (with
+/// exact `LIKE` verification for non-CJK or punctuation-bearing terms before `LIMIT`), and falls
+/// back to a bounded scan when no indexed term is available.
 fn search_nodes_trigram_or_hybrid(
     conn: &Connection,
     terms: &[String],
@@ -170,15 +180,32 @@ fn search_nodes_trigram_or_hybrid(
         .iter()
         .map(String::as_str)
         .partition(|t| t.chars().count() >= 3);
-    if tri.is_empty() {
-        return search_nodes_by_scan(conn, terms, thread_id, filter, limit);
+    if !tri.is_empty() {
+        let q = tri
+            .iter()
+            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return run_fts_query(
+            conn,
+            FtsIndex::Trigram,
+            &q,
+            (thread_id, filter, &short),
+            limit,
+            needle,
+        );
     }
-    let q = tri
-        .iter()
-        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
-        .collect::<Vec<_>>()
-        .join(" ");
-    run_fts_query(conn, true, &q, (thread_id, filter, &short), limit, needle)
+    if let Some((q, verify)) = crate::schema_v22::build_cjk_fts_query(terms) {
+        return run_fts_query(
+            conn,
+            FtsIndex::Cjk,
+            &q,
+            (thread_id, filter, &verify),
+            limit,
+            needle,
+        );
+    }
+    search_nodes_by_scan(conn, terms, thread_id, filter, limit)
 }
 
 pub(crate) struct SqlQuery {
@@ -228,20 +255,24 @@ impl SqlQuery {
 
 fn run_fts_query(
     conn: &Connection,
-    trigram: bool,
+    index: FtsIndex,
     fts_query: &str,
     (thread_id, filter, short_terms): (Option<&str>, &SearchNodesFilter, &[&str]),
     limit: i64,
     needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let (fts, in_thread_sql, all_sql) = if trigram {
-        (
+    let (fts, in_thread_sql, all_sql) = match index {
+        FtsIndex::Trigram => (
             "nodes_fts_tri",
             SEARCH_TRI_IN_THREAD_SQL,
             SEARCH_TRI_ALL_SQL,
-        )
-    } else {
-        ("nodes_fts", SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL)
+        ),
+        FtsIndex::Cjk => (
+            "nodes_fts_cjk",
+            SEARCH_CJK_IN_THREAD_SQL,
+            SEARCH_CJK_ALL_SQL,
+        ),
+        FtsIndex::Word => ("nodes_fts", SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
     };
     let mapper = |row: &rusqlite::Row<'_>| map_search_hit(row, needle_lower, true);
     if short_terms.is_empty() && filter.is_empty() {
@@ -335,6 +366,30 @@ pub fn sanitize_fts_or_query(raw: &str) -> String {
     join_fts_tokens(raw, " OR ")
 }
 
+pub(crate) fn build_scan_query(
+    terms: &[String],
+    thread_id: Option<&str>,
+    filter: &SearchNodesFilter,
+    limit: i64,
+) -> SqlQuery {
+    let mut q = SqlQuery::new(format!(
+        "{NODE_HIT_SELECT}FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1"
+    ));
+    append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
+    append_node_filters(&mut q, ("n", "t"), thread_id, filter);
+    let order = if thread_id.is_none()
+        && (filter.role.is_some()
+            || filter.created_after_ms.is_some()
+            || filter.created_before_ms.is_some())
+    {
+        " ORDER BY n.created_at_ms DESC LIMIT ?"
+    } else {
+        " ORDER BY n.rowid DESC LIMIT ?"
+    };
+    q.int(order, limit);
+    q
+}
+
 /// Multi-term bounded `LIKE` scan (`%` and `_` escaped) used when FTS is stale or all terms
 /// are shorter than a trigram (`< 3` chars).
 pub(crate) fn search_nodes_by_scan(
@@ -344,12 +399,7 @@ pub(crate) fn search_nodes_by_scan(
     filter: &SearchNodesFilter,
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1"
-    ));
-    append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
-    append_node_filters(&mut q, ("n", "t"), thread_id, filter);
-    q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);
+    let q = build_scan_query(terms, thread_id, filter, limit);
     let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
     q.query(conn, |r| map_search_hit(r, &needle, false))
 }
@@ -399,6 +449,12 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
              INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');\
              DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
             )?;
+            crate::schema_v22::rebuild_cjk_index_tx(&tx).map_err(|_| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT_VTAB),
+                    None,
+                )
+            })?;
             if crate::durability::fts_table_exists(&tx, "memory_entries_fts").unwrap_or(false) {
                 tx.execute_batch(crate::schema_v19::MEMORY_FTS_TRIGGERS_SQL)?;
                 tx.execute_batch(
