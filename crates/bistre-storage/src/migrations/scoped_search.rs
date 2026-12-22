@@ -3,10 +3,11 @@
 
 use std::sync::atomic::Ordering;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, MemoryEntryRecord, SearchHit};
+use bistre_protocol::{BistreResult, MemoryEntryRecord, SearchHit};
 use rusqlite::{Connection, types::Value};
 
 use crate::StorageHandle;
+use crate::harness::map_memory_row;
 use crate::search::{
     NODE_HIT_SELECT, SqlQuery, append_like_terms, escape_like_pattern, map_search_hit,
     prepare_query, sanitize_fts_or_query, sanitize_fts_query,
@@ -48,10 +49,7 @@ impl StorageHandle {
         if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() != 1 {
             res = run_fts(&sanitize_fts_or_query(&trimmed));
         }
-        match res {
-            Err(e) if e.key == DiagnosticKey::StorageSearchIndexCorrupt => scan(),
-            other => other,
-        }
+        self.or_scan_on_fts_corrupt(res, scan)
     }
 
     /// Searches `memory_entries` via `memory_entries_fts` BM25 with NUL stripping and
@@ -67,13 +65,20 @@ impl StorageHandle {
             return Ok(Vec::new());
         };
         let conn = self.open_reader()?;
-        let fts = sanitize_fts_or_query(&trimmed);
-        match run_memory_fts_search(&conn, &fts, scope, scope_id, lim) {
-            Err(e) if e.key == DiagnosticKey::StorageSearchIndexCorrupt => {
-                search_memory_entries_by_scan(&conn, &terms, scope, scope_id, lim)
-            }
-            other => other,
+        let scan = || search_memory_entries_by_scan(&conn, &terms, scope, scope_id, lim);
+        if self.fts_stale.load(Ordering::Acquire) {
+            return scan();
         }
+        self.or_scan_on_fts_corrupt(
+            run_memory_fts_search(
+                &conn,
+                &sanitize_fts_or_query(&trimmed),
+                scope,
+                scope_id,
+                lim,
+            ),
+            scan,
+        )
     }
 }
 
@@ -157,7 +162,7 @@ fn run_memory_fts_search(
         " ORDER BY bm25(memory_entries_fts) ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
         limit,
     );
-    q.query(conn, map_memory_search_row)
+    q.query(conn, map_memory_row)
 }
 
 fn search_memory_entries_by_scan(
@@ -178,19 +183,5 @@ fn search_memory_entries_by_scan(
         q.bind(" OR content LIKE ?", Value::Text(pat), " ESCAPE '\\')");
     }
     q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
-    q.query(conn, map_memory_search_row)
-}
-
-fn map_memory_search_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
-    let pinned: i64 = row.get(6)?;
-    Ok(MemoryEntryRecord {
-        id: row.get(0)?,
-        scope: row.get(1)?,
-        scope_id: row.get(2)?,
-        key: row.get(3)?,
-        content: row.get(4)?,
-        source_thread_id: row.get(5)?,
-        pinned: pinned != 0,
-        updated_at_ms: row.get(7)?,
-    })
+    q.query(conn, map_memory_row)
 }

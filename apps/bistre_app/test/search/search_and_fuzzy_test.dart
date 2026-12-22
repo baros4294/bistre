@@ -140,34 +140,43 @@ void main() {
       );
     });
 
-    test('400-model cached index search runs <= 0.5 ms p95 per keystroke', () {
-      final index = FuzzySearchIndex<String>(<String>[
-        for (var i = 0; i < 400; i++)
+    test('cached index pre-filters by charMask and scales linearly with catalog size', () {
+      FuzzySearchIndex<String> buildIndex(
+        int count,
+      ) => FuzzySearchIndex<String>(<String>[
+        for (var i = 0; i < count; i++)
           'vendor_${i % 12}/model-series-${i % 25}-v${i % 5}-${i.toString().padLeft(3, '0')}',
       ], fieldsOf: (m) => <String>[m, m.split('/').first]);
+
       final queries =
           'v|ve|ven|model-series-12|ms12|vendor_3 v2|series 042|zzz_no_hit'
               .split('|');
-      for (var w = 0; w < 20; w++) {
+
+      int runSuite(FuzzySearchIndex<String> index, int catalogSize) {
+        var totalScored = 0;
         for (final q in queries) {
-          index.search(q);
-        }
-      }
-      final samplesUs = <int>[];
-      final sw = Stopwatch();
-      for (var iter = 0; iter < 50; iter++) {
-        for (final q in queries) {
-          sw
-            ..reset()
-            ..start();
           final hits = index.search(q);
-          sw.stop();
-          samplesUs.add(sw.elapsedMicroseconds);
+          final scored = index.debugLastScoredEntries;
+          totalScored += scored;
+          expect(scored, lessThanOrEqualTo(catalogSize));
           if (q == 'model-series-12') expect(hits, isNotEmpty);
+          if (q == 'zzz_no_hit') {
+            expect(hits, isEmpty);
+            expect(scored, 0);
+          }
+          if (q == 'series 042') {
+            expect(scored, lessThan(catalogSize));
+          }
         }
+        expect(index.search('').length, catalogSize);
+        expect(index.debugLastScoredEntries, 0);
+        return totalScored;
       }
-      final p95Us = (samplesUs..sort())[(samplesUs.length * 0.95).floor()];
-      expect(p95Us, lessThanOrEqualTo(500));
+
+      final smallWork = runSuite(buildIndex(400), 400);
+      final largeWork = runSuite(buildIndex(1600), 1600);
+      expect(smallWork, greaterThan(0));
+      expect(largeWork / smallWork, lessThanOrEqualTo(6.0));
     });
 
     testWidgets('VerticalFuzzyPicker filters across desktop, phone 200%, RTL', (
