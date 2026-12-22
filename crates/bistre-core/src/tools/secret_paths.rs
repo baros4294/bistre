@@ -55,16 +55,11 @@ pub fn is_windows_reserved_device_name(segment: &str) -> bool {
     let cleaned = before_ads.trim().trim_end_matches(['.', ' ']);
     let stem = cleaned.split('.').next().unwrap_or(cleaned);
     let upper = stem.to_ascii_uppercase();
-    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
-        return true;
-    }
-    if let Some(rest) = upper
-        .strip_prefix("COM")
-        .or_else(|| upper.strip_prefix("LPT"))
-    {
-        return rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit());
-    }
-    false
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || upper
+            .strip_prefix("COM")
+            .or_else(|| upper.strip_prefix("LPT"))
+            .is_some_and(|rest| rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Returns `true` when a Windows-normalized segment is an 8.3 short-name alias (`NAME~1`) whose
@@ -75,11 +70,10 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
     let Some((prefix, digits)) = base.split_once('~') else {
         return false;
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
     let clean_prefix = prefix.trim_start_matches('.');
-    clean_prefix.len() >= 3
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && clean_prefix.len() >= 3
         && FORBIDDEN_SHORT_NAME_PREFIXES
             .iter()
             .any(|p| p.starts_with(clean_prefix) || clean_prefix.starts_with(p))
@@ -90,12 +84,13 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
 /// (`A-176`).
 #[must_use]
 pub fn normalize_rel(rel_path: &str) -> String {
-    let normalized = rel_path.trim().replace('\\', "/");
-    let parts: Vec<&str> = normalized
+    let joined = rel_path
+        .trim()
+        .replace('\\', "/")
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != ".")
-        .collect();
-    let joined = parts.join("/");
+        .collect::<Vec<_>>()
+        .join("/");
     if cfg!(windows) {
         joined.to_ascii_lowercase()
     } else {
@@ -113,19 +108,16 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     }
     if trimmed.contains('\0')
         || crate::net::is_windows_unc_path(trimmed)
-        || trimmed.starts_with('/')
-        || trimmed.starts_with('\\')
+        || trimmed.starts_with(['/', '\\'])
         || Path::new(trimmed).is_absolute()
+        || Path::new(trimmed).components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
     {
         return true;
-    }
-    for comp in Path::new(trimmed).components() {
-        if matches!(
-            comp,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        ) {
-            return true;
-        }
     }
     let slash_norm = trimmed.replace('\\', "/");
     for seg in slash_norm.split('/') {
@@ -163,12 +155,9 @@ fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
 
 fn has_forbidden_secret_segment(raw: &str) -> bool {
     raw.trim().replace('\\', "/").split('/').any(|seg| {
-        if matches!(seg, "" | "." | "..") {
-            return false;
-        }
         let before_ads = seg.split(':').next().unwrap_or(seg);
         let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-        !clean.is_empty() && is_forbidden_secret_segment(&clean)
+        !matches!(seg, "" | "." | "..") && !clean.is_empty() && is_forbidden_secret_segment(&clean)
     })
 }
 
@@ -185,26 +174,23 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
         "cryptunprotectdata",
     ];
     let lower = cmd.to_ascii_lowercase();
-    if BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle)) {
-        return true;
-    }
-    cmd.split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
-        .any(|raw_tok| {
-            let tok = raw_tok
-                .trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>'])
-                .trim_start_matches(['<', '>']);
-            let eq_val = tok
-                .split_once('=')
-                .map(|(_, v)| v.trim_matches(['\'', '"']));
-            let f_val = tok
-                .strip_prefix("-f")
-                .map(|r| r.trim_matches(['\'', '"']))
-                .filter(|r| !r.is_empty());
-            [Some(tok), eq_val, f_val]
-                .into_iter()
-                .flatten()
-                .any(has_forbidden_secret_segment)
-        })
+    BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle))
+        || cmd
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+            .any(|raw_tok| {
+                let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
+                let eq_val = tok
+                    .split_once('=')
+                    .map(|(_, v)| v.trim_matches(['\'', '"']));
+                let f_val = tok
+                    .strip_prefix("-f")
+                    .map(|r| r.trim_matches(['\'', '"']))
+                    .filter(|r| !r.is_empty());
+                [Some(tok), eq_val, f_val]
+                    .into_iter()
+                    .flatten()
+                    .any(has_forbidden_secret_segment)
+            })
 }
 
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.

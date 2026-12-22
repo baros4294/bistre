@@ -40,16 +40,13 @@ pub struct DirectShellInvocation {
 /// `python3.12`, `gcc-13.2`) are permitted.
 #[must_use]
 pub fn validate_bare_exe_name(exe_raw: &str) -> bool {
-    if exe_raw.is_empty()
-        || exe_raw.starts_with('.')
-        || exe_raw.ends_with('.')
-        || exe_raw.contains("..")
-        || exe_raw.contains(['/', '\\', ':', '\0'])
-        || exe_raw.chars().any(|c| c.is_control() || c.is_whitespace())
-    {
-        return false;
-    }
-    !is_script_shim_path(Path::new(exe_raw))
+    !exe_raw.is_empty()
+        && !exe_raw.starts_with('.')
+        && !exe_raw.ends_with('.')
+        && !exe_raw.contains("..")
+        && !exe_raw.contains(['/', '\\', ':', '\0'])
+        && !exe_raw.chars().any(|c| c.is_control() || c.is_whitespace())
+        && !is_script_shim_path(Path::new(exe_raw))
 }
 
 /// Returns `true` when `path` ends with a Windows script/shim extension that executes through a
@@ -70,14 +67,10 @@ pub fn is_script_shim_path(path: &Path) -> bool {
 /// shell interpreter (`3D-P0-2`).
 #[must_use]
 pub fn has_disallowed_shell_chars(raw_cmd: &str, windows: bool) -> bool {
-    let common_bad = raw_cmd.contains([
+    raw_cmd.contains([
         '^', '(', ')', '{', '}', '*', '?', '[', ']', '~', '#', '!', ';', '|', '&', '$', '`', '<',
         '>', '\r', '\n', '\0', '%', '\'', '"',
-    ]);
-    if common_bad {
-        return true;
-    }
-    !windows && raw_cmd.contains('\\')
+    ]) || (!windows && raw_cmd.contains('\\'))
 }
 
 fn normalize_exe_stem(exe_raw: &str) -> String {
@@ -139,25 +132,20 @@ fn has_dangerous_git_arg(argv: &[&str]) -> bool {
 }
 
 fn has_unsafe_path_arg(argv: &[&str]) -> bool {
-    argv.iter().any(|arg| {
-        if *arg == "--" {
-            return false;
-        }
-        let cand = if let Some((_, val)) = arg.split_once('=')
-            && arg.starts_with('-')
-        {
-            val
-        } else if let Some(rest) = arg.strip_prefix("-f").or_else(|| arg.strip_prefix("-g"))
-            && !rest.is_empty()
-        {
-            rest
-        } else {
-            arg
-        };
-        let trimmed = cand.trim();
-        !trimmed.is_empty()
-            && (trimmed.starts_with('~')
-                || crate::tools::secret_paths::is_forbidden_secret_path(trimmed))
+    argv.iter().filter(|a| **a != "--").any(|arg| {
+        let cand = arg
+            .starts_with('-')
+            .then(|| arg.split_once('=').map(|(_, v)| v))
+            .flatten()
+            .or_else(|| {
+                arg.strip_prefix("-f")
+                    .or_else(|| arg.strip_prefix("-g"))
+                    .filter(|r| !r.is_empty())
+            })
+            .unwrap_or(arg)
+            .trim();
+        !cand.is_empty()
+            && (cand.starts_with('~') || crate::tools::secret_paths::is_forbidden_secret_path(cand))
     })
 }
 
@@ -194,23 +182,22 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
 }
 
 fn validate_git_args(argv: &[&str]) -> Option<String> {
+    const SAFE_SUBS: &[&str] = &[
+        "status",
+        "diff",
+        "log",
+        "show",
+        "branch",
+        "rev-parse",
+        "ls-files",
+        "grep",
+        "blame",
+        "describe",
+        "shortlog",
+        "tag",
+    ];
     let sub = *argv.first()?;
-    let safe_sub = matches!(
-        sub,
-        "status"
-            | "diff"
-            | "log"
-            | "show"
-            | "branch"
-            | "rev-parse"
-            | "ls-files"
-            | "grep"
-            | "blame"
-            | "describe"
-            | "shortlog"
-            | "tag"
-    );
-    (safe_sub && !has_dangerous_git_arg(argv) && !has_unsafe_path_arg(argv))
+    (SAFE_SUBS.contains(&sub) && !has_dangerous_git_arg(argv) && !has_unsafe_path_arg(argv))
         .then(|| format!("git {sub}"))
 }
 
@@ -314,11 +301,8 @@ pub fn parse_direct_invocation_syntax(raw_cmd: &str, windows: bool) -> Option<Pa
     }
     let tokens: Vec<&str> = trimmed.split_whitespace().collect();
     let exe_raw = *tokens.first()?;
-    if !validate_bare_exe_name(exe_raw) {
-        return None;
-    }
     let exe_stem = normalize_exe_stem(exe_raw);
-    if !SCOPED_TOOL_EXES.contains(&exe_stem.as_str()) {
+    if !validate_bare_exe_name(exe_raw) || !SCOPED_TOOL_EXES.contains(&exe_stem.as_str()) {
         return None;
     }
     let argv_slice = tokens.get(1..)?;
