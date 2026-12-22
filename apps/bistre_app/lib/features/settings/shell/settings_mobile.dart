@@ -330,7 +330,6 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               child: FolioFadeSlide(
                 key: ValueKey<SettingsTab?>(page),
                 beginOffset: Offset.zero,
-                fade: false,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 child: body,
               ),
