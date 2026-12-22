@@ -163,12 +163,48 @@ pub(crate) fn close_stdio_session(server_id: &str) {
     }
 }
 
+#[cfg(test)]
+static PROTECTED_TEST_SESSIONS: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+
+#[cfg(test)]
+static CLOSE_ALL_TEST_LOCK: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
+
+#[cfg(test)]
+pub(crate) fn protect_test_stdio_session(server_id: &str) {
+    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").insert(server_id.to_owned());
+}
+
+#[cfg(test)]
+pub(crate) fn unprotect_test_stdio_session(server_id: &str) {
+    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").remove(server_id);
+}
+
+#[cfg(test)]
+pub(crate) async fn lock_close_all_test() -> tokio::sync::MutexGuard<'static, ()> {
+    CLOSE_ALL_TEST_LOCK.lock().await
+}
+
 /// Initiates graceful shutdown for every live stdio session without holding `SESSIONS` across
 /// `.await` and returns the shutdown task handles.
 pub(crate) fn start_close_all_stdio_sessions() -> Vec<tokio::task::JoinHandle<bool>> {
+    #[cfg(not(test))]
     let slots: Vec<_> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
         .drain()
         .collect();
+    #[cfg(test)]
+    let slots: Vec<_> = {
+        let protected = lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected");
+        let mut sessions = lock_or_recover(&SESSIONS, "mcp_stdio_sessions");
+        let ids: Vec<String> = sessions
+            .keys()
+            .filter(|id| !protected.contains(*id))
+            .cloned()
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| sessions.remove(&id).map(|slot| (id, slot)))
+            .collect()
+    };
     let mut handles = Vec::new();
     for (id, slot) in slots {
         reset_stdio_restart_budget(&id);
