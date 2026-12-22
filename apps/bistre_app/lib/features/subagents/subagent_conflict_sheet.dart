@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -86,53 +85,38 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
 
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          subagentOverlayScrim(
-            theme,
-            closeLabel: l10n.t(L10nKey.shellClose),
-            onClose: widget.onClose,
+    return subagentOverlayShell(
+      theme,
+      closeLabel: l10n.t(L10nKey.shellClose),
+      debugLabel: 'subagent_conflict_sheet',
+      onClose: widget.onClose,
+      positioner: (trapped) => Center(
+        child: BistreSpacing.xy(
+          BistreSpacing.s16,
+          BistreSpacing.s16,
+        ).pad(trapped),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.bgElevated,
+            borderRadius: BistreRadius.sheet,
+            border: Border.all(color: theme.borderControl),
           ),
-          Center(
-            child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16).pad(
-              BistreOverlayFocusTrap(
-                debugLabel: 'subagent_conflict_sheet',
-                registerInPopoverRegistry: true,
-                onDismiss: widget.onClose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 680,
-                    maxHeight: 620,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgElevated,
-                      borderRadius: BistreRadius.sheet,
-                      border: Border.all(color: theme.borderControl),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        BistreLiveStatus.announcer(
-                          announcement: _statusMessage ?? '',
-                        ),
-                        _header(l10n),
-                        const FolioDivider(),
-                        Flexible(
-                          child: _buildSheetBody(theme, l10n, files, diff),
-                        ),
-                        const FolioDivider(),
-                        _actionsBar(l10n),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BistreLiveStatus.announcer(announcement: _statusMessage ?? ''),
+              _header(l10n),
+              const FolioDivider(),
+              Flexible(child: _buildSheetBody(theme, l10n, files, diff)),
+              const FolioDivider(),
+              _actionsBar(l10n),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

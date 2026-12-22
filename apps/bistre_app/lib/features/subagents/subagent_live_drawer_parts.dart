@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -12,20 +13,37 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
-/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
-Widget subagentOverlayScrim(
+/// Full-bleed accessible modal overlay shell shared by subagent drawer and conflict sheet.
+Widget subagentOverlayShell(
   BistreThemeData theme, {
   required String closeLabel,
+  required String debugLabel,
   required VoidCallback onClose,
-}) => Positioned.fill(
-  child: Semantics(
-    button: true,
-    label: closeLabel,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onClose,
-      child: ColoredBox(color: theme.scrim),
-    ),
+  required Widget Function(Widget trapped) positioner,
+  required Widget child,
+}) => modalRouteSemantics(
+  child: Stack(
+    children: [
+      Positioned.fill(
+        child: Semantics(
+          button: true,
+          label: closeLabel,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onClose,
+            child: ColoredBox(color: theme.scrim),
+          ),
+        ),
+      ),
+      positioner(
+        BistreOverlayFocusTrap(
+          debugLabel: debugLabel,
+          registerInPopoverRegistry: true,
+          onDismiss: onClose,
+          child: child,
+        ),
+      ),
+    ],
   ),
 );
 

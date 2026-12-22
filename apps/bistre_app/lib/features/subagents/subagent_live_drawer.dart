@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -257,62 +256,49 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         ? l10n.t(L10nKey.subagentDrawerEmptySteps)
         : '';
 
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          subagentOverlayScrim(
-            theme,
-            closeLabel: l10n.t(L10nKey.subagentDrawerClose),
-            onClose: widget.onClose,
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: BistreOverlayFocusTrap(
-              debugLabel: 'subagent_live_drawer',
-              registerInPopoverRegistry: true,
-              onDismiss: widget.onClose,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgElevated,
-                    border: BorderDirectional(
-                      start: BorderSide(color: theme.borderControl),
-                    ),
-                  ),
-                  child: SafeArea(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        BistreLiveStatus.announcer(
-                          announcement: statusAnnouncement,
-                        ),
-                        SubagentDrawerHeader(
-                          run: run,
-                          sendingControl: _sendingControl,
-                          onControl: _sendControl,
-                          onClose: widget.onClose,
-                          onOpenConflict: widget.onOpenConflict,
-                        ),
-                        const FolioDivider(),
-                        Expanded(child: _buildTranscriptBody(theme, l10n, run)),
-                        const FolioDivider(),
-                        SubagentDirectComposer(
-                          run: run,
-                          controller: _inputCtrl,
-                          focusNode: _inputFocus,
-                          sendingControl: _sendingControl,
-                          onKeyEvent: _handleInputKey,
-                          onSubmit: _submitComposer,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+    return subagentOverlayShell(
+      theme,
+      closeLabel: l10n.t(L10nKey.subagentDrawerClose),
+      debugLabel: 'subagent_live_drawer',
+      onClose: widget.onClose,
+      positioner: (trapped) =>
+          Align(alignment: AlignmentDirectional.centerEnd, child: trapped),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.bgElevated,
+            border: BorderDirectional(
+              start: BorderSide(color: theme.borderControl),
             ),
           ),
-        ],
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                BistreLiveStatus.announcer(announcement: statusAnnouncement),
+                SubagentDrawerHeader(
+                  run: run,
+                  sendingControl: _sendingControl,
+                  onControl: _sendControl,
+                  onClose: widget.onClose,
+                  onOpenConflict: widget.onOpenConflict,
+                ),
+                const FolioDivider(),
+                Expanded(child: _buildTranscriptBody(theme, l10n, run)),
+                const FolioDivider(),
+                SubagentDirectComposer(
+                  run: run,
+                  controller: _inputCtrl,
+                  focusNode: _inputFocus,
+                  sendingControl: _sendingControl,
+                  onKeyEvent: _handleInputKey,
+                  onSubmit: _submitComposer,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

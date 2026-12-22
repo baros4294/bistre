@@ -269,15 +269,17 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
       children: [
-        if (preview.isNotEmpty)
+        if (preview.isNotEmpty) ...[
+          const SizedBox(height: 4),
           InkText.compact(
             preview,
             color: theme.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+        ],
+        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 2,
@@ -303,14 +305,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     String profileLabel,
     Color statusColor,
   ) => Row(
-    spacing: 6,
     children: [
       Container(
         width: 8,
         height: 8,
         decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
       ),
+      const SizedBox(width: 8),
       Expanded(child: InkText.label(profileLabel, singleLine: true)),
+      const SizedBox(width: 6),
       InkText.caption(
         l10n.t(L10nKey.subagentDepthBadge, <String, Object?>{
           'depth': node.run.spawnDepth > 0

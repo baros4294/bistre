@@ -177,6 +177,21 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         onPressed: fn,
       );
 
+  String _statusAnnouncement(
+    BistreLocalizationController l,
+    bool blocked,
+    List<EngineRewindFilePreview> files,
+  ) {
+    final previewStatus = _loading
+        ? l.t(L10nKey.asyncPanelLoading)
+        : files.isEmpty
+        ? l.t(L10nKey.rewindNoFileChanges)
+        : l.t(L10nKey.rewindFilesCount, {'count': '${files.length}'});
+    return blocked
+        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), previewStatus])
+        : previewStatus;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
@@ -184,14 +199,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final turns = _isCheckpointMode ? const <EngineNode>[] : _userTurns();
     final blocked = ctrl.isStreaming || (_preview?.activeRunBlocking ?? false);
     final files = _preview?.files ?? const <EngineRewindFilePreview>[];
-    final previewStatus = _loading
-        ? l.t(L10nKey.asyncPanelLoading)
-        : files.isEmpty
-        ? l.t(L10nKey.rewindNoFileChanges)
-        : l.t(L10nKey.rewindFilesCount, {'count': '${files.length}'});
-    final statusAnnouncement = blocked
-        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), previewStatus])
-        : previewStatus;
+    final statusAnnouncement = _statusAnnouncement(l, blocked, files);
     const sep = Column(
       children: [SizedBox(height: 12), FolioDivider(), SizedBox(height: 12)],
     );
