@@ -14,6 +14,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 import '../shell/controller/folio_controller_base.dart';
 import 'subagent_live_drawer_parts.dart';
+import 'subagent_models.dart';
 
 /// Interactive Live Subagent Drawer (`4A-3`):
 /// - Two-stage bounded transcript (`listSubagentTranscript(mode: 'index')` -> targeted `slice`)
@@ -40,24 +41,26 @@ class SubagentLiveDrawer extends StatefulWidget {
 }
 
 class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
+  static const Duration _reloadThrottle = Duration(milliseconds: 80);
+
   final ScrollController _scroll = ScrollController();
   final TextEditingController _inputCtrl = TextEditingController();
   final FocusNode _inputFocus = FocusNode(debugLabel: 'subagent_composer');
 
   AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _indexState =
-      const AsyncPanelState<List<EngineSubagentTranscriptIndexRow>>.loading();
-  final Map<int, List<EngineSubagentTranscriptEntry>> _loadedSlices =
-      <int, List<EngineSubagentTranscriptEntry>>{};
-  final Set<int> _expandedSteps = <int>{};
-  final Set<int> _loadingSteps = <int>{};
-  final Map<int, String> _stepErrors = <int, String>{};
+      const AsyncPanelState.loading();
+  final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
+  final Set<int> _expandedSteps = {};
+  final Set<int> _loadingSteps = {};
+  final Map<int, String> _stepErrors = {};
   bool _sendingControl = false;
+  bool _indexInFlight = false, _indexReloadPending = false;
+  int _indexRequestSeq = 0;
+  Timer? _reloadThrottleTimer;
+  Object? _lastRunSnapshot;
   String? _controlErrorKey;
 
-  String get _subRunId =>
-      (widget.run.subRunId != null && widget.run.subRunId!.isNotEmpty)
-      ? widget.run.subRunId!
-      : widget.run.id;
+  String get _subRunId => resolveSubRunId(widget.run);
 
   EngineAgentRun get _liveRun =>
       widget.controller.agentRuns
@@ -65,62 +68,106 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           .firstOrNull ??
       widget.run;
 
+  Object _snapshotRun(EngineAgentRun run) => (
+    run.status,
+    run.heldBy,
+    run.partialThinkingBuffer,
+    run.partialTextBuffer,
+    run.isConflictPreserved,
+  );
+
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
+    _lastRunSnapshot = _snapshotRun(_liveRun);
+    widget.controller.subagentTranscriptRevision.addListener(
+      _onTranscriptRevision,
+    );
+    widget.controller.session.addListener(_onSessionChanged);
     unawaited(_loadIndex());
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
+    _reloadThrottleTimer?.cancel();
+    widget.controller.subagentTranscriptRevision.removeListener(
+      _onTranscriptRevision,
+    );
+    widget.controller.session.removeListener(_onSessionChanged);
     _scroll.dispose();
     _inputCtrl.dispose();
     _inputFocus.dispose();
     super.dispose();
   }
 
-  void _onControllerChanged() {
+  void _onTranscriptRevision() {
     if (!mounted) return;
-    setState(() {});
-    unawaited(_loadIndex(quiet: true));
+    final id = widget.controller.subagentTranscriptRevision.value.subRunId;
+    if (id != null && id != _subRunId) return;
+    if (_indexInFlight) {
+      _indexReloadPending = true;
+    } else if (!(_reloadThrottleTimer?.isActive ?? false)) {
+      unawaited(_loadIndex(quiet: true));
+    }
   }
 
-  Future<void> _loadIndex({bool quiet = false}) async {
-    if (!quiet && mounted) {
-      final prior = _indexState.dataOrNull;
-      setState(() {
-        _indexState = (prior != null && prior.isNotEmpty)
-            ? AsyncPanelState.refreshing(prior)
-            : const AsyncPanelState.loading();
-      });
+  void _onSessionChanged() {
+    if (!mounted) return;
+    final next = _snapshotRun(_liveRun);
+    if (next == _lastRunSnapshot) return;
+    _lastRunSnapshot = next;
+    setState(() {});
+  }
+
+  void _finishIndexRequest(int seq) {
+    if (seq != _indexRequestSeq) return;
+    _indexInFlight = false;
+    if (!mounted || !_indexReloadPending) return;
+    _indexReloadPending = false;
+    _reloadThrottleTimer = Timer(_reloadThrottle, () {
+      if (mounted) unawaited(_loadIndex(quiet: true));
+    });
+  }
+
+  Future<void> _loadIndex({bool quiet = false, bool force = false}) async {
+    if (!force && _indexInFlight) {
+      _indexReloadPending = true;
+      return;
+    }
+    _reloadThrottleTimer?.cancel();
+    _reloadThrottleTimer = null;
+    _indexInFlight = true;
+    _indexReloadPending = false;
+    final seq = ++_indexRequestSeq;
+    if (!quiet && mounted && _indexState.dataOrNull == null) {
+      setState(() => _indexState = const AsyncPanelState.loading());
     }
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
         subRunId: _subRunId,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _indexRequestSeq) return;
       setState(() {
         _indexState = slice.indexRows.isEmpty
             ? const AsyncPanelState.empty()
             : AsyncPanelState.ready(slice.indexRows);
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _indexRequestSeq) return;
       final diagKey = FolioControllerBase.extractDiagKey(e);
-      setState(() {
-        if (!quiet || _indexState.dataOrNull == null) {
-          _indexState = AsyncPanelState.error(e, message: diagKey);
-        }
-      });
+      if (!quiet || _indexState.dataOrNull == null) {
+        setState(
+          () => _indexState = AsyncPanelState.error(e, message: diagKey),
+        );
+      }
+    } finally {
+      _finishIndexRequest(seq);
     }
   }
 
   Future<void> _toggleStep(int step) async {
     if (_expandedSteps.contains(step)) {
-      setState(() => _expandedSteps.remove(step));
-      return;
+      return setState(() => _expandedSteps.remove(step));
     }
     setState(() => _expandedSteps.add(step));
     if (_loadedSlices.containsKey(step) || _loadingSteps.contains(step)) return;
@@ -185,7 +232,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         });
       }
       await widget.controller.refreshAgentRuns();
-      await _loadIndex(quiet: true);
+      await _loadIndex(quiet: true, force: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _controlErrorKey = FolioControllerBase.extractDiagKey(e));
@@ -197,26 +244,26 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   void _submitComposer({bool interrupt = false}) {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty || _sendingControl) return;
-    final run = _liveRun;
-    if (run.isActive) {
-      unawaited(_sendControl('steer', message: text, interrupt: interrupt));
-    } else {
-      unawaited(_sendControl('continue', message: text));
-    }
+    final active = _liveRun.isActive;
+    unawaited(
+      _sendControl(
+        active ? 'steer' : 'continue',
+        message: text,
+        interrupt: active && interrupt,
+      ),
+    );
   }
 
   KeyEventResult _handleInputKey(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final composing = _inputCtrl.value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
+    if (event is! KeyDownEvent ||
+        (composing.isValid && !composing.isCollapsed) ||
+        event.logicalKey != LogicalKeyboardKey.enter ||
+        HardwareKeyboard.instance.isShiftPressed) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.enter &&
-        !HardwareKeyboard.instance.isShiftPressed) {
-      _submitComposer();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+    _submitComposer();
+    return KeyEventResult.handled;
   }
 
   @override
@@ -251,10 +298,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               const FolioDivider(),
               _buildTranscriptBody(theme, l10n, run).exp,
               if (_controlErrorKey case final err? when err.isNotEmpty)
-                SubagentInlineErrorBanner(
-                  message: l10n.tRawKey(err),
-                  onDismiss: () => setState(() => _controlErrorKey = null),
-                  margin: BistreSpacing.steb(12, 8, 12, 8),
+                BistreSpacing.xy(12, 8).pad(
+                  SubagentInlineErrorBanner(
+                    message: l10n.tRawKey(err),
+                    onDismiss: () => setState(() => _controlErrorKey = null),
+                  ),
                 ),
               const FolioDivider(),
               SubagentDirectComposer(
@@ -286,46 +334,60 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineAgentRun run,
-  ) => ScrollEdgeFade(
-    fadeColor: theme.bgElevated,
-    child: SingleChildScrollView(
-      controller: _scroll,
-      padding: const EdgeInsetsDirectional.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          if (run.partialThinkingBuffer.isNotEmpty)
-            InkText.caption(run.partialThinkingBuffer, color: theme.inkMuted),
-          if (run.partialTextBuffer.isNotEmpty)
-            InkText.compact(run.partialTextBuffer, color: theme.inkPrimary),
-          FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
-            state: _localizedIndexState(l10n),
-            onRetry: () => unawaited(_loadIndex()),
-            emptyBuilder: (_) => InkText.compact(
-              l10n.t(L10nKey.subagentDrawerEmptySteps),
-              color: theme.inkMuted,
-            ),
-            builder: (_, rows) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final row in rows)
-                  SubagentStepRow(
-                    row: row,
-                    open: _expandedSteps.contains(row.step),
-                    loading: _loadingSteps.contains(row.step),
-                    errorMessage: _stepErrors[row.step] == null
-                        ? null
-                        : l10n.tRawKey(_stepErrors[row.step]!),
-                    entries: _loadedSlices[row.step],
-                    onToggle: () => unawaited(_toggleStep(row.step)),
-                    onRetry: () => unawaited(_loadStepSlice(row.step)),
-                  ),
-              ],
-            ),
-          ),
-        ],
+  ) {
+    final panel = FolioAsyncPanel(
+      state: _localizedIndexState(l10n),
+      onRetry: () => unawaited(_loadIndex()),
+      emptyBuilder: (_) => const EdgeInsetsDirectional.all(14).pad(
+        InkText.compact(
+          l10n.t(L10nKey.subagentDrawerEmptySteps),
+          color: theme.inkMuted,
+        ),
       ),
-    ),
-  );
+      builder: (_, rows) => ScrollEdgeFade(
+        fadeColor: theme.bgElevated,
+        child: ListView.builder(
+          controller: _scroll,
+          padding: const EdgeInsetsDirectional.all(14),
+          itemCount: rows.length,
+          itemBuilder: (_, index) {
+            final row = rows[index];
+            final stepErr = _stepErrors[row.step];
+            return SubagentStepRow(
+              row: row,
+              open: _expandedSteps.contains(row.step),
+              loading: _loadingSteps.contains(row.step),
+              errorMessage: stepErr == null ? null : l10n.tRawKey(stepErr),
+              entries: _loadedSlices[row.step],
+              onToggle: () => unawaited(_toggleStep(row.step)),
+              onRetry: () => unawaited(_loadStepSlice(row.step)),
+            );
+          },
+        ),
+      ),
+    );
+    final thinking = run.partialThinkingBuffer;
+    final text = run.partialTextBuffer;
+    if (thinking.isEmpty && text.isEmpty) return panel;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (thinking.isNotEmpty)
+          BistreSpacing.steb(
+            14,
+            14,
+            14,
+            0,
+          ).pad(InkText.caption(thinking, color: theme.inkMuted)),
+        if (text.isNotEmpty)
+          BistreSpacing.steb(
+            14,
+            8,
+            14,
+            0,
+          ).pad(InkText.compact(text, color: theme.inkPrimary)),
+        panel.exp,
+      ],
+    );
+  }
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_status_mark.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -12,6 +13,7 @@ import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
+import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
@@ -35,9 +37,8 @@ class SubagentInspectorSection extends StatefulWidget {
 }
 
 class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
-  OverlayEntry? _drawerEntry;
-  OverlayEntry? _conflictEntry;
-  final Set<String> _busyIds = <String>{};
+  OverlayEntry? _drawerEntry, _conflictEntry;
+  final Set<String> _busyIds = {};
 
   @override
   void dispose() {
@@ -74,9 +75,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _openConflictSheet(EngineAgentRun run) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = resolveSubRunId(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
@@ -84,12 +83,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         mode: 'slice',
         maxChars: 4000,
       );
-      for (final e in slice.entries.reversed) {
-        if (e.content.contains('--- ') && e.content.contains('+++ ')) {
-          unifiedDiff = e.content;
-          break;
-        }
-      }
+      unifiedDiff =
+          slice.entries.reversed
+              .where(
+                (e) => e.content.contains('--- ') && e.content.contains('+++ '),
+              )
+              .firstOrNull
+              ?.content ??
+          unifiedDiff;
     } catch (e) {
       widget.controller.noteNonFatal('subagent_conflict_diff', e);
     }
@@ -142,9 +143,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = resolveSubRunId(run);
     if (!_busyIds.add(subRunId)) return;
     if (mounted) setState(() {});
     try {
@@ -161,13 +160,9 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
-    final subId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
-    final rows =
-        widget.controller.session.toolActivitiesByThread[run.threadId] ??
-        const <ToolActivityEntry>[];
-    return rows
+    final subId = resolveSubRunId(run);
+    return (widget.controller.session.toolActivitiesByThread[run.threadId] ??
+            const [])
         .where(
           (e) =>
               e.status == 'awaiting_approval' &&
@@ -186,19 +181,11 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
-        InkText(
-          l10n.t(L10nKey.subagentTitle),
-          role: InkTextRole.labelStrong,
-          color: theme.inkSecondary,
-        ),
-        const SizedBox(height: 8),
+        InkText.label(l10n.t(L10nKey.subagentTitle), color: theme.inkSecondary),
         if (tree.isEmpty)
-          InkText(
-            l10n.t(L10nKey.subagentEmpty),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-          )
+          InkText.compact(l10n.t(L10nKey.subagentEmpty), color: theme.inkMuted)
         else
           for (final node in tree)
             ..._buildSubtree(theme, l10n, node, ceilingMicros),
@@ -229,30 +216,23 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final approvals = _pendingApprovalsFor(run);
     final profileLabel = l10n.t(subagentProfileKey(run));
 
-    return Padding(
-      padding: EdgeInsetsDirectional.only(
-        start: (node.depth * 12.0).clamp(0.0, 36.0),
-        bottom: 10,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
-              _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
-              for (final ap in approvals)
-                _buildApprovalCard(theme, l10n, profileLabel, ap),
-              const SizedBox(height: 8),
-              _buildRowActions(l10n, run, busy),
-            ],
-          ),
+    return BistreSpacing.only(
+      s: (node.depth * 12.0).clamp(0.0, 36.0),
+      b: 10,
+    ).pad(
+      subagentSurfaceBox(
+        theme,
+        padding: const EdgeInsetsDirectional.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
+            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
+            for (final ap in approvals)
+              _buildApprovalCard(theme, l10n, profileLabel, ap),
+            _buildRowActions(l10n, run, busy),
+          ],
         ),
       ),
     );
@@ -274,7 +254,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       isolateLtr: rtl,
     );
     final costLabel = ceilingMicros > 0
-        ? l10n.t(L10nKey.subagentCostOfCeiling, <String, Object?>{
+        ? l10n.t(L10nKey.subagentCostOfCeiling, {
             'cost': costStr,
             'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
           })
@@ -285,17 +265,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
       children: [
-        if (preview.isNotEmpty) ...[
-          const SizedBox(height: 4),
+        if (preview.isNotEmpty)
           InkText.compact(
             preview,
             color: theme.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-        ],
-        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 2,
@@ -321,17 +299,16 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     String profileLabel,
     Color statusColor,
   ) => Row(
+    spacing: 8,
     children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+      BistreStatusMark(
+        shape: BistreStatusShape.dot,
+        color: statusColor,
+        size: 8,
       ),
-      const SizedBox(width: 8),
-      Expanded(child: InkText.label(profileLabel, singleLine: true)),
-      const SizedBox(width: 6),
+      InkText.label(profileLabel, singleLine: true).exp,
       InkText.caption(
-        l10n.t(L10nKey.subagentDepthBadge, <String, Object?>{
+        l10n.t(L10nKey.subagentDepthBadge, {
           'depth': node.run.spawnDepth > 0
               ? node.run.spawnDepth
               : node.depth + 1,
@@ -346,59 +323,52 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     String profileLabel,
     ToolActivityEntry ap,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(top: 8),
-    child: Semantics(
-      liveRegion: true,
-      container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.tiny,
-          border: Border.all(color: theme.statusWarn),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  ) => Semantics(
+    liveRegion: true,
+    container: true,
+    child: subagentSurfaceBox(
+      theme,
+      color: theme.bgElevated,
+      radius: BistreRadius.tiny,
+      borderColor: theme.statusWarn,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          InkText.caption(
+            l10n.t(L10nKey.subagentApprovalBanner, {
+              'name': profileLabel,
+              'tool': bidiIsolateLtr(ap.toolName),
+            }),
+            color: theme.inkPrimary,
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              InkText.caption(
-                l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
-                  'name': profileLabel,
-                  'tool': bidiIsolateLtr(ap.toolName),
-                }),
-                color: theme.inkPrimary,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final (key, decision, primary, destructive) in [
-                    (L10nKey.toolApproveOnce, 'approve_once', true, false),
-                    (L10nKey.toolDeny, 'deny', false, false),
-                    (L10nKey.toolStop, 'stop', false, true),
-                  ])
-                    EngravedButton(
-                      label: l10n.t(key),
-                      compact: true,
-                      primary: primary,
-                      destructive: destructive,
-                      onPressed: () => unawaited(
-                        widget.controller.respondToolApproval(
-                          ap.id,
-                          decision,
-                          threadId: ap.threadId,
-                          runId: ap.runId,
-                          scoped: true,
-                        ),
-                      ),
+              for (final (key, decision, primary, destructive) in [
+                (L10nKey.toolApproveOnce, 'approve_once', true, false),
+                (L10nKey.toolDeny, 'deny', false, false),
+                (L10nKey.toolStop, 'stop', false, true),
+              ])
+                EngravedButton(
+                  label: l10n.t(key),
+                  compact: true,
+                  primary: primary,
+                  destructive: destructive,
+                  onPressed: () => unawaited(
+                    widget.controller.respondToolApproval(
+                      ap.id,
+                      decision,
+                      threadId: ap.threadId,
+                      runId: ap.runId,
+                      scoped: true,
                     ),
-                ],
-              ),
+                  ),
+                ),
             ],
           ),
-        ),
+        ],
       ),
     ),
   );
@@ -416,21 +386,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         compact: true,
         onPressed: () => _openDrawer(run),
       ),
-      if (run.isActive)
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionStop),
-          compact: true,
-          destructive: true,
-          onPressed: busy ? null : () => unawaited(_quickControl(run, 'stop')),
-        )
-      else
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionContinue),
-          compact: true,
-          onPressed: busy
-              ? null
-              : () => unawaited(_quickControl(run, 'continue')),
-        ),
+      subagentToggleRunButton(
+        l10n,
+        run,
+        busy: busy,
+        onPressed: () =>
+            unawaited(_quickControl(run, run.isActive ? 'stop' : 'continue')),
+      ),
       if (run.isConflictPreserved)
         EngravedButton(
           label: l10n.t(L10nKey.subagentConflictOpen),

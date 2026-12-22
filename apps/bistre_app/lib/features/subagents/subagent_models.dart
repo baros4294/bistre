@@ -4,6 +4,10 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/l10n_keys.g.dart';
 
+/// Canonical subagent run identifier, falling back to `run.id`.
+String resolveSubRunId(EngineAgentRun run) =>
+    (run.subRunId != null && run.subRunId!.isNotEmpty) ? run.subRunId! : run.id;
+
 /// Tree node representing one subagent run and any nested child subagents.
 class SubagentTreeNode {
   const SubagentTreeNode({
@@ -16,10 +20,7 @@ class SubagentTreeNode {
   final int depth;
   final List<SubagentTreeNode> children;
 
-  String get effectiveSubRunId =>
-      (run.subRunId != null && run.subRunId!.isNotEmpty)
-      ? run.subRunId!
-      : run.id;
+  String get effectiveSubRunId => resolveSubRunId(run);
 }
 
 /// Metadata displayed in the 3-Way Diff & Conflict Preview Sheet.
@@ -32,25 +33,23 @@ class SubagentConflictDetails {
     this.worktreePath,
   });
 
-  final String subRunId;
-  final String unifiedDiff;
+  final String subRunId, unifiedDiff, testStatus;
   final List<String> filesChanged;
-  final String testStatus;
   final String? worktreePath;
 }
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
 List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
-  if (subagents.isEmpty) return const <SubagentTreeNode>[];
-  final sorted = List<EngineAgentRun>.of(subagents)
+  if (subagents.isEmpty) return const [];
+  final sorted = List.of(subagents)
     ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
-  final byId = <String, EngineAgentRun>{for (final r in sorted) r.id: r};
+  final byId = {for (final r in sorted) r.id: r};
   final childrenMap = <String, List<EngineAgentRun>>{};
   final roots = <EngineAgentRun>[];
   for (final r in sorted) {
     final parent = r.parentRunId;
     if (parent != null && byId.containsKey(parent)) {
-      childrenMap.putIfAbsent(parent, () => <EngineAgentRun>[]).add(r);
+      childrenMap.putIfAbsent(parent, () => []).add(r);
     } else {
       roots.add(r);
     }
@@ -58,18 +57,17 @@ List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
   final visited = <String>{};
   SubagentTreeNode buildNode(EngineAgentRun run, int depth) {
     visited.add(run.id);
-    final kids = childrenMap[run.id] ?? const <EngineAgentRun>[];
     return SubagentTreeNode(
       run: run,
       depth: depth,
-      children: <SubagentTreeNode>[
-        for (final k in kids)
+      children: [
+        for (final k in childrenMap[run.id] ?? const <EngineAgentRun>[])
           if (!visited.contains(k.id)) buildNode(k, depth + 1),
       ],
     );
   }
 
-  return <SubagentTreeNode>[
+  return [
     for (final root in roots)
       if (!visited.contains(root.id)) buildNode(root, 0),
   ];
@@ -121,14 +119,12 @@ Color subagentStatusColor(BistreThemeData theme, String status) =>
       _ => theme.statusErr,
     };
 
-L10nKey? subagentHeldByKey(String? heldBy) {
-  final lower = heldBy?.trim().toLowerCase() ?? '';
-  if (lower == 'user' || lower == 'you') return L10nKey.subagentHeldByUser;
-  if (lower == 'orchestrator' || lower == 'parent') {
-    return L10nKey.subagentHeldByOrchestrator;
-  }
-  return null;
-}
+L10nKey? subagentHeldByKey(String? heldBy) =>
+    switch (heldBy?.trim().toLowerCase()) {
+      'user' || 'you' => L10nKey.subagentHeldByUser,
+      'orchestrator' || 'parent' => L10nKey.subagentHeldByOrchestrator,
+      _ => null,
+    };
 
 String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
   final endMs = run.isActive ? now.millisecondsSinceEpoch : run.updatedAtMs;
@@ -150,12 +146,7 @@ String? _diffLinePath(String line) {
 }
 
 /// Extracts unique changed file paths from a unified diff string.
-List<String> parseChangedFilesFromDiff(String diff) {
-  final out = <String>[];
-  final seen = <String>{};
-  for (final line in diff.split('\n')) {
-    final path = _diffLinePath(line);
-    if (path != null && path.isNotEmpty && seen.add(path)) out.add(path);
-  }
-  return out;
-}
+List<String> parseChangedFilesFromDiff(String diff) => {
+  for (final line in diff.split('\n'))
+    if (_diffLinePath(line) case final path? when path.isNotEmpty) path,
+}.toList();
