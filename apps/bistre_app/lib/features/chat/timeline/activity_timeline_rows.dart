@@ -145,7 +145,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                               ? BistreUiIcon.shield
                               : toolIconFor(e.toolName))
                           .glyph(12, iconColor),
-                      if (mcpNs != null) _compactPill(theme, mcpNs),
+                      if (mcpNs != null) _pill(theme, mcpNs),
                       Row(
                         spacing: 6,
                         children: [
@@ -169,7 +169,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         ],
                       ).exp,
                       if (matchCount != null)
-                        _compactPill(
+                        _pill(
                           theme,
                           l10n.t(
                             lower == 'grep'
@@ -179,7 +179,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           ),
                         ),
                       if (isWebSearch && searchHits.isNotEmpty)
-                        _compactPill(
+                        _pill(
                           theme,
                           l10n.t(L10nKey.chatActivityResultsCount, {
                             'count': searchHits.length,
@@ -187,7 +187,28 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         ),
                       if (diffCounts != null &&
                           (diffCounts.added > 0 || diffCounts.removed > 0))
-                        _diffCountBadges(theme, l10n, diffCounts),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            if (diffCounts.added > 0)
+                              InkText.caption(
+                                l10n.t(L10nKey.toolDiffAdded, {
+                                  'count': diffCounts.added,
+                                }),
+                                color: theme.statusOk,
+                                singleLine: true,
+                              ),
+                            if (diffCounts.removed > 0)
+                              InkText.caption(
+                                l10n.t(L10nKey.toolDiffRemoved, {
+                                  'count': diffCounts.removed,
+                                }),
+                                color: theme.statusErr,
+                                singleLine: true,
+                              ),
+                          ],
+                        ),
                       if (e.durationMs > 0)
                         InkText.caption(
                           l10n.formatDuration(
@@ -302,27 +323,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     );
   }
 
-  Widget _compactPill(BistreThemeData theme, String text) => Container(
+  Widget _pill(BistreThemeData theme, String text) => Container(
     padding: BistreSpacing.xy(6, 1),
     decoration: bistreBox(color: theme.bgSurface, radius: BistreRadius.full),
     child: InkText.caption(text, color: theme.inkMuted),
   );
-
-  Widget _diffCountBadges(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    ({int added, int removed}) c,
-  ) {
-    Widget tag(L10nKey k, int n, Color col) =>
-        InkText.caption(l10n.t(k, {'count': n}), color: col, singleLine: true);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        if (c.added > 0) tag(L10nKey.toolDiffAdded, c.added, theme.statusOk),
-        if (c.removed > 0)
-          tag(L10nKey.toolDiffRemoved, c.removed, theme.statusErr),
-      ],
-    );
-  }
 }

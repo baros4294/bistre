@@ -207,11 +207,6 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         unawaited(_send(d, _fbCtrl.text, save));
     Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
         _actionBtn(t, l.t(key), tap, h, s);
-    final approveKey = _hasNote
-        ? L10nKey.toolApproveWithNote
-        : L10nKey.toolApproveOnce;
-    final denyKey = _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
-    final stopKey = _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -221,7 +216,14 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           runSpacing: 6,
           children: [
             if (_can('approve_once'))
-              k(approveKey, () => go('approve_once'), 'Enter', 1),
+              k(
+                _hasNote
+                    ? L10nKey.toolApproveWithNote
+                    : L10nKey.toolApproveOnce,
+                () => go('approve_once'),
+                'Enter',
+                1,
+              ),
             if (_can('approve_for_thread'))
               k(
                 L10nKey.toolApproveChat,
@@ -235,8 +237,19 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
                 () => go('approve_once', true),
               ),
             k(L10nKey.toolComment, _toggleComment, 'Tab'),
-            if (_can('deny')) k(denyKey, _deny, 'Esc'),
-            if (_can('stop')) k(stopKey, () => go('stop'), null, 2),
+            if (_can('deny'))
+              k(
+                _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny,
+                _deny,
+                'Esc',
+              ),
+            if (_can('stop'))
+              k(
+                _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop,
+                () => go('stop'),
+                null,
+                2,
+              ),
           ],
         ),
         if (_commentOpen) ...[
@@ -264,18 +277,15 @@ class ToolApprovalPreview extends StatelessWidget {
   const ToolApprovalPreview({
     super.key,
     required this.entry,
-    this.diffMaxHeight = 210,
-    this.shellMaxHeight = 110,
-    this.argsMaxHeight = 132,
+    this.compact = false,
   });
 
   final ToolActivityEntry entry;
-  final double diffMaxHeight, shellMaxHeight, argsMaxHeight;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final raw = entry.argumentsJson.trim().isNotEmpty
         ? entry.argumentsJson
         : entry.outputText;
@@ -283,24 +293,25 @@ class ToolApprovalPreview extends StatelessWidget {
     final rawDiff = entry.diffText?.trim() ?? '';
     final diff = rawDiff.isNotEmpty
         ? rawDiff
-        : synthesizePendingEditDiff(entry.toolName, args, l10n);
-    final cmd = isShellTool(entry.toolName.toLowerCase())
-        ? (args['command'] as String? ?? args['cmd'] as String? ?? '').trim()
-        : '';
-    final fallbackText = args.isNotEmpty
-        ? clipText(const JsonEncoder.withIndent('  ').convert(args), 1200)
-        : clipText(entry.outputText.trim(), 1200);
-    if (diff != null && diff.isNotEmpty)
+        : synthesizePendingEditDiff(entry.toolName, args, l);
+    if (diff != null && diff.isNotEmpty) {
       return ToolDiffViewer(
         diffText: diff,
         callId: entry.id,
-        maxHeight: diffMaxHeight,
+        maxHeight: compact ? 140 : 210,
       );
+    }
+    final cmd = isShellTool(entry.toolName.toLowerCase())
+        ? (args['command'] as String? ?? args['cmd'] as String? ?? '').trim()
+        : '';
     if (cmd.isNotEmpty)
-      return toolShellCommandBox(theme, l10n, cmd, maxHeight: shellMaxHeight);
-    if (fallbackText.isNotEmpty)
-      return toolMonoScrollBox(theme, fallbackText, maxHeight: argsMaxHeight);
-    return const SizedBox.shrink();
+      return toolShellCommandBox(t, l, cmd, maxHeight: compact ? 96 : 110);
+    final fb = args.isNotEmpty
+        ? clipText(const JsonEncoder.withIndent('  ').convert(args), 1200)
+        : clipText(entry.outputText.trim(), 1200);
+    return fb.isNotEmpty
+        ? toolMonoScrollBox(t, fb, maxHeight: compact ? 110 : 132)
+        : const SizedBox.shrink();
   }
 }
 
@@ -380,15 +391,9 @@ bool _writeDiffPair(
   BistreLocalizationController l10n, {
   bool includeContent = false,
 }) {
-  final oldStr = (m['old_string'] ?? m['old_text'] ?? m['old'] ?? '')
-      .toString();
+  final oldStr = '${m['old_string'] ?? m['old_text'] ?? m['old'] ?? ''}';
   final newStr =
-      (m['new_string'] ??
-              m['new_text'] ??
-              m['new'] ??
-              (includeContent ? m['content'] : null) ??
-              '')
-          .toString();
+      '${m['new_string'] ?? m['new_text'] ?? m['new'] ?? (includeContent ? m['content'] : null) ?? ''}';
   if (oldStr.isNotEmpty) _writeDiffLines(buf, '-', oldStr, l10n);
   if (newStr.isNotEmpty) _writeDiffLines(buf, '+', newStr, l10n);
   return oldStr.isNotEmpty || newStr.isNotEmpty;
