@@ -60,3 +60,54 @@ fn try_open_pidfd_rejects_reserved_pids_and_opens_current_process() {
     assert!(super::try_open_pidfd(u32::MAX).is_none());
     assert!(super::try_open_pidfd(std::process::id()).is_some());
 }
+
+#[cfg(unix)]
+#[test]
+fn unix_process_group_guard_kill_tree_terminates_armed_process_group() -> std::io::Result<()> {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let pid = super::spawn_test_sleeper_pgroup()?;
+    let armed = Arc::new(AtomicBool::new(true));
+    let guard = super::UnixProcessGroupGuard::new(pid, armed);
+    let killed = guard.kill_tree();
+    let sig = super::reap_test_child_signal(pid, !killed);
+    guard.disarm();
+    assert!(killed);
+    assert_eq!(sig, Some(libc::SIGKILL));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_process_group_guard_drop_kills_armed_process_group_and_disarms() -> std::io::Result<()> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let pid = super::spawn_test_sleeper_pgroup()?;
+    let armed = Arc::new(AtomicBool::new(true));
+    let guard = super::UnixProcessGroupGuard::new(pid, Arc::clone(&armed));
+    drop(guard);
+    let disarmed_by_drop = !armed.load(Ordering::Acquire);
+    let sig = super::reap_test_child_signal(pid, !disarmed_by_drop);
+    assert!(disarmed_by_drop);
+    assert_eq!(sig, Some(libc::SIGKILL));
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[test]
+fn spawn_detached_daemon_launches_executable_and_rejects_missing_path() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let true_exe = ["/bin/true", "/usr/bin/true"]
+        .into_iter()
+        .map(std::path::Path::new)
+        .find(|p| std::fs::File::open(p).is_ok());
+    assert!(true_exe.is_some());
+    if let Some(exe) = true_exe {
+        assert!(super::spawn_detached_daemon(exe, dir.path()).is_ok());
+    }
+    let missing = dir.path().join("nonexistent-daemon-bin");
+    assert!(super::spawn_detached_daemon(&missing, dir.path()).is_err());
+    Ok(())
+}

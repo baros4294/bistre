@@ -520,6 +520,7 @@ mod win32_tests {
     #[test]
     fn current_process_passes_peer_pid_verification() -> BistreResult<()> {
         assert!(peer_pid_is_trusted_current_user(std::process::id())?);
+        assert!(peer_pid_is_trusted_current_user(0).is_err());
         Ok(())
     }
 
@@ -576,6 +577,9 @@ mod win32_tests {
         assert!(connected != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED);
         assert!(pipe_server_is_current_user(client.as_handle())?);
         assert!(pipe_client_is_current_user(server.as_handle())?);
+        let non_pipe = tempfile::tempfile().map_err(|_| denied("pipe_test_tempfile"))?;
+        assert!(pipe_server_is_current_user(non_pipe.as_handle()).is_err());
+        assert!(pipe_client_is_current_user(non_pipe.as_handle()).is_err());
         Ok(())
     }
 }
