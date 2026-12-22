@@ -453,10 +453,32 @@ impl StorageHandle {
         self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
     }
 
+    fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        if self
+            .writer_tx
+            .send(WriterMessage::Shutdown {
+                reply: reply_tx,
+                mark_clean,
+            })
+            .is_err()
+        {
+            tracing::debug!("storage writer already stopped");
+        }
+        reply_rx
+    }
+
     /// Cleanly cancels deferred post-boot maintenance, flushes any pending forensic scrub,
     /// drains pooled readers and the single-writer actor, persists `storage.clean_shutdown = 1`,
     /// then truncates the WAL file.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
+        self.shutdown_with_clean(true)
+    }
+
+    /// Stops deferred post-boot maintenance, flushes any pending forensic scrub, drains pooled
+    /// readers and the single-writer actor, persists or clears `storage.clean_shutdown` according
+    /// to `clean`, then truncates the WAL file.
+    pub fn shutdown_with_clean(&self, clean: bool) -> BistreResult<CheckpointStats> {
         self.post_boot.cancel_and_join();
         if let Err(err) = self.flush_forensic_scrub() {
             tracing::warn!(
@@ -466,22 +488,11 @@ impl StorageHandle {
         }
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        if self
-            .writer_tx
-            .send(WriterMessage::Shutdown {
-                reply: reply_tx,
-                mark_clean: true,
-            })
-            .is_err()
-        {
-            tracing::debug!("storage writer already stopped");
-        }
-        let stats = reply_rx
+        let stats = self
+            .send_shutdown(clean)
             .recv()
             .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
-        let mut guard = lock_or_recover(&self.writer_thread, "writer_thread");
-        if let Some(handle) = guard.take() {
+        if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
             join_writer(handle);
         }
         stats
@@ -493,19 +504,8 @@ impl Drop for StorageHandle {
         self.post_boot.cancel_and_join();
         self.event_ring.clear();
         self.read_pool.drain_idle();
-        let mut guard = lock_or_recover(&self.writer_thread, "writer_thread");
-        if let Some(handle) = guard.take() {
-            let (reply_tx, _reply_rx) = mpsc::sync_channel(1);
-            if self
-                .writer_tx
-                .send(WriterMessage::Shutdown {
-                    reply: reply_tx,
-                    mark_clean: false,
-                })
-                .is_err()
-            {
-                tracing::debug!("storage writer already stopped");
-            }
+        if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
+            let _reply_rx = self.send_shutdown(false);
             join_writer(handle);
         }
     }

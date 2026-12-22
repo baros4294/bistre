@@ -8,13 +8,15 @@ use std::time::{Duration, Instant};
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, open_confined};
 use bistre_protocol::{
-    BackgroundTaskRecord, BistreError, DiagnosticKey, EngineEvent, lock_or_recover,
+    BackgroundTaskRecord, BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent,
+    ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::events::{emit, note_write};
+use crate::tools::ToolExecutionOutput;
 
 /// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
 pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
@@ -207,4 +209,60 @@ pub(crate) fn format_task_status(rec: &BackgroundTaskRecord) -> String {
             .map_or_else(|| "-".to_owned(), |c| c.to_string()),
         rec.output_tail
     )
+}
+
+pub(crate) fn format_background_handle_output(
+    task_id: &str,
+    clean_label: &str,
+    is_daemon: bool,
+    live_tail: &str,
+    started: Instant,
+) -> ToolExecutionOutput {
+    let mode_note = if is_daemon {
+        "Daemon task is running in background (will stay alive until stopped)."
+    } else {
+        "Command is running in background. End your turn now without polling; Bistre will wake you automatically with the exit code and output when it finishes."
+    };
+    let mut msg =
+        format!("Background task started: {task_id} ({clean_label})\nStatus: running\n{mode_note}");
+    if !live_tail.trim().is_empty() {
+        msg.push_str("\n\nInitial output:\n");
+        msg.push_str(live_tail.trim());
+    }
+    ToolExecutionOutput {
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        ok: true,
+        summary: format!("background: {clean_label}"),
+        output_text: msg,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        media_attachments: Vec::new(),
+    }
+}
+
+pub(crate) fn format_sync_shell_output(
+    rec: BackgroundTaskRecord,
+    clean_label: &str,
+    started: Instant,
+) -> ToolExecutionOutput {
+    let ok = rec.status == BackgroundTaskStatus::Completed;
+    let code = rec.exit_code.unwrap_or(-1);
+    let out_text = if rec.output_tail.trim().is_empty() {
+        format!("(exit code {code})")
+    } else {
+        rec.output_tail
+    };
+    ToolExecutionOutput {
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        ok,
+        summary: format!("shell ({code}): {clean_label}"),
+        output_text: out_text,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        media_attachments: Vec::new(),
+    }
 }
