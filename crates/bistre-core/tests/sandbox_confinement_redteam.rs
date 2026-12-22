@@ -43,8 +43,12 @@ async fn create_dir_link_or_junction(target: &Path, link: &Path) -> Result<bool,
             || PathBuf::from("cmd.exe"),
             |root| PathBuf::from(root).join("System32").join("cmd.exe"),
         );
+        let native_link: PathBuf = link.components().collect();
+        let native_target: PathBuf = target.components().collect();
         let mut cmd = no_window_command(&cmd_exe);
-        cmd.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        cmd.args(["/C", "mklink", "/J"])
+            .arg(&native_link)
+            .arg(&native_target);
         match run_bounded(cmd, Duration::from_secs(10)).await {
             Ok(out) => Ok(out.status.success()),
             Err(_) => Ok(false),
@@ -142,9 +146,12 @@ async fn directory_junction_and_symlink_never_read_external_canary() -> TestResu
     std::fs::create_dir_all(ws.join(".claude/skills"))?;
     std::fs::create_dir_all(ws.join(concat!(".open", "code/skills")))?;
     std::fs::create_dir_all(ws.join("sub/pkg"))?;
-    let claude_skill_link = ws.join(".claude/skills/escape");
+    let claude_skill_link = ws.join(".claude").join("skills").join("escape");
     assert!(create_dir_link_or_junction(&outer, &claude_skill_link).await?);
-    let oc_skill_link = ws.join(concat!(".open", "code/skills/escape"));
+    let oc_skill_link = ws
+        .join(concat!(".open", "code"))
+        .join("skills")
+        .join("escape");
     assert!(create_dir_link_or_junction(&outer, &oc_skill_link).await?);
     assert!(
         skills::discover_workspace_skills(&ws)
@@ -185,7 +192,8 @@ async fn directory_junction_and_symlink_never_read_external_canary() -> TestResu
 
     let fake_home = tmp.path().join("fake_home");
     std::fs::create_dir_all(fake_home.join(".claude/skills"))?;
-    assert!(create_dir_link_or_junction(&outer, &fake_home.join(".claude/skills/escape")).await?);
+    let user_skill_link = fake_home.join(".claude").join("skills").join("escape");
+    assert!(create_dir_link_or_junction(&outer, &user_skill_link).await?);
     if try_create_file_symlink(
         &outer.join("canary.txt"),
         &fake_home.join(".claude/CLAUDE.md"),
