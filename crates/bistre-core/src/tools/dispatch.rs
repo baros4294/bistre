@@ -235,7 +235,7 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
-fn parse_schema(raw: &str) -> Value {
+pub(crate) fn parse_schema(raw: &str) -> Value {
     serde_json::from_str(raw).unwrap_or(Value::Null)
 }
 

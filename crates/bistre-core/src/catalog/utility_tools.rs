@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::agent_tools::ToolPermission;
 use crate::tools::ToolExecutionOutput;
@@ -34,14 +34,14 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     permissions: &HashMap<String, ToolPermission, S>,
 ) -> Vec<Value> {
     let mut schemas = Vec::new();
-    let termux_shell_on = cfg!(target_os = "android")
-        && thread_mode != ThreadMode::Plan
-        && !policy_unreadable
+    let is_android = cfg!(target_os = "android");
+    let can_mutate = thread_mode != ThreadMode::Plan && !policy_unreadable;
+    let termux_shell_on = is_android
+        && can_mutate
         && storage
             .load_settings()
             .is_ok_and(|s| s.termux_bridge_enabled);
-    let include_write_tools =
-        (has_workspace || termux_shell_on) && thread_mode != ThreadMode::Plan && !policy_unreadable;
+    let include_write_tools = (has_workspace || termux_shell_on) && can_mutate;
     let allow_perm = |k: &str| permissions.get(k) != Some(&ToolPermission::Off);
     let explicit_perm = |k: &str| {
         matches!(
@@ -54,21 +54,19 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         let Some(name) = tool.get("name").and_then(Value::as_str) else {
             continue;
         };
-        if !allow_perm(crate::agent_tools::permission_key(name)) {
-            continue;
-        }
-        let allow = match name {
-            "web_search" => web_search_on,
-            "web_fetch" => web_search_on || web_fetch_explicit,
-            "shell" if cfg!(target_os = "android") => termux_shell_on,
-            _ => has_workspace,
-        };
+        let allow = allow_perm(crate::agent_tools::permission_key(name))
+            && match name {
+                "web_search" => web_search_on,
+                "web_fetch" => web_search_on || web_fetch_explicit,
+                "shell" if is_android => termux_shell_on,
+                _ => has_workspace,
+            };
         if allow {
             schemas.push(tool);
         }
     }
     // On platforms without shell (or when explicitly enabled), offer `fs_move` / `fs_delete`.
-    let shell_unavailable = cfg!(target_os = "android") && !termux_shell_on;
+    let shell_unavailable = is_android && !termux_shell_on;
     if include_write_tools && has_workspace {
         for tool in crate::fs_tools::extra_manage_schemas() {
             if let Some(name) = tool.get("name").and_then(Value::as_str)
@@ -85,10 +83,14 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         schemas.push(crate::agent_context::skill_load_schema());
     }
     if has_workspace && allow_perm("ask_user") {
-        schemas.push(ask_user_schema());
+        schemas.push(crate::tools::parse_schema(
+            r#"{"name":"ask_user","description":"Ask the user one blocking question (up to 4 short options) and wait for their reply.","parameters":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}}"#,
+        ));
     }
     if thread_mode == ThreadMode::Plan && allow_perm("exit_plan_mode") {
-        schemas.push(exit_plan_mode_schema());
+        schemas.push(crate::tools::parse_schema(
+            r#"{"name":"exit_plan_mode","description":"Present the completed plan summary to the user for approval before switching to Act mode.","parameters":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}}"#,
+        ));
     }
     if has_workspace && explicit_perm("agent_delegate") {
         schemas.push(crate::delegate::schema());
@@ -100,38 +102,13 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     if memory_active && allow_perm("agent_memory") {
         schemas.push(crate::agent_context::agent_memory_schema());
     }
-    if thread_mode != ThreadMode::Plan
-        && !policy_unreadable
+    if can_mutate
         && crate::computer_use::is_computer_use_enabled(storage)
         && allow_perm("computer_use")
     {
-        schemas.push(crate::computer_use::computer_use_schema(cfg!(
-            target_os = "android"
-        )));
+        schemas.push(crate::computer_use::computer_use_schema(is_android));
     }
     schemas
-}
-
-fn ask_user_schema() -> Value {
-    json!({
-        "name": "ask_user",
-        "description": format!("Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."),
-        "parameters": { "type": "object", "properties": {
-            "question": { "type": "string" },
-            "options": { "type": "array", "items": { "type": "string" } }
-        }, "required": ["question"] }
-    })
-}
-
-fn exit_plan_mode_schema() -> Value {
-    json!({
-        "name": "exit_plan_mode",
-        "description": "Present the completed plan summary to the user for approval before switching to Act mode.",
-        "parameters": { "type": "object", "properties": {
-            "title": { "type": "string" },
-            "summary": { "type": "string" }
-        }, "required": ["summary"] }
-    })
 }
 
 fn invalid_input(detail: &str) -> BistreError {
@@ -205,11 +182,8 @@ fn exit_plan_mode(args: &Value) -> BistreResult<ToolExecutionOutput> {
 fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
     let question = req_bounded_str(args, "question", MAX_QUESTION_CHARS)?;
     check_ask_options(args.get("options"))?;
-    Ok(read_only_output(
-        "ask_user",
-        question.chars().take(MAX_OPTION_CHARS).collect(),
-        ASK_USER_RESULT,
-    ))
+    let label = question.chars().take(MAX_OPTION_CHARS).collect();
+    Ok(read_only_output("ask_user", label, ASK_USER_RESULT))
 }
 
 /// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.
@@ -228,6 +202,8 @@ fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
