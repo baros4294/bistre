@@ -173,10 +173,7 @@ impl MediaCollector {
             return;
         }
         let parts = frame
-            .get("candidates")
-            .and_then(|c| c.get(0))
-            .and_then(|c| c.get("content"))
-            .and_then(|c| c.get("parts"))
+            .pointer("/candidates/0/content/parts")
             .and_then(Value::as_array);
         for part in parts.into_iter().flatten() {
             if part.get("thought").and_then(Value::as_bool) == Some(true) {
@@ -338,12 +335,12 @@ pub(crate) fn openai_image_edits_multipart(
     let boundary = format!("bistre_img_{}", Uuid::now_v7().simple());
     let mut body = Vec::new();
     let push_field = |buf: &mut Vec<u8>, name: &str, val: &str| {
-        buf.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         buf.extend_from_slice(
-            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n"
+            )
+            .as_bytes(),
         );
-        buf.extend_from_slice(val.as_bytes());
-        buf.extend_from_slice(b"\r\n");
     };
     push_field(&mut body, "model", model);
     push_field(&mut body, "prompt", prompt);
@@ -368,14 +365,13 @@ pub(crate) fn openai_image_edits_multipart(
     let field_name = if images.len() > 1 { "image[]" } else { "image" };
     for (idx, img) in images.iter().take(MAX_MEDIA_ITEMS).enumerate() {
         let ext = extension_for(&img.mime_type);
-        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         body.extend_from_slice(
             format!(
-                "Content-Disposition: form-data; name=\"{field_name}\"; filename=\"input_{idx}.{ext}\"\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{field_name}\"; filename=\"input_{idx}.{ext}\"\r\nContent-Type: {}\r\n\r\n",
+                img.mime_type
             )
             .as_bytes(),
         );
-        body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", img.mime_type).as_bytes());
         body.extend_from_slice(&img.bytes);
         body.extend_from_slice(b"\r\n");
     }

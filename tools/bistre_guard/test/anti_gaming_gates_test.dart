@@ -428,6 +428,7 @@ Run `just guard` and `just phantom-recipe`.
       '.github/scripts/install-actionlint.sh',
       '.github/scripts/render_release_notes.py',
       '.github/scripts/test_ci_scripts.py',
+      '.github/scripts/verify_release_manifest.py',
     ]) {
       final guardOnly = runCiPlanner(tmp, 'pull_request', <String>[script]);
       expect(

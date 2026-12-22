@@ -49,7 +49,7 @@ class _FolioComposerState extends State<FolioComposer> {
   static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
 
   /// Phone: the tray of occasional controls under the field is open.
-  bool _trayOpen = false;
+  bool _trayOpen = false, _focused = false;
 
   final _textController = TextEditingController();
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
@@ -67,7 +67,6 @@ class _FolioComposerState extends State<FolioComposer> {
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
-  bool _focused = false;
   String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
@@ -664,12 +663,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                             width: BistreSpacing.s4,
                                           ),
                                           ListenableBuilder(
-                                            listenable: Listenable.merge(
-                                              <Listenable>[
-                                                _textController,
-                                                ctrl.voiceState,
-                                              ],
-                                            ),
+                                            listenable: Listenable.merge([
+                                              _textController,
+                                              ctrl.voiceState,
+                                            ]),
                                             builder: (context, _) {
                                               final hasText =
                                                   _textController.text

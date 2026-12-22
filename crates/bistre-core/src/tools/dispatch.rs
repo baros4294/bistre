@@ -357,11 +357,13 @@ fn read_confined_or_image(
         .take(MAX_READ_FILE_BYTES.saturating_add(1))
         .read_to_end(&mut raw)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_io"))?;
+    let image_target = data_dir.and_then(|dir| {
+        crate::mime_sniff::sniff(&raw)
+            .filter(|m| m.starts_with("image/"))
+            .map(|mime| (dir, mime))
+    });
     if u64::try_from(raw.len()).unwrap_or(u64::MAX) > MAX_READ_FILE_BYTES {
-        if let Some(store_dir) = data_dir
-            && let Some(mime) = crate::mime_sniff::sniff(&raw)
-            && mime.starts_with("image/")
-        {
+        if let Some((store_dir, mime)) = image_target {
             let rem = crate::attachments::MAX_ATTACHMENT_BYTES
                 .saturating_sub(u64::try_from(raw.len()).unwrap_or(u64::MAX));
             file.take(rem.saturating_add(1))
@@ -379,10 +381,7 @@ fn read_confined_or_image(
             "file_too_large",
         ));
     }
-    if let Some(store_dir) = data_dir
-        && let Some(mime) = crate::mime_sniff::sniff(&raw)
-        && mime.starts_with("image/")
-    {
+    if let Some((store_dir, mime)) = image_target {
         return build_image_read_output(store_dir, trimmed, mime, &raw, started)
             .map(ReadTarget::Image);
     }
