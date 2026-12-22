@@ -132,11 +132,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     }
   }
 
-  void _setPromptText(String next) => _textController.value = TextEditingValue(
-    text: next,
-    selection: TextSelection.collapsed(offset: next.length),
-  );
-
   Future<void> _attachFromClipboard() => _runAttachmentAction(() async {
     final ctrl = widget.controller;
     final media =
@@ -159,7 +154,9 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       final trimmed = text?.trim() ?? '';
       if (trimmed.isNotEmpty) {
         final existing = _textController.text;
-        _setPromptText(existing.isEmpty ? trimmed : '$existing\n$trimmed');
+        _textController.setTextCollapsed(
+          existing.isEmpty ? trimmed : '$existing\n$trimmed',
+        );
         attached = true;
       }
     }
@@ -194,7 +191,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   void _insertQuote(String passage) {
     final clean = passage.trim();
     if (clean.isEmpty) return;
-    _setPromptText(
+    _textController.setTextCollapsed(
       '> ${clean.replaceAll('\n', '\n> ')}\n\n${_textController.text}',
     );
     _composerFocus.requestFocus();
@@ -269,9 +266,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           anchorKey: _modelPillKey,
           onDismiss: _modelPopoverCtrl.hide,
         ),
-        builder: (_, _) => BistreInteractive(
+        builder: (_, open) => BistreInteractive(
           onTap: _modelPopoverCtrl.toggle,
           semanticsLabel: modelLabel,
+          expanded: open,
           builder: (context, hovered, focused) => bistrePanel(
             hovered ? theme.hoverTint : theme.bgCanvas.withValues(alpha: 0.6),
             radius: BistreRadius.control,

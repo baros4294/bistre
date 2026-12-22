@@ -24,7 +24,6 @@ Widget quickAskIconButton(
   selected: selected,
   color: color,
   semanticsLabel: label,
-  tooltip: label,
   onPressed: onPressed,
 );
 
@@ -100,7 +99,6 @@ Widget buildQuickAskComposer({
                 streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
               ),
               onSubmit,
-              active: streaming,
               color: streaming ? theme.statusErr : theme.accentWax,
             ),
           ],

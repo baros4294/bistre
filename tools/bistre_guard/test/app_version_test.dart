@@ -154,4 +154,79 @@ void main() {
       contains('#define MyAppVersion "2.6.0-rc.1"'),
     );
   });
+
+  test('writeAppVersion prepends Linux metainfo release, preserves history, and updates same-version date in place', () {
+    final root = Directory.systemTemp.createTempSync('bistre-version-meta-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/Cargo.toml')
+        .writeAsStringSync('[workspace.package]\nversion = "2.6.0"\n');
+    Directory('${root.path}/apps/bistre_app').createSync(recursive: true);
+    File('${root.path}/apps/bistre_app/pubspec.yaml')
+        .writeAsStringSync('name: bistre_app\nversion: 2.6.0+26\n');
+    Directory('${root.path}/packaging/linux').createSync(recursive: true);
+    final metainfo = File(
+      '${root.path}/packaging/linux/dev.bistre.bistre_app.metainfo.xml',
+    );
+    metainfo.writeAsStringSync(
+      '<?xml version="1.0" encoding="UTF-8"?>\n'
+      '<component type="desktop-application">\n'
+      '  <releases>\n'
+      '    <release version="2.6.0" date="2026-12-20" />\n'
+      '    <release version="2.5.0" date="2026-12-10" />\n'
+      '  </releases>\n'
+      '</component>\n',
+    );
+
+    writeAppVersion(
+      root,
+      _v('2.7.0-rc.1', 27),
+      releaseDate: DateTime.utc(2026, 12, 21, 15, 30),
+    );
+    final afterPrepend = metainfo.readAsStringSync();
+    expect(
+      afterPrepend,
+      contains(
+        '  <releases>\n'
+        '    <release version="2.7.0-rc.1" date="2026-12-21" />\n'
+        '    <release version="2.6.0" date="2026-12-20" />\n'
+        '    <release version="2.5.0" date="2026-12-10" />\n'
+        '  </releases>',
+      ),
+    );
+
+    // Re-writing the same version updates the top date in place with no duplicate entry.
+    writeAppVersion(
+      root,
+      _v('2.7.0-rc.1', 28),
+      releaseDate: DateTime.utc(2026, 12, 22, 8),
+    );
+    final afterSameVersion = metainfo.readAsStringSync();
+    expect(
+      RegExp('version="2\\.7\\.0-rc\\.1"').allMatches(afterSameVersion).length,
+      1,
+    );
+    expect(
+      afterSameVersion,
+      contains('    <release version="2.7.0-rc.1" date="2026-12-22" />'),
+    );
+
+    // Reversed attribute order (date before version) also updates in place.
+    metainfo.writeAsStringSync(
+      '<?xml version="1.0" encoding="UTF-8"?>\n'
+      '<component type="desktop-application">\n'
+      '  <releases>\n'
+      '    <release date="2026-12-22" version="2.7.0-rc.1" />\n'
+      '  </releases>\n'
+      '</component>\n',
+    );
+    writeAppVersion(
+      root,
+      _v('2.7.0-rc.1', 29),
+      releaseDate: DateTime.utc(2026, 12, 23, 0, 5),
+    );
+    expect(
+      metainfo.readAsStringSync(),
+      contains('    <release date="2026-12-23" version="2.7.0-rc.1" />'),
+    );
+  });
 }
