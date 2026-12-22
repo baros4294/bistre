@@ -657,3 +657,54 @@ fn stage_restore_reads_attachment_digests_from_backup() -> Result<(), Box<dyn st
     storage.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn prune_numbered_backups_retains_latest_pre_restore_and_isolates_tags()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let seed = [
+        "bistre.sqlite.pre-restore-99.bak",
+        "bistre.sqlite.pre-restore-100.bak",
+        "bistre.sqlite.pre-restore-1000.bak",
+        "bistre.sqlite.pre-restore-2000.bak",
+        "bistre.sqlite.pre-restore-abc.bak",
+        "bistre.sqlite.pre-restore--5.bak",
+        "bistre.sqlite.pre-restore-.bak",
+        "bistre.sqlite.pre-v15.bak",
+        "other.sqlite.pre-restore-1.bak",
+        "unrelated.bak",
+    ];
+    for name in seed {
+        bistre_protocol::atomic_write_bytes(&dir.path().join(name), b"snap")?;
+    }
+
+    backup::prune_numbered_backups(&db_path, ".pre-restore-", 2);
+    let exists = |name: &str| std::fs::symlink_metadata(dir.path().join(name)).is_ok();
+
+    // Numeric descending order keeps 2000 and 1000 (not lexical "99").
+    assert!(!exists("bistre.sqlite.pre-restore-99.bak"));
+    assert!(!exists("bistre.sqlite.pre-restore-100.bak"));
+    assert!(exists("bistre.sqlite.pre-restore-1000.bak"));
+    assert!(exists("bistre.sqlite.pre-restore-2000.bak"));
+
+    // Non-numeric, negative, empty, cross-tag, and other-DB files remain untouched.
+    for kept in [
+        "bistre.sqlite.pre-restore-abc.bak",
+        "bistre.sqlite.pre-restore--5.bak",
+        "bistre.sqlite.pre-restore-.bak",
+        "bistre.sqlite.pre-v15.bak",
+        "other.sqlite.pre-restore-1.bak",
+        "unrelated.bak",
+    ] {
+        assert!(exists(kept), "must preserve {kept}");
+    }
+
+    // `keep_latest == 0` removes all remaining valid pre-restore backups only.
+    backup::prune_numbered_backups(&db_path, ".pre-restore-", 0);
+    assert!(!exists("bistre.sqlite.pre-restore-1000.bak"));
+    assert!(!exists("bistre.sqlite.pre-restore-2000.bak"));
+    assert!(exists("bistre.sqlite.pre-v15.bak"));
+    assert!(exists("bistre.sqlite.pre-restore-abc.bak"));
+    Ok(())
+}
