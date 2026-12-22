@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_keyboard_listbox.dart';
 import '../primitives/ink_primitives.dart';
 import 'hover_hint.dart';
 import 'popover_placement.dart';
@@ -81,14 +82,14 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     widget.onDismiss?.call();
   }
 
+  FocusScopeNode _newScope() => FocusScopeNode(
+    debugLabel: widget.debugLabel ?? 'bistre_overlay_focus_trap',
+  );
+
   @override
   void initState() {
     super.initState();
-    if (widget.focusScopeNode == null) {
-      _ownedScope = FocusScopeNode(
-        debugLabel: widget.debugLabel ?? 'bistre_overlay_focus_trap',
-      );
-    }
+    if (widget.focusScopeNode == null) _ownedScope = _newScope();
     if (widget.restoreFocus) {
       _returnFocus = FocusManager.instance.primaryFocus;
     }
@@ -108,11 +109,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focusScopeNode != widget.focusScopeNode) {
       _ownedScope?.dispose();
-      _ownedScope = widget.focusScopeNode == null
-          ? FocusScopeNode(
-              debugLabel: widget.debugLabel ?? 'bistre_overlay_focus_trap',
-            )
-          : null;
+      _ownedScope = widget.focusScopeNode == null ? _newScope() : null;
     }
   }
 
@@ -133,9 +130,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   }
 
   void _cycleScopedFocus(bool backward) {
-    final nodes = _scope.traversalDescendants
-        .where((n) => n.canRequestFocus && !n.skipTraversal)
-        .toList(growable: false);
+    final nodes = BistreOverlayFocusNav.actionNodes(_scope);
     if (nodes.isEmpty) return;
     final cur = FocusManager.instance.primaryFocus;
     final idx = cur == null ? -1 : nodes.indexOf(cur);
@@ -143,7 +138,11 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     final next = idx < 0
         ? (backward ? nodes.length - 1 : 0)
         : (idx + step + nodes.length) % nodes.length;
-    nodes[next].requestFocus();
+    final target = nodes[next];
+    target.requestFocus();
+    if (target.context case final ctx? when ctx.mounted) {
+      BistreListboxScroll.ensureContextVisible(ctx, backward: backward);
+    }
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {

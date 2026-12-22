@@ -239,59 +239,24 @@ void runComposerSlashCommand({
   required BistreLocalizationController l10n,
   required bool Function() isMounted,
 }) {
-  textController.clear();
-  void setText(String s) => textController.value = TextEditingValue(
-    text: s,
-    selection: TextSelection.collapsed(offset: s.length),
-  );
-  switch (token) {
-    case '/plan':
-      unawaited(ctrl.setActiveThreadMode('plan'));
-    case '/act' || '/build':
-      unawaited(ctrl.setActiveThreadMode('act'));
-    case '/compact':
-      unawaited(ctrl.compactActiveThread());
-    case '/tree':
-      ctrl.openSessionTree();
-    case '/clear':
-      unawaited(ctrl.createNewFolio());
-    case '/rewind':
-      ctrl.openRewindMenu();
-    // These take the rest of the line: the command waits in the field for it.
-    case '/goal' || '/btw' || '/guide' || '/draft':
-      setText('$token ');
-    case '/continue':
-      final lastAssistant = ctrl.lastVisibleByRole('assistant');
-      unawaited(
-        lastAssistant != null
-            ? ctrl.continueTurn(lastAssistant)
-            : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
-      );
-    case '/summarize':
-      unawaited(ctrl.summarizeIntoNewChat());
-    default:
-      final skillName = token.substring(1);
-      final skill = ctrl.discoveredSkills
-          .where((s) => s.name == skillName)
-          .firstOrNull;
-      if (skill != null) {
-        final targetThreadId = ctrl.activeThread?.id;
-        final targetEpoch = ctrl.draftEpoch;
-        unawaited(() async {
-          final body = await ctrl.loadSkillBody(skill.path);
-          if (body.trim().isEmpty ||
-              !canApplyAsyncComposerInsert(
-                ctrl,
-                textController,
-                isMounted,
-                targetThreadId,
-                targetEpoch,
-              )) {
-            return;
-          }
-          setText('$body\n');
-        }());
-      }
+  // These take the rest of the line: the command waits in the field for it.
+  if (const {'/goal', '/btw', '/guide', '/draft'}.contains(token)) {
+    final typed = '$token ';
+    textController.value = TextEditingValue(
+      text: typed,
+      selection: TextSelection.collapsed(offset: typed.length),
+    );
+  } else {
+    unawaited(
+      runComposerArgumentCommand(
+        text: token,
+        ctrl: ctrl,
+        textController: textController,
+        l10n: l10n,
+        clearSentText: (_) => textController.clear(),
+        isMounted: isMounted,
+      ),
+    );
   }
   focusNode.requestFocus();
 }
@@ -339,41 +304,30 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
   required FolioController ctrl,
 }) {
   final q = query.toLowerCase();
-  ComposerTriggerItem entry(
-    String token,
-    L10nKey desc,
-    BistreUiIcon icon, {
-    String? label,
-  }) => ComposerTriggerItem(
-    token: token,
-    label: label ?? token,
-    description: l10n.t(desc),
-    icon: icon,
-  );
+  ComposerTriggerItem entry(String token, L10nKey desc, BistreUiIcon icon) =>
+      ComposerTriggerItem(
+        token: token,
+        label: token.trimRight(),
+        description: l10n.t(desc),
+        icon: icon,
+      );
   final items = prefix == '/'
       ? <ComposerTriggerItem>[
-          for (final (t, d, i) in const [
+          for (final (t, d, i) in [
             ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
             ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
             ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
             ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
-          ])
-            entry(t, d, i),
-          if (!ctrl.isStreaming &&
-              ctrl.visibleBranchNodes.any((n) => n.role == 'user'))
-            entry(
-              '/rewind',
-              L10nKey.composerSlashRewindDesc,
-              BistreUiIcon.rewind,
-            ),
-          entry('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
-          entry('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
-          if (ctrl.visibleBranchNodes.isNotEmpty) ...[
-            entry('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
-            if (!ctrl.isStreaming) ...[
-              if (ctrl.visibleBranchNodes.last.role == 'assistant')
-                for (final (t, d, i) in const [
+            if (!ctrl.isStreaming &&
+                ctrl.visibleBranchNodes.any((n) => n.role == 'user'))
+              ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
+            ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
+            ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
+            if (ctrl.visibleBranchNodes.isNotEmpty) ...[
+              ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
+              if (!ctrl.isStreaming) ...[
+                if (ctrl.visibleBranchNodes.last.role == 'assistant') ...[
                   (
                     '/continue',
                     L10nKey.composerSlashContinueDesc,
@@ -384,15 +338,21 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
                     L10nKey.composerSlashGuideDesc,
                     BistreUiIcon.refresh,
                   ),
-                ])
-                  entry(t, d, i),
-              entry(
-                '/summarize',
-                L10nKey.composerSlashSummarizeDesc,
-                BistreUiIcon.newChat,
-              ),
+                ],
+                (
+                  '/summarize',
+                  L10nKey.composerSlashSummarizeDesc,
+                  BistreUiIcon.newChat,
+                ),
+                (
+                  '/fork',
+                  L10nKey.chatActionBranchNewChat,
+                  BistreUiIcon.branchTree,
+                ),
+              ],
             ],
-          ],
+          ])
+            entry(t, d, i),
           for (final skill in ctrl.discoveredSkills)
             if (ctrl.catalog.isSkillEnabled(skill.name))
               ComposerTriggerItem(
@@ -416,7 +376,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
             ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
             ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
           ])
-            entry(t, d, i, label: t.trimRight()),
+            entry(t, d, i),
           for (final (name, isDir) in ctrl.workspaceEntries)
             ComposerTriggerItem(
               token: '@file $name ',
@@ -427,13 +387,12 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
         ];
   final filtered = q.isEmpty
       ? items
-      : items
-            .where(
-              (i) =>
-                  i.label.toLowerCase().contains(q) ||
-                  i.description.toLowerCase().contains(q),
-            )
-            .toList();
+      : [
+          for (final i in items)
+            if (i.label.toLowerCase().contains(q) ||
+                i.description.toLowerCase().contains(q))
+              i,
+        ];
   if (prefix != '/') return filtered;
   if (q.isNotEmpty) {
     final exact = '/$q';
