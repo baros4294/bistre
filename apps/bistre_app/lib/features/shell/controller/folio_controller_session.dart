@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
-import 'folio_controller_models.dart';
 import 'session_store.dart';
 import 'stores/thread_workspace_helpers.dart';
 
@@ -299,33 +298,6 @@ mixin FolioSessionMixin on FolioControllerBase {
           notify(StoreMask.sessionComposer);
         }
       });
-  Future<bool> _reloadPendingSteering(String tid, {L10nKey? toast}) async {
-    final list = await gateway.listPendingSteering(tid);
-    if (session.disposed) return false;
-    session.setPendingSteeringFor(tid, list);
-    if (toast != null) showToast(toast);
-    notify(StoreMask.sessionComposer);
-    return true;
-  }
-
-  Future<bool> enqueueSteeringMessage(String rawText) async {
-    final clean = rawText.trim();
-    final tid = threadStore.activeThread?.id;
-    if (clean.isEmpty || tid == null) return false;
-    return guardOr(false, () async {
-      await gateway.enqueueSteering(threadId: tid, content: clean);
-      return _reloadPendingSteering(tid, toast: L10nKey.toastSteeringQueued);
-    }, threadId: tid);
-  }
-
-  Future<void> removeSteeringMessage(String steeringId) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    await guardBool(() async {
-      await gateway.deleteSteering(steeringId);
-      await _reloadPendingSteering(tid);
-    }, threadId: tid);
-  }
 
   Future<void> resolveIndeterminateRun(
     String runId, {

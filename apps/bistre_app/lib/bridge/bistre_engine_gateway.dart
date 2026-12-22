@@ -28,9 +28,15 @@ abstract interface class EngineSessionGateway {
   Future<EngineSteeringMessage> enqueueSteering({
     required String threadId,
     required String content,
+    String lane = 'steer',
   });
   Future<List<EngineSteeringMessage>> listPendingSteering(String threadId);
   Future<void> deleteSteering(String steeringId);
+  Future<EngineSteeringMessage?> promoteSteering(String steeringId);
+  Future<EngineSteeringMessage?> takeSteeringMessage(
+    String threadId, {
+    String? steeringId,
+  });
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
     int limit = 50,
@@ -133,10 +139,6 @@ abstract interface class EngineThreadGateway {
   Future<String> continueTurn({
     required String threadId,
     required String assistantNodeId,
-  });
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
   });
   Future<String> regenerateReply({
     required String threadId,
@@ -462,14 +464,3 @@ abstract interface class BistreEngineGateway
         EngineCatalogGateway,
         EngineMediaGateway,
         EnginePrefsGateway {}
-
-String normalizeApprovalDecision(String raw) =>
-    switch (raw.trim().toLowerCase()) {
-      'approve_once' || 'once' || 'allow' => 'approve_once',
-      'approve_for_thread' ||
-      'thread' ||
-      'chat' ||
-      'allow_chat' => 'approve_for_thread',
-      'stop' => 'stop',
-      _ => 'deny',
-    };

@@ -277,3 +277,110 @@ async fn hook_blocked_tool_records_single_failed_step_and_result_atomically()
     assert_eq!(intents, []);
     Ok(())
 }
+
+async fn run_steering_batch_fixture(
+    lane: bistre_protocol::SteeringLane,
+    content: &str,
+    calls: &[StoredToolCall],
+) -> Result<(BatchFixture, super::ToolBatchOutcome), Box<dyn std::error::Error>> {
+    let fx = BatchFixture::open()?;
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let keys = KeyRing::default();
+    fx.engine.storage.enqueue_steering_message(
+        fx.thread_id.clone(),
+        Some(fx.run_id.clone()),
+        content,
+        "[]".to_owned(),
+        lane,
+    )?;
+    let mut step_seq = 0_u32;
+    let outcome = execute_tool_batch(
+        &fx.engine.storage,
+        &services,
+        &fx.engine.events_tx,
+        &cancel_flag,
+        &fx.catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        &fx.assistant_node_id,
+        &mut step_seq,
+        calls,
+        &HelperContext {
+            provider: &fx.provider,
+            keys: &keys,
+            model: "test-chat-model",
+            cancel_flag: &cancel_flag,
+        },
+        &RunApprovalPolicy::INTERACTIVE,
+        None,
+    )
+    .await;
+    Ok((fx, outcome))
+}
+
+#[tokio::test]
+async fn steer_lane_skips_remaining_tools_with_paired_results_and_follow_up_does_not()
+-> Result<(), Box<dyn std::error::Error>> {
+    let calls: Vec<StoredToolCall> = (1..=3)
+        .map(|idx| StoredToolCall {
+            call_id: format!("call_steer_{idx}"),
+            name: "read".to_owned(),
+            arguments_json: json!({ "path": format!("file_{idx}.txt") }).to_string(),
+            thought_signature: None,
+        })
+        .collect();
+
+    // 1. A follow_up message must NOT interrupt the multi-tool batch.
+    let (fx, follow_outcome) = run_steering_batch_fixture(
+        bistre_protocol::SteeringLane::FollowUp,
+        "After you finish, summarize",
+        &calls,
+    )
+    .await?;
+    assert!(!follow_outcome.steered);
+    assert!(follow_outcome.any_succeeded);
+    assert_eq!(fx.engine.storage.list_run_steps(&fx.run_id)?.len(), 3);
+
+    // 2. A steer-lane message skips unstarted calls after call 0 settles and pairs every call_id.
+    let (fx2, steer_outcome) = run_steering_batch_fixture(
+        bistre_protocol::SteeringLane::Steer,
+        "Stop reading and switch focus",
+        &calls,
+    )
+    .await?;
+    assert!(steer_outcome.steered);
+    assert!(!steer_outcome.cancelled);
+    assert!(steer_outcome.any_succeeded);
+    // Only call 0 ran as a journaled step; calls 1 and 2 were skipped with paired Tool nodes.
+    assert_eq!(fx2.engine.storage.list_run_steps(&fx2.run_id)?.len(), 1);
+    let tool_nodes: Vec<_> = fx2
+        .engine
+        .storage
+        .list_nodes(&fx2.thread_id)?
+        .into_iter()
+        .filter(|n| n.role == NodeRole::Tool)
+        .collect();
+    assert_eq!(tool_nodes.len(), 3);
+    assert!(
+        tool_nodes
+            .first()
+            .is_some_and(|n| n.content.contains("contents of file 1"))
+    );
+    assert!(
+        tool_nodes
+            .get(1)
+            .is_some_and(|n| n.content.contains("Skipped"))
+    );
+    assert!(
+        tool_nodes
+            .get(2)
+            .is_some_and(|n| n.content.contains("Skipped"))
+    );
+    for (idx, node) in tool_nodes.iter().enumerate() {
+        let meta = node.provider_meta_json.as_deref().unwrap_or("");
+        assert!(meta.contains(&format!("call_steer_{}", idx + 1)));
+    }
+    Ok(())
+}

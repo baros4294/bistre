@@ -6,8 +6,50 @@ use serde_json::Value;
 
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, MoneyMicros, NodeRecord, NodeRole,
-    ProviderProfile, SteeringMessage, StoredAttachment, ThreadSummary,
+    ProviderProfile, StoredAttachment, ThreadSummary,
 };
+
+/// Delivery lane for a queued message on an active run (`steer` at next tool boundary vs
+/// `follow_up` after the current assistant reply completes).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SteeringLane {
+    Steer,
+    #[default]
+    FollowUp,
+}
+
+impl SteeringLane {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Steer => "steer",
+            Self::FollowUp => "follow_up",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "steer" => Self::Steer,
+            _ => Self::FollowUp,
+        }
+    }
+}
+
+/// Queued mid-stream user steering message injected cleanly at the next step or turn boundary without cancelling the run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SteeringMessage {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: Option<String>,
+    pub content: String,
+    pub attachments_json: String,
+    pub status: String,
+    #[serde(default)]
+    pub lane: SteeringLane,
+    pub created_at_ms: i64,
+}
 
 /// Single-RPC boot payload combining health, settings, catalog, thread list, active thread
 /// window, metadata, and consistent event cursor.

@@ -368,36 +368,62 @@ mixin FolioRunsMixin on FolioControllerBase {
     notify(StoreMask.thread);
   });
 
-  Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
-    final tid = threadId ?? threadStore.activeThread?.id;
-    final clean = text.trim();
-    if (tid == null || clean.isEmpty) return false;
-    final gen = threadStore.threadGeneration;
+  Future<bool> _refreshSteering(String tid, {L10nKey? toast}) async {
+    final list = await gateway.listPendingSteering(tid);
+    if (session.disposed) return false;
+    session.setPendingSteeringFor(tid, list);
+    if (toast != null) showToast(toast);
+    notify(StoreMask.sessionComposer);
+    return true;
+  }
+
+  @override
+  Future<bool> enqueueSteeringMessage(
+    String rawText, {
+    String lane = 'steer',
+  }) async {
+    final clean = rawText.trim(), tid = threadStore.activeThread?.id;
+    if (clean.isEmpty || tid == null) return false;
     return guardOr(false, () async {
-      session.clearDiagnosticFor(tid);
-      final committed = await gateway.steerActiveRunNow(
-        threadId: tid,
-        content: clean,
-      );
-      threadStore.bumpThreadRevision(tid);
-      if (session.disposed) return false;
-      if (isStillOn(tid, gen) &&
-          !threadStore.nodes.any((n) => n.id == committed.id)) {
-        threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
-      }
-      notify(StoreMask.thread | StoreMask.sessionComposer);
-      return true;
+      await gateway.enqueueSteering(threadId: tid, content: clean, lane: lane);
+      return _refreshSteering(tid, toast: L10nKey.toastSteeringQueued);
     }, threadId: tid);
   }
 
-  Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
-    final tid = item.threadId.isNotEmpty
-        ? item.threadId
+  @override
+  Future<void> removeSteeringMessage(String steeringId) =>
+      _runSteeringOp(null, (_) => gateway.deleteSteering(steeringId));
+
+  Future<void> promoteQueuedSteering(EngineSteeringMessage item) =>
+      _runSteeringOp(item.threadId, (_) => gateway.promoteSteering(item.id));
+
+  Future<void> _runSteeringOp(
+    String? threadId,
+    Future<void> Function(String) fn,
+  ) async {
+    final tid = (threadId != null && threadId.isNotEmpty)
+        ? threadId
         : threadStore.activeThread?.id;
-    await removeSteeringMessage(item.id);
-    if (!session.disposed && tid != null) {
-      await steerActiveRunNow(item.content, threadId: tid);
-    }
+    if (tid == null) return;
+    await guardBool(() async {
+      await fn(tid);
+      await _refreshSteering(tid);
+    }, threadId: tid);
+  }
+
+  Future<EngineSteeringMessage?> pullSteeringMessageToComposer({
+    String? steeringId,
+  }) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return null;
+    return guardOr<EngineSteeringMessage?>(null, () async {
+      final taken = await gateway.takeSteeringMessage(
+        tid,
+        steeringId: steeringId,
+      );
+      await _refreshSteering(tid);
+      return taken;
+    }, threadId: tid);
   }
 
   /// Brings the Android service in line with active runs, background tasks, and keep-ready mode.

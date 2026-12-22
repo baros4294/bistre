@@ -267,6 +267,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
         None,
         "steer",
         r#"[{"blob_rel_path":"attachments/steer_keep.txt"}]"#.to_owned(),
+        bistre_protocol::SteeringLane::Steer,
     )?;
     for i in 0..560_u32 {
         root.write(format!("attachments/orphan_{i:04}.txt"), b"junk")?;

@@ -7,8 +7,8 @@ use crate::off_worker::{in_place, off_worker};
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
-    ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent, ThreadSummary, agent,
-    broadcast, compaction, cron, hooks, mcp, skills,
+    ProviderProfile, RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary,
+    agent, broadcast, compaction, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -18,6 +18,9 @@ impl InProcessEngine {
         self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => self.storage.list_run_steps(&run_id);
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage => { let run_id = self.storage.list_agent_runs(Some(&thread_id), true, 1)?.into_iter().next().map(|r| r.id); let msg = self.storage.enqueue_steering_message(thread_id.clone(), run_id, &content, "[]".to_owned(), lane)?; self.emit_steering_queue_changed(&thread_id, lane == SteeringLane::Steer)?; Ok(msg) };
+        self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
+        self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
         self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, run_id, confirm_completed);
         self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => self.storage.replay_live_events_after(after_cursor, limit);
@@ -58,37 +61,33 @@ impl InProcessEngine {
         self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
         self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
+        self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || Ok(v.contains(&mcp::bearer_vault_key(&server_id))? || v.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await };
+        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
+        self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => self.reconcile_power_event(event);
+        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let (dir, prices) = (self.data_dir.clone(), self.pricing.snapshot()); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_breakdown::branch_context_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &draft, &rates) }).await };
+        self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
+        self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
     }
 
-    pub fn enqueue_steering(
-        &self,
-        thread_id: String,
-        content: String,
-    ) -> BoxFuture<'_, BistreResult<SteeringMessage>> {
-        Box::pin(async move {
-            let active_run_id = self
-                .storage
-                .list_agent_runs(Some(&thread_id), true, 1)?
-                .into_iter()
-                .next()
-                .map(|r| r.id);
-            let msg = self.storage.enqueue_steering_message(
-                thread_id.clone(),
-                active_run_id,
-                &content,
-                "[]".to_owned(),
-            )?;
-            let pending_count =
-                u32::try_from(self.storage.list_pending_steering(&thread_id)?.len())
-                    .unwrap_or(u32::MAX);
-            let ev = EngineEvent::SteeringQueueChanged {
-                thread_id: thread_id.clone(),
+    fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
+        let pending_count =
+            u32::try_from(self.storage.list_pending_steering(thread_id)?.len()).unwrap_or(u32::MAX);
+        emit_logged(
+            &self.storage,
+            &self.events_tx,
+            Some(thread_id.to_owned()),
+            EngineEvent::SteeringQueueChanged {
+                thread_id: thread_id.to_owned(),
                 pending_count,
-            };
-            emit_logged(&self.storage, &self.events_tx, Some(thread_id), ev);
-            Ok(msg)
-        })
+            },
+        );
+        if wake && self.wake_run(thread_id) {
+            tracing::debug!(thread_id, "woke suspended run for steer message");
+        }
+        Ok(())
     }
 
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
@@ -108,125 +107,6 @@ impl InProcessEngine {
             },
         );
         Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
-    }
-
-    pub fn notify_power_event(&self, event: SystemPowerEvent) -> BoxFuture<'_, BistreResult<u32>> {
-        let res = self.reconcile_power_event(event);
-        Box::pin(async move { res })
-    }
-
-    pub fn context_breakdown(
-        &self,
-        thread_id: String,
-        leaf_node_id: String,
-        draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
-        let dir = self.data_dir.clone();
-        let prices = self.pricing.snapshot();
-        Box::pin(off_worker(&self.storage, move |s| {
-            let rates_for = |model: &str| prices.lookup(&crate::registry::CatalogScope::ANY, model);
-            crate::context_breakdown::branch_context_breakdown(
-                s,
-                Some(&dir),
-                &thread_id,
-                &leaf_node_id,
-                &draft,
-                &rates_for,
-            )
-        }))
-    }
-
-    pub fn discover_mcp_server(
-        &self,
-        server: mcp::McpServerConfig,
-    ) -> BoxFuture<'_, BistreResult<mcp::McpDiscoveryReport>> {
-        Box::pin(async move {
-            let report =
-                mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?;
-            let static_bearer = self.load_mcp_bearer(&server.id);
-            let effective = crate::mcp_refresh::effective_bearer_token(
-                &self.vault,
-                &server.id,
-                static_bearer.as_deref(),
-            );
-            crate::mcp_refresh::store_tools(
-                &self.storage,
-                &server.id,
-                &report.tools,
-                utc_now_unix_ms(),
-                &crate::mcp_refresh::auth_context(effective.as_deref()),
-            );
-            Ok(report)
-        })
-    }
-
-    /// Saves `token` as the server's Bearer token in the vault; a blank token removes bearer and
-    /// OAuth tokens. Immediately bumps the auth epoch and closes active HTTP/SSE sessions (`A-134`).
-    pub fn set_mcp_token(
-        &self,
-        server_id: String,
-        token: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        let storage = std::sync::Arc::clone(&self.storage);
-        let vault = std::sync::Arc::clone(&self.vault);
-        let transport = self.mcp_http.clone();
-        Box::pin(crate::off_worker::blocking(move || {
-            mcp::mcp_engine::rotate_mcp_token(&storage, &vault, &transport, &server_id, &token)
-        }))
-    }
-
-    /// Whether the server has a Bearer or OAuth 2.1 token saved in the vault.
-    pub fn has_mcp_token(&self, server_id: String) -> BoxFuture<'_, BistreResult<bool>> {
-        let vault = std::sync::Arc::clone(&self.vault);
-        Box::pin(crate::off_worker::blocking(move || {
-            Ok(vault.contains(&mcp::bearer_vault_key(&server_id))?
-                || vault.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)
-        }))
-    }
-
-    /// Stores or deletes one stdio MCP environment secret in `LocalSecretVault`, updating
-    /// `env_secret_keys` on the server profile without persisting plaintext secrets in SQLite (`A-001`).
-    pub fn set_mcp_env_var(
-        &self,
-        server_id: String,
-        key: String,
-        value: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        let storage = std::sync::Arc::clone(&self.storage);
-        let vault = std::sync::Arc::clone(&self.vault);
-        Box::pin(crate::off_worker::blocking(move || {
-            mcp::mcp_engine::set_mcp_env_var(&storage, &vault, &server_id, &key, &value)
-        }))
-    }
-
-    /// Lists the vault-backed stdio environment variable key names (never values) for `server_id`.
-    pub fn list_mcp_env_keys(&self, server_id: String) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        let storage = std::sync::Arc::clone(&self.storage);
-        Box::pin(crate::off_worker::blocking(move || {
-            Ok(mcp::mcp_engine::list_mcp_env_keys(&storage, &server_id))
-        }))
-    }
-
-    pub fn set_kv_meta(&self, key: String, value: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.revoke_approvals_for_key(&key);
-            let value = if key == "agent.mcp_servers" {
-                mcp::mcp_engine::prepare_mcp_servers_kv_write(
-                    &self.storage,
-                    &self.vault,
-                    &self.mcp_http,
-                    value,
-                )?
-            } else {
-                value
-            };
-            let affects_tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels");
-            self.storage.set_kv_meta(key, value)?;
-            if affects_tray {
-                self.tray_config_changed.notify_waiters();
-            }
-            Ok(())
-        })
     }
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

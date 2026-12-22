@@ -529,58 +529,12 @@ fn evaluate_goal_check_step(
 /// `parent_id`, and starts the next streamed turn. With nothing queued, a chat with an open
 /// goal gets a work check instead (`goal::check_due_with_persistence`), unless the reply ended
 /// abnormally, live Persistent Mode was turned off, or background tasks are active.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Steering and goal-check handoff needs policy flags to avoid premature or illegal rehooking."
-)]
-pub(crate) fn take_steering(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    parent_id: String,
-    step_index: &mut u32,
-    total_cost: MoneyMicros,
-    policy: crate::goal::GoalCheckPolicy,
-) -> Steering {
-    let pending_steers = match storage.drain_pending_steering(thread_id.to_owned()) {
-        Ok(steers) => steers,
-        Err(err) => {
-            // The reply is committed; the queued follow-up could not be read. Surface it.
-            emit_diag(events_tx, err.key, "steering_queue_unavailable");
-            return Steering::Failed(None);
-        }
-    };
-    let run = RunTurn {
-        storage,
-        events_tx,
-        thread_id,
-        run_id,
-        total_cost,
-    };
-    if pending_steers.is_empty() {
-        return evaluate_goal_check_step(&run, parent_id, step_index, policy);
-    }
-    let steer_text = pending_steers
-        .iter()
-        .map(|m| m.content.as_str())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    emit(
-        events_tx,
-        EngineEvent::SteeringQueueChanged {
-            thread_id: thread_id.to_owned(),
-            pending_count: 0,
-        },
-    );
-    let meta = serde_json::json!({
-        "steered_mid_run": true,
-        crate::goal::TURN_ORIGIN_KEY: "steering",
-        "run_id": run_id,
-    })
-    .to_string();
-    run.continue_with(parent_id, &steer_text, meta, "steering", step_index)
-}
+#[path = "../steering.rs"]
+mod steering;
+
+pub(crate) use steering::{
+    format_turn_meter, has_pending_steer_lane, take_steer_lane_messages, take_steering,
+};
 
 /// Injects one or more completed background shell/subagent wakeups into the branch and starts
 /// the next model turn without burning tokens on polling.

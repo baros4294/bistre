@@ -239,3 +239,59 @@ pub(crate) fn settle_chat_spend(
         );
     }
 }
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Commits an interrupted partial reply during DurableRun::finalize."
+)]
+pub(crate) fn commit_interrupted_partial(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: &str,
+    provider: &ProviderProfile,
+    model: &str,
+    step_index: u32,
+    elapsed_ms: i64,
+    cost_known: bool,
+    manual_continue_source_id: Option<&str>,
+    mut partial: StreamOutcome,
+) -> Option<String> {
+    if partial.full_text.trim().is_empty() && partial.thinking_text.trim().is_empty() {
+        return None;
+    }
+    partial.interrupted = true;
+    let origin = partial.origin.clone().unwrap_or_else(|| TurnOriginMeta {
+        dialect: provider.dialect,
+        provider_id: provider.id.clone(),
+        model_id: model.to_owned(),
+        system_hash: String::new(),
+        tools_hash: String::new(),
+    });
+    let store_enabled = partial.store_enabled;
+    let mut commit_fail = None;
+    let _saved = commit_assistant_reply(
+        &AssistantCommitArgs {
+            storage,
+            services,
+            events_tx,
+            thread_id,
+            run_id,
+            parent_id,
+            provider,
+            model,
+            request_id: &format!("{run_id}:llm:{step_index}:partial"),
+            origin,
+            store_enabled,
+            elapsed_ms,
+            cost_known,
+            manual_continue_source_id,
+            strip_unexecuted_tools: true,
+        },
+        &mut partial,
+        &mut commit_fail,
+    );
+    commit_fail
+}

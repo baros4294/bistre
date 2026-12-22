@@ -55,7 +55,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         }
       });
 
-  Future<bool> submitPassage(String rawText) async {
+  Future<bool> submitPassage(String rawText, {String lane = 'steer'}) async {
     final body = rawText.trim();
     final active = threadStore.activeThread;
     if (active == null) return false;
@@ -67,7 +67,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final generation = threadStore.threadGeneration;
     if (isThreadStreaming(active.id)) {
       if (body.isEmpty) return false;
-      return enqueueSteeringMessage(body);
+      return enqueueSteeringMessage(body, lane: lane);
     }
     await flushPendingNodeDeletes(threadId: active.id);
     if (!isStillOn(active.id, generation)) return false;

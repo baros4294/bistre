@@ -18,7 +18,7 @@ use crate::{
     InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
     Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
     ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter,
-    SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
+    SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
     ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
@@ -56,7 +56,6 @@ impl InProcessEngine {
             res
         };
         self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => self.storage.list_threads(workspace_id.as_deref());
-        self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
         self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
         self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice.send_pcm_chunk(&session_id, pcm_base64);

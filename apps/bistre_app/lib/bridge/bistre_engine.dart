@@ -366,11 +366,6 @@ class FrbBistreEngineGateway
     [for (final a in attachments) a.toJson()],
   ]);
   @override
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
-  }) => _node('steer_active_run_now', [threadId, content]);
-  @override
   Future<int> importThreadsJson(String rawJson) =>
       _int('import_threads_json', [rawJson]);
   @override
@@ -601,19 +596,6 @@ class FrbBistreEngineGateway
     onlyActive,
     limit,
   ]);
-  @override
-  Future<EngineSteeringMessage> enqueueSteering({
-    required String threadId,
-    required String content,
-  }) => _obj('enqueue_steering', EngineSteeringMessage.fromJson, [
-    threadId,
-    content,
-  ]);
-  @override
-  Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
-      _list('list_pending_steering', EngineSteeringMessage.fromJson, [id]);
-  @override
-  Future<void> deleteSteering(String id) => _void('delete_steering', [id]);
   @override
   Future<EnginePowerGuardStatus> powerGuardStatus() =>
       _obj('power_guard_status', EnginePowerGuardStatus.fromJson);

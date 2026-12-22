@@ -295,12 +295,15 @@ class EngineSteeringMessage {
     this.runId,
     required this.content,
     required this.status,
+    this.lane = 'follow_up',
     required this.createdAtMs,
   });
 
-  final String id, threadId, content, status;
+  final String id, threadId, content, status, lane;
   final String? runId;
   final int createdAtMs;
+
+  bool get isSteerLane => lane == 'steer';
 
   EngineSteeringMessage.fromJson(Map<String, Object?> m)
     : id = jsonStr(m, 'id'),
@@ -308,6 +311,7 @@ class EngineSteeringMessage {
       runId = m['run_id'] as String?,
       content = jsonStr(m, 'content'),
       status = jsonStr(m, 'status'),
+      lane = jsonStr(m, 'lane', 'follow_up'),
       createdAtMs = jsonInt(m, 'created_at_ms');
 }
 

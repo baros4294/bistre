@@ -13,7 +13,7 @@ use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
 use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
-use crate::replay_policy::{ReplayContext, StoredToolCall, TurnOriginMeta};
+use crate::replay_policy::{ReplayContext, StoredToolCall};
 use crate::turn_context::{Steering, finish_run};
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
@@ -315,31 +315,30 @@ impl DurableRun<'_> {
             self.consecutive_tool_failures = self.consecutive_tool_failures.saturating_add(1);
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
-            self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-            emit(
-                self.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::InternalError,
-                    detail_code: Some("tool_failure_breaker".to_owned()),
-                },
-            );
-            return false;
+            return self.fail_diag(DiagnosticKey::InternalError, "tool_failure_breaker", false);
         }
         if self.cancelled || batch.waiting_for_user {
             return false;
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
+            return self.fail_diag(
+                DiagnosticKey::RunStepLimitReached,
+                format!("max_steps={}", self.max_steps),
+                true,
+            );
+        }
+        if batch.steered
+            && let Some(next) = crate::turn_context::take_steer_lane_messages(
                 self.storage,
                 self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
-            );
-            return false;
+                self.thread_id,
+                self.run_id,
+                self.current_parent_id.clone(),
+                &mut self.step_index,
+                self.total_cost,
+            )
+        {
+            return self.apply_steering_result(next);
         }
         self.begin_next_step();
         note_write(
@@ -391,7 +390,30 @@ impl DurableRun<'_> {
             self.cancelled = true;
             return false;
         }
-        match steering_next {
+        self.apply_steering_result(steering_next)
+    }
+
+    fn fail_diag(&mut self, key: DiagnosticKey, detail: impl Into<String>, log: bool) -> bool {
+        self.failed_key = Some(key.as_key().to_owned());
+        let ev = EngineEvent::DiagnosticRaised {
+            key,
+            detail_code: Some(detail.into()),
+        };
+        if log {
+            emit_logged(
+                self.storage,
+                self.events_tx,
+                Some(self.thread_id.to_owned()),
+                ev,
+            );
+        } else {
+            emit(self.events_tx, ev);
+        }
+        false
+    }
+
+    fn apply_steering_result(&mut self, next: Steering) -> bool {
+        match next {
             Steering::Continue {
                 parent_id,
                 stream_node_id,
@@ -411,41 +433,22 @@ impl DurableRun<'_> {
     }
 
     async fn finalize(mut self) -> (String, bool) {
-        if let Some(mut partial) = self.accumulated_res.take()
-            && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
-        {
-            partial.interrupted = true;
-            let origin = partial.origin.clone().unwrap_or_else(|| TurnOriginMeta {
-                dialect: self.provider.dialect,
-                provider_id: self.provider.id.clone(),
-                model_id: self.model.to_owned(),
-                system_hash: String::new(),
-                tools_hash: String::new(),
-            });
-            let store_enabled = partial.store_enabled;
+        if let Some(partial) = self.accumulated_res.take() {
             let manual_src = self.manual_continue_source_id.take();
-            let mut commit_fail = None;
-            let _saved = crate::run_commit::commit_assistant_reply(
-                &crate::run_commit::AssistantCommitArgs {
-                    storage: self.storage,
-                    services: self.services,
-                    events_tx: self.events_tx,
-                    thread_id: self.thread_id,
-                    run_id: self.run_id,
-                    parent_id: &self.current_parent_id,
-                    provider: self.provider,
-                    model: self.model,
-                    request_id: &format!("{}:llm:{}:partial", self.run_id, self.step_index),
-                    origin,
-                    store_enabled,
-                    elapsed_ms: i64::try_from(self.run_started.elapsed().as_millis())
-                        .unwrap_or(i64::MAX),
-                    cost_known: self.any_cost_known,
-                    manual_continue_source_id: manual_src.as_deref(),
-                    strip_unexecuted_tools: true,
-                },
-                &mut partial,
-                &mut commit_fail,
+            let commit_fail = crate::run_commit::commit_interrupted_partial(
+                self.storage,
+                self.services,
+                self.events_tx,
+                self.thread_id,
+                self.run_id,
+                &self.current_parent_id,
+                self.provider,
+                self.model,
+                self.step_index,
+                i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+                self.any_cost_known,
+                manual_src.as_deref(),
+                partial,
             );
             if self.failed_key.is_none() {
                 self.failed_key = commit_fail;
@@ -552,13 +555,9 @@ pub(crate) async fn execute_durable_stream_loop(
     {
         return (current_stream_node_id, media_cancelled);
     }
-    let (accumulated_res, manual_continue_source_id, incomplete_reason) = match continuation_seed {
-        Some(seed) => {
-            let (out, src, reason) = stream_outcome_from_seed(seed);
-            (Some(out), Some(src), Some(reason))
-        }
-        None => (None, None, None),
-    };
+    let (accumulated_res, manual_continue_source_id, incomplete_reason) = continuation_seed
+        .map(stream_outcome_from_seed)
+        .map_or((None, None, None), |(o, s, r)| (Some(o), Some(s), Some(r)));
     let run = DurableRun {
         storage,
         services,
