@@ -76,10 +76,10 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     String keyName,
     String label,
     bool checked,
-    ValueChanged<bool> onChanged,
+    VoidCallback onToggle,
   ) => BistreInteractive(
     key: ValueKey<String>(keyName),
-    onTap: () => onChanged(!checked),
+    onTap: onToggle,
     checked: checked,
     semanticsLabel: label,
     focusBorderRadius: BistreRadius.r6,
@@ -97,9 +97,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
                 radius: BistreRadius.tiny,
                 border: checked ? theme.accentWax : theme.borderControl,
                 child: checked
-                    ? BistreUiIcon.check
-                          .glyph(12, theme.onAccentWax)
-                          .align(Alignment.center)
+                    ? BistreUiIcon.check.glyph(12, theme.onAccentWax).centered
                     : null,
               ),
             ),
@@ -176,10 +174,9 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
           ),
           (ChatExportFormat.json, L10nKey.chatExportFormatJson, '.json'),
         ])
-          if (stacked)
-            _tile(theme, fmt, l10n.t(key), sub)
-          else
-            _tile(theme, fmt, l10n.t(key), sub).exp,
+          stacked
+              ? _tile(theme, fmt, l10n.t(key), sub)
+              : _tile(theme, fmt, l10n.t(key), sub).exp,
       ],
     ),
   ]);
@@ -222,21 +219,20 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
               ),
             ]),
             _section(l10n.t(L10nKey.chatExportContent), [
-              for (final (id, key, val, onChg) in [
-                (
-                  'export_include_thinking',
-                  L10nKey.chatExportIncludeThinking,
-                  _includeThinking,
-                  (bool v) => setState(() => _includeThinking = v),
-                ),
-                (
-                  'export_include_tools',
-                  L10nKey.chatExportIncludeTools,
-                  _includeTools,
-                  (bool v) => setState(() => _includeTools = v),
-                ),
-              ])
-                _checkRow(theme, id, l10n.t(key), val, onChg),
+              _checkRow(
+                theme,
+                'export_include_thinking',
+                l10n.t(L10nKey.chatExportIncludeThinking),
+                _includeThinking,
+                () => setState(() => _includeThinking = !_includeThinking),
+              ),
+              _checkRow(
+                theme,
+                'export_include_tools',
+                l10n.t(L10nKey.chatExportIncludeTools),
+                _includeTools,
+                () => setState(() => _includeTools = !_includeTools),
+              ),
             ], BistreSpacing.s4),
           ],
         ),

@@ -179,8 +179,7 @@ class ChatHeaderActions extends StatelessWidget {
   );
 
   List<Widget> _threadMenuRows(BuildContext hostContext, _MenuRowCtx ctx) {
-    final ctrl = controller;
-    final thread = ctrl.activeThread;
+    final ctrl = controller, thread = ctrl.activeThread;
     if (thread == null) return const [];
     final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
     final canRegen = !ctrl.isStreaming && !ctrl.isGeneratingTitle(thread.id);
@@ -212,8 +211,7 @@ class ChatHeaderActions extends StatelessWidget {
           () => unawaited(
             pushBistreModal(
               hostContext,
-              (onClose) =>
-                  ThreadExportSheet(controller: ctrl, onClose: onClose),
+              (c) => ThreadExportSheet(controller: ctrl, onClose: c),
             ),
           ),
         ),
@@ -237,15 +235,14 @@ class ChatHeaderActions extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!isWide) ...[
-            for (final (i, (icon, key, fn, active, sc))
-                in _headerTools().indexed)
+            for (final (i, t) in _headerTools().indexed)
               _menuRow(
                 ctx,
-                icon,
-                key,
-                fn,
-                sc: sc,
-                active: active,
+                t.$1,
+                t.$2,
+                t.$3,
+                sc: t.$5,
+                active: t.$4,
                 auto: i == 0,
               ),
             _menuDivider,
@@ -266,10 +263,8 @@ class ChatHeaderActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final tabs = ctrl.openTabs.length;
-    final bg = ctrl.backgroundStreamingCount;
+    final l10n = BistreLocalizations.of(context), ctrl = controller;
+    final tabs = ctrl.openTabs.length, bg = ctrl.backgroundStreamingCount;
     final overflowLabel = l10n.t(L10nKey.shellHeaderChatActions);
     final items = <Widget>[
       if (!isWide && (tabs > 1 || bg > 0)) ...[
@@ -292,8 +287,8 @@ class ChatHeaderActions extends StatelessWidget {
           'new_chat',
         ),
       if (isWide)
-        for (final (icon, key, fn, active, sc) in _headerTools())
-          _btn(l10n, icon, key, fn, active, sc),
+        for (final t in _headerTools())
+          _btn(l10n, t.$1, t.$2, t.$3, t.$4, t.$5),
       BistreOverflowMenuButton(
         key: const ValueKey<String>('chat_header_overflow'),
         semanticsLabel: overflowLabel,

@@ -141,9 +141,9 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             children: [
               // Keep the close button pinned to the top-end corner at every width.
               Row(
-                spacing: BistreSpacing.s8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+                  const SizedBox(width: BistreSpacing.s8),
                   InkText(
                     l10n.joinMeta(headingParts),
                     role: InkTextRole.titleMedium,
@@ -151,7 +151,15 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     overflow: TextOverflow.ellipsis,
                     isHeader: true,
                   ).exp,
-                  if (inlineActions) ...[?closeEmptyButton, newTabButton],
+                  if (inlineActions) ...[
+                    const SizedBox(width: BistreSpacing.s8),
+                    if (closeEmptyButton != null) ...[
+                      closeEmptyButton,
+                      const SizedBox(width: BistreSpacing.s4),
+                    ],
+                    newTabButton,
+                    const SizedBox(width: BistreSpacing.s4),
+                  ],
                   bistreCloseButton(
                     l10n.t(L10nKey.shellTabsCloseOverview),
                     widget.onClose,
@@ -265,7 +273,6 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
-                      spacing: BistreSpacing.s4,
                       children: [
                         BistreSpacing.only(e: 30).pad(
                           InkText.label(
@@ -277,19 +284,23 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        const SizedBox(height: BistreSpacing.s4),
                         InkText.caption(
                           ctrl.assistantNameFor(thread.assistantId) ??
                               l10n.t(L10nKey.shellRoleAssistant),
                           color: theme.accentBrass,
                           singleLine: true,
                         ),
-                        if (modelLabel.isNotEmpty)
+                        if (modelLabel.isNotEmpty) ...[
+                          const SizedBox(height: 2),
                           InkText.caption(
                             modelLabel,
                             color: theme.inkMuted,
                             singleLine: true,
                           ),
-                        if (ctrl.isThreadStreaming(thread.id))
+                        ],
+                        if (ctrl.isThreadStreaming(thread.id)) ...[
+                          const SizedBox(height: BistreSpacing.s8),
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             spacing: 6,
@@ -305,6 +316,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                               ).flexible,
                             ],
                           ),
+                        ],
                       ],
                     ),
                   ),

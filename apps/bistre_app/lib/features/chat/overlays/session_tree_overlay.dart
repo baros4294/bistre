@@ -94,7 +94,6 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
         children: [
           QuillInput(
             controller: _filterCtrl,
@@ -106,7 +105,9 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
             onSubmitted: () {},
             onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
           ),
+          const SizedBox(height: 10),
           const FolioDivider(),
+          const SizedBox(height: 8),
           (filtered.isEmpty
                   ? InkText.compact(
                       l10n.t(L10nKey.chatTreeEmpty),
