@@ -717,7 +717,7 @@ fn doc_indexes_catches_missing_spec_or_adr_entries_in_agents_md() -> Result<(), 
     )?;
     atomic_write_bytes(&tmp.join("docs/adr/ADR-0001-sample.md"), b"# ADR-0001\n")?;
     let mut findings = Vec::new();
-    check_doc_paths_and_indexes(&tmp, &mut findings);
+    check_doc_paths_and_indexes(&tmp, &[], &mut findings);
     assert_ne!(findings.len(), 0);
     assert!(findings.iter().any(|f| {
         f.file == "AGENTS.md"

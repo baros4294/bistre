@@ -146,7 +146,7 @@ missing_lints_inheritance = "deny"
 redundant_homepage = "deny"
 
 # Disk & linker-RAM containment (Spec 11 §4): line tables for Bistre crates, no debuginfo and
-# optimized code for third-party dependencies. Keeps `target/` within the 5.0 GiB budget.
+# optimized code for third-party dependencies. Keeps `target/` within the 4.0 GiB budget.
 [profile.dev]
 debug = "line-tables-only"
 
@@ -161,7 +161,7 @@ opt-level = 2
 lto = "thin"
 codegen-units = 4
 # `panic = "unwind"` keeps `std::panic::catch_unwind` active at FFI boundaries (`A-084`).
-# Desktop `bistre-daemon` uses `[profile.release-daemon]` (`panic = "abort"`, `opt-level = "s"`),
+# Desktop `bistre-daemon` uses `[profile.release-daemon]` (`panic = "abort"`, `opt-level = "z"`),
 # and Android release builds override `CARGO_PROFILE_RELEASE_PANIC=abort` in `apps/bistre_app/hook/build.dart`
 # alongside workspace-wide static denial of `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
 panic = "unwind"

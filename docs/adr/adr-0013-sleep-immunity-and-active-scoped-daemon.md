@@ -12,7 +12,7 @@ Long-horizon AI agent runs across Windows, Linux, and Android frequently fail wh
 3. Cross-Platform OS Sleep Guard (`PowerCoordinator` & `PowerRunLease`):
    - Windows: `PowerCreateRequest` / `PowerSetRequest` (`PowerRequestSystemRequired` by default while `active_runs > 0`; optional `PowerRequestDisplayRequired` for S0ix Modern Standby on battery strictly gated by opt-in `windows_keep_awake_on_battery` setting, default `false`) + `PowerRegisterSuspendResumeNotification` delivering `SystemPowerEvent::Suspend` / `Resume` directly into run reconciliation.
    - Linux: `systemd-inhibit --what=sleep:idle --mode=block` child guard strictly scoped to active run lifetimes (`KILL_ON_DROP`), with clean fallback if unavailable.
-   - Android: Run-scoped `BistreAgentService` (`specialUse`) + `AgentRecoveryWorker` (`ADR-0012`).
+   - Android: Run-scoped `BistreAgentService` (`dataSync|microphone|mediaPlayback|shortService`) + `AgentRecoveryWorker` (`ADR-0012`).
 4. Tier-2 Safety & Mid-Stream Steering: On suspend/drop, Tier-0/1 steps auto-resume cleanly on wake, while Tier-2 side-effecting steps transition to `indeterminate_halt` requiring explicit user confirmation (Wallet Shield always wins). After a restart (crash, kill, closed daemon) no run continues on its own, since that would send a paid request without the user: every unfinished run fails with `diag.run.interrupted`, in-flight side-effecting tool steps are marked `interrupted` and never replayed, and the chat shows the notice with Try again. Users can enqueue mid-stream steering messages (`steering_queue`) injected cleanly at step boundaries without cancelling active generations.
 
 ## Rejected Alternatives
