@@ -19,6 +19,7 @@ import 'package:bistre_lints/src/forbid_unconfigured_typography.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
+import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 import 'package:test/test.dart';
 
 class _TestAstCollector extends RecursiveAstVisitor<void> {
@@ -40,6 +41,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> recordMatchers = <AstNode>[];
   final List<AstNode> perfSlopWidgets = <AstNode>[];
   final List<AstNode> unconfiguredTypography = <AstNode>[];
+  final List<AstNode> technicalInputs = <AstNode>[];
   final List<AstNode> staticFadeTransitions = <AstNode>[];
   final List<AstNode> rawOverlayEntries = <AstNode>[];
 
@@ -118,6 +120,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       importPrefixes: prefixes,
     )) {
       perfSlopWidgets.add(node);
+    }
+    if (RequireTechnicalInputLtrRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      technicalInputs.add(node);
     }
   }
 
@@ -664,12 +673,7 @@ Widget bad(dynamic theme, double scale) {
   final s3 = draw(fontSize: 12.5 * scale);
   final s4 = BistreTypography.captionMeta(theme.inkMuted);
   final s5 = BistreTypography.titleMedium(theme.inkPrimary);
-  return Column(
-    children: [
-      Text('a', style: s1),
-      w.Text('b', style: s2),
-    ],
-  );
+  return Column(children: [Text('a', style: s1), w.Text('b', style: s2)]);
 }
 
 Widget good(dynamic theme, double baseSize) {
@@ -677,17 +681,34 @@ Widget good(dynamic theme, double baseSize) {
   final s2 = s1.copyWith(fontSize: baseSize * 1.18);
   final s3 = TextStyle(fontSize: (theme.typography.baseFontSizePx * 1.2).clamp(12.0, 24.0));
   final fam = BistreTypography.fontProse;
-  return Column(
-    children: [
-      InkText.caption(fam),
-      Text.rich(TextSpan(text: fam, style: s2)),
-      Text.rich(TextSpan(text: fam, style: s3)),
-    ],
-  );
+  return Column(children: [
+    InkText.caption(fam),
+    Text.rich(TextSpan(text: fam, style: s2)),
+    Text.rich(TextSpan(text: fam, style: s3)),
+  ]);
 }
 ''');
     // s1, s2, s3 (raw fontSize) + s4, s5 (missing config:) + Text, w.Text (raw Text) = 7
     expect(collector.unconfiguredTypography, hasLength(7));
+  });
+
+  test('requires technical: true or textDirection on technical Settings inputs while allowing prose fields', () {
+    final collector = _analyze('''
+Widget buildSettings(dynamic l10n, dynamic c, dynamic f) {
+  return Column(
+    children: [
+      SettingsInputActionBar(placeholder: l10n.t(L10nKey.skillsLinkPlaceholder), actionLabel: '', controller: c, focusNode: f, onSubmit: () {}),
+      SettingsLabeledInput(label: l10n.t(L10nKey.automationsScheduleLabel), placeholder: '', controller: c, focusNode: f, onSubmitted: () {}),
+      SettingsInputRow(label: l10n.t(L10nKey.providerFieldBaseUrl), placeholder: l10n.t(L10nKey.placeholderServerUrl), controller: c, focusNode: f, technical: false),
+      SettingsInputRow(label: l10n.t(L10nKey.providerFieldApiKey), placeholder: '', controller: c, focusNode: f, technical: true),
+      SettingsInputActionBar(placeholder: l10n.t(L10nKey.providerImportPlaceholder), actionLabel: '', controller: c, focusNode: f, textDirection: TextDirection.ltr, onSubmit: () {}),
+      SettingsInputRow(label: l10n.t(L10nKey.providerFieldName), placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder), controller: c, focusNode: f),
+      SettingsLabeledInput(label: l10n.t(L10nKey.automationsPromptLabel), placeholder: '', controller: c, focusNode: f, onSubmitted: () {}),
+    ],
+  );
+}
+''');
+    expect(collector.technicalInputs, hasLength(3));
   });
 
   test('forbids static FadeTransition(opacity: AlwaysStoppedAnimation(...)) and raw OverlayEntry', () {

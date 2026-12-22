@@ -67,6 +67,7 @@ plugins:
       bistre_forbid_record_matcher: true
       bistre_forbid_perf_slop_widgets: true
       bistre_forbid_unconfigured_typography: true
+      bistre_require_technical_input_ltr: true
 
 linter:
   rules:
