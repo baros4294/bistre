@@ -363,11 +363,18 @@ fn lazy_checkpoints_unread_summary_and_kv_index_plan() -> TestResult {
             ..AgentRunUpdate::default()
         },
     )?;
+    assert_eq!(storage.list_unread_done_summary()?, Vec::new());
+    storage.set_kv_meta(
+        format!("thread.last_viewed_rev:{}", thread.id),
+        "0".to_owned(),
+    )?;
     let unread = storage.list_unread_done_summary()?;
     assert_eq!(unread.len(), 1);
     assert_eq!(
-        unread.first().map(|u| u.thread_id.as_str()),
-        Some(thread.id.as_str())
+        unread
+            .first()
+            .map(|u| (u.thread_id.as_str(), u.has_viewed_rev)),
+        Some((thread.id.as_str(), true))
     );
 
     let reader = storage.open_reader()?;

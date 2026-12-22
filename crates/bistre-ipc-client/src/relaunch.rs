@@ -6,21 +6,21 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
-    AppHealthSnapshot, BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest,
-    DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
+    BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DiagnosticKey, EngineEvent,
+    IPC_PROTOCOL_VERSION,
 };
 use parking_lot::Mutex;
 use tokio::sync::{broadcast, watch};
 
-use crate::client::{
-    DaemonStream, IPC_FRAME_TIMEOUT, open_daemon_stream, read_ipc_frame_when_ready,
-    send_daemon_rpc_probe, write_ipc_frame,
-};
-use crate::locks::{DAEMON_START_WAIT, StartupLock};
-use crate::{CORE_VERSION, DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
+use crate::client::{DaemonStream, open_daemon_stream, read_ipc_frame_when_ready, write_ipc_frame};
+use crate::handshake::handshake_matches;
+pub use crate::handshake::{DaemonHandshake, probe_handshake};
+use crate::locks::{DAEMON_START_WAIT, StartupLock, probe_and_settle_daemon_opt};
+use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
 /// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker (`A-083`).
 pub const MAX_RELAUNCHES: usize = 3;
@@ -55,48 +55,9 @@ impl Default for SupervisorTimings {
     }
 }
 
-/// Result of a versioned IPC handshake against a running daemon (`A-082`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DaemonHandshake {
-    pub protocol_version: u32,
-    pub core_version: String,
-    pub health: AppHealthSnapshot,
-}
-
 /// Optional async failover hook invoked when the daemon cannot be reconnected.
 /// Returns `true` when failover took over event forwarding cleanly.
 pub type FailoverHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
-
-/// Probes the daemon's wire protocol version and core semver, failing fast on version drift (`A-082`).
-pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
-    let request = DaemonRpcRequest {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id: 0,
-        method: "health".to_owned(),
-        params: serde_json::Value::Null,
-    };
-    let response = send_daemon_rpc_probe(endpoint, request, IPC_FRAME_TIMEOUT).await?;
-    if response.protocol_version != IPC_PROTOCOL_VERSION {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::DaemonUnavailable,
-            format!(
-                "ipc_protocol_mismatch:client={IPC_PROTOCOL_VERSION};server={}",
-                response.protocol_version
-            ),
-        ));
-    }
-    if let Some(err) = response.error {
-        return Err(err);
-    }
-    let health: AppHealthSnapshot = serde_json::from_value(response.payload)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
-    let core_version = health.core_version.clone();
-    Ok(DaemonHandshake {
-        protocol_version: response.protocol_version,
-        core_version,
-        health,
-    })
-}
 
 /// Single-flight coordinator serializing concurrent daemon relaunches and enforcing a shared
 /// crash-loop budget across both unary RPCs and the event-stream follower (`D5-6`, `A-083`).
@@ -104,11 +65,12 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
 pub struct RelaunchCoordinator {
     spawn_lock: tokio::sync::Mutex<()>,
     history: Mutex<VecDeque<Instant>>,
+    daemon_generation: AtomicU64,
 }
 
 impl RelaunchCoordinator {
-    /// Ensures a compatible daemon is listening on `endpoint`, spawning at most once across
-    /// concurrent callers and respecting the `MAX_RELAUNCHES / RELAUNCH_WINDOW` circuit breaker.
+    /// Ensures a compatible daemon is listening on `endpoint`, settling older daemons under
+    /// `StartupLock` before consuming relaunch budget or spawning (`A-082`, `A-083`).
     pub async fn ensure_daemon_ready(
         &self,
         endpoint: &str,
@@ -117,6 +79,7 @@ impl RelaunchCoordinator {
     ) -> BistreResult<bool> {
         let _single_flight = self.spawn_lock.lock().await;
         if handshake_matches(endpoint).await {
+            self.record_daemon_reconnect();
             return Ok(true);
         }
         let Some(relaunch) = relaunch else {
@@ -127,8 +90,12 @@ impl RelaunchCoordinator {
         } else {
             None
         };
-        if handshake_matches(endpoint).await {
+        if probe_and_settle_daemon_opt(endpoint, data_dir)
+            .await?
+            .is_some()
+        {
             drop(startup_lock);
+            self.record_daemon_reconnect();
             return Ok(true);
         }
         if !self.try_consume_budget() {
@@ -148,7 +115,20 @@ impl RelaunchCoordinator {
         }
         let ready = poll_daemon_ready(endpoint, DAEMON_START_WAIT).await;
         drop(startup_lock);
+        if ready {
+            self.record_daemon_reconnect();
+        }
         Ok(ready)
+    }
+
+    /// Monotonic generation counter incremented whenever a daemon is started or reconnected.
+    pub(crate) fn daemon_generation(&self) -> u64 {
+        self.daemon_generation.load(Ordering::Acquire)
+    }
+
+    /// Records that a new or restarted daemon instance is now reachable.
+    pub(crate) fn record_daemon_reconnect(&self) {
+        self.daemon_generation.fetch_add(1, Ordering::AcqRel);
     }
 
     fn try_consume_budget(&self) -> bool {
@@ -171,12 +151,6 @@ impl RelaunchCoordinator {
     pub fn reset_budget(&self) {
         self.history.lock().clear();
     }
-}
-
-async fn handshake_matches(endpoint: &str) -> bool {
-    probe_handshake(endpoint)
-        .await
-        .is_ok_and(|h| h.protocol_version == IPC_PROTOCOL_VERSION && h.core_version == CORE_VERSION)
 }
 
 async fn poll_daemon_ready(endpoint: &str, limit: Duration) -> bool {
@@ -396,6 +370,7 @@ async fn fast_reconnect(
             () = tokio::time::sleep(*delay) => false,
         };
         if let Some(sub) = try_subscribe_existing(&cfg.endpoint, cursor).await {
+            cfg.coordinator.record_daemon_reconnect();
             return FastReconnectOutcome::Connected(sub);
         }
         if (woken || attempt == 0) && cfg.relaunch.is_some() {
@@ -424,6 +399,7 @@ async fn slow_probe_until_reconnected(
             () = tokio::time::sleep(delay) => false,
         };
         if let Some(sub) = try_subscribe_existing(&cfg.endpoint, cursor).await {
+            cfg.coordinator.record_daemon_reconnect();
             return Some(sub);
         }
         if woken {
