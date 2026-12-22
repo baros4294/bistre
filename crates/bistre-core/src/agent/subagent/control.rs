@@ -23,17 +23,21 @@ const MAX_TOMBSTONE_OUTPUT_CHARS: usize = 1_024;
 
 /// Actor issuing a subagent control action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ControlActor {
+pub(crate) enum ControlActor<'a> {
     User,
-    Parent,
+    Parent { thread_id: &'a str, run_id: &'a str },
 }
 
-impl ControlActor {
+impl ControlActor<'_> {
     pub(crate) const fn as_sender(self) -> &'static str {
         match self {
             Self::User => "user",
-            Self::Parent => "parent",
+            Self::Parent { .. } => "parent",
         }
+    }
+
+    const fn is_parent(self) -> bool {
+        matches!(self, Self::Parent { .. })
     }
 }
 
@@ -150,18 +154,52 @@ pub(crate) fn reconcile_stopped_transcript(
     }
 }
 
+/// Verifies that `run` is a descendant subagent of `caller_run_id` within `caller_thread_id`.
+fn is_owned_descendant(
+    storage: &StorageHandle,
+    run: &AgentRunRecord,
+    caller_thread_id: &str,
+    caller_run_id: &str,
+) -> BistreResult<bool> {
+    if run.thread_id != caller_thread_id {
+        return Ok(false);
+    }
+    let mut parent_id = run.parent_run_id.clone();
+    for _ in 0..=super::profiles::MAX_SPAWN_DEPTH {
+        let Some(pid) = parent_id else {
+            return Ok(false);
+        };
+        if pid == caller_run_id {
+            return Ok(true);
+        }
+        let Some(parent_run) = storage.get_agent_run(&pid)? else {
+            return Ok(false);
+        };
+        if parent_run.thread_id != caller_thread_id {
+            return Ok(false);
+        }
+        parent_id = parent_run.parent_run_id;
+    }
+    Ok(false)
+}
+
 /// Executes symmetric dual-actor control (`stop`, `continue`, `steer`, `inspect`) on a child run.
 pub(crate) fn control_subagent(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     registry: &SubagentRuntimeRegistry,
     bg_tasks: &BackgroundTaskManager,
-    actor: ControlActor,
+    actor: ControlActor<'_>,
     req: &SubagentControlRequest,
 ) -> BistreResult<SubagentControlResult> {
     let run = storage
         .get_agent_run(&req.sub_run_id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    if let ControlActor::Parent { thread_id, run_id } = actor
+        && !is_owned_descendant(storage, &run, thread_id, run_id)?
+    {
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+    }
     let ctx = ControlCtx {
         storage,
         events_tx,
@@ -200,7 +238,7 @@ struct ControlCtx<'a> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     registry: &'a SubagentRuntimeRegistry,
     bg_tasks: &'a BackgroundTaskManager,
-    actor: ControlActor,
+    actor: ControlActor<'a>,
 }
 
 fn control_result(
@@ -255,7 +293,7 @@ impl ControlCtx<'_> {
         let _signaled = self.registry.signal_stop(sub_run_id);
         let reason = match self.actor {
             ControlActor::User => "stopped_by_user",
-            ControlActor::Parent => "stopped_by_parent",
+            ControlActor::Parent { .. } => "stopped_by_parent",
         };
         let updated = self.storage.update_agent_run(
             sub_run_id.to_owned(),
@@ -272,7 +310,7 @@ impl ControlCtx<'_> {
                 run: updated.clone(),
             },
         );
-        if self.actor == ControlActor::User {
+        if matches!(self.actor, ControlActor::User) {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
         Ok(control_result(
@@ -290,7 +328,7 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        if self.actor == ControlActor::Parent && run.held_by.as_deref() == Some("user") {
+        if self.actor.is_parent() && run.held_by.as_deref() == Some("user") {
             let msg = "held_by_user: awaiting user continue".to_owned();
             return Ok(control_result(run, req.action, false, None, msg, None));
         }
