@@ -450,5 +450,5 @@ pub(crate) struct LiveVoiceSessionConfig {
 }
 
 #[cfg(test)]
-#[path = "../tests/live_voice_ws_proptest.rs"]
+#[path = "../tests/proptests/live_voice_ws_proptest.rs"]
 mod proptests;
