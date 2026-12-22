@@ -127,10 +127,18 @@ pub(crate) fn clear_all_app_skills(data_dir: &Path) -> BistreResult<()> {
     }
 }
 
-/// A folder name from a skill name: lowercase letters, digits, and single hyphens, rejecting
-/// Windows reserved DOS device names (`D2-08`).
-fn slug(name: &str) -> BistreResult<String> {
-    validate_skill_slug(name)
+fn read_bounded_skill_file(
+    file: std::fs::File,
+    limit: u64,
+    err_tag: &str,
+) -> BistreResult<Vec<u8>> {
+    read_open_file_bounded(file, limit).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::InvalidData {
+            invalid("skill_too_large")
+        } else {
+            io_err(err_tag)(err)
+        }
+    })
 }
 
 /// Writes `files` as the skill named in its `SKILL.md` (else `fallback_name`). The folder is
@@ -143,7 +151,7 @@ fn write_skill(
 ) -> BistreResult<SkillIndexEntry> {
     let text = files.skill_text()?;
     let (name, _) = skills::parse_skill_frontmatter(&text, fallback_name);
-    let base = slug(&name)?;
+    let base = validate_skill_slug(&name)?;
     let root = skills_dir(data_dir);
     bistre_protocol::ensure_private_dir(&root).map_err(io_err("skills_dir"))?;
     let folder = if replace {
@@ -261,23 +269,12 @@ fn read_folder(dir: &Path) -> BistreResult<SkillFiles> {
                 if !file.metadata().is_ok_and(|m| m.is_file()) {
                     continue;
                 }
-                let bytes = read_open_file_bounded(file, remaining).map_err(|err| {
-                    if err.kind() == std::io::ErrorKind::InvalidData {
-                        invalid("skill_too_large")
-                    } else {
-                        io_err("skill_folder_read")(err)
-                    }
-                })?;
+                let bytes = read_bounded_skill_file(file, remaining, "skill_folder_read")?;
                 files.add(child, bytes)?;
             }
         }
     }
     Ok(files)
-}
-
-/// The skill inside a zip: delegated to [`parse_skill_zip`] (`D2-08`, `A-132`).
-fn read_zip(bytes: &[u8], subdir: Option<&Path>) -> BistreResult<SkillFiles> {
-    parse_skill_zip(bytes, subdir)
 }
 
 /// Installs the skill at `source`: a folder with `SKILL.md`, a `SKILL.md` file, or a zip.
@@ -302,13 +299,7 @@ pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     if is_named(SKILL_FILE) {
         let file = open_file_nofollow(source, false).map_err(io_err("skill_source_read"))?;
-        let bytes = read_open_file_bounded(file, MAX_SKILL_BYTES).map_err(|err| {
-            if err.kind() == std::io::ErrorKind::InvalidData {
-                invalid("skill_too_large")
-            } else {
-                io_err("skill_source_read")(err)
-            }
-        })?;
+        let bytes = read_bounded_skill_file(file, MAX_SKILL_BYTES, "skill_source_read")?;
         let mut files = SkillFiles::new();
         files.add(PathBuf::from(SKILL_FILE), bytes)?;
         let parent = source
@@ -320,14 +311,8 @@ pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<
     if is_zip {
         let cap = u64::try_from(MAX_SKILL_ZIP_BYTES).unwrap_or(u64::MAX);
         let file = open_file_nofollow(source, false).map_err(io_err("skill_source_read"))?;
-        let bytes = read_open_file_bounded(file, cap).map_err(|err| {
-            if err.kind() == std::io::ErrorKind::InvalidData {
-                invalid("skill_too_large")
-            } else {
-                io_err("skill_source_read")(err)
-            }
-        })?;
-        return write_skill(data_dir, &read_zip(&bytes, None)?, &fallback, true);
+        let bytes = read_bounded_skill_file(file, cap, "skill_source_read")?;
+        return write_skill(data_dir, &parse_skill_zip(&bytes, None)?, &fallback, true);
     }
     Err(invalid("skill_source_kind"))
 }
@@ -393,7 +378,7 @@ pub(crate) async fn install_from_github(
         .file_name()
         .map_or_default(|n| n.to_string_lossy().into_owned());
     crate::off_worker::blocking(move || {
-        let files = read_zip(&fetched.body, Some(&sub))?;
+        let files = parse_skill_zip(&fetched.body, Some(&sub))?;
         write_skill(&data_dir, &files, &fallback, true)
     })
     .await
@@ -551,8 +536,8 @@ mod tests {
             ("s/SKILL.md", "---\nname: s\n---\nb"),
             ("s/../../evil.txt", "x"),
         ])?;
-        assert!(read_zip(&bytes, None).is_err());
-        assert!(read_zip(&zip_of(&[("a/readme.md", "x")])?, None).is_err());
+        assert!(parse_skill_zip(&bytes, None).is_err());
+        assert!(parse_skill_zip(&zip_of(&[("a/readme.md", "x")])?, None).is_err());
         assert_eq!(list(data.path()), Vec::<SkillIndexEntry>::new());
         Ok(())
     }
