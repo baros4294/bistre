@@ -82,6 +82,9 @@ final class SidebarChatEntriesCache {
   Object? _sig;
   List<ChatListEntry> _entries = const [];
 
+  @visibleForTesting
+  int debugHits = 0, debugMisses = 0;
+
   static Object _threadSig(EngineThread t) =>
       (t.id, t.workspaceId, t.isPinned, t.updatedAtMs);
 
@@ -113,8 +116,10 @@ final class SidebarChatEntriesCache {
     if (identical(_threadsRef, threads) &&
         identical(_projectsRef, ctrl.projects) &&
         _sig == sig) {
+      debugHits++;
       return _entries;
     }
+    debugMisses++;
     _threadsRef = threads;
     _projectsRef = ctrl.projects;
     _sig = sig;
