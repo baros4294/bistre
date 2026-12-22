@@ -91,10 +91,7 @@ Future<bool> runComposerArgumentCommand({
       tid,
       epoch,
     )) {
-      textController.value = TextEditingValue(
-        text: value,
-        selection: TextSelection.collapsed(offset: value.length),
-      );
+      textController.setTextCollapsed(value);
     }
   }
 

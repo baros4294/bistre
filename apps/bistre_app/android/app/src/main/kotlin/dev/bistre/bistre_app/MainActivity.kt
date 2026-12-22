@@ -34,10 +34,7 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Thrown when `rustls-platform-verifier` Android JNI initialization fails (`A-110` fail-closed). */
 class TlsVerifierInitException(
@@ -66,12 +63,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingInitLocaleTag: String? = null
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
-    private var hostChannel: MethodChannel? = null
-    private val activityDestroyed = AtomicBoolean(false)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "bistre-android-io").apply { isDaemon = true }
-    }
+    internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
     private lateinit var audioPlayer: AndroidAudioPlayer
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
 
@@ -88,7 +80,7 @@ class MainActivity : FlutterFragmentActivity() {
         pendingFolderResult = null
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
-            cb?.success(null)
+            lifecycleCoordinator.deliverSuccess(cb, null)
             return@registerForActivityResult
         }
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -96,13 +88,13 @@ class MainActivity : FlutterFragmentActivity() {
         runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
             .onFailure { Log.w("Bistre", "takePersistableUriPermission failed: ${it.message}") }
         val appContext = applicationContext
-        ioExecutor.execute {
+        lifecycleCoordinator.executeIo {
             val mirroredPath = runCatching {
                 SafWorkspaceMirror.importTree(appContext, uri).mirrorPath
             }.onFailure { err ->
                 Log.w("Bistre", "SAF workspace mirror import failed: ${err.message}")
             }.getOrNull()
-            mainHandler.post {
+            lifecycleCoordinator.postMain {
                 deliverPickerResult(cb, "folder", mirroredPath)
             }
         }
@@ -115,17 +107,17 @@ class MainActivity : FlutterFragmentActivity() {
         pendingPickFileResult = null
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
-            cb?.success(null)
+            lifecycleCoordinator.deliverSuccess(cb, null)
             return@registerForActivityResult
         }
         val appContext = applicationContext
-        ioExecutor.execute {
+        lifecycleCoordinator.executeIo {
             val path = SharedFiles.copyUriToNamedCacheFile(
                 appContext,
                 uri,
                 SharedFiles.SAF_PICKED_DIR,
             )
-            mainHandler.post { deliverPickerResult(cb, "file", path) }
+            lifecycleCoordinator.postMain { deliverPickerResult(cb, "file", path) }
         }
     }
 
@@ -137,7 +129,7 @@ class MainActivity : FlutterFragmentActivity() {
         pendingSaveFileResult = null
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
-            cb?.success(null)
+            lifecycleCoordinator.deliverSuccess(cb, null)
             return@registerForActivityResult
         }
         val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
@@ -180,7 +172,7 @@ class MainActivity : FlutterFragmentActivity() {
         val map = TermuxBridge.statusMap(this).toMutableMap()
         map["granted"] = granted
         map["status"] = status
-        cb?.success(map)
+        lifecycleCoordinator.deliverSuccess(cb, map)
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -197,26 +189,25 @@ class MainActivity : FlutterFragmentActivity() {
         if (!granted && elapsed < 250L && !rationale) {
             openNotificationSettings()
         }
-        cb?.success(currentPowerState())
+        lifecycleCoordinator.deliverSuccess(cb, currentPowerState())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
-        activityDestroyed.set(false)
         restorePendingState(savedInstanceState)
         handleIncomingShareIntent(intent)
 
         audioPlayer = AndroidAudioPlayer(
             cacheDirProvider = { cacheDir },
-            ioExecutor = ioExecutor,
-            mainHandler = mainHandler,
+            ioExecutor = lifecycleCoordinator.asGuardedExecutor(),
+            mainHandler = lifecycleCoordinator.handler,
             onPlaybackFailed = { mediaPlaybackFailed() },
         )
 
         val appContext = applicationContext
         // Overlap native TLS verifier init (fail-closed) and Keystore unwrap with Flutter boot.
-        prewarmedVaultKey = ioExecutor.submit(Callable {
+        prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
             runCatching {
                 ensureTlsVerifierInitialized(appContext)
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
@@ -287,46 +278,35 @@ class MainActivity : FlutterFragmentActivity() {
             ?.ifEmpty { null }
             ?: return false
         pendingSharedText = shared
-        val ch = hostChannel
-        if (ch != null && !activityDestroyed.get()) {
-            mainHandler.post {
-                if (!activityDestroyed.get()) {
-                    ch.invokeMethod("onSharedText", shared)
-                }
-            }
-        }
+        lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onSharedText", shared)
         return true
     }
 
     private fun scheduleMirrorSyncAll() {
-        if (activityDestroyed.get() || ioExecutor.isShutdown) return
         val appContext = applicationContext
-        runCatching {
-            ioExecutor.execute {
-                val reports = SafWorkspaceMirror.syncAllMirrors(appContext)
-                val conflicted = reports.filter { it.conflicts.isNotEmpty() || it.error != null }
-                if (conflicted.isNotEmpty() && !activityDestroyed.get()) {
-                    mainHandler.post {
-                        if (!activityDestroyed.get()) {
-                            hostChannel?.invokeMethod(
-                                "onWorkspaceSyncResult",
-                                conflicted.map { it.toMap() },
-                            )
-                        }
-                    }
-                }
+        lifecycleCoordinator.executeIo {
+            val reports = SafWorkspaceMirror.syncAllMirrors(appContext)
+            val conflicted = reports.filter { it.conflicts.isNotEmpty() || it.error != null }
+            if (conflicted.isNotEmpty()) {
+                lifecycleCoordinator.invokeChannelMethod(
+                    HOST_CHANNEL,
+                    "onWorkspaceSyncResult",
+                    conflicted.map { it.toMap() },
+                )
             }
         }
     }
 
     private fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
+        if (lifecycleCoordinator.isDestroyed) return
         if (cb != null) {
-            cb.success(path)
+            lifecycleCoordinator.deliverSuccess(cb, path)
             return
         }
         // Activity was recreated while the system picker was open: notify Dart if attached.
-        if (path != null && !activityDestroyed.get()) {
-            hostChannel?.invokeMethod(
+        if (path != null) {
+            lifecycleCoordinator.invokeChannelMethod(
+                HOST_CHANNEL,
                 "onPendingPickerResult",
                 mapOf("kind" to kind, "path" to path),
             )
@@ -378,10 +358,10 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val powerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, POWER_CHANNEL)
-        activePowerChannel = powerChannel
-
-        powerChannel.setMethodCallHandler { call, result ->
+        val powerChannel = lifecycleCoordinator.registerChannel(
+            POWER_CHANNEL,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, POWER_CHANNEL),
+        ) { call, result ->
             when (call.method) {
                 "startAgentService" -> {
                     val count = call.argument<Int>("activeCount") ?: 1
@@ -461,15 +441,18 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        activePowerChannel = powerChannel
 
-        val vaultChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VAULT_CHANNEL)
-        vaultChannel.setMethodCallHandler { call, result ->
+        lifecycleCoordinator.registerChannel(
+            VAULT_CHANNEL,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VAULT_CHANNEL),
+        ) { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
                     val pending = prewarmedVaultKey
                     prewarmedVaultKey = null
                     val appContext = applicationContext
-                    ioExecutor.execute {
+                    lifecycleCoordinator.executeIo {
                         val key = if (pending != null) {
                             runCatching { pending.get() }.getOrElse { Result.failure(it) }
                         } else {
@@ -478,7 +461,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 VaultKeyStore.obtainDataKey(appContext)
                             }
                         }
-                        mainHandler.post {
+                        lifecycleCoordinator.postMain {
                             deliverVaultKeyResult(result, key)
                         }
                     }
@@ -487,8 +470,10 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        val termuxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TERMUX_CHANNEL)
-        termuxChannel.setMethodCallHandler { call, result ->
+        lifecycleCoordinator.registerChannel(
+            TERMUX_CHANNEL,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TERMUX_CHANNEL),
+        ) { call, result ->
             when (call.method) {
                 "getStatus" -> result.success(TermuxBridge.statusMap(this))
                 "requestPermission" -> {
@@ -498,14 +483,14 @@ class MainActivity : FlutterFragmentActivity() {
                         map["granted"] = true
                         map["status"] = "granted"
                         result.success(map)
-                        return@setMethodCallHandler
+                        return@registerChannel
                     }
                     if (status["installed"] != true || status["permissionDeclared"] != true) {
                         val map = status.toMutableMap()
                         map["granted"] = false
                         map["status"] = if (status["installed"] != true) "not_installed" else "not_declared"
                         result.success(map)
-                        return@setMethodCallHandler
+                        return@registerChannel
                     }
                     pendingTermuxPermResult?.success(
                         status.toMutableMap().apply {
@@ -523,17 +508,17 @@ class MainActivity : FlutterFragmentActivity() {
                     val workDir = call.argument<String>("workDir")
                     val timeoutMs = (call.argument<Number>("timeoutMs")?.toLong()) ?: 30_000L
                     TermuxBridge.runShellCommand(this, command, workDir, timeoutMs) { response ->
-                        mainHandler.post { result.success(response) }
+                        lifecycleCoordinator.postSuccess(result, response)
                     }
                 }
                 else -> result.notImplemented()
             }
         }
 
-        val hostChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HOST_CHANNEL)
-        this.hostChannel = hostChannel
-        listenForDrops(hostChannel)
-        hostChannel.setMethodCallHandler { call, result ->
+        lifecycleCoordinator.registerChannel(
+            HOST_CHANNEL,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HOST_CHANNEL),
+        ) { call, result ->
             when (call.method) {
                 "clipboardAttachments" -> {
                     val clip = SharedFiles.readPrimaryClip(this)
@@ -541,9 +526,9 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(mapOf("files" to emptyList<String>()))
                     } else {
                         val appContext = applicationContext
-                        ioExecutor.execute {
+                        lifecycleCoordinator.executeIo {
                             val files = SharedFiles.copyClip(appContext, clip)
-                            mainHandler.post { result.success(mapOf("files" to files)) }
+                            lifecycleCoordinator.postSuccess(result, mapOf("files" to files))
                         }
                     }
                 }
@@ -618,23 +603,23 @@ class MainActivity : FlutterFragmentActivity() {
                     val targetUri = pendingExportUris.remove(path)
                     if (path.isEmpty() || targetUri == null) {
                         result.success(false)
-                        return@setMethodCallHandler
+                        return@registerChannel
                     }
                     val appContext = applicationContext
-                    ioExecutor.execute {
+                    lifecycleCoordinator.executeIo {
                         val ok = SharedFiles.commitExportFile(appContext, File(path), targetUri)
-                        mainHandler.post { result.success(ok) }
+                        lifecycleCoordinator.postSuccess(result, ok)
                     }
                 }
                 "discardSavedFile" -> {
                     val path = call.argument<String>("path").orEmpty()
                     val targetUri = pendingExportUris.remove(path)
-                    ioExecutor.execute {
+                    lifecycleCoordinator.executeIo {
                         if (path.isNotEmpty()) SharedFiles.cleanupExportFile(File(path))
                         if (targetUri != null) {
                             runCatching { DocumentsContract.deleteDocument(contentResolver, targetUri) }
                         }
-                        mainHandler.post { result.success(true) }
+                        lifecycleCoordinator.postSuccess(result, true)
                     }
                 }
                 "startMicCapture" -> {
@@ -644,9 +629,7 @@ class MainActivity : FlutterFragmentActivity() {
                             micCapturePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         onPcmChunk = { b64 ->
-                            if (!activityDestroyed.get()) {
-                                this.hostChannel?.invokeMethod("onMicPcmChunk", b64)
-                            }
+                            lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onMicPcmChunk", b64)
                         },
                     ).also { micCapture = it }
                     capture.start(result)
@@ -674,7 +657,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val requestedLocale = call.argument<String>("locale")
                     if (text.isEmpty()) {
                         result.success(true)
-                        return@setMethodCallHandler
+                        return@registerChannel
                     }
                     speakTextAloudInternal(text, requestedLocale, result)
                 }
@@ -692,7 +675,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val waitForCompletion = call.argument<Boolean>("waitForCompletion") ?: false
                     if (bytes == null || bytes.isEmpty()) {
                         result.success(true)
-                        return@setMethodCallHandler
+                        return@registerChannel
                     }
                     audioPlayer.playWavBytes(bytes, waitForCompletion, result)
                 }
@@ -715,76 +698,82 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        listenForDrops()
 
         pendingSharedText?.let { shared ->
-            mainHandler.post {
-                if (!activityDestroyed.get()) {
-                    hostChannel.invokeMethod("onSharedText", shared)
-                }
-            }
+            lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onSharedText", shared)
         }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_USE_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "getAccessibilityStatus" -> {
-                        val connected = BistrePhoneUseService.instance != null
-                        val enabled = connected || BistrePhoneUseService.isEnabledInSettings(this)
+        lifecycleCoordinator.registerChannel(
+            PHONE_USE_CHANNEL,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_USE_CHANNEL),
+        ) { call, result ->
+            when (call.method) {
+                "getAccessibilityStatus" -> {
+                    val connected = BistrePhoneUseService.instance != null
+                    val enabled = connected || BistrePhoneUseService.isEnabledInSettings(this)
+                    result.success(
+                        mapOf(
+                            "enabled" to enabled,
+                            "connected" to connected,
+                            "sdkInt" to Build.VERSION.SDK_INT,
+                        ),
+                    )
+                }
+                "openAccessibilitySettings" -> {
+                    result.success(BistrePhoneUseService.openAccessibilitySettings(this))
+                }
+                "phoneUse" -> {
+                    val service = BistrePhoneUseService.instance
+                    if (service == null) {
                         result.success(
                             mapOf(
-                                "enabled" to enabled,
-                                "connected" to connected,
-                                "sdkInt" to Build.VERSION.SDK_INT,
+                                "ok" to false,
+                                "outputText" to "Phone use requires enabling Bistre in Android Accessibility settings.",
                             ),
                         )
+                        return@registerChannel
                     }
-                    "openAccessibilitySettings" -> {
-                        result.success(BistrePhoneUseService.openAccessibilitySettings(this))
+                    @Suppress("UNCHECKED_CAST")
+                    val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()
+                    service.executeAction(args) { response ->
+                        lifecycleCoordinator.postSuccess(result, response)
                     }
-                    "phoneUse" -> {
-                        val service = BistrePhoneUseService.instance
-                        if (service == null) {
-                            result.success(
-                                mapOf(
-                                    "ok" to false,
-                                    "outputText" to "Phone use requires enabling Bistre in Android Accessibility settings.",
-                                ),
-                            )
-                            return@setMethodCallHandler
-                        }
-                        @Suppress("UNCHECKED_CAST")
-                        val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()
-                        service.executeAction(args) { response ->
-                            mainHandler.post { result.success(response) }
-                        }
-                    }
-                    else -> result.notImplemented()
                 }
+                else -> result.notImplemented()
             }
+        }
     }
 
     private fun deliverVaultKeyResult(result: MethodChannel.Result, key: Result<ByteArray>) {
         key.fold(
             onSuccess = { bytes ->
                 try {
-                    result.success(bytes)
+                    lifecycleCoordinator.deliverSuccess(result, bytes)
                 } finally {
                     bytes.fill(0)
                 }
             },
             onFailure = { err ->
                 when (err) {
-                    is TlsVerifierInitException -> result.error(
+                    is TlsVerifierInitException -> lifecycleCoordinator.deliverError(
+                        result,
                         "tls_verifier_init_failed",
                         err.message,
                         null,
                     )
-                    is VaultKeyException -> result.error(
+                    is VaultKeyException -> lifecycleCoordinator.deliverError(
+                        result,
                         err.code,
                         err.message,
                         mapOf("permanent" to err.permanent),
                     )
-                    else -> result.error("vault_key", err.javaClass.simpleName, null)
+                    else -> lifecycleCoordinator.deliverError(
+                        result,
+                        "vault_key",
+                        err.javaClass.simpleName,
+                        null,
+                    )
                 }
             },
         )
@@ -805,12 +794,12 @@ class MainActivity : FlutterFragmentActivity() {
             pendingInitUtteranceId = utteranceId
             pendingInitLocaleTag = localeTag
             val engineRef = TextToSpeech(applicationContext) { status ->
-                mainHandler.post {
-                    if (activityDestroyed.get()) {
+                lifecycleCoordinator.handler.post {
+                    if (lifecycleCoordinator.isDestroyed) {
                         runCatching { ttsEngine?.shutdown() }
                         ttsEngine = null
                         ttsReady = false
-                        completePendingTts(false)
+                        pendingTtsResult = null
                         return@post
                     }
                     val queuedText = pendingInitText
@@ -845,30 +834,30 @@ class MainActivity : FlutterFragmentActivity() {
                 object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) {
-                        mainHandler.post {
-                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                        lifecycleCoordinator.postMain {
+                            if (id == activeUtteranceId) {
                                 completePendingTts(true)
                             }
                         }
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(id: String?) {
-                        mainHandler.post {
-                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                        lifecycleCoordinator.postMain {
+                            if (id == activeUtteranceId) {
                                 completePendingTts(false)
                             }
                         }
                     }
                     override fun onError(id: String?, errorCode: Int) {
-                        mainHandler.post {
-                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                        lifecycleCoordinator.postMain {
+                            if (id == activeUtteranceId) {
                                 completePendingTts(false)
                             }
                         }
                     }
                     override fun onStop(id: String?, interrupted: Boolean) {
-                        mainHandler.post {
-                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                        lifecycleCoordinator.postMain {
+                            if (id == activeUtteranceId) {
                                 completePendingTts(true)
                             }
                         }
@@ -895,25 +884,22 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
-        activityDestroyed.set(true)
-        // Detach drag listener and platform channels so decorView/engine references never leak (`A-166`).
+        // Detach drag listener and complete any pending synchronous results before tearing down.
         runCatching { window?.decorView?.setOnDragListener(null) }
-        hostChannel?.setMethodCallHandler(null)
-        hostChannel = null
-        pendingFolderResult?.success(null)
+        lifecycleCoordinator.deliverSuccess(pendingFolderResult, null)
         pendingFolderResult = null
-        pendingPickFileResult?.error("ACTIVITY_DESTROYED", "Activity destroyed", null)
+        lifecycleCoordinator.deliverError(pendingPickFileResult, "ACTIVITY_DESTROYED", "Activity destroyed")
         pendingPickFileResult = null
-        pendingSaveFileResult?.error("ACTIVITY_DESTROYED", "Activity destroyed", null)
+        lifecycleCoordinator.deliverError(pendingSaveFileResult, "ACTIVITY_DESTROYED", "Activity destroyed")
         pendingSaveFileResult = null
         pendingExportUris.clear()
         speechDictation?.destroy()
         speechDictation = null
         micCapture?.destroy()
         micCapture = null
-        pendingTermuxPermResult?.success(null)
+        lifecycleCoordinator.deliverSuccess(pendingTermuxPermResult, null)
         pendingTermuxPermResult = null
-        pendingNotifPermResult?.success(null)
+        lifecycleCoordinator.deliverSuccess(pendingNotifPermResult, null)
         pendingNotifPermResult = null
         completePendingTts(false)
         runCatching { ttsEngine?.shutdown() }
@@ -922,10 +908,14 @@ class MainActivity : FlutterFragmentActivity() {
         if (::audioPlayer.isInitialized) {
             audioPlayer.destroy()
         }
-        activePowerChannel = null
+        val ownPowerChannel = lifecycleCoordinator.channel(POWER_CHANNEL)
+        if (activePowerChannel === ownPowerChannel) {
+            activePowerChannel = null
+        }
         prewarmedVaultKey?.cancel(false)
         prewarmedVaultKey = null
-        ioExecutor.shutdownNow()
+        // Atomically mark destroyed, detach all five platform channels, and shut down ioExecutor.
+        lifecycleCoordinator.destroy()
         super.onDestroy()
     }
 
@@ -952,7 +942,7 @@ class MainActivity : FlutterFragmentActivity() {
         activeUtteranceId = null
         val cb = pendingTtsResult
         pendingTtsResult = null
-        cb?.success(ok)
+        lifecycleCoordinator.deliverSuccess(cb, ok)
     }
 
     private fun playVideo(path: String, title: String): Boolean {
@@ -965,9 +955,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun mediaPlaybackFailed() {
-        if (!activityDestroyed.get()) {
-            hostChannel?.invokeMethod("onMediaPlaybackFailed", null)
-        }
+        lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onMediaPlaybackFailed", null)
     }
 
     private fun openWebLink(url: String): Boolean {
@@ -981,7 +969,7 @@ class MainActivity : FlutterFragmentActivity() {
             .isSuccess
     }
 
-    private fun listenForDrops(hostChannel: MethodChannel) {
+    private fun listenForDrops() {
         window.decorView.setOnDragListener { _, event ->
             when (event.action) {
                 DragEvent.ACTION_DRAG_STARTED -> {
@@ -992,15 +980,15 @@ class MainActivity : FlutterFragmentActivity() {
                     val permissions = requestDragAndDropPermissions(event)
                     val clip = event.clipData
                     val appContext = applicationContext
-                    ioExecutor.execute {
+                    lifecycleCoordinator.executeIo(onRejected = { permissions?.release() }) {
                         val files = SharedFiles.copyClip(appContext, clip)
                         permissions?.release()
-                        if (files.isNotEmpty() && !activityDestroyed.get()) {
-                            mainHandler.post {
-                                if (!activityDestroyed.get()) {
-                                    hostChannel.invokeMethod("onFilesDropped", files)
-                                }
-                            }
+                        if (files.isNotEmpty()) {
+                            lifecycleCoordinator.invokeChannelMethod(
+                                HOST_CHANNEL,
+                                "onFilesDropped",
+                                files,
+                            )
                         }
                     }
                     true

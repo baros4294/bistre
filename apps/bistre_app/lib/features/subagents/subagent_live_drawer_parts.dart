@@ -209,6 +209,14 @@ class SubagentStepRow extends StatelessWidget {
     final subtitle = row.toolName != null && row.toolName!.isNotEmpty
         ? bidiIsolateLtr(row.toolName!)
         : row.eventType;
+    final statusLabel = l10n.t(
+      subagentStepStatusKey(row.errorFlag, row.status),
+    );
+    final statusColor = subagentStepStatusColor(
+      theme,
+      row.errorFlag,
+      row.status,
+    );
     return BistreSpacing.only(b: 8).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -217,7 +225,7 @@ class SubagentStepRow extends StatelessWidget {
             pressScale: kRowPressScale,
             hoverScale: 1,
             child: PressableArea(
-              label: '$stepTitle $subtitle',
+              label: l10n.joinMeta(<String>[stepTitle, subtitle, statusLabel]),
               expanded: open,
               onPressed: onToggle,
               child: Row(
@@ -225,15 +233,18 @@ class SubagentStepRow extends StatelessWidget {
                 children: [
                   BistreStatusMark(
                     shape: BistreStatusShape.dot,
-                    color: row.errorFlag
-                        ? theme.statusErr
-                        : subagentStatusColor(theme, row.status),
+                    color: statusColor,
                     size: 7,
                   ),
                   InkText.compact(
                     l10n.joinMeta(<String>[stepTitle, subtitle]),
                     singleLine: true,
                   ).exp,
+                  InkText.caption(
+                    statusLabel,
+                    color: statusColor,
+                    singleLine: true,
+                  ),
                   BistreIcon(
                     open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
                     size: 12,
@@ -245,34 +256,38 @@ class SubagentStepRow extends StatelessWidget {
           ),
           DisclosureReveal(
             open: open,
-            child: BistreSpacing.only(s: 15, t: 4).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 6,
-                children: [
-                  if (loading)
-                    BistreLiveStatus(
-                      announcement: l10n.t(L10nKey.asyncPanelLoading),
-                      child: const FolioSkeletonRows(rowCount: 2),
-                    )
-                  else if (errorMessage case final err? when err.isNotEmpty)
-                    SubagentInlineErrorBanner(message: err, onRetry: onRetry)
-                  else if (entries == null)
-                    InkText.caption(
-                      l10n.t(L10nKey.subagentDrawerExpandStep),
-                      color: theme.inkMuted,
-                    )
-                  else
-                    for (final entry in entries!)
-                      _buildEntrySlice(theme, l10n, entry),
-                ],
-              ),
-            ),
+            child: _buildDisclosureBody(theme, l10n),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildDisclosureBody(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => BistreSpacing.only(s: 15, t: 4).pad(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        if (loading)
+          BistreLiveStatus(
+            announcement: l10n.t(L10nKey.asyncPanelLoading),
+            child: const FolioSkeletonRows(rowCount: 2),
+          )
+        else if (errorMessage case final err? when err.isNotEmpty)
+          SubagentInlineErrorBanner(message: err, onRetry: onRetry)
+        else if (entries == null)
+          InkText.caption(
+            l10n.t(L10nKey.subagentDrawerExpandStep),
+            color: theme.inkMuted,
+          )
+        else
+          for (final entry in entries!) _buildEntrySlice(theme, l10n, entry),
+      ],
+    ),
+  );
 
   Widget _buildEntrySlice(
     BistreThemeData theme,
@@ -318,7 +333,6 @@ class SubagentDirectComposer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.sendingControl,
-    required this.onKeyEvent,
     required this.onSubmit,
   });
 
@@ -326,12 +340,10 @@ class SubagentDirectComposer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool sendingControl;
-  final KeyEventResult Function(FocusNode, KeyEvent) onKeyEvent;
   final void Function({bool interrupt}) onSubmit;
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final placeholder = l10n.t(
       run.isActive
@@ -353,42 +365,14 @@ class SubagentDirectComposer extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: onKeyEvent,
-            child: subagentSurfaceBox(
-              theme,
-              borderColor: theme.borderControl,
-              padding: BistreSpacing.xy(10, 8),
-              child: Stack(
-                children: [
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: controller,
-                    builder: (_, val, _) => val.text.isEmpty
-                        ? IgnorePointer(
-                            child: InkText.compact(
-                              placeholder,
-                              color: theme.inkMuted,
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  EditableText(
-                    controller: controller,
-                    focusNode: focusNode,
-                    style: BistreTypography.bodyCompact(
-                      theme.inkPrimary,
-                      config: theme.typography,
-                    ),
-                    cursorColor: theme.accentBrass,
-                    backgroundCursorColor: theme.bgSurface,
-                    maxLines: 3,
-                    minLines: 1,
-                  ),
-                ],
-              ),
-            ),
+          QuillInput(
+            controller: controller,
+            focusNode: focusNode,
+            placeholder: placeholder,
+            semanticsLabel: placeholder,
+            onSubmitted: onSubmit,
+            maxLines: 3,
+            compact: true,
           ),
           Wrap(
             spacing: 8,

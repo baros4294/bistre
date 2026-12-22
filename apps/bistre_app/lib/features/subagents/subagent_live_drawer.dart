@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -254,18 +253,6 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
   }
 
-  KeyEventResult _handleInputKey(FocusNode _, KeyEvent event) {
-    final composing = _inputCtrl.value.composing;
-    if (event is! KeyDownEvent ||
-        (composing.isValid && !composing.isCollapsed) ||
-        event.logicalKey != LogicalKeyboardKey.enter ||
-        HardwareKeyboard.instance.isShiftPressed) {
-      return KeyEventResult.ignored;
-    }
-    _submitComposer();
-    return KeyEventResult.handled;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -285,35 +272,36 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               start: BorderSide(color: theme.borderControl),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SubagentDrawerHeader(
-                run: run,
-                sendingControl: _sendingControl,
-                onControl: _sendControl,
-                onClose: widget.onClose,
-                onOpenConflict: widget.onOpenConflict,
-              ),
-              const FolioDivider(),
-              _buildTranscriptBody(theme, l10n, run).exp,
-              if (_controlErrorKey case final err? when err.isNotEmpty)
-                BistreSpacing.xy(12, 8).pad(
-                  SubagentInlineErrorBanner(
-                    message: l10n.tRawKey(err),
-                    onDismiss: () => setState(() => _controlErrorKey = null),
-                  ),
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SubagentDrawerHeader(
+                  run: run,
+                  sendingControl: _sendingControl,
+                  onControl: _sendControl,
+                  onClose: widget.onClose,
+                  onOpenConflict: widget.onOpenConflict,
                 ),
-              const FolioDivider(),
-              SubagentDirectComposer(
-                run: run,
-                controller: _inputCtrl,
-                focusNode: _inputFocus,
-                sendingControl: _sendingControl,
-                onKeyEvent: _handleInputKey,
-                onSubmit: _submitComposer,
-              ),
-            ],
+                const FolioDivider(),
+                _buildTranscriptBody(theme, l10n, run).exp,
+                if (_controlErrorKey case final err? when err.isNotEmpty)
+                  BistreSpacing.xy(12, 8).pad(
+                    SubagentInlineErrorBanner(
+                      message: l10n.tRawKey(err),
+                      onDismiss: () => setState(() => _controlErrorKey = null),
+                    ),
+                  ),
+                const FolioDivider(),
+                SubagentDirectComposer(
+                  run: run,
+                  controller: _inputCtrl,
+                  focusNode: _inputFocus,
+                  sendingControl: _sendingControl,
+                  onSubmit: _submitComposer,
+                ),
+              ],
+            ),
           ),
         ).constrain(maxWidth: 460),
       ),
