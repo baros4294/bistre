@@ -325,5 +325,81 @@ void registerInlineFindAndGlobalSearchTests() {
         });
       },
     );
+
+    testWidgets(
+      'GlobalSearchModal guards 1-char non-CJK queries while allowing 1-char CJK, 2+ non-CJK, and 1-char inline find',
+      (t) async {
+        final gw = _seedFilteredSearchGateway();
+        gw.nodes.add(
+          EngineNode(
+            id: 'n-beta-cjk',
+            threadId: 't-beta',
+            role: 'user',
+            content: '重要な設計メモとアーキテクチャ',
+            createdAtMs: DateTime.now().millisecondsSinceEpoch - 1000,
+          ),
+        );
+
+        await withShell(t, gw: gw, (s) async {
+          final c = s.controller;
+          c.openGlobalSearch();
+          await pumpFrames(t, 4);
+
+          final baselineCalls = gw.callsTo('searchNodes').length;
+          await t.enterText(_globalSearchEditable(s), 'd');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+
+          expect(find.text(s.t(L10nKey.searchMinCharsPrompt)), findsOneWidget);
+          expect(gw.callsTo('searchNodes').length, baselineCalls);
+          expect(find.byType(GlobalSearchHitCard), findsNothing);
+
+          // Tapping a filter chip with a 1-char non-CJK query still dispatches 0 calls.
+          await t.tap(
+            find.widgetWithText(InkChip, s.t(L10nKey.shellRoleAssistant)),
+          );
+          await pumpFrames(t, 4);
+          expect(gw.callsTo('searchNodes').length, baselineCalls);
+
+          // Reset role filter chip before testing 1-char CJK query.
+          await t.tap(
+            find.widgetWithText(InkChip, s.t(L10nKey.shellRoleAssistant)),
+          );
+          await pumpFrames(t, 4);
+
+          // 1-character CJK query dispatches immediately and renders results.
+          await t.enterText(_globalSearchEditable(s), '設');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+          expect(gw.callsTo('searchNodes').length, greaterThan(baselineCalls));
+          expect(find.byType(GlobalSearchHitCard), findsOneWidget);
+
+          // 2-character non-CJK query dispatches and renders results.
+          final afterCjkCalls = gw.callsTo('searchNodes').length;
+          await t.enterText(_globalSearchEditable(s), 'de');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+          expect(gw.callsTo('searchNodes').length, greaterThan(afterCjkCalls));
+          expect(find.byType(GlobalSearchHitCard), findsNWidgets(3));
+
+          // Close global search and verify inline thread find still dispatches 1-char non-CJK.
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await pumpFrames(t, 4);
+          expect(c.globalSearchOpen, isFalse);
+
+          final beforeInlineCalls = gw.callsTo('searchNodes').length;
+          c.toggleSearchPanel();
+          await pumpFrames(t, 4);
+          await t.enterText(_inlineFindEditable(s), 'd');
+          await t.pump(const Duration(milliseconds: 250));
+          await pumpFrames(t, 4);
+          expect(
+            gw.callsTo('searchNodes').length,
+            greaterThan(beforeInlineCalls),
+          );
+          expect(c.searchMatches, isNotEmpty);
+        });
+      },
+    );
   });
 }

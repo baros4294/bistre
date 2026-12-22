@@ -348,26 +348,26 @@ class _FolioComposerState extends State<FolioComposer> {
 
     final info = ctrl.activeModelInfo;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    Widget attachButton() => BistreIconButton(
-      icon: BistreUiIcon.paperclip,
-      size: 15,
-      dimension: 30,
-      semanticsLabel: attachLabel,
-      onPressed: () => unawaited(
-        ctrl.pickComposerAttachment(
-          title: attachLabel,
-          filterLabel: attachLabel,
+    List<Widget> baseLeadingButtons() => <Widget>[
+      BistreIconButton(
+        icon: BistreUiIcon.paperclip,
+        size: 15,
+        dimension: 30,
+        semanticsLabel: attachLabel,
+        onPressed: () => unawaited(
+          ctrl.pickComposerAttachment(
+            title: attachLabel,
+            filterLabel: attachLabel,
+          ),
         ),
       ),
-    );
-    Widget promptsButton() =>
-        buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
+      buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
+      ComposerFolderButton(controller: ctrl),
+    ];
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          attachButton(),
-          promptsButton(),
-          ComposerFolderButton(controller: ctrl),
+          ...baseLeadingButtons(),
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
@@ -535,7 +535,7 @@ class _FolioComposerState extends State<FolioComposer> {
                               quote: quote,
                               onClear: ctrl.clearQuote,
                             ),
-                          if (_triggerPrefix.isNotEmpty) ...[
+                          if (_triggerPrefix.isNotEmpty)
                             ListenableBuilder(
                               listenable: ctrl.catalog,
                               builder: (context, _) {
@@ -572,7 +572,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                 );
                               },
                             ),
-                          ],
                           if (ctrl.attachments.isNotEmpty) ...[
                             BistreSpacing.steb(
                               BistreSpacing.s12,
@@ -621,6 +620,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                                   breakdown.totalSent / limit >=
                                                       0.75) ||
                                               breakdown.totalSent > limit);
+                                      final minRowH = 36 * iconScaleOf(context);
                                       return Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.end,
@@ -646,7 +646,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               width: BistreSpacing.s8,
                                             ),
                                             SizedBox(
-                                              height: 36 * iconScaleOf(context),
+                                              height: minRowH,
                                               child: gaugeFor(true).centered,
                                             ),
                                           ],
@@ -658,10 +658,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                                 AlignmentDirectional
                                                     .centerStart,
                                               )
-                                              .constrain(
-                                                minHeight:
-                                                    36 * iconScaleOf(context),
-                                              )
+                                              .constrain(minHeight: minRowH)
                                               .exp,
                                           const SizedBox(
                                             width: BistreSpacing.s4,
@@ -724,11 +721,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           children: [
-                                            attachButton(),
-                                            promptsButton(),
-                                            ComposerFolderButton(
-                                              controller: ctrl,
-                                            ),
+                                            ...baseLeadingButtons(),
                                             if (BistreDesktopHost.canCaptureMic)
                                               liveButton(),
                                             BistreSpacing.sym(2).pad(
