@@ -12,6 +12,25 @@ import 'ink_primitives.dart';
 bool isImeComposing(TextEditingValue value) =>
     value.composing.isValid && !value.composing.isCollapsed;
 
+/// Convenience text updates for [TextEditingController].
+extension BistreTextEditingControllerExt on TextEditingController {
+  /// Sets [text] with a collapsed caret at the end, or inserts at the cursor when [atCursor].
+  void setTextCollapsed(String text, {bool atCursor = false}) {
+    final current = value;
+    value = atCursor
+        ? current.replaced(
+            current.selection.isValid
+                ? current.selection
+                : TextSelection.collapsed(offset: current.text.length),
+            text,
+          )
+        : TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+  }
+}
+
 /// Whether the currently focused `EditableText` has an active IME composition.
 bool isPrimaryFocusImeComposing() {
   final ctx = FocusManager.instance.primaryFocus?.context;

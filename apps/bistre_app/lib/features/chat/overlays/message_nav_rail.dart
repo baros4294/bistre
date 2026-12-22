@@ -207,7 +207,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
     L10nKey key,
     VoidCallback onPressed, {
     double size = 13,
-    bool active = false,
+    bool? active,
     bool? expanded,
   }) => BistreIconButton(
     icon: icon,

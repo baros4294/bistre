@@ -108,11 +108,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     }
   }
 
-  void _setInputText(String next) => _textController.value = TextEditingValue(
-    text: next,
-    selection: TextSelection.collapsed(offset: next.length),
-  );
-
   Future<void> _attachFromClipboard() async {
     if (_attachingClipboard) return;
     setState(() => _attachingClipboard = true);
@@ -142,7 +137,9 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         final trimmed = text?.trim() ?? '';
         if (trimmed.isNotEmpty) {
           final existing = _textController.text;
-          _setInputText(existing.isEmpty ? trimmed : '$existing\n$trimmed');
+          _textController.setTextCollapsed(
+            existing.isEmpty ? trimmed : '$existing\n$trimmed',
+          );
           attached = true;
         }
       }
@@ -160,7 +157,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   void _insertQuote(String passage) {
     final clean = passage.trim();
     if (clean.isEmpty) return;
-    _setInputText(
+    _textController.setTextCollapsed(
       '> ${clean.replaceAll('\n', '\n> ')}\n\n${_textController.text}',
     );
     _composerFocus.requestFocus();
@@ -219,26 +216,32 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         ),
         child: CompositedTransformTarget(
           link: _modelPillLink,
-          child: BistreInteractive(
-            key: _modelPillKey,
-            onTap: _modelPopoverCtrl.toggle,
-            semanticsLabel: modelLabel,
-            builder: (context, hovered, focused) => bistrePanel(
-              hovered ? theme.hoverTint : theme.bgCanvas.withValues(alpha: 0.6),
-              radius: BistreRadius.chip,
-              border: focused ? theme.accentBrass : theme.borderHairline,
-              child: BistreSpacing.xy(8, 5).pad(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    InkText.caption(
-                      modelLabel,
-                      color: theme.inkPrimary,
-                      singleLine: true,
-                    ).flexible,
-                    const SizedBox(width: 4),
-                    BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
-                  ],
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _modelPopoverCtrl.openListenable,
+            builder: (_, open, _) => BistreInteractive(
+              key: _modelPillKey,
+              onTap: _modelPopoverCtrl.toggle,
+              semanticsLabel: modelLabel,
+              expanded: open,
+              builder: (context, hovered, focused) => bistrePanel(
+                hovered
+                    ? theme.hoverTint
+                    : theme.bgCanvas.withValues(alpha: 0.6),
+                radius: BistreRadius.chip,
+                border: focused ? theme.accentBrass : theme.borderHairline,
+                child: BistreSpacing.xy(8, 5).pad(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      InkText.caption(
+                        modelLabel,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                      ).flexible,
+                      const SizedBox(width: 4),
+                      BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -252,23 +255,19 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     L10nKey key,
     VoidCallback? onPressed, {
     double dimension = 30,
-    bool active = false,
-    bool selected = false,
+    bool? active,
+    bool? selected,
     Color? color,
-  }) {
-    final label = l10n.t(key);
-    return BistreIconButton(
-      icon: icon,
-      dimension: dimension,
-      size: 15,
-      active: active,
-      selected: selected,
-      color: color,
-      semanticsLabel: label,
-      tooltip: label,
-      onPressed: onPressed,
-    );
-  }
+  }) => BistreIconButton(
+    icon: icon,
+    dimension: dimension,
+    size: 15,
+    active: active,
+    selected: selected,
+    color: color,
+    semanticsLabel: l10n.t(key),
+    onPressed: onPressed,
+  );
 
   Widget _buildHeader(
     BistreThemeData theme,
@@ -419,7 +418,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                 streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
                 () => unawaited(_submit()),
                 dimension: 32,
-                active: streaming,
                 color: streaming ? theme.statusErr : theme.accentWax,
               ),
             ],
