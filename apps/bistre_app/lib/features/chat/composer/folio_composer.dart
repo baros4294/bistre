@@ -108,18 +108,7 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _handleTextChanged(String text) {
-    final trimmedStart = text.trimLeft();
-    String nextTrigger = '', nextQuery = '';
-    if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
-      nextTrigger = '/';
-      nextQuery = trimmedStart.substring(1);
-    } else {
-      final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
-      if (match != null) {
-        nextTrigger = '@';
-        nextQuery = match.group(1) ?? '';
-      }
-    }
+    final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
