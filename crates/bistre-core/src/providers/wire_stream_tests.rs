@@ -536,3 +536,50 @@ fn gemini_structural_metadata_frames_bypass_fast_path() {
     assert!(st.out.background_in_progress);
     assert_eq!(st.out.continuation_token.as_deref(), Some("tok_abc_123"));
 }
+
+#[test]
+fn anthropic_plain_json_thinking_and_mixed_content_blocks_stay_isolated() {
+    use crate::wire_parse::{extract_sse_delta, extract_sse_thinking_delta};
+
+    let thinking_only = r#"{"type":"message","content":[{"type":"thinking","thinking":"step 1; "},{"type":"thinking","thinking":"step 2"}]}"#;
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, thinking_only).as_deref(),
+        Some("step 1; step 2")
+    );
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, thinking_only),
+        None
+    );
+
+    let mixed = r#"{"type":"message","content":[{"type":"thinking","thinking":"plan A"},{"type":"text","text":"Hello, "},{"type":"thinking","thinking":" + B"},{"type":"text","text":"world!"}]}"#;
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, mixed).as_deref(),
+        Some("plan A + B")
+    );
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, mixed).as_deref(),
+        Some("Hello, world!")
+    );
+
+    let empty_delta = r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":""}}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, empty_delta).as_deref(),
+        Some("")
+    );
+    let empty_thinking_delta =
+        r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":""}}"#;
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, empty_thinking_delta).as_deref(),
+        Some("")
+    );
+
+    let empty_message = r#"{"type":"message","content":[{"type":"text","text":""},{"type":"thinking","thinking":""}]}"#;
+    assert_eq!(
+        extract_sse_delta(ProviderDialect::Anthropic, empty_message),
+        None
+    );
+    assert_eq!(
+        extract_sse_thinking_delta(ProviderDialect::Anthropic, empty_message),
+        None
+    );
+}
