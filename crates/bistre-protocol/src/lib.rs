@@ -36,6 +36,7 @@ mod search_filter;
 pub mod semver;
 mod settings;
 pub mod spend;
+pub mod stage_handoff;
 mod subagent;
 mod sync;
 mod text_utils;
