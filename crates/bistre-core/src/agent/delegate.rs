@@ -153,7 +153,7 @@ pub(crate) async fn run_helpers(
         tasks
     };
     let host_resources = crate::agent::subagent::scheduler::HostResources::probe_live();
-    let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
+    let writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let _build_env = services.subagent_scheduler.build_env(host_resources);
     let env_note = services.workspace_env.unavailable_summary(run_id);
     if let Some(note) = env_note.as_deref() {
@@ -188,6 +188,8 @@ pub(crate) async fn run_helpers(
         .collect();
     let use_worktree = !caps.read_only
         && profile.isolation == crate::agent::subagent::profiles::SubagentIsolation::Worktree;
+    let writer_semaphore =
+        use_worktree.then(|| Arc::new(tokio::sync::Semaphore::new(writer_cap.max(1))));
     if use_worktree
         && let Some(repo_root) = tools.workspace_root.as_deref()
         && services.workspace_env.lookup(run_id, "git").is_none()
@@ -209,7 +211,24 @@ pub(crate) async fn run_helpers(
         .enumerate()
         .map(|(index, (task, sub_rid))| {
             let tools_base = tools.clone();
+            let writer_sem = writer_semaphore.clone();
             async move {
+                let _writer_permit = match acquire_writer_permit(writer_sem, ctx.cancel_flag).await
+                {
+                    Ok(permit) => permit,
+                    Err(err) => {
+                        let res = Err(err);
+                        finish_helper_run_record(
+                            storage,
+                            events_tx,
+                            sub_rid.as_deref(),
+                            &res,
+                            ctx.cancel_flag.load(Ordering::SeqCst),
+                            MoneyMicros::ZERO,
+                        );
+                        return res;
+                    }
+                };
                 let mut child_tools = tools_base;
                 let mut wt_state = None;
                 if use_worktree
@@ -241,51 +260,13 @@ pub(crate) async fn run_helpers(
                 };
                 let res = helper.run(task).await;
                 if let Some(state) = wt_state {
-                    let src_root = std::path::Path::new(&state.source_root);
-                    let wt_path = std::path::Path::new(&state.worktree_path);
-                    if res.is_ok() {
-                        match crate::agent::subagent::worktree::apply_worktree_diff(&state).await {
-                            Ok(
-                                crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved { .. },
-                            ) => {
-                                if let Some(srid) = sub_rid.as_deref()
-                                    && let Err(err) = storage.update_agent_run(
-                                        srid.to_owned(),
-                                        AgentRunUpdate {
-                                            status: Some(RunStatus::ConflictPreserved),
-                                            ..AgentRunUpdate::default()
-                                        },
-                                    )
-                                {
-                                    tracing::warn!(
-                                        key = err.key.as_key(),
-                                        sub_run_id = srid,
-                                        "failed to mark conflict_preserved"
-                                    );
-                                }
-                            }
-                            Ok(_) => {
-                                if let Err(err) =
-                                    crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                                        src_root, wt_path,
-                                    )
-                                    .await
-                                {
-                                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                                }
-                            }
-                            Err(err) => {
-                                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-                            }
-                        }
-                    } else if let Err(err) =
-                        crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                            src_root, wt_path,
-                        )
-                        .await
-                    {
-                        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                    }
+                    crate::agent::subagent::worktree::finalize_subagent_worktree(
+                        storage,
+                        sub_rid.as_deref(),
+                        &state,
+                        res.is_ok(),
+                    )
+                    .await;
                 }
                 let final_cost = helper.accumulated_cost();
                 finish_helper_run_record(
@@ -528,6 +509,22 @@ async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Ou
 
 fn cancelled() -> BistreError {
     BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
+}
+
+async fn acquire_writer_permit(
+    semaphore: Option<Arc<tokio::sync::Semaphore>>,
+    cancel_flag: &AtomicBool,
+) -> BistreResult<Option<tokio::sync::OwnedSemaphorePermit>> {
+    let Some(sem) = semaphore else {
+        return Ok(None);
+    };
+    let permit = sem.acquire_owned().await.map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InternalError, "writer_semaphore_closed")
+    })?;
+    if cancel_flag.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    Ok(Some(permit))
 }
 
 struct Helper<'a> {
