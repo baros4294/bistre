@@ -70,7 +70,10 @@ async fn preview_and_check_worktree_leave_source_root_unmodified_until_apply()
 
     let applied = apply_worktree_diff(&state).await?;
     assert!(matches!(applied, WorktreeApplyOutcome::Clean { .. }));
-    assert_eq!(std::fs::read_to_string(repo.join("hello.txt"))?, "after\n");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("hello.txt"))?.replace("\r\n", "\n"),
+        "after\n"
+    );
 
     cleanup_subagent_worktree(&repo, Path::new(&state.worktree_path)).await?;
     Ok(())
