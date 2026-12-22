@@ -347,7 +347,7 @@ void main() {
           DraftSavedEvent(threadId: c.activeThread!.id, updatedAtMs: 0),
         );
         await t.pump();
-        expect((c.draftSaved, sideB), (true, 0));
+        expect((c.draftSavedState.value, sideB), (true, 0));
         feedB = 0;
         for (final q in const ['c', 'ch'])
           await _do(t, () => c.setSidebarFilter(q), false);

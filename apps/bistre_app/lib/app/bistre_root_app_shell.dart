@@ -1,0 +1,243 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
+import 'package:flutter/widgets.dart';
+
+import '../design/motion/smooth_scroll.dart';
+import '../design/theme/bistre_theme.dart';
+import '../features/shell/controller/folio_controller.dart';
+import '../l10n/bistre_localizations.dart';
+import '../platform/desktop_host.dart';
+import 'app_appearance.dart';
+
+/// Shared pure-`WidgetsApp` root shell used by both `BistreApp` and `BistreQuickAskApp`
+/// (ADR-0001: zero Material or Cupertino UI library dependencies).
+///
+/// Owns system brightness and OS High Contrast observation, `(AppAppearance, highContrast)`
+/// theme caching, deduplicated desktop/Android chrome synchronization, and the shared
+/// `WidgetsApp` tree with `look.reduceMotion` -> `MediaQuery.disableAnimations`.
+class BistreRootAppShell extends StatefulWidget {
+  const BistreRootAppShell({
+    super.key,
+    required this.l10nController,
+    required this.folioController,
+    required this.appTitle,
+    required this.home,
+    this.windowTitle,
+    this.windowTitleListenable,
+    this.tickersEnabled,
+    this.syncAndroidSystemUi = false,
+  });
+
+  final BistreLocalizationController l10nController;
+  final FolioController folioController;
+  final String Function() appTitle;
+  final String Function()? windowTitle;
+  final Listenable? windowTitleListenable;
+  final bool? tickersEnabled;
+  final bool syncAndroidSystemUi;
+  final Widget home;
+
+  @override
+  State<BistreRootAppShell> createState() => _BistreRootAppShellState();
+}
+
+class _BistreRootAppShellState extends State<BistreRootAppShell>
+    with WidgetsBindingObserver {
+  static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
+
+  BistreThemeData? _lastSyncedDesktopTheme;
+  bool? _lastSyncedAndroidDark;
+  Color? _lastSyncedAndroidNavBg;
+  String? _lastWindowTitle;
+  (AppAppearance, bool)? _themeKey;
+  BistreThemeData? _theme;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncSystemBrightness();
+    if (_isDesktop) {
+      BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
+      if (widget.windowTitleListenable != null) {
+        widget.windowTitleListenable!.addListener(_syncWindowTitle);
+        _syncWindowTitle();
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreRootAppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.folioController != widget.folioController) {
+      _syncSystemBrightness();
+    }
+    if (_isDesktop &&
+        oldWidget.windowTitleListenable != widget.windowTitleListenable) {
+      oldWidget.windowTitleListenable?.removeListener(_syncWindowTitle);
+      widget.windowTitleListenable?.addListener(_syncWindowTitle);
+      _syncWindowTitle();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_isDesktop) {
+      BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
+      widget.windowTitleListenable?.removeListener(_syncWindowTitle);
+    }
+    super.dispose();
+  }
+
+  void _syncSystemBrightness() {
+    final brightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    widget.folioController.setSystemBrightness(brightness == Brightness.dark);
+  }
+
+  @override
+  void didChangePlatformBrightness() => _syncSystemBrightness();
+
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (mounted) setState(() {});
+  }
+
+  /// Theme resolution runs contrast adjustment; reuse it until the appearance or contrast changes.
+  BistreThemeData _themeFor(AppAppearance look, {required bool highContrast}) {
+    final cached = _theme;
+    final key = (look, highContrast);
+    if (cached != null && _themeKey == key) return cached;
+    _themeKey = key;
+    return _theme = BistreThemeData.resolve(
+      isDark: look.isDark,
+      themeId: look.themeId,
+      accentPreset: look.accentPreset,
+      customAccentHex: look.customAccentHex,
+      typography: look.typography,
+      reducedEffects: look.reducedEffects,
+      syntaxThemeId: look.syntaxThemeId,
+      customTheme: look.customTheme,
+      highContrast: highContrast,
+    );
+  }
+
+  void _syncWindowTitle() {
+    if (!_isDesktop) return;
+    final title = (widget.windowTitle ?? widget.appTitle)();
+    if (_lastWindowTitle == title) return;
+    _lastWindowTitle = title;
+    unawaited(BistreDesktopHost.setWindowTitle(title));
+  }
+
+  void _scheduleChromeSync(BistreThemeData theme) {
+    if (widget.syncAndroidSystemUi && Platform.isAndroid) {
+      if (_lastSyncedAndroidDark == theme.isDark &&
+          _lastSyncedAndroidNavBg == theme.bgCanvas) {
+        return;
+      }
+      _lastSyncedAndroidDark = theme.isDark;
+      _lastSyncedAndroidNavBg = theme.bgCanvas;
+      final iconBrightness = theme.isDark ? Brightness.light : Brightness.dark;
+      SystemChrome.setSystemUIOverlayStyle(
+        SystemUiOverlayStyle(
+          statusBarColor: theme.bgCanvas.withValues(alpha: 0),
+          statusBarIconBrightness: iconBrightness,
+          systemNavigationBarColor: theme.bgCanvas.withValues(alpha: 0),
+          systemNavigationBarContrastEnforced: false,
+          systemNavigationBarIconBrightness: iconBrightness,
+        ),
+      );
+      return;
+    }
+    if (!_isDesktop || _lastSyncedDesktopTheme == theme) return;
+    _lastSyncedDesktopTheme = theme;
+    unawaited(
+      BistreDesktopHost.syncWindowTheme(
+        isDark: theme.isDark,
+        captionColor: theme.bgCanvas,
+        textColor: theme.inkPrimary,
+        borderColor: theme.windowBorder,
+      ),
+    );
+  }
+
+  Widget _buildAppChild(
+    BuildContext context,
+    Widget? child, {
+    required bool reduceMotion,
+  }) {
+    final app = Directionality(
+      textDirection: widget.l10nController.textDirection,
+      child: ScrollConfiguration(
+        behavior: const BistreScrollBehavior(),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    // The in-app Reduce motion applies everywhere, like the OS setting.
+    if (!reduceMotion) return app;
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(disableAnimations: true),
+      child: app,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BistreLocalizations(
+      controller: widget.l10nController,
+      // Rebuild the app only for appearance or locale changes; screens listen to the
+      // controller directly.
+      child: ListenableBuilder(
+        listenable: Listenable.merge(<Listenable>[
+          widget.l10nController,
+          widget.folioController.appearance,
+        ]),
+        builder: (context, _) {
+          final look = widget.folioController.appearance.value;
+          final highContrast =
+              MediaQuery.maybeHighContrastOf(context) ??
+              WidgetsBinding
+                  .instance
+                  .platformDispatcher
+                  .accessibilityFeatures
+                  .highContrast;
+          final themeData = _themeFor(look, highContrast: highContrast);
+          _scheduleChromeSync(themeData);
+          _syncWindowTitle();
+
+          final themedApp = BistreTheme(
+            data: themeData,
+            child: WidgetsApp(
+              title: widget.appTitle(),
+              color: themeData.accentWax,
+              textStyle: BistreTypography.bodyProse(
+                themeData.inkPrimary,
+                config: look.typography,
+              ),
+              debugShowCheckedModeBanner: false,
+              pageRouteBuilder:
+                  <T>(RouteSettings settings, WidgetBuilder builder) =>
+                      PageRouteBuilder<T>(
+                        settings: settings,
+                        transitionDuration: BistreMotion.instant,
+                        reverseTransitionDuration: BistreMotion.instant,
+                        pageBuilder: (ctx, _, _) => builder(ctx),
+                      ),
+              builder: (ctx, child) =>
+                  _buildAppChild(ctx, child, reduceMotion: look.reduceMotion),
+              home: widget.home,
+            ),
+          );
+          final tickersEnabled = widget.tickersEnabled;
+          if (tickersEnabled == null) return themedApp;
+          return TickerMode(enabled: tickersEnabled, child: themedApp);
+        },
+      ),
+    );
+  }
+}

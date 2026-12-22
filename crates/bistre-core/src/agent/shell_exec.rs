@@ -13,49 +13,10 @@ const SCRIPT_SHIM_EXTENSIONS: &[&str] = &[
     "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "com", "hta", "msc",
 ];
 
-const NEVER_GRANTED_EXES: &[&str] = &[
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "fish",
-    "cmd",
-    "pwsh",
-    "powershell",
-    "python",
-    "python3",
-    "node",
-    "deno",
-    "bun",
-    "perl",
-    "ruby",
-    "php",
-    "lua",
-    "awk",
-    "sed",
-    "find",
-    "xargs",
-    "env",
-    "sudo",
-    "su",
-    "doas",
-    "pkexec",
-    "rm",
-    "rmdir",
-    "del",
-    "chmod",
-    "chown",
-    "dd",
-    "mkfs",
-    "curl",
-    "wget",
-    "nc",
-    "ncat",
-    "ssh",
-    "scp",
-    "rsync",
-    "tar",
-];
+const NEVER_GRANTED_EXES: &str = "\
+sh bash zsh dash fish cmd pwsh powershell python python3 node deno bun perl ruby php lua awk sed \
+find xargs env sudo su doas pkexec rm rmdir del chmod chown dd mkfs curl wget nc ncat ssh scp \
+rsync tar";
 
 const SCOPED_TOOL_EXES: &[&str] = &[
     "cargo", "rustc", "rustup", "flutter", "dart", "git", "just", "npm", "pnpm", "yarn", "pytest",
@@ -230,22 +191,44 @@ fn validate_cargo_args(argv: &[&str]) -> Option<String> {
 }
 
 fn validate_go_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED: &[&str] = &[
-        "-exec",
-        "--exec",
-        "-toolexec",
-        "--toolexec",
-        "-overlay",
-        "--overlay",
-        "-modfile",
-        "--modfile",
-    ];
     let sub = *argv.first()?;
-    let safe_sub = matches!(
-        sub,
-        "test" | "vet" | "build" | "list" | "doc" | "version" | "fmt"
-    );
-    (safe_sub && !has_blocked_flag(argv, BLOCKED, &[])).then(|| format!("go {sub}"))
+    let (bools, vals) = match sub {
+        "test" => (
+            "v json short race cover n x work failfast a trimpath benchmem fullpath",
+            "count run skip timeout tags p parallel cpu bench benchtime covermode list",
+        ),
+        "vet" | "build" => ("v n x work race a trimpath json", "tags p"),
+        "list" => (
+            "json m u versions deps e compiled test export find n x v work a",
+            "f tags p",
+        ),
+        "doc" => ("all c cmd short src u", ""),
+        "version" => ("m v", ""),
+        "fmt" => ("n x", ""),
+        _ => return None,
+    };
+    let mut iter = argv.get(1..)?.iter();
+    while let Some(arg) = iter.next() {
+        if let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) {
+            let mut kv = flag.splitn(2, '=');
+            let (name, val) = (kv.next().unwrap_or(""), kv.next());
+            let ok = if bools.split_ascii_whitespace().any(|f| f == name) {
+                matches!(val, None | Some("true" | "false"))
+            } else if vals.split_ascii_whitespace().any(|f| f == name) {
+                val.is_some_and(|v| !v.is_empty())
+                    || (val.is_none() && iter.next().is_some_and(|v| !v.starts_with('-')))
+            } else {
+                let v = val.or_else(|| iter.next().copied());
+                name == "mod"
+                    && !matches!(sub, "doc" | "version")
+                    && matches!(v, Some("readonly" | "vendor"))
+            };
+            if !ok {
+                return None;
+            }
+        }
+    }
+    Some(format!("go {sub}"))
 }
 
 fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
@@ -274,6 +257,23 @@ fn validate_pytest_args(argv: &[&str]) -> Option<String> {
     (!bad).then(|| format!("pytest {first}"))
 }
 
+fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
+    argv.iter().any(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        let is_long = |s| matches!(s, "property" | "target" | "logger" | "filelogger" | "dl");
+        if let Some(r) = lower.strip_prefix("--") {
+            is_long(r.split([':', '=']).next().unwrap_or(r))
+        } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
+            let n = r.split([':', '=']).next().unwrap_or(r);
+            is_long(n)
+                || matches!(n, "p" | "t" | "l" | "fl" | "flp")
+                || (lower.starts_with('-') && n.contains(['p', 't']))
+        } else {
+            lower.starts_with('@')
+        }
+    })
+}
+
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
     const BLOCKED_NPM: &[&str] = &[
         "--script-shell",
@@ -288,15 +288,19 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
             !matches!(sub, "test" | "ls" | "list" | "outdated" | "why" | "info")
                 || has_blocked_flag(argv, BLOCKED_NPM, &[])
         }
-        "dotnet" => argv
-            .iter()
-            .any(|a| a.starts_with("-p:") || a.starts_with("/p:") || a.starts_with("--property:")),
+        "dotnet" => {
+            !matches!(sub, "test" | "build" | "restore" | "format" | "list")
+                || has_dangerous_dotnet_arg(argv)
+        }
         "gradle" | "gradlew" => {
             has_blocked_flag(argv, &["--init-script", "--build-file"], &['I', 'b', 'D'])
         }
-        "rustc" | "rustup" => {
-            has_blocked_flag(argv, &["--sysroot", "--remap-path-prefix"], &['C', 'L'])
-        }
+        "rustc" => has_blocked_flag(argv, &["--sysroot", "--remap-path-prefix"], &['C', 'L']),
+        "rustup" => match sub {
+            "show" | "which" | "check" => false,
+            "toolchain" | "target" | "component" => argv.get(1).copied() != Some("list"),
+            _ => true,
+        },
         "flutter" | "dart" => match sub {
             "test" | "analyze" | "format" | "doctor" => false,
             "pub" => !matches!(
@@ -323,7 +327,7 @@ pub fn parse_direct_invocation_syntax(raw_cmd: &str, windows: bool) -> Option<Pa
         return None;
     }
     let exe_stem = normalize_exe_stem(exe_raw);
-    if NEVER_GRANTED_EXES.contains(&exe_stem.as_str())
+    if NEVER_GRANTED_EXES.split_whitespace().any(|e| e == exe_stem)
         || exe_stem.starts_with("python")
         || !SCOPED_TOOL_EXES.contains(&exe_stem.as_str())
     {

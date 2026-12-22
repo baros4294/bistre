@@ -44,11 +44,8 @@ class FloatingVoicePill extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final mediaWidth = MediaQuery.sizeOf(context).width;
     final scaledBody = MediaQuery.textScalerOf(context).scale(14);
-    final isLive =
-        ctrl.liveVoiceActive ||
-        ctrl.liveVoiceConnecting ||
-        ctrl.liveVoiceError != null;
     final hasError = ctrl.liveVoiceError != null;
+    final isLive = ctrl.liveVoiceActive || ctrl.liveVoiceConnecting || hasError;
     final isActivelyListening = !hasError && !ctrl.dictationPaused;
     final showHandsFreeSeal =
         isLive &&
@@ -144,7 +141,6 @@ class FloatingVoicePill extends StatelessWidget {
             _pillIconBtn(
               theme,
               BistreUiIcon.audioLines,
-              15,
               theme.accentWax,
               l10n.t(L10nKey.voicePillStartLive),
               () => unawaited(ctrl.escalateDictationToLiveVoice()),
@@ -153,18 +149,36 @@ class FloatingVoicePill extends StatelessWidget {
             _pillIconBtn(
               theme,
               ctrl.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
-              14,
               theme.inkPrimary,
               l10n.t(L10nKey.voicePillStop),
               () => unawaited(ctrl.stopDictation()),
               circled: true,
             ),
           ] else ...[
-            if (ctrl.liveVoiceHandsFree && !hasError) ...[
+            if (hasError) ...[
+              Flexible(
+                child: _pillTextAction(
+                  theme,
+                  l10n.t(L10nKey.commonRetry),
+                  () => unawaited(ctrl.toggleLiveVoiceSession()),
+                ),
+              ),
+              const SizedBox(width: 2),
+              _pillIconBtn(
+                theme,
+                BistreUiIcon.settings,
+                theme.inkSecondary,
+                l10n.t(L10nKey.sidebarSettings),
+                () {
+                  unawaited(ctrl.stopLiveVoice());
+                  ctrl.openSettings(SettingsTab.providers);
+                },
+              ),
+              const SizedBox(width: 2),
+            ] else if (ctrl.liveVoiceHandsFree) ...[
               _pillIconBtn(
                 theme,
                 BistreUiIcon.mic,
-                15,
                 theme.accentWax,
                 l10n.t(L10nKey.voicePillContinue),
                 () => unawaited(ctrl.runHandsFreeVoiceTurn()),
@@ -174,7 +188,6 @@ class FloatingVoicePill extends StatelessWidget {
             _pillIconBtn(
               theme,
               BistreUiIcon.stop,
-              14,
               theme.statusErr,
               l10n.t(L10nKey.voicePillEndLive),
               () => unawaited(ctrl.stopLiveVoice()),
@@ -189,7 +202,6 @@ class FloatingVoicePill extends StatelessWidget {
   Widget _pillIconBtn(
     BistreThemeData theme,
     BistreUiIcon icon,
-    double size,
     Color color,
     String label,
     VoidCallback onPressed, {
@@ -197,7 +209,7 @@ class FloatingVoicePill extends StatelessWidget {
   }) {
     Widget btn = BistreIconButton(
       icon: icon,
-      size: size,
+      size: circled ? 14 : 15,
       dimension: 34,
       color: color,
       semanticsLabel: label,
@@ -206,7 +218,7 @@ class FloatingVoicePill extends StatelessWidget {
     if (circled) {
       btn = bistrePanel(theme.bgSurface, radius: BistreRadius.full, child: btn);
     }
-    return HoverHint(message: label, child: btn);
+    return btn;
   }
 }
 
